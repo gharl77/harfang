@@ -1063,6 +1063,30 @@ function runSearch(q) {
   renderNav(); loadList();
 }
 
+// Tirer la liste vers le bas pour actualiser, comme dans les applications de courriel sur téléphone.
+function attachPull(list, tip) {
+  const READY = 60;
+  let y0 = null, pull = 0, busy = false;
+  const set = (px, smooth) => { tip.style.transition = smooth ? 'height .18s ease' : 'none'; tip.style.height = px + 'px'; tip.classList.toggle('is-ready', px >= READY); };
+  list.addEventListener('touchstart', (e) => { y0 = !busy && e.touches.length === 1 && list.scrollTop <= 0 ? e.touches[0].clientY : null; pull = 0; }, { passive: true });
+  list.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    const dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || list.scrollTop > 0) { pull = 0; set(0, false); return; }
+    pull = Math.min(96, dy * 0.5);
+    set(pull, false);
+  }, { passive: true });
+  const end = async () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (pull < READY) return set(0, true);
+    busy = true; tip.classList.add('is-loading'); set(48, true);
+    try { await sync(); } finally { busy = false; tip.classList.remove('is-loading'); set(0, true); }
+  };
+  list.addEventListener('touchend', end);
+  list.addEventListener('touchcancel', end);
+}
+
 // ---------- structure de la page ----------
 function buildShell() {
   els.search = h('input', { type: 'search', placeholder: t('Rechercher'), 'aria-label': t('Rechercher dans le courrier'), enterkeyhint: 'search', autocomplete: 'off' });
@@ -1075,6 +1099,8 @@ function buildShell() {
   els.reader = h('section.reader', { 'aria-label': t('Volet de lecture') });
   els.alt = h('main.alt');
   els.rows.addEventListener('scroll', () => maybeMore(), { passive: true });
+  els.pull = h('div.pull', { 'aria-hidden': 'true' }, h('span.spin'));
+  attachPull(els.rows, els.pull);
   const split = h('div.split', { role: 'separator', 'aria-orientation': 'vertical', 'aria-label': t('Redimensionner la liste'), tabIndex: 0,
     onpointerdown: (e) => {
       const left = els.rows.getBoundingClientRect().left;
@@ -1114,7 +1140,7 @@ function buildShell() {
       els.nav,
       h('div.scrim', { onclick: () => document.body.classList.remove('nav-open') }),
       h('main.main', els.cmd,
-        h('div.panes', h('section.list', { 'aria-label': t('Liste des messages') }, els.listHead, els.rows), split, els.reader)),
+        h('div.panes', h('section.list', { 'aria-label': t('Liste des messages') }, els.listHead, els.pull, els.rows), split, els.reader)),
       els.alt,
       h('button.fab', { type: 'button', 'aria-label': t('Nouveau message'), onclick: () => compose('new') }, icon('compose', 22))));
   app.removeAttribute('aria-busy');

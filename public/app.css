@@ -679,3 +679,9 @@ body { font-family: var(--font); }
   .mailframe.on-paper { width: calc(100% - 28px); }
   .set-tab { border: 2px solid var(--ink); }
 }
+
+/* Tirer pour actualiser : le témoin s'ouvre au-dessus de la liste pendant le geste. */
+.pull { flex: none; height: 0; overflow: hidden; display: grid; place-items: center; background: var(--surface-2); }
+.pull .spin { width: 22px; height: 22px; border-width: 3px; border-color: var(--border); border-top-color: var(--border); animation: none; transition: border-top-color .1s; }
+.pull.is-ready .spin { border-top-color: var(--accent); }
+.pull.is-loading .spin { border-top-color: var(--accent); animation: spin .7s linear infinite; }
