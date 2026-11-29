@@ -15,6 +15,19 @@ const reachable = (port) => new Promise((ok) => { const s = net.connect(port, '1
 if (!(await reachable(IMAP))) { console.error('Serveur IMAP d’essai absent : lancez d’abord scripts/dev/dovecot.sh'); process.exit(2); }
 
 const kids = [];
+// Contacts et agenda : un vrai serveur CardDAV/CalDAV (Radicale), s'il est installé (pip install radicale).
+const DAV = 'http://127.0.0.1:15232/';
+const davDir = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-dav-'));
+const radicale = spawn('python3', ['-m', 'radicale', '--storage-filesystem-folder', davDir, '--auth-type', 'none', '--hosts', '127.0.0.1:15232', '--logging-level', 'error'], { stdio: 'ignore' });
+kids.push(radicale);
+let dav = false;
+for (let i = 0; i < 40 && !dav; i++) { dav = await reachable(15232); if (!dav) await new Promise((r) => setTimeout(r, 150)); }
+if (dav) {
+  const auth = { Authorization: 'Basic ' + Buffer.from('demo@exemple.test:demo').toString('base64') };
+  const mk = (p, type, name) => fetch(DAV + 'demo@exemple.test/' + p, { method: 'MKCOL', headers: { ...auth, 'Content-Type': 'application/xml' }, body: `<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="urn:ietf:params:xml:ns:carddav"><d:set><d:prop><d:resourcetype><d:collection/>${type}</d:resourcetype><d:displayname>${name}</d:displayname></d:prop></d:set></d:mkcol>` });
+  await fetch(DAV, { method: 'PROPFIND', headers: { ...auth, Depth: '0' } });
+  await mk('carnet/', '<a:addressbook/>', 'Carnet'); await mk('agenda/', '<c:calendar/>', 'Agenda');
+}
 const start = (file, env) => { const k = spawn(process.execPath, [path.join(ROOT, file)], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); kids.push(k); k.stderr.on('data', (d) => process.stderr.write(d)); if (process.env.VERBOSE) k.stdout.on('data', (d) => process.stdout.write(d)); return k; };
 const stop = () => kids.forEach((k) => k.kill());
 process.on('exit', stop);
@@ -22,7 +35,7 @@ process.on('exit', stop);
 start('scripts/dev/smtp-sink.mjs', { SINK_PORT: String(SINK), IMAP_TEST_PORT: String(IMAP) });
 await seed();
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-imap-'));
-start('server.js', { PORT, DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '127.0.0.1', IMAP_PORT: String(IMAP), IMAP_SECURITY: 'none', SMTP_PORT: String(SINK), SIEVE_PORT: String(IMAP + 3047), SMTP_SECURITY: 'none', LOG_LEVEL: process.env.VERBOSE ? 'debug' : 'warn' });
+start('server.js', { PORT, DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '127.0.0.1', IMAP_PORT: String(IMAP), IMAP_SECURITY: 'none', SMTP_PORT: String(SINK), SIEVE_PORT: String(IMAP + 3047), ...(dav ? { CARDDAV_URL: DAV, CALDAV_URL: DAV } : {}), SMTP_SECURITY: 'none', LOG_LEVEL: process.env.VERBOSE ? 'debug' : 'warn' });
 for (let i = 0; i < 50 && !(await reachable(PORT)); i++) await new Promise((r) => setTimeout(r, 100));
 
 let cookie = '', failed = 0, passed = 0;
@@ -206,6 +219,47 @@ try {
   const bad = await up('ceci n’est pas du sieve {', 'application/sieve');
   r = await jmap([['SieveScript/set', { update: { [mine.id]: { blobId: bad.blobId } }, onSuccessActivateScript: mine.id }, 's']]);
   ok(r.s.notUpdated?.[mine.id]?.description, 'script invalide refusé par le serveur, avec son explication', JSON.stringify(r.s));
+
+  // Contacts (CardDAV) et agenda (CalDAV)
+  if (dav) {
+    ok(session.caps.includes('urn:ietf:params:jmap:contacts') && session.caps.includes('urn:ietf:params:jmap:calendars'), 'contacts et agenda annoncés');
+    r = await jmap([['AddressBook/get', {}, 'b']]);
+    const book = r.b.list?.[0];
+    ok(book?.name === 'Carnet', 'carnet d’adresses trouvé', JSON.stringify(r.b));
+    r = await jmap([['ContactCard/set', { create: { n: { '@type': 'Card', version: '1.0', kind: 'individual', addressBookIds: { [book.id]: true }, name: { full: 'Zoé Lévesque-Côté' }, emails: { e1: { address: 'zoe@exemple.test' } }, phones: { p1: { number: '418 555-0101' } }, organizations: { o1: { name: 'Atelier; bois, & fer' } }, notes: { n1: { note: 'Ligne 1\nLigne 2' } } } } }, 's'],
+      ['ContactCard/query', {}, 'q'], ['ContactCard/get', { '#ids': ref('q', 'ContactCard/query', '/ids') }, 'c']]);
+    const card = r.c.list?.[0];
+    ok(r.s.created?.n?.id === card?.id && card.name.full === 'Zoé Lévesque-Côté' && card.emails.e1.address === 'zoe@exemple.test' && card.organizations.o1.name === 'Atelier; bois, & fer' && card.notes.n1.note === 'Ligne 1\nLigne 2', 'contact créé et relu à l’identique', JSON.stringify(card || r.s));
+    r = await jmap([['ContactCard/set', { update: { [card.id]: { name: { full: 'Zoé Côté' }, phones: null } } }, 's'], ['ContactCard/query', {}, 'q'], ['ContactCard/get', { '#ids': ref('q', 'ContactCard/query', '/ids') }, 'c']]);
+    ok(r.c.list[0].name.full === 'Zoé Côté' && !Object.keys(r.c.list[0].phones).length && r.c.list[0].emails.e1, 'contact modifié', JSON.stringify(r.c.list[0]));
+    r = await jmap([['ContactCard/set', { destroy: [card.id] }, 's'], ['ContactCard/query', {}, 'q']]);
+    ok(r.s.destroyed[0] === card.id && r.q.total === 0, 'contact supprimé');
+
+    r = await jmap([['Calendar/get', {}, 'c']]);
+    const cal = r.c.list?.[0];
+    ok(cal?.name === 'Agenda', 'calendrier trouvé', JSON.stringify(r.c));
+    const win = { after: '2026-12-01T00:00:00Z', before: '2027-01-01T00:00:00Z' };
+    r = await jmap([['CalendarEvent/set', { create: {
+      a: { '@type': 'Event', title: 'Rendez-vous; dentiste', start: '2026-12-10T14:30:00', timeZone: 'America/Toronto', showWithoutTime: false, duration: 'PT45M', description: 'Apporter la carte', locations: { l1: { '@type': 'Location', name: 'Clinique du Parc' } }, calendarIds: { [cal.id]: true } },
+      b: { '@type': 'Event', title: 'Congé', start: '2026-12-24T00:00:00', timeZone: null, showWithoutTime: true, duration: 'P2D', calendarIds: { [cal.id]: true } } } }, 's'],
+      ['CalendarEvent/query', { filter: win, limit: 500 }, 'q'], ['CalendarEvent/get', { '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e']]);
+    const ev = r.e.list?.find((x) => x.title.startsWith('Rendez-vous')), off = r.e.list?.find((x) => x.title === 'Congé');
+    ok(ev && ev.utcStart === '2026-12-10T19:30:00.000Z' && ev.duration === 'PT45M' && ev.locations.l1.name === 'Clinique du Parc' && ev.description === 'Apporter la carte', 'événement créé : heure exacte, durée, lieu', JSON.stringify(ev || r.s));
+    ok(off && off.showWithoutTime && off.start === '2026-12-24T00:00:00' && off.duration === 'P2D', 'événement de journées entières', JSON.stringify(off));
+    r = await jmap([['CalendarEvent/set', { update: { [ev.id]: { title: 'Dentiste', start: '2026-12-11T09:00:00', timeZone: 'America/Toronto', duration: 'PT1H', locations: null } } }, 's'],
+      ['CalendarEvent/query', { filter: win }, 'q'], ['CalendarEvent/get', { '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e']]);
+    const moved = r.e.list.find((x) => x.id === ev.id);
+    ok(moved?.title === 'Dentiste' && moved.utcStart === '2026-12-11T14:00:00.000Z' && moved.duration === 'PT1H' && !moved.locations, 'événement déplacé', JSON.stringify(moved || r.s));
+    r = await jmap([['CalendarEvent/query', { filter: { after: '2027-02-01T00:00:00Z', before: '2027-03-01T00:00:00Z' } }, 'q']]);
+    ok(r.q.total === 0, 'la période demandée est respectée');
+    // Une série créée ailleurs : le serveur la déplie, chaque occurrence apparaît à sa date
+    await fetch(DAV + 'demo@exemple.test/agenda/serie.ics', { method: 'PUT', headers: { Authorization: 'Basic ' + Buffer.from('demo@exemple.test:demo').toString('base64'), 'Content-Type': 'text/calendar' }, body: 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:essai\r\nBEGIN:VEVENT\r\nUID:serie-1\r\nDTSTAMP:20261101T000000Z\r\nDTSTART:20261202T150000Z\r\nDTEND:20261202T160000Z\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\nSUMMARY:Cours de piano\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n' });
+    r = await jmap([['CalendarEvent/query', { filter: win }, 'q'], ['CalendarEvent/get', { '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e']]);
+    const piano = r.e.list.filter((x) => x.title === 'Cours de piano');
+    ok(piano.length === 3 && piano.every((x) => x.recurrenceId || x.recurrenceRules) && new Set(piano.map((x) => x.utcStart)).size === 3, 'événement récurrent déplié en trois occurrences', JSON.stringify(piano.map((x) => x.utcStart)));
+    r = await jmap([['CalendarEvent/set', { destroy: [moved.id, off.id] }, 's'], ['CalendarEvent/query', { filter: win }, 'q']]);
+    ok(r.s.destroyed.length === 2 && r.q.total === 3, 'événements supprimés');
+  } else console.log('  (Radicale absent : contacts et agenda non essayés)');
 
   // Flux en direct : un message qui arrive est signalé
   const ac = new AbortController();

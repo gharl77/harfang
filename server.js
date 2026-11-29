@@ -191,7 +191,7 @@ const store = LOCAL ? (await import('./lib/store.js')).openStore(DATA_DIR) : nul
 // En mode comptes locaux : un traducteur IMAP par serveur distinct, créé à la demande.
 const imapPool = new Map();
 function imapFor(c) {
-  const env = { IMAP_HOST: c.imapHost, IMAP_PORT: String(c.imapPort || ''), IMAP_SECURITY: c.imapSecurity || '', SMTP_HOST: c.smtpHost || c.imapHost, SMTP_PORT: String(c.smtpPort || ''), SMTP_SECURITY: c.smtpSecurity || '', SMTP_AUTH: c.smtpAuth || '', MAIL_TLS_INSECURE: TLS_INSECURE ? '1' : '' };
+  const env = { IMAP_HOST: c.imapHost, IMAP_PORT: String(c.imapPort || ''), IMAP_SECURITY: c.imapSecurity || '', SMTP_HOST: c.smtpHost || c.imapHost, SMTP_PORT: String(c.smtpPort || ''), SMTP_SECURITY: c.smtpSecurity || '', SMTP_AUTH: c.smtpAuth || '', MAIL_TLS_INSECURE: TLS_INSECURE ? '1' : '', CARDDAV_URL: c.cardUrl || '', CALDAV_URL: c.calUrl || '' };
   const k = JSON.stringify(env);
   if (!imapPool.has(k)) imapPool.set(k, newImap(env));
   return imapPool.get(k);
@@ -464,7 +464,9 @@ function accountConfig(b) {
   if (b.kind === 'imap') {
     const imapHost = String(b.imapHost || '').trim(), smtpHost = String(b.smtpHost || '').trim() || imapHost;
     if (!HOST.test(imapHost) || !HOST.test(smtpHost)) throw new HttpError(400, 'Nom de serveur invalide');
-    return { kind: 'imap', config: { imapHost, imapPort: portOf(b.imapPort, 993), imapSecurity: secOf(b.imapSecurity), smtpHost, smtpPort: portOf(b.smtpPort, 587), smtpSecurity: secOf(b.smtpSecurity), username, name, email } };
+    // Adresses facultatives des contacts (CardDAV) et de l'agenda (CalDAV) du même fournisseur.
+    const dav = (v) => { const t = String(v || '').trim(); if (!t) return ''; let u; try { u = new URL(/^[a-z]+:\/\//i.test(t) ? t : 'https://' + t); } catch { throw new HttpError(400, 'Adresse de contacts ou d’agenda invalide'); } if (!/^https?:$/.test(u.protocol) || u.username) throw new HttpError(400, 'Adresse de contacts ou d’agenda invalide'); return u.href; };
+    return { kind: 'imap', config: { imapHost, imapPort: portOf(b.imapPort, 993), imapSecurity: secOf(b.imapSecurity), smtpHost, smtpPort: portOf(b.smtpPort, 587), smtpSecurity: secOf(b.smtpSecurity), username, name, email, cardUrl: dav(b.cardUrl), calUrl: dav(b.calUrl) } };
   }
   throw new HttpError(400, 'Type de compte inconnu');
 }

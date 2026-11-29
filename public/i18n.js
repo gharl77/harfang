@@ -156,6 +156,9 @@ Object.assign(EN, { 'Une nouvelle version de Harfang est prête.': 'A new versio
 
 // Débuts de messages du serveur suivis d'un détail variable.
 export const EN_PREFIX = [
+  ['Serveur de contacts et d’agenda injoignable : ', 'Contacts and calendar server unreachable: '],
+  ['Réponse inattendue du serveur de contacts et d’agenda (', 'Unexpected answer from the contacts and calendar server ('],
+  ['Enregistrement refusé (', 'Saving refused ('],
   ['Le fournisseur a refusé la connexion : ', 'The provider refused the sign-in: '],
   ['Fournisseur de connexion injoignable : ', 'Sign-in provider unreachable: '],
   ['Le service de règles a refusé l’opération : ', 'The rules service refused the operation: '],
@@ -262,4 +265,13 @@ Object.assign(EN, {
   'Le fournisseur n’a pas remis de quoi rester connecté (jeton de renouvellement absent)': 'The provider did not return what is needed to stay signed in (no refresh token)',
   'Le fournisseur n’a pas indiqué l’adresse du compte': 'The provider did not give the account address', 'Le serveur de courriel a refusé la connexion obtenue du fournisseur.': 'The mail server refused the sign-in obtained from the provider.',
   'Ce fournisseur de connexion n’est plus configuré sur ce Harfang': 'This sign-in provider is no longer configured on this Harfang',
+});
+Object.assign(EN, {
+  'Contacts (CardDAV), facultatif': 'Contacts (CardDAV), optional', 'Agenda (CalDAV), facultatif': 'Calendar (CalDAV), optional', 'Adresse de contacts ou d’agenda invalide': 'Invalid contacts or calendar address',
+  'Le serveur de contacts et d’agenda refuse ces identifiants': 'The contacts and calendar server refuses these credentials', 'Élément introuvable': 'Item not found',
+  'Aucun carnet d’adresses sur le serveur': 'No address book on the server', 'Aucun calendrier sur le serveur': 'No calendar on the server',
+  'Cet élément a été modifié ailleurs entre-temps : rechargez et recommencez': 'This item was changed elsewhere in the meantime: reload and try again',
+  'Une occurrence d’un événement récurrent se modifie dans votre application d’agenda': 'An occurrence of a recurring event is edited in your calendar application',
+  'Une occurrence d’un événement récurrent se supprime dans votre application d’agenda': 'An occurrence of a recurring event is deleted in your calendar application',
+  'Script introuvable': 'Script not found',
 });

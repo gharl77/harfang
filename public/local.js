@@ -161,7 +161,7 @@ const ibtn2 = (name, label, onclick) => h('button.ibtn', { type: 'button', title
 const PRESETS = [
   ['jmap', 'Stalwart ou autre serveur JMAP', { kind: 'jmap' }, ''],
   ['gmail', 'Gmail', { kind: 'imap', imapHost: 'imap.gmail.com', smtpHost: 'smtp.gmail.com' }, 'Gmail demande un mot de passe d’application, créé dans votre compte Google (validation en deux étapes requise).'],
-  ['icloud', 'iCloud Mail', { kind: 'imap', imapHost: 'imap.mail.me.com', smtpHost: 'smtp.mail.me.com' }, 'iCloud demande un mot de passe pour application, créé sur account.apple.com.'],
+  ['icloud', 'iCloud Mail', { kind: 'imap', imapHost: 'imap.mail.me.com', smtpHost: 'smtp.mail.me.com', cardUrl: 'https://contacts.icloud.com', calUrl: 'https://caldav.icloud.com' }, 'iCloud demande un mot de passe pour application, créé sur account.apple.com.'],
   ['fastmail', 'Fastmail', { kind: 'jmap', url: 'https://api.fastmail.com/jmap/session' }, 'Fastmail demande un jeton d’API à la place du mot de passe (Privacy & Security → API tokens).'],
   ['imap', 'Autre serveur IMAP', { kind: 'imap' }, ''],
 ];
@@ -198,6 +198,7 @@ export function accountDialog(existing = null, after = () => location.reload()) 
   const imapHost = f({ type: 'text', placeholder: 'imap.example.com', autocapitalize: 'none' }), imapPort = f({ type: 'number', value: '993', min: '1', max: '65535' });
   const smtpHost = f({ type: 'text', placeholder: 'smtp.example.com', autocapitalize: 'none' }), smtpPort = f({ type: 'number', value: '587', min: '1', max: '65535' });
   const watch = h('input.check', { type: 'checkbox', checked: !!existing?.watch });
+  const cardUrl = f({ type: 'text', placeholder: 'https://mail.example.com', autocapitalize: 'none', spellcheck: 'false' }), calUrl = f({ type: 'text', placeholder: 'https://mail.example.com', autocapitalize: 'none', spellcheck: 'false' });
   const hint = h('p.muted');
   const server = h('div.stackgap');
   // Les fournisseurs à connexion OAuth n'apparaissent que si l'administrateur les a configurés.
@@ -214,11 +215,13 @@ export function accountDialog(existing = null, after = () => location.reload()) 
     hint.hidden = !note;
     if (p.url) url.value = p.url;
     if (p.imapHost) { imapHost.value = p.imapHost; smtpHost.value = p.smtpHost; }
+    cardUrl.value = p.cardUrl || ''; calUrl.value = p.calUrl || '';
     const fixed = !!(p.url || p.imapHost);
     server.replaceChildren(...(fixed ? [] : p.kind === 'jmap'
       ? [h('label.stack', h('span', t('Adresse du serveur')), url)]
       : [h('div.two', h('label.stack', h('span', t('Serveur de réception (IMAP)')), imapHost), h('label.stack', h('span', t('Port')), imapPort)),
-        h('div.two', h('label.stack', h('span', t('Serveur d’envoi (SMTP)')), smtpHost), h('label.stack', h('span', t('Port')), smtpPort))]));
+        h('div.two', h('label.stack', h('span', t('Serveur d’envoi (SMTP)')), smtpHost), h('label.stack', h('span', t('Port')), smtpPort)),
+        h('div.two', h('label.stack', h('span', t('Contacts (CardDAV), facultatif')), cardUrl), h('label.stack', h('span', t('Agenda (CalDAV), facultatif')), calUrl))]));
     url.required = !fixed && p.kind === 'jmap'; imapHost.required = !fixed && p.kind === 'imap';
   };
   creds.append(h('label.stack', h('span', t('Adresse courriel ou nom d’utilisateur')), user),
@@ -252,7 +255,7 @@ export function accountDialog(existing = null, after = () => location.reload()) 
       return new Promise(() => {}); // la page s'en va chez le fournisseur
     }
     const b = { kind: p.kind, title: title.value, color: color.value, username: user.value, password: pass.value, name: name.value, email: email.value,
-      ...(p.kind === 'jmap' ? { url: url.value } : { imapHost: imapHost.value, imapPort: Number(imapPort.value), smtpHost: smtpHost.value, smtpPort: Number(smtpPort.value) }) };
+      ...(p.kind === 'jmap' ? { url: url.value } : { imapHost: imapHost.value, imapPort: Number(imapPort.value), smtpHost: smtpHost.value, smtpPort: Number(smtpPort.value), cardUrl: cardUrl.value, calUrl: calUrl.value }) };
     const r = await api('/api/accounts', { method: 'POST', body: JSON.stringify(b) });
     if (watch.checked) await api(`/api/accounts/${r.account.id}`, { method: 'PATCH', body: JSON.stringify({ watch: true }) }).catch(() => {});
     try { localStorage.setItem(KEY, r.account.id); } catch {}

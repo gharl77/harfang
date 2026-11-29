@@ -123,6 +123,7 @@ sign in to Harfang and attach several mail accounts (see
 | `SMTP_SECURITY` | `tls`, `starttls` or `none`. | `tls` on port 465, otherwise `starttls` |
 | `SMTP_AUTH` | `login` to sign in to the sending server with the person's own credentials, `none` for a local relay that asks for none. | `login` |
 | `SIEVE_HOST`, `SIEVE_PORT`, `SIEVE_SECURITY` | Rules service (ManageSieve). Defaults: the IMAP server, port `4190`, `starttls`. `SIEVE_HOST=off` never offers rules. | 
+| `CARDDAV_URL`, `CALDAV_URL` | Addresses of the contacts and calendar service of the same provider, signed in with the same credentials. Without them, the Contacts and Calendar modules are hidden. | —
 | `MAIL_DOMAIN` | Domain added to build the sending address when people sign in with a bare user name (`alex` → `alex@example.com`). | — |
 
 If both `JMAP_URL` and `IMAP_HOST` are set, JMAP is used. If neither is set, Harfang runs with local
@@ -143,7 +144,7 @@ Personal settings (theme, signature, rules, etc.) are made in the application, b
 | New mail live while a page is open | yes | yes (inbox) |
 | Notifications when Harfang is closed | if the server offers Web Push (Stalwart does) | no |
 | Rules, blocked and safe senders | if the server offers Sieve | if the server offers ManageSieve (Dovecot, Cyrus, mailcow… — not Gmail or iCloud) |
-| Contacts and calendar | if the server offers them | no |
+| Contacts and calendar | if the server offers them | if a CardDAV / CalDAV address is given (iCloud, mailcow, Nextcloud, Radicale… — not Gmail) |
 | Out-of-office reply | if the server offers it | no |
 | Storage used | if the server reports it | if the server reports it |
 | Display name and sending address | from the server | set by each person in **Settings → Account** |
@@ -209,6 +210,12 @@ operation was refused.
 - **Folders**: Drafts, Sent and Trash are created at first sign-in if the server has none.
 - **Sent copies**: Harfang files a copy of each sent message in Sent — except with Gmail, which does it
   itself.
+- **Contacts and calendar** go through CardDAV and CalDAV. Harfang reads and writes the fields it shows
+  (name, emails, phones, organization, note; title, time, place, description) and leaves the rest of a card
+  untouched. Recurring events are displayed, each occurrence at its date, and are edited in a calendar
+  application. With local accounts, the two addresses are entered when adding the mail account.
+- **Rules** need a ManageSieve service next to the IMAP server. Folder names in rules assume `/` as the
+  folder separator.
 - **Categories and pins** are stored as IMAP keywords. A few servers refuse custom keywords; Harfang then
   says so.
 

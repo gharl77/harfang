@@ -125,6 +125,7 @@ chaque personne se connecte à Harfang et y rattache plusieurs comptes de courri
 | `SMTP_SECURITY` | `tls`, `starttls` ou `none`. | `tls` sur le port 465, sinon `starttls` |
 | `SMTP_AUTH` | `login` pour se présenter au serveur d'envoi avec les identifiants de la personne, `none` pour un relais local qui n'en demande pas. | `login` |
 | `SIEVE_HOST`, `SIEVE_PORT`, `SIEVE_SECURITY` | Service de règles (ManageSieve). Par défaut : le serveur IMAP, port `4190`, `starttls`. `SIEVE_HOST=off` ne propose jamais les règles. | 
+| `CARDDAV_URL`, `CALDAV_URL` | Adresses du service de contacts et d'agenda du même fournisseur, avec les mêmes identifiants. Sans elles, les modules Contacts et Agenda sont masqués. | —
 | `MAIL_DOMAIN` | Domaine ajouté pour former l'adresse d'envoi quand on se connecte avec un simple nom d'utilisateur (`alex` → `alex@example.com`). | — |
 
 Si `JMAP_URL` et `IMAP_HOST` sont définies toutes les deux, JMAP est utilisé. Si aucune ne l'est, Harfang
@@ -145,7 +146,7 @@ Les réglages personnels (thème, signature, règles, etc.) se font dans l'appli
 | Nouveaux courriels en direct, page ouverte | oui | oui (boîte de réception) |
 | Notifications quand Harfang est fermé | si le serveur offre Web Push (c'est le cas de Stalwart) | non |
 | Règles, expéditeurs bloqués et approuvés | si le serveur offre Sieve | si le serveur offre ManageSieve (Dovecot, Cyrus, mailcow… — pas Gmail ni iCloud) |
-| Contacts et agenda | si le serveur les offre | non |
+| Contacts et agenda | si le serveur les offre | si une adresse CardDAV / CalDAV est indiquée (iCloud, mailcow, Nextcloud, Radicale… — pas Gmail) |
 | Réponse automatique d'absence | si le serveur l'offre | non |
 | Espace utilisé | si le serveur l'indique | si le serveur l'indique |
 | Nom affiché et adresse d'envoi | fournis par le serveur | réglés par chaque personne dans **Réglages → Compte** |
@@ -214,6 +215,13 @@ du conteneur (`LOG_LEVEL=debug`) montre quelle opération a été refusée.
   pas.
 - **Copies des envois** : Harfang range une copie de chaque message envoyé dans les envoyés — sauf avec
   Gmail, qui le fait lui-même.
+- **Contacts et agenda** passent par CardDAV et CalDAV. Harfang lit et écrit les champs qu'il affiche (nom,
+  courriels, téléphones, entreprise, note ; titre, heure, lieu, description) et laisse intact le reste d'une
+  fiche. Les événements récurrents s'affichent, chaque occurrence à sa date, et se modifient dans une
+  application d'agenda. Avec les comptes locaux, les deux adresses se saisissent à l'ajout du compte de
+  courriel.
+- **Les règles** demandent un service ManageSieve à côté du serveur IMAP. Les noms de dossiers dans les
+  règles supposent `/` comme séparateur de dossiers.
 - **Catégories et épingles** sont enregistrées comme mots-clés IMAP. Quelques serveurs refusent les
   mots-clés personnalisés ; Harfang le signale alors.
 
