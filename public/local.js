@@ -39,8 +39,10 @@ function accountButton(a) {
 export function accountBar(kind) {
   const el = h(kind === 'rail' ? 'nav.rail' : 'div.acct-strip', { 'aria-label': t('Comptes de courriel') });
   const total = () => [...L.unread.values()].reduce((a, b) => a + b, 0);
+  // L'anneau de « Toutes les boîtes » : une part égale par compte, à la couleur de sa pastille.
+  const ring = () => { const n = L.accounts.length; return `conic-gradient(${L.accounts.map((x, i) => `${COLORS[x.color] || COLORS.gray} ${(i / n) * 100}% ${((i + 1) / n) * 100}%`).join(', ')})`; };
   const all = () => L.accounts.length > 1 && h('button.acct', { type: 'button', title: t('Toutes les boîtes'), 'aria-label': t('Toutes les boîtes'), 'aria-current': L.allOn ? 'true' : null, onclick: () => L.showAll?.() },
-    h('span.pastille.all', { 'aria-hidden': 'true' }, icon('inbox', 18), total() > 0 && h('span.pastille-n', total() > 99 ? '99+' : String(total()))), h('span.acct-name', t('Toutes')));
+    h('span.pastille.ring', { 'aria-hidden': 'true', style: `--ring:${ring()}` }, h('span.pastille-hole'), total() > 0 && h('span.pastille-n', total() > 99 ? '99+' : String(total()))), h('span.acct-name', t('Toutes')));
   const paint = () => el.replaceChildren(...[all(), ...L.accounts.map(accountButton)].filter(Boolean),
     h('button.acct.add', { type: 'button', title: t('Ajouter un compte de courriel'), 'aria-label': t('Ajouter un compte de courriel'), onclick: () => accountDialog() }, h('span.pastille.plus', icon('plus', 16)), h('span.acct-name', t('Ajouter'))));
   paint();
