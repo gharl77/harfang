@@ -14,10 +14,8 @@ const PUBLIC = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT) || 8080;
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 const JMAP_URL = (process.env.JMAP_URL || process.env.STALWART_URL || '').trim().replace(/\/+$/, '');
-const JMAP_ORIGIN = JMAP_URL ? new URL(JMAP_URL).origin : '';
 // Une adresse sans chemin désigne le serveur (on y cherche /.well-known/jmap) ; avec un chemin, c'est
 // directement la ressource de session (https://api.fastmail.com/jmap/session, par exemple).
-const SESSION_URL = JMAP_URL && new URL(JMAP_URL).pathname.length > 1 ? JMAP_URL : JMAP_URL + '/.well-known/jmap';
 const IMAP_HOST = (process.env.IMAP_HOST || '').trim();
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const COOKIE = 'harfang';
@@ -136,15 +134,16 @@ const sessions = new Map(); // empreinte de l'autorisation → { at, s }
 // celles qui partagent l'origine de l'API, et on laisse intactes celles servies ailleurs (téléchargements
 // de Fastmail, par exemple).
 const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
-const rebaser = (apiUrl) => { const o = originOf(apiUrl); return (u) => (!o || originOf(u) === o || !originOf(u) ? JMAP_ORIGIN + String(u).replace(/^https?:\/\/[^/]+/i, '') : String(u)); };
+const rebaser = (apiUrl, origin) => { const o = originOf(apiUrl); return (u) => (!o || originOf(u) === o || !originOf(u) ? origin + String(u).replace(/^https?:\/\/[^/]+/i, '') : String(u)); };
 
-async function jmapSession(authz, fresh = false) {
-  const k = crypto.createHash('sha256').update(authz).digest('hex');
+async function jmapSession(authz, fresh = false, base = JMAP_URL) {
+  const k = crypto.createHash('sha256').update(authz + '\0' + base).digest('hex');
+  const sessionUrl = new URL(base).pathname.length > 1 ? base : base + '/.well-known/jmap';
   const hit = sessions.get(k);
   if (hit && !fresh && Date.now() - hit.at < 5 * 60e3) return hit.s;
   let r;
   try {
-    r = await fetch(SESSION_URL, {
+    r = await fetch(sessionUrl, {
       headers: { Authorization: authz, Accept: 'application/json' },
       signal: AbortSignal.timeout(15000),
     });
@@ -156,7 +155,7 @@ async function jmapSession(authz, fresh = false) {
   const raw = await r.json().catch(() => null);
   const accountId = raw?.primaryAccounts?.['urn:ietf:params:jmap:mail'];
   if (!raw?.apiUrl || !accountId) throw new HttpError(502, 'Réponse JMAP inattendue (pas de compte courriel)');
-  const rebase = rebaser(raw.apiUrl);
+  const rebase = rebaser(raw.apiUrl, new URL(base).origin);
   const s = {
     accountId,
     username: raw.username,
@@ -181,10 +180,22 @@ const publicSession = (s, user) => ({
 
 // ---------- mode IMAP/SMTP ----------
 // Chargé seulement si IMAP_HOST est défini : le mode JMAP ne dépend d'aucune bibliothèque.
-const CONFIGURED = !!(JMAP_URL || IMAP_HOST);
-const imap = IMAP_HOST && !JMAP_URL
-  ? (await import('./lib/imap.js')).createImapBackend({ env: process.env, log, mask, HttpError, dataDir: DATA_DIR, version: VERSION })
-  : null;
+// Trois modes : un serveur JMAP fixé (JMAP_URL), un serveur IMAP fixé (IMAP_HOST), ou — si aucun n'est
+// défini — des comptes locaux : chaque personne se connecte à Harfang et y rattache ses comptes de courriel.
+const LOCAL = !JMAP_URL && !IMAP_HOST;
+const CONFIGURED = true;
+const imapLib = IMAP_HOST && !JMAP_URL || LOCAL ? await import('./lib/imap.js') : null;
+const newImap = (env) => imapLib.createImapBackend({ env, log, mask, HttpError, dataDir: DATA_DIR, version: VERSION });
+const imap = IMAP_HOST && !JMAP_URL ? newImap(process.env) : null;
+const store = LOCAL ? (await import('./lib/store.js')).openStore(DATA_DIR) : null;
+// En mode comptes locaux : un traducteur IMAP par serveur distinct, créé à la demande.
+const imapPool = new Map();
+function imapFor(c) {
+  const env = { IMAP_HOST: c.imapHost, IMAP_PORT: String(c.imapPort || ''), IMAP_SECURITY: c.imapSecurity || '', SMTP_HOST: c.smtpHost || c.imapHost, SMTP_PORT: String(c.smtpPort || ''), SMTP_SECURITY: c.smtpSecurity || '', SMTP_AUTH: c.smtpAuth || '', MAIL_TLS_INSECURE: TLS_INSECURE ? '1' : '' };
+  const k = JSON.stringify(env);
+  if (!imapPool.has(k)) imapPool.set(k, newImap(env));
+  return imapPool.get(k);
+}
 // L'autorisation gardée dans le témoin est de la forme « Basic … » : on y retrouve le nom et le mot de passe.
 const credsOf = (authz) => { const t = Buffer.from(String(authz).replace(/^Basic /, ''), 'base64').toString('utf8'); const i = t.indexOf(':'); return [t.slice(0, i), t.slice(i + 1)]; };
 
@@ -228,12 +239,12 @@ function pipeBody(r, res) {
 
 async function handleApi(req, res, url) {
   const p = url.pathname;
-  if (p === '/api/about') return json(res, 200, { version: VERSION, build: BUILD, configured: CONFIGURED, backend: imap ? 'imap' : 'jmap' });
+  if (p === '/api/about') return json(res, 200, { version: VERSION, build: BUILD, configured: CONFIGURED, backend: imap ? 'imap' : 'jmap', ...(LOCAL ? { mode: 'local', setup: store.userCount() === 0 } : {}) });
   // Protection contre les requêtes forgées depuis un autre site : en-tête maison obligatoire pour toute
   // écriture, et refus de tout appel que le navigateur signale comme venant d'ailleurs.
   if (req.method !== 'GET' && req.headers['x-harfang'] !== '1') throw new HttpError(403, 'Requête refusée');
   if (req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'Requête refusée');
-  if (!CONFIGURED) throw new HttpError(503, 'Le serveur de courriel n’est pas configuré');
+  if (LOCAL) return handleLocal(req, res, url);
 
   if (p === '/api/login' && req.method === 'POST') {
     const ip = clientIp(req);
@@ -283,7 +294,13 @@ async function handleApi(req, res, url) {
   req.user = mask(auth.u);
   const creds = imap ? credsOf(auth.a) : null;
   const s = imap ? await imap.session(...creds) : await jmapSession(auth.a);
+  return handleMail(req, res, url, p, { auth, creds, s, imap, userKey: auth.u });
+}
 
+// Les appels qui touchent au courriel, pour un compte donné (ctx) : celui du mode à serveur fixé, ou l'un
+// des comptes de la personne en mode comptes locaux.
+async function handleMail(req, res, url, p, ctx) {
+  const { auth, creds, s, imap, userKey } = ctx;
   if (p === '/api/session') return json(res, 200, publicSession(s, auth.u));
 
   // Journal de diagnostic : l'interface y note l'état des notifications (jamais de contenu de courriel),
@@ -291,7 +308,7 @@ async function handleApi(req, res, url) {
   if (p === '/api/log' && req.method === 'POST') {
     const b = await readJson(req, 4000);
     const clean = (v, n) => String(v ?? '').replace(/[^\p{L}\p{N} .,:;()\/=+_'’-]/gu, '?').slice(0, n);
-    const hour = Math.floor(Date.now() / 3600e3), k = auth.u + hour;
+    const hour = Math.floor(Date.now() / 3600e3), k = userKey + hour;
     diagCount.set(k, (diagCount.get(k) || 0) + 1);
     if (diagCount.size > 2000) diagCount.clear();
     if (diagCount.get(k) <= 200) log(b.level === 'error' ? 'warn' : 'info', 'client.' + (clean(b.event, 40) || 'note'), { utilisateur: mask(auth.u), detail: clean(b.detail, 400) });
@@ -300,7 +317,7 @@ async function handleApi(req, res, url) {
 
   // Réglages qui suivent l'utilisateur d'un appareil à l'autre (signatures, modèles, favoris…).
   if (p === '/api/prefs') {
-    const file = path.join(DATA_DIR, 'prefs', crypto.createHash('sha256').update(auth.u.trim().toLowerCase()).digest('hex') + '.json');
+    const file = path.join(DATA_DIR, 'prefs', crypto.createHash('sha256').update(userKey.trim().toLowerCase()).digest('hex') + '.json');
     if (req.method === 'GET') {
       let data = null;
       try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
@@ -415,6 +432,200 @@ async function handleApi(req, res, url) {
   throw new HttpError(404, 'Introuvable');
 }
 
+// ---------- mode comptes locaux ----------
+const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
+function localAuth(req) {
+  const o = unseal(cookies(req)[COOKIE] || '');
+  const st = o?.uid && store.epochOf(o.uid);
+  if (!st || st.disabled || st.epoch !== o.ep) throw new HttpError(401, 'Session expirée');
+  return { uid: o.uid, dk: Buffer.from(o.dk, 'base64'), exp: o.exp, remember: !!o.r };
+}
+const localCookie = (req, uid, dk, ep, remember) => {
+  const days = remember ? 30 : 1;
+  return cookieHeader(req, seal({ uid, dk: dk.toString('base64'), ep, r: remember ? 1 : 0, exp: Date.now() + days * DAY }), remember ? days * 86400 : null);
+};
+const pubAccount = ({ config, sealed, ...a }) => ({ ...a, ...(a.kind === 'imap' ? { imapHost: config.imapHost, imapPort: config.imapPort, smtpHost: config.smtpHost, smtpPort: config.smtpPort } : { url: config.url }) });
+const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i;
+const portOf = (v, d) => { const n = Number(v) || d; if (!Number.isInteger(n) || n < 1 || n > 65535) throw new HttpError(400, 'Port invalide'); return n; };
+const secOf = (v) => (['tls', 'starttls', 'none'].includes(v) ? v : '');
+// Vérifie la saisie d'un compte de courriel et en tire la configuration à garder (sans le mot de passe).
+function accountConfig(b) {
+  const username = String(b.username || '').trim().slice(0, 320);
+  if (!username) throw new HttpError(400, 'Nom d’utilisateur du compte de courriel requis');
+  const name = String(b.name || '').trim().slice(0, 200), email = String(b.email || (username.includes('@') ? username : '')).trim().slice(0, 320);
+  if (b.kind === 'jmap') {
+    let u;
+    try { u = new URL(String(b.url || '').trim()); } catch { throw new HttpError(400, 'Adresse du serveur JMAP invalide'); }
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password) throw new HttpError(400, 'Adresse du serveur JMAP invalide');
+    return { kind: 'jmap', config: { url: u.href.replace(/[?#].*$/, '').replace(/\/+$/, ''), username, name, email } };
+  }
+  if (b.kind === 'imap') {
+    const imapHost = String(b.imapHost || '').trim(), smtpHost = String(b.smtpHost || '').trim() || imapHost;
+    if (!HOST.test(imapHost) || !HOST.test(smtpHost)) throw new HttpError(400, 'Nom de serveur invalide');
+    return { kind: 'imap', config: { imapHost, imapPort: portOf(b.imapPort, 993), imapSecurity: secOf(b.imapSecurity), smtpHost, smtpPort: portOf(b.smtpPort, 587), smtpSecurity: secOf(b.smtpSecurity), username, name, email } };
+  }
+  throw new HttpError(400, 'Type de compte inconnu');
+}
+// Ouvre le compte de courriel : renvoie de quoi servir ses appels. « probe » force une vraie vérification.
+async function openAccount(acc, secret, probe = false) {
+  const c = acc.config;
+  if (acc.kind === 'imap') {
+    const backend = imapFor(c), creds = [c.username, secret];
+    const s = probe ? await backend.login(...creds) : await backend.session(...creds);
+    return { auth: { a: '', u: c.email || c.username }, creds, s, imap: backend };
+  }
+  const basic = 'Basic ' + b64(c.username + ':' + secret);
+  let authz = c.scheme === 'bearer' ? 'Bearer ' + secret : basic, s;
+  try { s = await jmapSession(authz, probe, c.url); } catch (e) {
+    if (!probe || e.status !== 401 || c.scheme === 'bearer' || !/^[\x21-\x7e]+$/.test(secret)) throw e;
+    authz = 'Bearer ' + secret; s = await jmapSession(authz, true, c.url); c.scheme = 'bearer';
+  }
+  return { auth: { a: authz, u: c.email || s.username || c.username }, creds: null, s, imap: null };
+}
+const REFUSED = 'Ce compte de courriel refuse la connexion : vérifiez son mot de passe.';
+
+async function handleLocal(req, res, url) {
+  const p = url.pathname, ip = clientIp(req);
+  const fromStore = async (fn) => { try { return await fn(); } catch (e) { if (e.status && e.name !== 'HttpError' && !(e instanceof HttpError)) throw new HttpError(e.status, e.message); throw e; } };
+
+  // Premier lancement : la première personne crée le compte administrateur.
+  if (p === '/api/setup' && req.method === 'POST') {
+    if (store.userCount() > 0) throw new HttpError(409, 'Harfang est déjà configuré');
+    const b = await readJson(req, 1e4);
+    const { user, dk } = await fromStore(() => store.createUser({ name: b.username, display: b.display, password: b.password, role: 'admin' }));
+    log('info', 'installation', { administrateur: mask(user.name), ip });
+    return json(res, 200, { ok: true }, { 'Set-Cookie': localCookie(req, user.id, dk, 1, !!b.remember) });
+  }
+  if (p === '/api/login' && req.method === 'POST') {
+    const b = await readJson(req, 1e4);
+    const name = String(b.username || '').trim().slice(0, 64), who = 'u:' + name.toLowerCase();
+    if (!name || !b.password) throw new HttpError(400, 'Nom d’utilisateur et mot de passe requis');
+    try { checkRate(ip); checkRate(who); } catch (e) { log('warn', 'connexion.bloquee', { utilisateur: mask(name), ip }); throw e; }
+    const hit = await store.verify(name, String(b.password).slice(0, 256));
+    if (!hit) { noteFail(ip); noteFail(who); log('warn', 'connexion.echec', { utilisateur: mask(name), ip, raison: 'Identifiants refusés' }); throw new HttpError(401, 'Identifiants refusés'); }
+    fails.delete(ip); fails.delete(who);
+    log('info', 'connexion.ok', { utilisateur: mask(hit.user.name), ip, duree: b.remember ? '30j' : 'session' });
+    return json(res, 200, { ok: true }, { 'Set-Cookie': localCookie(req, hit.user.id, hit.dk, hit.epoch, !!b.remember) });
+  }
+  if (p === '/api/logout' && req.method === 'POST') {
+    log('info', 'deconnexion', { ip });
+    return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0) });
+  }
+
+  const me = localAuth(req), user = store.getUser(me.uid);
+  req.user = mask(user.name);
+  const userKey = 'local:' + me.uid;
+
+  if (p === '/api/session') return json(res, 200, { mode: 'local', user, accounts: store.listAccounts(me.uid).map(pubAccount), version: VERSION, build: BUILD });
+  if (p === '/api/log' || p === '/api/prefs') return handleMail(req, res, url, p, { auth: { u: user.name, a: '' }, userKey });
+
+  if (p === '/api/me' && req.method === 'PATCH') {
+    const b = await readJson(req, 1e4);
+    return json(res, 200, { user: store.updateUser(me.uid, { display: b.display }) });
+  }
+  if (p === '/api/me/password' && req.method === 'POST') {
+    const b = await readJson(req, 1e4);
+    const r = await fromStore(() => store.changePassword(me.uid, String(b.current || ''), b.next));
+    log('info', 'mot-de-passe.change', { utilisateur: req.user });
+    return json(res, 200, { ok: true }, { 'Set-Cookie': localCookie(req, me.uid, r.dk, r.epoch, me.remember) });
+  }
+
+  // ----- comptes de courriel de la personne -----
+  if (p === '/api/accounts' && req.method === 'POST') {
+    const b = await readJson(req, 2e4);
+    const secret = String(b.password || '').slice(0, 2048);
+    if (!secret) throw new HttpError(400, 'Mot de passe du compte de courriel requis');
+    const { kind, config } = accountConfig(b);
+    const draft = { kind, config };
+    let opened;
+    try { opened = await openAccount(draft, secret, true); } catch (e) {
+      log('warn', 'compte.refus', { utilisateur: req.user, type: kind, raison: e.message });
+      throw new HttpError(e.status === 401 ? 422 : e.status || 502, e.status === 401 ? 'Le serveur de courriel a refusé ces identifiants.' : e.message);
+    }
+    if (!config.email && opened.s.username?.includes('@')) config.email = opened.s.username;
+    if (kind === 'imap' && (config.name || config.email)) { try { opened.imap.setIdentity(...opened.creds, { name: config.name, ...(config.email.includes('@') ? { email: config.email } : {}) }); } catch {} }
+    const acc = await fromStore(() => store.addAccount(me.uid, me.dk, { title: b.title, color: b.color, kind, config, secret }));
+    log('info', 'compte.ajoute', { utilisateur: req.user, type: kind });
+    return json(res, 201, { account: pubAccount(acc) });
+  }
+  const one = /^\/api\/accounts\/([\w-]+)$/.exec(p);
+  if (one) {
+    const acc = store.getAccount(me.uid, one[1]);
+    if (!acc) throw new HttpError(404, 'Compte de courriel introuvable');
+    if (req.method === 'DELETE') {
+      const secret = store.secretOf(acc, me.dk);
+      if (acc.kind === 'imap' && secret) { try { imapFor(acc.config).forget(acc.config.username, secret); } catch {} }
+      store.deleteAccount(me.uid, acc.id);
+      log('info', 'compte.retire', { utilisateur: req.user });
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'PATCH') {
+      const b = await readJson(req, 2e4);
+      const patch = { ...('title' in b ? { title: b.title } : {}), ...(b.color ? { color: b.color } : {}), ...(Number.isInteger(b.position) ? { position: b.position } : {}) };
+      const cfg = {};
+      if ('name' in b) cfg.name = String(b.name || '').trim().slice(0, 200);
+      if ('email' in b) cfg.email = String(b.email || '').trim().slice(0, 320);
+      let secret = store.secretOf(acc, me.dk);
+      if (typeof b.password === 'string' && b.password) {
+        secret = b.password.slice(0, 2048);
+        try { await openAccount(acc, secret, true); } catch (e) { throw new HttpError(e.status === 401 ? 422 : e.status || 502, e.status === 401 ? 'Le serveur de courriel a refusé ces identifiants.' : e.message); }
+        patch.secret = secret; cfg.scheme = acc.config.scheme || '';
+      }
+      if (Object.keys(cfg).length) patch.config = cfg;
+      const next = await fromStore(() => store.updateAccount(me.uid, acc.id, me.dk, patch));
+      if (next.kind === 'imap' && secret && ('name' in cfg || 'email' in cfg)) { try { imapFor(next.config).setIdentity(next.config.username, secret, { name: next.config.name, ...(next.config.email.includes('@') ? { email: next.config.email } : {}) }); } catch {} }
+      return json(res, 200, { account: pubAccount(next) });
+    }
+  }
+
+  // ----- administration -----
+  if (p.startsWith('/api/admin/')) {
+    if (user.role !== 'admin') throw new HttpError(403, 'Réservé à l’administrateur');
+    if (p === '/api/admin/users' && req.method === 'GET') return json(res, 200, { users: store.listUsers() });
+    if (p === '/api/admin/users' && req.method === 'POST') {
+      const b = await readJson(req, 1e4);
+      const r = await fromStore(() => store.createUser({ name: b.username, display: b.display, password: b.password, role: b.role }));
+      log('info', 'admin.personne-creee', { par: req.user, personne: mask(r.user.name), role: r.user.role });
+      return json(res, 201, { user: r.user });
+    }
+    const m = /^\/api\/admin\/users\/([\w-]+)$/.exec(p);
+    if (m && req.method === 'PATCH') {
+      const b = await readJson(req, 1e4);
+      if (m[1] === me.uid && (b.disabled || (b.role && b.role !== 'admin'))) throw new HttpError(409, 'Vous ne pouvez pas retirer vos propres droits');
+      const out = await fromStore(() => store.updateUser(m[1], b));
+      if (typeof b.password === 'string' && b.password) { await fromStore(() => store.resetPassword(m[1], b.password)); log('info', 'admin.mot-de-passe-reinitialise', { par: req.user, personne: mask(out.name) }); }
+      log('info', 'admin.personne-modifiee', { par: req.user, personne: mask(out.name), role: out.role, desactivee: out.disabled });
+      return json(res, 200, { user: store.getUser(m[1]) });
+    }
+    if (m && req.method === 'DELETE') {
+      if (m[1] === me.uid) throw new HttpError(409, 'Vous ne pouvez pas supprimer votre propre compte');
+      const gone = store.getUser(m[1]);
+      await fromStore(() => store.deleteUser(m[1]));
+      log('info', 'admin.personne-supprimee', { par: req.user, personne: mask(gone?.name || '?') });
+      return json(res, 200, { ok: true });
+    }
+    throw new HttpError(404, 'Introuvable');
+  }
+
+  // ----- courriel d'un compte : /api/a/<compte>/jmap, /blob/…, /upload, /events, /session -----
+  const mail = /^\/api\/a\/([\w-]+)(\/.*)$/.exec(p);
+  if (mail) {
+    const acc = store.getAccount(me.uid, mail[1]);
+    if (!acc) throw new HttpError(404, 'Compte de courriel introuvable');
+    const secret = store.secretOf(acc, me.dk);
+    if (!secret) throw new HttpError(409, 'Le mot de passe de ce compte de courriel doit être saisi de nouveau.');
+    try {
+      const ctx = await openAccount(acc, secret);
+      return await handleMail(req, res, url, '/api' + mail[2], { ...ctx, userKey: userKey + ':' + acc.id });
+    } catch (e) {
+      // Un refus du serveur de courriel ne doit pas fermer la session Harfang.
+      if (e.status === 401 && !res.headersSent) throw new HttpError(409, REFUSED);
+      throw e;
+    }
+  }
+  throw new HttpError(404, 'Introuvable');
+}
+
 function serveStatic(req, res, url) {
   let p;
   try { p = decodeURIComponent(url.pathname); } catch { throw new HttpError(400, 'Requête invalide'); }
@@ -480,8 +691,8 @@ const server = http.createServer(async (req, res) => {
 server.requestTimeout = 120000;
 server.headersTimeout = 30000;
 server.listen(PORT, () => {
-  log('info', 'demarrage', { version: VERSION, port: PORT, mode: imap ? 'imap' : 'jmap', serveur: imap ? imap.describe() : JMAP_URL || '(aucun)', donnees: DATA_DIR, journal: Object.keys(LEVELS)[LOG_LEVEL] });
-  if (!CONFIGURED) log('warn', 'configuration', { raison: 'ni JMAP_URL ni IMAP_HOST n’est défini : personne ne pourra se connecter' });
+  log('info', 'demarrage', { version: VERSION, port: PORT, mode: LOCAL ? 'comptes-locaux' : imap ? 'imap' : 'jmap', serveur: LOCAL ? `${store.userCount()} personne(s)` : imap ? imap.describe() : JMAP_URL, donnees: DATA_DIR, journal: Object.keys(LEVELS)[LOG_LEVEL] });
+  if (LOCAL && store.userCount() === 0) log('info', 'configuration', { raison: 'aucun compte : la première personne à ouvrir Harfang créera le compte administrateur' });
   if (JMAP_URL && IMAP_HOST) log('warn', 'configuration', { raison: 'JMAP_URL et IMAP_HOST sont définis tous les deux : JMAP est utilisé' });
   if (TLS_INSECURE) log('warn', 'configuration', { raison: 'le certificat du serveur de courriel n’est pas vérifié (MAIL_TLS_INSECURE)' });
 });
