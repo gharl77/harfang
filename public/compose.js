@@ -17,6 +17,7 @@ export function parseAddrs(str) {
   }
   return { ok, bad };
 }
+const addr = (a) => (a.name ? { name: a.name, email: a.email } : { email: a.email });
 const fmtAddr = (a) => (a.name ? `${a.name} <${a.email}>` : a.email);
 const fmtList = (l) => (l || []).map(fmtAddr).join('; ');
 
@@ -213,12 +214,13 @@ export function createComposer(ctx) {
     const html = cur.editor.innerHTML;
     return {
       mailboxIds: { [boxId]: true }, keywords: { $draft: true, $seen: true },
-      from: [{ name: ident.name || null, email: ident.email }],
-      to: cur.to, cc: cur.cc.length ? cur.cc : null, bcc: cur.bcc.length ? cur.bcc : null,
+      // Ni valeur nulle ni liste vide : certains serveurs les refusent à la création.
+      from: [addr({ name: ident.name, email: ident.email })],
+      ...(cur.to.length ? { to: cur.to.map(addr) } : {}), ...(cur.cc.length ? { cc: cur.cc.map(addr) } : {}), ...(cur.bcc.length ? { bcc: cur.bcc.map(addr) } : {}),
       subject: cur.subject, ...(cur.refs || {}),
       bodyValues: { t: { value: cur.editor.innerText }, h: { value: `<div style='${fontCss()}'>${html}</div>` } },
       textBody: [{ partId: 't', type: 'text/plain' }], htmlBody: [{ partId: 'h', type: 'text/html' }],
-      attachments: cur.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, disposition: 'attachment' })),
+      ...(cur.atts.some((a) => a.blobId) ? { attachments: cur.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, disposition: 'attachment' })) } : {}),
     };
   }
   const draftBox = () => ctx.role('drafts') || ctx.role('sent') || ctx.role('inbox');
@@ -252,9 +254,13 @@ export function createComposer(ctx) {
     try {
       while (cur.busy) await new Promise((r) => setTimeout(r, 100));
       await save(true);
-      const box = draftBox(), sent = ctx.role('sent');
+      if (!cur.identityId) cur.identityId = await ctx.ensureIdentity();
+      if (!cur.identityId) throw new Error('Aucune identité d’envoi n’existe sur le serveur pour ce compte.');
+      const sent = ctx.role('sent');
       const args = { accountId: ctx.accountId(), create: { sub: { identityId: cur.identityId, emailId: cur.draftId } } };
-      if (sent) args.onSuccessUpdateEmail = { '#sub': { [`mailboxIds/${box.id}`]: null, [`mailboxIds/${sent.id}`]: true, 'keywords/$draft': null } };
+      // Après l'envoi : le message quitte les brouillons pour les éléments envoyés. On remplace
+      // les propriétés en entier plutôt que de les retoucher, ce que tous les serveurs acceptent.
+      if (sent) args.onSuccessUpdateEmail = { '#sub': { mailboxIds: { [sent.id]: true }, keywords: { $seen: true } } };
       else args.onSuccessDestroyEmail = ['#sub'];
       const calls = [['EmailSubmission/set', args, 'x']];
       if (cur.orig && cur.mode !== 'draft') calls.push(['Email/set', { accountId: ctx.accountId(), update: { [cur.orig.id]: { [cur.mode === 'forward' ? 'keywords/$forwarded' : 'keywords/$answered']: true } } }, 'k']);

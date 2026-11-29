@@ -1051,6 +1051,18 @@ async function start() {
     opened: () => { document.body.classList.add('reading'); renderCmd(); },
     closed: () => { if (rowById(S.openId)?.email.keywords.$draft) S.openId = null; els.reader.replaceChildren(); renderRows(); renderReader(); },
     sent: () => sync(),
+    // Sans identité d'envoi, le serveur refuse la soumission : on relit la liste, puis on en crée une au besoin.
+    ensureIdentity: async () => {
+      try {
+        const r = await jmap([['Identity/get', { accountId: S.acc }, 'i']]);
+        if (r.i.list.length) { S.identities = r.i.list; return r.i.list[0].id; }
+        if (!S.session.username.includes('@')) return null;
+        const c = await jmap([['Identity/set', { accountId: S.acc, create: { n: { name: S.session.accountName || '', email: S.session.username } } }, 's']]);
+        const id = c.s.created?.n?.id;
+        if (id) S.identities = [{ id, name: S.session.accountName || '', email: S.session.username }];
+        return id || null;
+      } catch { return null; }
+    },
     reopenDraft: async (id) => {
       const r = await jmap([['Email/get', { accountId: S.acc, ids: [id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']]);
       if (r.e.list[0]) composer.open({ mode: 'draft', email: r.e.list[0] });

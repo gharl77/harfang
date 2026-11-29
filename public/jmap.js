@@ -32,7 +32,12 @@ export async function jmap(calls, extra = []) {
     if (name === 'error') throw new Error(args.description || args.type || 'Erreur JMAP');
     for (const k of ['notCreated', 'notUpdated', 'notDestroyed']) {
       const bad = args[k] && Object.values(args[k])[0];
-      if (bad) throw new Error(bad.description || bad.type || 'Opération refusée');
+      if (!bad) continue;
+      // Le serveur nomme souvent la propriété fautive : on la montre, avec la méthode concernée.
+      const props = Array.isArray(bad.properties) && bad.properties.length ? ` (${bad.properties.join(', ')})` : '';
+      const err = new Error(`${bad.description || bad.type || 'Opération refusée'}${props} — ${name}`);
+      err.jmap = { method: name, type: bad.type, properties: bad.properties || [] };
+      throw err;
     }
     if (!(id in map)) map[id] = args;
   }
