@@ -9,7 +9,7 @@ const OPEN = 'harfang.ouvrir';
 const KEY = 'harfang.account';
 
 export function setLocal(sess) {
-  L.on = true; L.user = sess.user; L.accounts = sess.accounts; L.pushKey = sess.pushKey || '';
+  L.on = true; L.user = sess.user; L.accounts = sess.accounts; L.pushKey = sess.pushKey || ''; L.oauth = sess.oauth || [];
   // Lien d'une notification : ouvrir le compte qui a reçu le message.
   const asked = new URLSearchParams(location.search).get('compte');
   if (asked && L.accounts.some((a) => a.id === asked)) { try { localStorage.setItem(KEY, asked); } catch {} history.replaceState(null, '', '/'); }
@@ -200,9 +200,16 @@ export function accountDialog(existing = null, after = () => location.reload()) 
   const watch = h('input.check', { type: 'checkbox', checked: !!existing?.watch });
   const hint = h('p.muted');
   const server = h('div.stackgap');
-  const preset = h('select.field', PRESETS.map(([k, label]) => h('option', { value: k }, t(label))));
+  // Les fournisseurs à connexion OAuth n'apparaissent que si l'administrateur les a configurés.
+  const all = [...(L.oauth || []).map((o) => ['oauth:' + o.id, o.label, { kind: 'oauth', provider: o.id }, 'Vous serez dirigé vers ce fournisseur pour vous identifier ; Harfang ne voit pas votre mot de passe.']), ...PRESETS];
+  const preset = h('select.field', all.map(([k, label]) => h('option', { value: k }, t(label))));
+  if (!existing) preset.value = 'jmap';
+  const creds = h('div.stackgap');
   const paint = () => {
-    const [, , p, note] = PRESETS.find((x) => x[0] === preset.value);
+    const [, , p, note] = all.find((x) => x[0] === preset.value);
+    const viaProvider = p.kind === 'oauth';
+    user.required = pass.required = !viaProvider;
+    creds.hidden = viaProvider;
     hint.textContent = note ? t(note) : '';
     hint.hidden = !note;
     if (p.url) url.value = p.url;
@@ -214,14 +221,15 @@ export function accountDialog(existing = null, after = () => location.reload()) 
         h('div.two', h('label.stack', h('span', t('Serveur d’envoi (SMTP)')), smtpHost), h('label.stack', h('span', t('Port')), smtpPort))]));
     url.required = !fixed && p.kind === 'jmap'; imapHost.required = !fixed && p.kind === 'imap';
   };
+  creds.append(h('label.stack', h('span', t('Adresse courriel ou nom d’utilisateur')), user),
+    h('label.stack', h('span', existing ? t('Nouveau mot de passe du compte de courriel') : t('Mot de passe du compte de courriel')), pass));
   preset.onchange = paint;
   if (!existing) paint();
   const body = [
     !existing && h('label.stack', h('span', t('Fournisseur')), preset),
     h('div.two', h('label.stack', h('span', t('Titre du compte')), title), h('div.stack', h('span', t('Pastille')), color.el)),
     !existing && hint, !existing && server,
-    h('label.stack', h('span', t('Adresse courriel ou nom d’utilisateur')), user),
-    h('label.stack', h('span', existing ? t('Nouveau mot de passe du compte de courriel') : t('Mot de passe du compte de courriel')), pass),
+    !existing?.oauth && h('div.stackgap', { hidden: false }, creds),
     (!existing || existing.kind === 'imap') && h('div.two', h('label.stack', h('span', t('Nom affiché')), name), h('label.stack', h('span', t('Adresse d’envoi')), email)),
     h('p.muted', t('Le mot de passe est enregistré chiffré ; seul votre mot de passe Harfang permet de le relire.')),
     h('label.inline', watch, h('span', t('Me prévenir des nouveaux courriels de ce compte quand Harfang est fermé'))),
@@ -237,7 +245,12 @@ export function accountDialog(existing = null, after = () => location.reload()) 
       await api(`/api/accounts/${existing.id}`, { method: 'PATCH', body: JSON.stringify(b) });
       return after();
     }
-    const p = PRESETS.find((x) => x[0] === preset.value)[2];
+    const p = all.find((x) => x[0] === preset.value)[2];
+    if (p.kind === 'oauth') {
+      const r = await api('/api/oauth/start', { method: 'POST', body: JSON.stringify({ provider: p.provider, title: title.value, color: color.value, name: name.value }) });
+      location.href = r.url;
+      return new Promise(() => {}); // la page s'en va chez le fournisseur
+    }
     const b = { kind: p.kind, title: title.value, color: color.value, username: user.value, password: pass.value, name: name.value, email: email.value,
       ...(p.kind === 'jmap' ? { url: url.value } : { imapHost: imapHost.value, imapPort: Number(imapPort.value), smtpHost: smtpHost.value, smtpPort: Number(smtpPort.value) }) };
     const r = await api('/api/accounts', { method: 'POST', body: JSON.stringify(b) });
@@ -274,6 +287,18 @@ export async function renderInvite(app, logo, token) {
   f.els, err, h('button.btn.primary.block', { type: 'submit' }, t('Créer mon compte')))));
   app.removeAttribute('aria-busy');
   f.user.focus();
+}
+// Retour d'un fournisseur OAuth : l'adresse porte le code à échanger. Renvoie un message d'erreur, ou rien.
+export async function finishOauth() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('oauth_state') && !q.has('oauth_error')) return null;
+  history.replaceState(null, '', '/');
+  if (q.get('oauth_error')) return t('Le fournisseur a refusé la connexion') + ' : ' + (q.get('oauth_error_description') || q.get('oauth_error'));
+  try {
+    const r = await api('/api/oauth/finish', { method: 'POST', body: JSON.stringify({ state: q.get('oauth_state'), code: q.get('oauth_code') }) });
+    try { localStorage.setItem(KEY, r.account.id); } catch {}
+    return '';
+  } catch (e) { return t(e.message); }
 }
 export function renderWelcome(app, logo, logout, problem = null) {
   const a = problem?.account;

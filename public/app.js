@@ -2,7 +2,7 @@
 import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs,
   shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale, pullPrefs, undoLabel, scopePrefs } from './ui.js';
 import { api, jmap, ref, blobUrl, blobText, onUnauthorized, setCaps, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
-import { L, setLocal, accountBar, navHead, refreshUnread, renderWelcome, setupFields, localSections, mountUnified, takePendingOpen, repaintBars, renderInvite } from './local.js';
+import { L, setLocal, accountBar, navHead, refreshUnread, renderWelcome, setupFields, localSections, mountUnified, takePendingOpen, repaintBars, renderInvite, finishOauth } from './local.js';
 import { initRules, loadRules, rulesAvailable, addSender, isSafe, isBlocked, newId } from './rules.js';
 import { openSettings as openSettingsDialog, editRule } from './settings.js';
 import { mountContacts } from './contacts.js';
@@ -1338,6 +1338,9 @@ async function bootLocal(about) {
   const invitation = new URLSearchParams(location.search).get('invitation');
   if (invitation) return renderInvite(app, LOGO, invitation);
   if (about.setup) return renderLogin(about);
+  // Retour d'une connexion chez Microsoft ou Google : on termine l'ajout du compte avant d'ouvrir la boîte.
+  const oauthError = await finishOauth().catch(() => null);
+  if (oauthError) setTimeout(() => toast(oauthError, { error: true, timeout: 15000 }), 1500);
   let sess;
   try { sess = await api('/api/session'); } catch (e) { return renderLogin(about, e.auth ? '' : t(e.message)); }
   const acc = setLocal(sess);

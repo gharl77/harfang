@@ -20,7 +20,23 @@ start('scripts/mock-jmap.mjs', { MOCK_PORT: String(MOCK) });
 const PUSH = 18799, received = [];
 const http = await import('node:http');
 http.createServer((req, res) => { const chunks = []; req.on('data', (c) => chunks.push(c)); req.on('end', () => { received.push({ headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(201); res.end(); }); }).listen(PUSH, '127.0.0.1');
-start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error', PUSH_TEST_ENDPOINT: `http://127.0.0.1:${PUSH}/` });
+// Faux fournisseur OAuth : il « identifie » la personne et remet des jetons, comme Microsoft ou Google.
+const OAUTH = 18796, issued = { refreshes: 0 };
+const idToken = 'x.' + Buffer.from(JSON.stringify({ email: 'demo@exemple.test', name: 'Camille Démo' })).toString('base64url') + '.x';
+http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x');
+  if (u.pathname === '/authorize') { issued.challenge = u.searchParams.get('code_challenge'); res.writeHead(302, { Location: `${u.searchParams.get('redirect_uri')}?code=code-essai&state=${u.searchParams.get('state')}` }); return res.end(); }
+  const chunks = []; req.on('data', (c) => chunks.push(c)); req.on('end', async () => {
+    const b = new URLSearchParams(Buffer.concat(chunks).toString());
+    const crypto = await import('node:crypto');
+    const good = b.get('grant_type') === 'authorization_code' ? b.get('code') === 'code-essai' && crypto.createHash('sha256').update(b.get('code_verifier') || '').digest('base64url') === issued.challenge : (b.get('refresh_token') || '').startsWith('renouvellement-');
+    if (b.get('grant_type') === 'refresh_token') issued.refreshes++;
+    res.writeHead(good ? 200 : 400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(good ? { access_token: 'demo', refresh_token: 'renouvellement-' + issued.refreshes, expires_in: 3600, id_token: idToken } : { error: 'invalid_grant' }));
+  });
+}).listen(OAUTH, '127.0.0.1');
+start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error', PUSH_TEST_ENDPOINT: `http://127.0.0.1:${PUSH}/`,
+  PUBLIC_URL: BASE, OAUTH_TEST_AUTH: `http://127.0.0.1:${OAUTH}/authorize`, OAUTH_TEST_TOKEN: `http://127.0.0.1:${OAUTH}/token`, OAUTH_TEST_IMAP_PORT: String(IMAP), OAUTH_TEST_SMTP_PORT: '11025' });
 for (let i = 0; i < 60 && !(await reachable(PORT) && await reachable(MOCK)); i++) await new Promise((r) => setTimeout(r, 100));
 const withImap = await reachable(IMAP);
 if (withImap) await (await import('./dev/seed-imap.mjs')).seed();
@@ -72,6 +88,27 @@ try {
     [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Mailbox/get', {}, 'm'], ['Identity/get', {}, 'i']] });
     ok(st === 200 && r.methodResponses[0][1].list.some((b) => b.role === 'inbox') && r.methodResponses[1][1].list[0].name === 'Camille Démo', 'courriel lu par le compte IMAP, nom d’envoi repris', JSON.stringify(r).slice(0, 200));
   } else console.log('  (Dovecot d’essai absent : compte IMAP non essayé)');
+  // Connexion OAuth : aller chez le fournisseur, revenir avec un code, obtenir un compte sans mot de passe
+  if (withImap) {
+    [st, r] = await admin('GET', '/api/session');
+    ok(r.oauth.some((o) => o.id === 'essai'), 'fournisseur OAuth proposé');
+    [st, r] = await admin('POST', '/api/oauth/start', { provider: 'essai', title: 'Boîte OAuth', color: 'purple' });
+    const go = await fetch(r.url, { redirect: 'manual' });
+    const back = await fetch(go.headers.get('location'), { redirect: 'manual' });
+    const q = new URL(back.headers.get('location'), BASE).searchParams;
+    ok(back.status === 302 && q.get('oauth_code') === 'code-essai' && q.get('oauth_state'), 'retour du fournisseur renvoyé à l’interface', back.headers.get('location'));
+    ok((await anna('POST', '/api/oauth/finish', { state: q.get('oauth_state'), code: q.get('oauth_code') }))[0] !== 201, 'le code d’une autre personne est refusé');
+    [st, r] = await admin('POST', '/api/oauth/start', { provider: 'essai', title: 'Boîte OAuth', color: 'purple' });
+    const q2 = new URL((await fetch((await fetch(r.url, { redirect: 'manual' })).headers.get('location'), { redirect: 'manual' })).headers.get('location'), BASE).searchParams;
+    [st, r] = await admin('POST', '/api/oauth/finish', { state: q2.get('oauth_state'), code: q2.get('oauth_code') });
+    const oa = r?.account;
+    ok(st === 201 && oa.oauth === 'essai' && oa.username === 'demo@exemple.test' && oa.title === 'Boîte OAuth', 'compte ajouté par OAuth, adresse tirée du fournisseur', JSON.stringify(r));
+    [st, r] = await admin('POST', `/api/a/${oa.id}/jmap`, { methodCalls: [['Mailbox/get', {}, 'm']] });
+    ok(st === 200 && r.methodResponses[0][1].list.some((b) => b.role === 'inbox'), 'courriel lu avec le jeton du fournisseur');
+    ok((await admin('POST', '/api/oauth/finish', { state: q2.get('oauth_state'), code: q2.get('oauth_code') }))[0] === 400, 'un retour déjà utilisé ne sert pas deux fois');
+    await admin('DELETE', `/api/accounts/${oa.id}`);
+  }
+
   // Notifications application fermée : un appareil s'abonne, le compte IMAP passe à l'écoute, un courriel arrive
   if (im) {
     const nodeCrypto = await import('node:crypto');

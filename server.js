@@ -444,7 +444,7 @@ const localCookie = (req, uid, dk, ep, remember) => {
   const days = remember ? 30 : 1;
   return cookieHeader(req, seal({ uid, dk: dk.toString('base64'), ep, r: remember ? 1 : 0, exp: Date.now() + days * DAY }), remember ? days * 86400 : null);
 };
-const pubAccount = ({ config, sealed, ...a }) => ({ ...a, ...(a.kind === 'imap' ? { imapHost: config.imapHost, imapPort: config.imapPort, smtpHost: config.smtpHost, smtpPort: config.smtpPort } : { url: config.url }) });
+const pubAccount = ({ config, sealed, ...a }) => ({ ...a, oauth: config.oauth || '', ...(a.kind === 'imap' ? { imapHost: config.imapHost, imapPort: config.imapPort, smtpHost: config.smtpHost, smtpPort: config.smtpPort } : { url: config.url }) });
 const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i;
 const portOf = (v, d) => { const n = Number(v) || d; if (!Number.isInteger(n) || n < 1 || n > 65535) throw new HttpError(400, 'Port invalide'); return n; };
 const secOf = (v) => (['tls', 'starttls', 'none'].includes(v) ? v : '');
@@ -469,10 +469,12 @@ function accountConfig(b) {
   throw new HttpError(400, 'Type de compte inconnu');
 }
 // Ouvre le compte de courriel : renvoie de quoi servir ses appels. « probe » force une vraie vérification.
-async function openAccount(acc, secret, probe = false) {
+async function openAccount(acc, secret, probe = false, save = null) {
   const c = acc.config;
   if (acc.kind === 'imap') {
-    const backend = imapFor(c), creds = [c.username, secret];
+    let pass = secret;
+    if (c.oauth) { const token = await oauthAccess(c, secret, save); pass = OAUTH[c.oauth]?.plain ? token : { oauth: c.oauth + ':' + c.username, token }; }
+    const backend = imapFor(c), creds = [c.username, pass];
     const s = probe ? await backend.login(...creds) : await backend.session(...creds);
     return { auth: { a: '', u: c.email || c.username }, creds, s, imap: backend };
   }
@@ -495,6 +497,43 @@ async function openAccount(acc, secret, probe = false) {
   return { auth: { a: authz, u: c.email || s.username || c.username }, creds: null, s, imap: null };
 }
 const REFUSED = 'Ce compte de courriel refuse la connexion : vérifiez son mot de passe.';
+// ---------- connexion OAuth (Microsoft, Google) ----------
+// Ces fournisseurs n'acceptent plus de mot de passe : la personne s'identifie chez eux, qui remettent à
+// Harfang un jeton. Il faut pour cela enregistrer Harfang comme application chez le fournisseur
+// (identifiant dans les variables d'environnement) et indiquer l'adresse publique de Harfang.
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+const OAUTH = {};
+if (LOCAL && PUBLIC_URL) {
+  const e = process.env;
+  if (e.OAUTH_MICROSOFT_CLIENT_ID) OAUTH.microsoft = { label: 'Outlook.com, Hotmail, Microsoft 365', clientId: e.OAUTH_MICROSOFT_CLIENT_ID, secret: e.OAUTH_MICROSOFT_CLIENT_SECRET || '',
+    auth: `https://login.microsoftonline.com/${e.OAUTH_MICROSOFT_TENANT || 'common'}/oauth2/v2.0/authorize`, token: `https://login.microsoftonline.com/${e.OAUTH_MICROSOFT_TENANT || 'common'}/oauth2/v2.0/token`,
+    scope: 'offline_access openid email https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send', imapHost: 'outlook.office365.com', smtpHost: 'smtp.office365.com' };
+  if (e.OAUTH_GOOGLE_CLIENT_ID) OAUTH.google = { label: 'Gmail (connexion Google)', clientId: e.OAUTH_GOOGLE_CLIENT_ID, secret: e.OAUTH_GOOGLE_CLIENT_SECRET || '',
+    auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', scope: 'https://mail.google.com/ openid email', extra: { access_type: 'offline', prompt: 'consent' }, imapHost: 'imap.gmail.com', smtpHost: 'smtp.gmail.com' };
+  // Fournisseur d'essai, pour les contrôles automatiques seulement.
+  if (e.OAUTH_TEST_AUTH) OAUTH.essai = { label: 'Fournisseur d’essai', clientId: 'harfang-essai', secret: '', auth: e.OAUTH_TEST_AUTH, token: e.OAUTH_TEST_TOKEN, scope: 'openid email', imapHost: '127.0.0.1', imapPort: Number(e.OAUTH_TEST_IMAP_PORT), imapSecurity: 'none', smtpHost: '127.0.0.1', smtpPort: Number(e.OAUTH_TEST_SMTP_PORT) || 587, smtpSecurity: 'none', plain: true };
+}
+const oauthPending = new Map(); // état → { uid, provider, verifier, title, color, exp }
+const oauthTokens = new Map();  // fournisseur + compte → { token, exp }
+async function oauthRequest(p, params) {
+  let r;
+  try { r = await fetch(p.token, { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams({ client_id: p.clientId, ...(p.secret ? { client_secret: p.secret } : {}), ...params }) }); }
+  catch (e) { throw new HttpError(502, 'Fournisseur de connexion injoignable : ' + (e.cause?.code || e.message)); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new HttpError(r.status === 400 || r.status === 401 ? 401 : 502, 'Le fournisseur a refusé la connexion' + (j.error_description || j.error ? ' : ' + String(j.error_description || j.error).split('\n')[0].slice(0, 200) : ''));
+  return j;
+}
+// Jeton d'accès valable pour ce compte ; renouvelé au besoin. « save » reçoit un jeton de renouvellement remplacé.
+async function oauthAccess(config, refresh, save) {
+  const p = OAUTH[config.oauth];
+  if (!p) throw new HttpError(503, 'Ce fournisseur de connexion n’est plus configuré sur ce Harfang');
+  const k = config.oauth + '\0' + config.username, hit = oauthTokens.get(k);
+  if (hit && hit.exp - Date.now() > 120e3 && hit.refresh === refresh) return hit.token;
+  const j = await oauthRequest(p, { grant_type: 'refresh_token', refresh_token: refresh });
+  if (j.refresh_token && j.refresh_token !== refresh) { try { await save?.(j.refresh_token); refresh = j.refresh_token; } catch {} }
+  oauthTokens.set(k, { token: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000, refresh });
+  return j.access_token;
+}
 // Validation en deux étapes : codes à 6 chiffres qui changent toutes les 30 secondes (RFC 6238).
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const base32 = (buf) => { let bits = '', out = ''; for (const b of buf) bits += b.toString(2).padStart(8, '0'); for (let i = 0; i < bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5).padEnd(5, '0'), 2)]; return out; };
@@ -572,9 +611,11 @@ async function runWatch(row, ac) {
   };
   while (!ac.signal.aborted) {
     try {
-      const ctx = await openAccount({ kind: row.kind, config: row.config }, secret, !started);
+      const ctx = await openAccount({ kind: row.kind, config: row.config }, secret, !started, (next) => store.setWatch(row.user_id, row.id, sealWatch(next)));
       await check(ctx);
-      const changed = () => { clearTimeout(timer); timer = setTimeout(() => check(ctx).catch(() => {}), 1500); };
+      // On rouvre le compte à chaque vérification : un jeton OAuth a pu être renouvelé entre-temps.
+      const reopen = () => openAccount({ kind: row.kind, config: row.config }, unsealWatch(store.watched().find((x) => x.id === row.id)?.watch || row.watch) || secret);
+      const changed = () => { clearTimeout(timer); timer = setTimeout(async () => { try { await check(await reopen()); } catch {} }, 1500); };
       log('debug', 'ecoute.ouverte', { compte: who });
       wait = 5000;
       if (ctx.imap) await ctx.imap.events(...ctx.creds, { writableEnded: false, write: (x) => { if (String(x).includes('event: state')) changed(); } }, ac.signal);
@@ -639,6 +680,14 @@ async function handleLocal(req, res, url) {
     log('info', 'deconnexion', { ip });
     return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0) });
   }
+  // Retour du fournisseur OAuth. Le témoin de session n'accompagne pas cette arrivée venue d'un autre site :
+  // on renvoie donc vers l'interface, qui terminera elle-même l'opération, témoin en main.
+  if (p === '/api/oauth/callback' && req.method === 'GET') {
+    const q = new URLSearchParams();
+    for (const k of ['state', 'code', 'error', 'error_description']) if (url.searchParams.get(k)) q.set('oauth_' + k, url.searchParams.get(k).slice(0, 4000));
+    res.writeHead(302, { Location: '/?' + q, 'Cache-Control': 'no-store' });
+    return res.end();
+  }
   // Invitation : la personne invitée choisit elle-même son nom et son mot de passe.
   const inv = /^\/api\/invite\/([\w-]{20,80})$/.exec(p);
   if (inv) {
@@ -659,7 +708,39 @@ async function handleLocal(req, res, url) {
   req.user = mask(user.name);
   const userKey = 'local:' + me.uid;
 
-  if (p === '/api/session') return json(res, 200, { mode: 'local', user, accounts: store.listAccounts(me.uid).map(pubAccount), pushKey: pusher.publicKey, version: VERSION, build: BUILD });
+  if (p === '/api/session') return json(res, 200, { mode: 'local', user, accounts: store.listAccounts(me.uid).map(pubAccount), pushKey: pusher.publicKey, oauth: Object.entries(OAUTH).map(([id, o]) => ({ id, label: o.label })), version: VERSION, build: BUILD });
+  if (p === '/api/oauth/start' && req.method === 'POST') {
+    const b = await readJson(req, 1e4), prov = OAUTH[b.provider];
+    if (!prov) throw new HttpError(400, 'Fournisseur de connexion inconnu');
+    const state = crypto.randomBytes(24).toString('base64url'), verifier = crypto.randomBytes(48).toString('base64url');
+    for (const [k, v] of oauthPending) if (v.exp < Date.now()) oauthPending.delete(k);
+    oauthPending.set(state, { uid: me.uid, provider: b.provider, verifier, title: String(b.title || '').slice(0, 60), color: b.color, name: String(b.name || '').slice(0, 200), exp: Date.now() + 15 * 60e3 });
+    const q = new URLSearchParams({ client_id: prov.clientId, response_type: 'code', redirect_uri: PUBLIC_URL + '/api/oauth/callback', scope: prov.scope, state, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...(prov.extra || {}) });
+    return json(res, 200, { url: prov.auth + (prov.auth.includes('?') ? '&' : '?') + q });
+  }
+  if (p === '/api/oauth/finish' && req.method === 'POST') {
+    const b = await readJson(req, 1e4), pend = oauthPending.get(String(b.state || ''));
+    oauthPending.delete(String(b.state || ''));
+    if (!pend || pend.uid !== me.uid || pend.exp < Date.now()) throw new HttpError(400, 'Cette demande de connexion a expiré : recommencez');
+    const prov = OAUTH[pend.provider];
+    const j = await oauthRequest(prov, { grant_type: 'authorization_code', code: String(b.code || ''), redirect_uri: PUBLIC_URL + '/api/oauth/callback', code_verifier: pend.verifier });
+    if (!j.refresh_token) throw new HttpError(502, 'Le fournisseur n’a pas remis de quoi rester connecté (jeton de renouvellement absent)');
+    let claims = {};
+    try { claims = JSON.parse(Buffer.from(String(j.id_token || '').split('.')[1] || '', 'base64url').toString('utf8')); } catch {}
+    const email = String(claims.email || claims.preferred_username || '').trim();
+    if (!email.includes('@')) throw new HttpError(502, 'Le fournisseur n’a pas indiqué l’adresse du compte');
+    const config = { imapHost: prov.imapHost, imapPort: prov.imapPort || 993, imapSecurity: prov.imapSecurity || '', smtpHost: prov.smtpHost, smtpPort: prov.smtpPort || 587, smtpSecurity: prov.smtpSecurity || '', username: email, email, name: pend.name || String(claims.name || ''), oauth: pend.provider };
+    oauthTokens.set(pend.provider + '\0' + email, { token: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000, refresh: j.refresh_token });
+    let opened;
+    try { opened = await openAccount({ kind: 'imap', config }, j.refresh_token, true); } catch (e) {
+      log('warn', 'compte.refus', { utilisateur: req.user, type: 'oauth:' + pend.provider, raison: e.message });
+      throw new HttpError(e.status === 401 ? 422 : e.status || 502, e.status === 401 ? 'Le serveur de courriel a refusé la connexion obtenue du fournisseur.' : e.message);
+    }
+    if (config.name) { try { opened.imap.setIdentity(...opened.creds, { name: config.name, email }); } catch {} }
+    const acc = await fromStore(() => store.addAccount(me.uid, me.dk, { title: pend.title || email, color: pend.color, kind: 'imap', config, secret: j.refresh_token }));
+    log('info', 'compte.ajoute', { utilisateur: req.user, type: 'oauth:' + pend.provider });
+    return json(res, 201, { account: pubAccount(acc) });
+  }
   // L'appareil confie son abonnement aux notifications ; Harfang s'en servira pour les comptes à l'écoute.
   if (p === '/api/push/subscribe' && req.method === 'POST') {
     const b = await readJson(req, 4000);
@@ -838,7 +919,9 @@ async function handleLocal(req, res, url) {
     const secret = store.secretOf(acc, me.dk);
     if (!secret) throw new HttpError(409, 'Le mot de passe de ce compte de courriel doit être saisi de nouveau.');
     try {
-      const ctx = await openAccount(acc, secret);
+      // Un jeton de renouvellement remplacé par le fournisseur est aussitôt enregistré à la place de l'ancien.
+      const rotate = (next) => { store.updateAccount(me.uid, acc.id, me.dk, { secret: next }); if (acc.watch) store.setWatch(me.uid, acc.id, sealWatch(next)); };
+      const ctx = await openAccount(acc, secret, false, rotate);
       return await handleMail(req, res, url, '/api' + mail[2], { ...ctx, userKey: userKey + ':' + acc.id });
     } catch (e) {
       // Un refus du serveur de courriel ne doit pas fermer la session Harfang.

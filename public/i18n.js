@@ -156,6 +156,9 @@ Object.assign(EN, { 'Une nouvelle version de Harfang est prête.': 'A new versio
 
 // Débuts de messages du serveur suivis d'un détail variable.
 export const EN_PREFIX = [
+  ['Le fournisseur a refusé la connexion : ', 'The provider refused the sign-in: '],
+  ['Fournisseur de connexion injoignable : ', 'Sign-in provider unreachable: '],
+  ['Le service de règles a refusé l’opération : ', 'The rules service refused the operation: '],
   ['Le serveur de courriel a refusé l’opération : ', 'The mail server refused the operation: '],
   ['Envoi refusé par le serveur : ', 'Sending refused by the server: '],
   ['Enregistrement refusé : ', 'Saving refused: '],
@@ -251,4 +254,12 @@ Object.assign(EN, {
   'Harfang reste alors à l’écoute de ce compte en votre absence. Il doit pour cela garder une seconde copie de son mot de passe, chiffrée avec une clé du serveur : quelqu’un qui copierait tout le volume de données pourrait la lire. Activez aussi les notifications sur chaque appareil, dans Réglages → Lecture.': 'Harfang then keeps listening to this account while you are away. To do so it must keep a second copy of its password, encrypted with a server key: someone who copied the whole data volume could read it. Also turn notifications on for each device, in Settings → Reading.',
   'Cet appareil est abonné, mais aucun de vos comptes n’est à l’écoute. Activez « Me prévenir quand Harfang est fermé » pour un compte, dans Comptes de courriel.': 'This device is subscribed, but none of your accounts is listening. Turn on “Notify me while Harfang is closed” for an account, in Mail accounts.',
   'Abonnement invalide': 'Invalid subscription',
+});
+Object.assign(EN, {
+  'Vous serez dirigé vers ce fournisseur pour vous identifier ; Harfang ne voit pas votre mot de passe.': 'You will be sent to this provider to sign in; Harfang does not see your password.',
+  'Gmail (connexion Google)': 'Gmail (Google sign-in)', 'Fournisseur d’essai': 'Test provider', 'Le fournisseur a refusé la connexion': 'The provider refused the sign-in',
+  'Fournisseur de connexion inconnu': 'Unknown sign-in provider', 'Cette demande de connexion a expiré : recommencez': 'This sign-in request has expired: start again',
+  'Le fournisseur n’a pas remis de quoi rester connecté (jeton de renouvellement absent)': 'The provider did not return what is needed to stay signed in (no refresh token)',
+  'Le fournisseur n’a pas indiqué l’adresse du compte': 'The provider did not give the account address', 'Le serveur de courriel a refusé la connexion obtenue du fournisseur.': 'The mail server refused the sign-in obtained from the provider.',
+  'Ce fournisseur de connexion n’est plus configuré sur ce Harfang': 'This sign-in provider is no longer configured on this Harfang',
 });
