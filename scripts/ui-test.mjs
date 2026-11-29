@@ -72,7 +72,7 @@ try {
   ok(r?.rows > 3 && /Boîte de réception/.test(r.title), 'connexion par le formulaire, liste affichée', r);
 
   r = await step('lecture', `
-    row('Hydro').click();
+    (await until(() => row('Hydro'))).click();
     const body = await until(() => $('.reader .msg, .reader iframe'));
     await wait(600);
     return { opened: !!body, subject: $('.reader h1, .reader h2, .reader .rd-title')?.textContent || $('.reader').textContent.slice(0, 80), banner: !!byText('.reader *', 'images externes') };`);
@@ -103,7 +103,7 @@ try {
   ok(r === true, 'envoi par Ctrl + Entrée');
 
   r = await step('réponse', `
-    row('Hydro').click(); await until(() => $('.msg-actions .ibtn')); await wait(300);
+    (await until(() => row('Hydro'))).click(); await until(() => $('.msg-actions .ibtn')); await wait(300);
     $('.msg-actions .ibtn').click();
     await until(() => $('.comp-editor'));
     const subject = $('input[placeholder="Ajouter un objet"]').value, quoted = /Hydro/.test($('.comp-editor').textContent);
@@ -115,7 +115,7 @@ try {
 
   r = await step('suppression et annulation', `
     const before = rows();
-    row('Bibliothèque').click(); await wait(500); clearToasts();
+    (await until(() => row('Bibliothèque'))).click(); await wait(500); clearToasts();
     $('.cmdbar button[aria-label="Supprimer"]').click();
     await until(() => rows() === before - 1);
     const gone = !row('Bibliothèque');
@@ -219,7 +219,7 @@ try {
   await browser.open(A + '/', 2200);
   r = await step('téléphone', `
     const list = rows();
-    row('Hydro').click(); await until(() => document.body.classList.contains('reading')); await wait(500);
+    (await until(() => row('Hydro'))).click(); await until(() => document.body.classList.contains('reading')); await wait(500);
     const reading = getComputedStyle($('.reader')).display !== 'none';
     const overflow = document.documentElement.scrollWidth > innerWidth + 1;
     return { list, reading, overflow, fab: !!$('.fab') };`);
