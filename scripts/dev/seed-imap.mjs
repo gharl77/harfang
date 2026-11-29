@@ -32,6 +32,8 @@ export async function seed() {
   for (let i = 1; i <= 60; i++) await put('Archive', { from: { name: `Correspondant ${i}`, address: `c${i}@exemple.test` }, to: me, subject: `Dossier ${String(i).padStart(2, '0')}`, messageId: `<a${i}@exemple.test>`, text: `Contenu du dossier numéro ${i}.` }, ['\\Seen'], 100 + i);
   await put('Junk', { from: { name: 'Gagnez gros', address: 'promo@pourriel.exemple.test' }, to: me, subject: 'Vous avez gagné !!!', messageId: '<j1@exemple.test>', text: 'Cliquez ici pour réclamer votre prix.' }, ['$Junk'], 12);
   await put('Projets/Terrasse', { from: maude, to: me, subject: 'Soumission du menuisier', messageId: '<s1@exemple.test>', text: 'La soumission est de 4 200 $, matériaux compris.' }, ['\\Seen'], 200);
+  // Message mal formé, comme on en trouve dans les vieilles boîtes : date illisible, pas d'identifiant.
+  await c.append('Projets/Terrasse', Buffer.from(['From: Vieux Logiciel <vieux@exemple.test>', `To: ${USER}`, 'Subject: Date illisible', 'Date: mardi 32 brumaire, vers midi', '', 'Ce message a une date que personne ne sait lire.', ''].join('\r\n')), ['\\Seen'], ago(300));
   await c.logout();
 }
 if (import.meta.url === `file://${process.argv[1]}`) seed().then(() => console.log('boîte d’essai remplie'));

@@ -94,6 +94,10 @@ try {
   r = await list({ operator: 'AND', conditions: [{ inMailbox: role('inbox').id }, { from: 'renée' }] });
   ok(r.q.total === 1, 'recherche par expéditeur avec accents', r.q.total);
 
+  r = await list({ inMailbox: named('Terrasse').id });
+  const odd = r.e?.list.find((e) => e.subject === 'Date illisible');
+  ok(r.q?.total === 2 && odd && odd.receivedAt, 'message à la date illisible : la liste s’affiche quand même', JSON.stringify(r.q || r));
+
   // Lecture
   r = await jmap([['Thread/get', { ids: [top.threadId] }, 't'], ['Email/get', { '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), properties: [...FULL, 'header:List-Unsubscribe:asURLs'], fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 }, 'e']]);
   const first = r.e.list[0];
