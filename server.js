@@ -299,15 +299,25 @@ async function handleApi(req, res, url) {
 
   if (p === '/api/events') {
     if (!s.eventSourceUrl) throw new HttpError(404, 'Pas de notifications en direct');
+    // On répond tout de suite et on envoie un battement régulier : derrière un proxy, une réponse
+    // qui tarde ou un flux silencieux est coupé au bout d'une minute (erreurs 504).
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
+    res.write('retry: 15000\n: ok\n\n');
+    const beat = setInterval(() => res.write(': .\n\n'), 20000);
     const ac = new AbortController();
-    res.on('close', () => ac.abort());
+    res.on('close', () => { clearInterval(beat); ac.abort(); });
     const target = s.eventSourceUrl.replace('{types}', '*').replace('{closeafter}', 'no').replace('{ping}', '30');
-    const r = await fetch(target, { headers: { Authorization: auth.a, Accept: 'text/event-stream' }, signal: ac.signal });
-    upstreamFailed(r);
-    if (!r.ok) throw new HttpError(502, 'Flux indisponible');
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
-    res.write(': ok\n\n');
-    return pipeBody(r, res);
+    try {
+      const r = await fetch(target, { headers: { Authorization: auth.a, Accept: 'text/event-stream' }, signal: ac.signal });
+      if (!r.ok || !r.body) throw new Error('flux refusé (' + r.status + ')');
+      for await (const chunk of r.body) res.write(chunk);
+    } catch (e) {
+      if (!ac.signal.aborted) console.warn('[harfang] flux en direct interrompu :', e.cause?.code || e.message);
+    }
+    clearInterval(beat);
+    // Le navigateur se reconnectera de lui-même ; on lui demande d'attendre un peu.
+    if (!res.writableEnded) res.end('retry: 30000\n\n');
+    return undefined;
   }
 
   throw new HttpError(404, 'Introuvable');

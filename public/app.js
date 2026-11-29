@@ -943,6 +943,18 @@ async function sync() {
   if (syncAgain) { syncAgain = false; sync(); }
 }
 const syncSoon = debounce(sync, 600);
+// Une mise à jour du serveur doit atteindre les pages déjà ouvertes : on compare la version servie
+// à celle qui tourne ici, et on recharge dès que cela ne dérange pas.
+let updateSeen = false;
+async function checkUpdate() {
+  try {
+    const about = await fetch('/api/about', { cache: 'no-store' }).then((r) => r.json());
+    if (!about.build || about.build === S.session.build) return;
+    const busy = composer?.isOpen() || document.querySelector('dialog[open], .menu');
+    if (!busy) return location.reload();
+    if (!updateSeen) { updateSeen = true; toast(t('Une nouvelle version de Harfang est prête.'), { timeout: 600000, action: { label: t('Recharger'), fn: () => location.reload() } }); }
+  } catch {}
+}
 function connectEvents() {
   let es;
   const open = () => {
@@ -952,8 +964,9 @@ function connectEvents() {
     es.onerror = () => { if (es.readyState === EventSource.CLOSED) setTimeout(open, 30000); };
   };
   open();
-  setInterval(() => { if (!document.hidden) sync(); }, S.session.push ? 5 * 60e3 : 60e3);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(); });
+  setInterval(() => { if (!document.hidden) { sync(); checkUpdate(); } }, S.session.push ? 5 * 60e3 : 60e3);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSoon(); checkUpdate(); } });
+  addEventListener('focus', checkUpdate);
 }
 
 // ---------- paramètres, aide, compte ----------

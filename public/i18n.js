@@ -151,3 +151,5 @@ Object.assign(EN, {
   'Abonné, en attente de la confirmation du serveur.': 'Subscribed, waiting for the server to confirm.', 'Abonné et confirmé par le serveur.': 'Subscribed and confirmed by the server.',
   'État inconnu : {0}': 'Unknown status: {0}', 'Afficher un essai': 'Show a test', 'Réabonner cet appareil': 'Resubscribe this device', 'Notifications non activées': 'Notifications are not turned on',
 });
+
+Object.assign(EN, { 'Une nouvelle version de Harfang est prête.': 'A new version of Harfang is ready.', 'Recharger': 'Reload' });
