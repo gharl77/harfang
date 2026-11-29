@@ -960,17 +960,23 @@ async function checkUpdate() {
     if (!updateSeen) { updateSeen = true; toast(t('Une nouvelle version de Harfang est prête.'), { timeout: 600000, action: { label: t('Recharger'), fn: () => location.reload() } }); }
   } catch {}
 }
+let liveEs = null, liveWired = false, liveTimer = 0;
 function connectEvents() {
   let es;
+  liveEs?.close();
   const open = () => {
     if (!S.session.push || !S.started) return;
-    es = new EventSource(mailPath('/events'));
+    es = liveEs = new EventSource(mailPath('/events'));
     es.onopen = () => trace.debug('flux en direct : connecté');
     es.addEventListener('state', () => { trace.debug('flux en direct : changement signalé'); syncSoon(); });
-    es.onerror = () => { trace.debug('flux en direct : coupé, nouvelle tentative'); if (es.readyState === EventSource.CLOSED) setTimeout(open, 30000); };
+    es.onerror = () => { trace.debug('flux en direct : coupé, nouvelle tentative'); if (es.readyState === EventSource.CLOSED) setTimeout(() => { if (liveEs === es) open(); }, 30000); };
   };
   open();
-  setInterval(() => { if (!document.hidden) { sync(); checkUpdate(); } }, S.session.push ? 5 * 60e3 : 60e3);
+  clearInterval(liveTimer);
+  liveTimer = setInterval(() => { if (!document.hidden) { sync(); checkUpdate(); } }, S.session.push ? 5 * 60e3 : 60e3);
+  // Les écouteurs de la page ne sont posés qu'une fois, même si on change de compte de courriel.
+  if (liveWired) return;
+  liveWired = true;
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSoon(); checkUpdate(); } });
   addEventListener('focus', checkUpdate);
 }
@@ -982,6 +988,40 @@ function applyLayout() {
   if (main) { main.dataset.pane = prefs.pane; main.style.setProperty('--list-w', prefs.listWidth + 'px'); }
   document.body.dataset.view = S.view;
   document.body.classList.toggle('nav-closed', !prefs.navOpen);
+}
+// Passe à un autre compte de courriel sans recharger la page : on repart d'un état vierge pour ce compte.
+let switching = false;
+async function switchAccount(id, then) {
+  const acc = L.accounts.find((a) => a.id === id);
+  if (!acc || switching) return;
+  if (composer?.isOpen()) await composer.close();
+  switching = true;
+  try { localStorage.setItem('harfang.account', id); } catch {}
+  liveEs?.close();
+  L.active = acc; L.allOn = false;
+  setAccount(id); scopePrefs(mailPath('/prefs')); setPushAccount(id);
+  Object.assign(S, { pos: 0, cat: null, view: 'mail', headersOk: true, identities: [], boxes: new Map(), boxId: null, filter: 'all', search: '', searchAll: false,
+    rows: [], total: 0, loading: false, sel: new Set(), openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false });
+  S.listToken++; S.readToken++;
+  if (els.search) els.search.value = '';
+  try {
+    S.session = await api(mailPath('/session'));
+    await start();
+    await then?.();
+  } catch (e) {
+    // Compte en panne (mot de passe changé, serveur absent) : l'écran d'accueil sait le dire et le réparer.
+    if (!e.auth) location.reload();
+  } finally { switching = false; }
+}
+// Dans un nouveau message : choisir le compte d'où il part. Ce qui est déjà saisi suit.
+function fromAccounts(c) {
+  if (!L.on || L.accounts.length < 2 || c.mode !== 'new') return null;
+  return h('div.comp-row', h('span.comp-label', t('De')),
+    h('select.comp-from', { 'aria-label': t('Compte d’envoi'), onchange: async (e) => {
+      const id = e.target.value, kept = composer.peek();
+      await composer.abandon();
+      switchAccount(id, () => composer.open({ mode: 'new', ...kept }));
+    } }, L.accounts.filter((a) => !a.needsPassword).map((a) => h('option', { value: a.id, selected: a.id === L.active.id }, `${a.title} — ${a.email || a.username}`))));
 }
 // Ouvre un message désigné par son identifiant, qu'il soit ou non dans la liste affichée.
 async function openById(id) {
@@ -1183,7 +1223,8 @@ async function start() {
     const r = await jmap([['Identity/get', { accountId: S.acc }, 'i']]);
     S.identities = r.i.list.length ? r.i.list : [me];
   } catch { S.identities = [me]; }
-  composer = createComposer({
+  composer ||= createComposer({
+    fromAccounts,
     get host() { return els.reader; },
     accountId: () => S.acc, identities: () => S.identities, role, maxUpload: () => S.session.maxSizeUpload,
     contacts: () => [...contacts].reverse().map(([email, name]) => ({ name, email })),
@@ -1232,6 +1273,7 @@ async function start() {
   loadRules().then(() => { if (S.thread && !composer.isOpen()) renderReader(); }).catch(() => {});
   if (L.on) {
     L.showAll = (on = true) => setView(on ? 'all' : 'mail');
+    L.switch = switchAccount;
     const pending = takePendingOpen();
     if (pending) openById(pending);
   }

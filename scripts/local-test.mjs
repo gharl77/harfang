@@ -25,12 +25,14 @@ let failed = 0, passed = 0;
 const ok = (cond, label, extra = '') => { if (cond) { passed++; if (process.env.VERBOSE) console.log('  ok  ' + label); } else { failed++; console.error('ÉCHEC ' + label, extra); } };
 const client = () => {
   let cookie = '';
-  return async (method, p, body) => {
+  const call = async (method, p, body) => {
     const r = await fetch(BASE + p, { method, headers: { 'X-Harfang': '1', 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const set = r.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
     return [r.status, await r.json().catch(() => null)];
   };
+  call.raw = (p) => fetch(BASE + p, { headers: { 'X-Harfang': '1', Cookie: cookie } });
+  return call;
 };
 
 try {
@@ -109,12 +111,50 @@ try {
   [st, r] = await anna('PATCH', `/api/accounts/${hers.id}`, { password: 'demo' });
   ok(st === 200 && r.account.needsPassword === false && (await anna('GET', `/api/a/${hers.id}/session`))[0] === 200, 'mot de passe de courriel ressaisi');
 
+  // Validation en deux étapes
+  const crypto = await import('node:crypto');
+  const unb32 = (t) => { let bits = ''; for (const ch of t) bits += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(ch).toString(2).padStart(5, '0'); return Buffer.from(bits.match(/.{8}/g).map((x) => parseInt(x, 2))); };
+  const codeFor = (secret, shift = 0) => { const m = Buffer.alloc(8); m.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + shift)); const mac = crypto.createHmac('sha1', unb32(secret)).update(m).digest(), o = mac[19] & 15; return String((mac.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0'); };
+  [st, r] = await anna('POST', '/api/me/totp', { action: 'start' });
+  const secret = r.secret;
+  ok(st === 200 && /^[A-Z2-7]{32}$/.test(secret) && r.uri.startsWith('otpauth://totp/Harfang:anna'), 'deux étapes : secret proposé', JSON.stringify(r));
+  ok((await anna('POST', '/api/me/totp', { action: 'confirm', code: '000000' }))[0] === 422, 'deux étapes : mauvais code refusé');
+  [st, r] = await anna('POST', '/api/me/totp', { action: 'confirm', code: codeFor(secret) });
+  const recovery = r.recovery;
+  ok(st === 200 && recovery.length === 8, 'deux étapes : activée, codes de secours remis');
+  const again = client();
+  [st, r] = await again('POST', '/api/login', { username: 'anna', password: 'reinitialise-par-admin' });
+  ok(st === 401 && r.totp === true, 'deux étapes : le mot de passe seul ne suffit plus', JSON.stringify(r));
+  ok((await again('POST', '/api/login', { username: 'anna', password: 'reinitialise-par-admin', code: '123456' }))[0] === 401, 'deux étapes : faux code refusé');
+  ok((await again('POST', '/api/login', { username: 'anna', password: 'reinitialise-par-admin', code: codeFor(secret, 1) }))[0] === 200, 'deux étapes : connexion avec le code');
+  ok((await client()('POST', '/api/login', { username: 'anna', password: 'reinitialise-par-admin', code: recovery[0] }))[0] === 200 && (await client()('POST', '/api/login', { username: 'anna', password: 'reinitialise-par-admin', code: recovery[0] }))[0] === 401, 'code de secours : utilisable une seule fois');
+  [st] = await admin('PATCH', `/api/admin/users/${annaId}`, { totp: false });
+  ok(st === 200 && (await client()('POST', '/api/login', { username: 'anna', password: 'reinitialise-par-admin' }))[0] === 200, 'l’administrateur peut retirer les deux étapes');
+
+  // Invitation par lien
+  [st, r] = await admin('POST', '/api/admin/invites', { role: 'user', note: 'pour Léo' });
+  const token = r.path.split('=')[1];
+  ok(st === 201 && (await admin('GET', '/api/admin/invites'))[1].invites.length === 1, 'invitation créée');
+  const leo = client();
+  ok((await leo('GET', `/api/invite/${token}`))[0] === 200 && (await leo('GET', '/api/invite/' + 'x'.repeat(32)))[0] === 404, 'invitation reconnue, fausse invitation refusée');
+  [st] = await leo('POST', `/api/invite/${token}`, { username: 'leo', display: 'Léo', password: 'mot-de-passe-leo' });
+  ok(st === 200 && (await leo('GET', '/api/session'))[1].user.name === 'leo' && (await client()('GET', `/api/invite/${token}`))[0] === 404, 'invitation acceptée, puis consommée');
+
+  // Journal des connexions et sauvegarde
+  [st, r] = await admin('GET', '/api/admin/logins');
+  ok(st === 200 && r.logins.some((l) => l.name === 'anna' && !l.ok) && r.logins.some((l) => l.name === 'leo' && l.ok), 'journal des connexions', JSON.stringify(r.logins.slice(0, 2)));
+  const bk = await admin.raw('/api/admin/backup');
+  const copy = Buffer.from(await bk.arrayBuffer());
+  ok(bk.status === 200 && copy.subarray(0, 15).toString() === 'SQLite format 3' && !copy.toString('latin1').includes('mot-de-passe-leo'), 'sauvegarde : une base complète, sans mot de passe lisible');
+  [st] = await anna('GET', '/api/admin/backup');
+  ok(st === 403, 'sauvegarde réservée à l’administrateur');
+
   // Désactivation, garde-fous, suppression
   [st] = await admin('PATCH', `/api/admin/users/${annaId}`, { disabled: true });
   ok(st === 200 && (await anna('GET', '/api/session'))[0] === 401 && (await anna('POST', '/api/login', { username: 'anna', password: 'reinitialise-par-admin' }))[0] === 401, 'personne désactivée : plus d’accès');
   [st, r] = await admin('GET', '/api/session');
   ok((await admin('PATCH', `/api/admin/users/${r.user.id}`, { role: 'user' }))[0] === 409 && (await admin('DELETE', `/api/admin/users/${r.user.id}`))[0] === 409, 'le dernier administrateur ne peut pas se retirer');
-  ok((await admin('DELETE', `/api/admin/users/${annaId}`))[0] === 200 && (await admin('GET', '/api/admin/users'))[1].users.length === 1, 'personne supprimée, ses comptes avec elle');
+  ok((await admin('DELETE', `/api/admin/users/${annaId}`))[0] === 200 && (await admin('GET', '/api/admin/users'))[1].users.length === 2, 'personne supprimée, ses comptes avec elle');
   ok((await admin('DELETE', `/api/accounts/${jm.id}`))[0] === 200 && (await admin('GET', `/api/a/${jm.id}/session`))[0] === 404, 'compte de courriel retiré');
 } catch (e) { failed++; console.error('ERREUR', e); }
 console.log(`${passed} réussis, ${failed} échoués`);

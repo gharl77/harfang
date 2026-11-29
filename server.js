@@ -495,6 +495,33 @@ async function openAccount(acc, secret, probe = false) {
   return { auth: { a: authz, u: c.email || s.username || c.username }, creds: null, s, imap: null };
 }
 const REFUSED = 'Ce compte de courriel refuse la connexion : vérifiez son mot de passe.';
+// Validation en deux étapes : codes à 6 chiffres qui changent toutes les 30 secondes (RFC 6238).
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const base32 = (buf) => { let bits = '', out = ''; for (const b of buf) bits += b.toString(2).padStart(8, '0'); for (let i = 0; i < bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5).padEnd(5, '0'), 2)]; return out; };
+function totpAt(secret, step) {
+  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(step));
+  const mac = crypto.createHmac('sha1', secret).update(msg).digest(), o = mac[19] & 15;
+  return String((mac.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
+}
+const usedCodes = new Map(); // un code accepté ne peut pas resservir pendant sa fenêtre
+function totpOk(uid, secret, code) {
+  const c = String(code || '').replace(/\s/g, ''), now = Math.floor(Date.now() / 30000);
+  if (!/^\d{6}$/.test(c) || usedCodes.get(uid + c) >= now - 1) return false;
+  for (const d of [0, -1, 1]) if (crypto.timingSafeEqual(Buffer.from(totpAt(secret, now + d)), Buffer.from(c))) { usedCodes.set(uid + c, now + d); if (usedCodes.size > 5000) usedCodes.clear(); return true; }
+  return false;
+}
+// Reprise des réglages gardés par l'ancien mode (un seul serveur) quand on y rattache le même compte.
+function importLegacyPrefs(uid, acc) {
+  try {
+    const dir = path.join(DATA_DIR, 'prefs'), key = (k) => path.join(dir, crypto.createHash('sha256').update(k.trim().toLowerCase()).digest('hex') + '.json');
+    const old = JSON.parse(fs.readFileSync(key(acc.username), 'utf8'));
+    const mine = key(`local:${uid}:${acc.id}`), shared = key(`local:${uid}`);
+    const write = (file, data) => { if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify(data), { mode: 0o600 }); };
+    const { signatures = {}, favs = [], ...rest } = old;
+    write(mine, { signatures, favs }); write(shared, rest);
+    log('info', 'reprise.reglages', { compte: mask(acc.username) });
+  } catch {}
+}
 
 async function handleLocal(req, res, url) {
   const p = url.pathname, ip = clientIp(req);
@@ -514,14 +541,40 @@ async function handleLocal(req, res, url) {
     if (!name || !b.password) throw new HttpError(400, 'Nom d’utilisateur et mot de passe requis');
     try { checkRate(ip); checkRate(who); } catch (e) { log('warn', 'connexion.bloquee', { utilisateur: mask(name), ip }); throw e; }
     const hit = await store.verify(name, String(b.password).slice(0, 256));
-    if (!hit) { noteFail(ip); noteFail(who); log('warn', 'connexion.echec', { utilisateur: mask(name), ip, raison: 'Identifiants refusés' }); throw new HttpError(401, 'Identifiants refusés'); }
+    if (!hit) { noteFail(ip); noteFail(who); store.noteLogin(name, ip, false, 'mot de passe'); log('warn', 'connexion.echec', { utilisateur: mask(name), ip, raison: 'Identifiants refusés' }); throw new HttpError(401, 'Identifiants refusés'); }
+    if (hit.user.totp) {
+      // Mot de passe bon : il reste le code de l'application, ou un code de secours.
+      if (!b.code) return json(res, 401, { error: 'Code de validation requis', totp: true });
+      const secret = store.totpSecret(hit.user.id, hit.dk);
+      if (!(secret && totpOk(hit.user.id, secret, b.code)) && !store.useRecovery(hit.user.id, b.code)) {
+        noteFail(ip); noteFail(who); store.noteLogin(name, ip, false, 'code');
+        log('warn', 'connexion.echec', { utilisateur: mask(name), ip, raison: 'Code de validation refusé' });
+        return json(res, 401, { error: 'Code de validation refusé', totp: true });
+      }
+    }
     fails.delete(ip); fails.delete(who);
+    store.seen(hit.user.id); store.noteLogin(hit.user.name, ip, true);
     log('info', 'connexion.ok', { utilisateur: mask(hit.user.name), ip, duree: b.remember ? '30j' : 'session' });
     return json(res, 200, { ok: true }, { 'Set-Cookie': localCookie(req, hit.user.id, hit.dk, hit.epoch, !!b.remember) });
   }
   if (p === '/api/logout' && req.method === 'POST') {
     log('info', 'deconnexion', { ip });
     return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0) });
+  }
+  // Invitation : la personne invitée choisit elle-même son nom et son mot de passe.
+  const inv = /^\/api\/invite\/([\w-]{20,80})$/.exec(p);
+  if (inv) {
+    checkRate(ip);
+    const found = store.findInvite(inv[1]);
+    if (!found) { noteFail(ip); throw new HttpError(404, 'Cette invitation n’est plus valable'); }
+    if (req.method === 'GET') return json(res, 200, { ok: true, role: found.role });
+    if (req.method === 'POST') {
+      const b = await readJson(req, 1e4);
+      const r = await fromStore(() => store.createUser({ name: b.username, display: b.display, password: b.password, role: found.role }));
+      store.deleteInvite(found.id); store.seen(r.user.id); store.noteLogin(r.user.name, ip, true, 'invitation');
+      log('info', 'invitation.acceptee', { personne: mask(r.user.name), ip });
+      return json(res, 200, { ok: true }, { 'Set-Cookie': localCookie(req, r.user.id, r.dk, 1, false) });
+    }
   }
 
   const me = localAuth(req), user = store.getUser(me.uid);
@@ -540,6 +593,28 @@ async function handleLocal(req, res, url) {
     const r = await fromStore(() => store.changePassword(me.uid, String(b.current || ''), b.next));
     log('info', 'mot-de-passe.change', { utilisateur: req.user });
     return json(res, 200, { ok: true }, { 'Set-Cookie': localCookie(req, me.uid, r.dk, r.epoch, me.remember) });
+  }
+
+  // Validation en deux étapes : préparer (secret à saisir dans l'application), confirmer par un code, retirer.
+  if (p === '/api/me/totp' && req.method === 'POST') {
+    const b = await readJson(req, 1e4);
+    if (b.action === 'start') {
+      const secret = base32(store.totpStart(me.uid, me.dk));
+      return json(res, 200, { secret, uri: `otpauth://totp/Harfang:${encodeURIComponent(user.name)}?secret=${secret}&issuer=Harfang` });
+    }
+    if (b.action === 'confirm') {
+      const secret = store.totpSecret(me.uid, me.dk);
+      if (!secret || !totpOk(me.uid, secret, b.code)) throw new HttpError(422, 'Code de validation refusé');
+      log('info', 'deux-etapes.activee', { utilisateur: req.user });
+      return json(res, 200, { ok: true, recovery: store.totpEnable(me.uid) });
+    }
+    if (b.action === 'disable') {
+      if (!(await store.verify(user.name, String(b.password || '')))) throw new HttpError(403, 'Mot de passe actuel incorrect');
+      store.totpDisable(me.uid);
+      log('info', 'deux-etapes.retiree', { utilisateur: req.user });
+      return json(res, 200, { ok: true });
+    }
+    throw new HttpError(400, 'Requête invalide');
   }
 
   // ----- comptes de courriel de la personne -----
@@ -563,6 +638,7 @@ async function handleLocal(req, res, url) {
     if (!config.email && opened.s.username?.includes('@')) config.email = opened.s.username;
     if (kind === 'imap' && (config.name || config.email)) { try { opened.imap.setIdentity(...opened.creds, { name: config.name, ...(config.email.includes('@') ? { email: config.email } : {}) }); } catch {} }
     const acc = await fromStore(() => store.addAccount(me.uid, me.dk, { title: b.title, color: b.color, kind, config, secret }));
+    importLegacyPrefs(me.uid, acc);
     log('info', 'compte.ajoute', { utilisateur: req.user, type: kind });
     return json(res, 201, { account: pubAccount(acc) });
   }
@@ -600,6 +676,26 @@ async function handleLocal(req, res, url) {
   if (p.startsWith('/api/admin/')) {
     if (user.role !== 'admin') throw new HttpError(403, 'Réservé à l’administrateur');
     if (p === '/api/admin/users' && req.method === 'GET') return json(res, 200, { users: store.listUsers() });
+    if (p === '/api/admin/logins' && req.method === 'GET') return json(res, 200, { logins: store.listLogins() });
+    if (p === '/api/admin/invites' && req.method === 'GET') return json(res, 200, { invites: store.listInvites() });
+    if (p === '/api/admin/invites' && req.method === 'POST') {
+      const b = await readJson(req, 1e4);
+      const r = store.createInvite(b.role, b.note);
+      log('info', 'admin.invitation-creee', { par: req.user });
+      return json(res, 201, { id: r.id, path: '/?invitation=' + r.token });
+    }
+    const iv = /^\/api\/admin\/invites\/([\w-]+)$/.exec(p);
+    if (iv && req.method === 'DELETE') { store.deleteInvite(iv[1]); return json(res, 200, { ok: true }); }
+    // Sauvegarde : une copie cohérente de la base. Les mots de passe y restent chiffrés.
+    if (p === '/api/admin/backup' && req.method === 'GET') {
+      const tmp = path.join(DATA_DIR, 'sauvegarde.tmp');
+      store.backupTo(tmp);
+      const data = fs.readFileSync(tmp);
+      fs.unlinkSync(tmp);
+      log('info', 'admin.sauvegarde', { par: req.user, octets: data.length });
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="harfang-${new Date().toISOString().slice(0, 10)}.db"`, 'Content-Length': data.length, 'Cache-Control': 'no-store' });
+      return res.end(data);
+    }
     if (p === '/api/admin/settings' && req.method === 'GET') return json(res, 200, store.getSetting('servers', { servers: 'any', allowed: [] }));
     if (p === '/api/admin/settings' && req.method === 'PUT') {
       const b = await readJson(req, 2e4);
@@ -619,6 +715,7 @@ async function handleLocal(req, res, url) {
       const b = await readJson(req, 1e4);
       if (m[1] === me.uid && (b.disabled || (b.role && b.role !== 'admin'))) throw new HttpError(409, 'Vous ne pouvez pas retirer vos propres droits');
       const out = await fromStore(() => store.updateUser(m[1], b));
+      if (b.totp === false) { store.totpDisable(m[1]); log('info', 'admin.deux-etapes-retiree', { par: req.user, personne: mask(out.name) }); }
       if (typeof b.password === 'string' && b.password) { await fromStore(() => store.resetPassword(m[1], b.password)); log('info', 'admin.mot-de-passe-reinitialise', { par: req.user, personne: mask(out.name) }); }
       log('info', 'admin.personne-modifiee', { par: req.user, personne: mask(out.name), role: out.role, desactivee: out.disabled });
       return json(res, 200, { user: store.getUser(m[1]) });

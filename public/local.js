@@ -4,7 +4,7 @@ import { h, t, icon, toast, confirmDialog, fullDate, shortDate, who } from './ui
 import { api } from './jmap.js';
 
 export const COLORS = { gold: '#f0b840', coral: '#f0997b', teal: '#5dcaa5', purple: '#afa9ec', green: '#97c459', blue: '#85b7eb', pink: '#ed93b1', gray: '#b4b2a9' };
-export const L = { on: false, user: null, accounts: [], active: null, unread: new Map(), showAll: null, allOn: false };
+export const L = { on: false, user: null, accounts: [], active: null, unread: new Map(), showAll: null, switch: null, allOn: false };
 const OPEN = 'harfang.ouvrir';
 const KEY = 'harfang.account';
 
@@ -15,7 +15,9 @@ export function setLocal(sess) {
   L.active = L.accounts.find((a) => a.id === want) || L.accounts[0] || null;
   return L.active;
 }
-export function switchTo(id) {
+// L'application fournit « L.switch » une fois démarrée ; avant (écrans d'accueil), on recharge simplement.
+export function switchTo(id, then) {
+  if (L.switch && L.active) return L.switch(id, then);
   try { localStorage.setItem(KEY, id); } catch {}
   location.reload();
 }
@@ -46,10 +48,10 @@ export function accountBar(kind) {
   const paint = () => el.replaceChildren(...[all(), ...L.accounts.map(accountButton)].filter(Boolean),
     h('button.acct.add', { type: 'button', title: t('Ajouter un compte de courriel'), 'aria-label': t('Ajouter un compte de courriel'), onclick: () => accountDialog() }, h('span.pastille.plus', icon('plus', 16)), h('span.acct-name', t('Ajouter'))));
   paint();
-  bars.add(paint);
+  bars.set(kind, paint); // une barre de chaque sorte à la fois : la plus récente remplace l'ancienne
   return el;
 }
-const bars = new Set();
+const bars = new Map();
 export const repaintBars = () => bars.forEach((fn) => fn());
 // En-tête du volet des dossiers : pastille, titre et adresse du compte ouvert.
 export function navHead(openSettings) {

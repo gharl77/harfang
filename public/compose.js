@@ -43,11 +43,11 @@ export function createComposer(ctx) {
       + `<div>${sanitize(bodyOf(e).html)}</div>`;
   }
 
-  async function open({ mode = 'new', email = null, to = [], subject = '' } = {}) {
+  async function open({ mode = 'new', email = null, to = [], cc = [], bcc = [], subject = '', body = '' } = {}) {
     if (c) await close();
     const ids = ctx.identities();
     const me = myEmails();
-    c = { mode, orig: email, draftId: null, identityId: ids[0]?.id, to: [...to], cc: [], bcc: [], atts: [], subject, html: '', dirty: false, busy: false, refs: null };
+    c = { mode, orig: email, draftId: null, identityId: ids[0]?.id, to: [...to], cc: [...cc], bcc: [...bcc], atts: [], subject, html: '', dirty: false, busy: false, refs: null };
     if (mode === 'draft') {
       Object.assign(c, { draftId: email.id, to: [...(email.to || [])], cc: [...(email.cc || [])], bcc: [...(email.bcc || [])], subject: email.subject || '', html: sanitize(bodyOf(email).html), orig: null });
       c.atts = (email.attachments || []).filter((a) => !bodyOf(email).used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size }));
@@ -55,7 +55,7 @@ export function createComposer(ctx) {
       const from = email.from?.[0]?.email?.toLowerCase();
       c.identityId = ids.find((i) => i.email.toLowerCase() === from)?.id || c.identityId;
     } else if (mode === 'new') {
-      c.html = signatureHtml(c.identityId);
+      c.html = body ? sanitize(body) : signatureHtml(c.identityId);
     } else {
       const fw = mode === 'forward';
       c.subject = prefix(fw ? 'fw' : 're', email.subject);
@@ -156,6 +156,7 @@ export function createComposer(ctx) {
         ibtn('trash', t('Supprimer le brouillon'), discard),
         ibtn('x', t('Fermer et garder le brouillon'), () => close(), { class: 'not-mobile' })),
       h('div.comp-fields',
+        ctx.fromAccounts?.(c),
         ids.length > 1 && h('div.comp-row', h('span.comp-label', t('De')),
           h('select.comp-from', { 'aria-label': t('De'), onchange: (e) => { c.identityId = e.target.value; touch(); } },
             ids.map((i) => h('option', { value: i.id, selected: i.id === c.identityId }, fmtAddr(i))))),
@@ -322,10 +323,10 @@ export function createComposer(ctx) {
     }
   }
 
-  async function discard() {
+  async function discard(quiet = false) {
     const cur = c;
     if (!cur) return;
-    if ((cur.dirty || cur.draftId) && !(await confirmDialog(t('Supprimer ce brouillon ?'), t('Le texte rédigé sera perdu.'), t('Supprimer')))) return;
+    if (!quiet && (cur.dirty || cur.draftId) && !(await confirmDialog(t('Supprimer ce brouillon ?'), t('Le texte rédigé sera perdu.'), t('Supprimer')))) return;
     c = null;
     ctx.closed();
     while (cur.busy) await new Promise((r) => setTimeout(r, 100));
@@ -347,5 +348,7 @@ export function createComposer(ctx) {
     if (cur.draftId) ctx.sent();
   }
 
-  return { open, close, isOpen: () => !!c, isDirty: () => !!c?.dirty };
+  // Ce qui est déjà saisi, pour reprendre la rédaction depuis un autre compte de courriel.
+  const peek = () => (c ? { to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, body: c.editor?.innerHTML || '' } : null);
+  return { open, close, peek, abandon: () => discard(true), isOpen: () => !!c, isDirty: () => !!c?.dirty };
 }
