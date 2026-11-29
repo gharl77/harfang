@@ -128,3 +128,18 @@ Object.assign(EN, {
   'Règle « {0} » enregistrée': 'Rule “{0}” saved', 'À ou Cc': 'To or Cc', 'contient': 'contains', 'ne contient pas': 'does not contain', 'est exactement': 'is exactly',
   'Noir': 'Black', 'Gris': 'Gray', 'Petit': 'Small', 'Normal': 'Normal', 'Grand': 'Large', 'Très grand': 'Extra large',
 });
+
+// Désabonnement, pièces jointes, invitations, agenda, contacts, notifications.
+Object.assign(EN, {
+  'Se désabonner': 'Unsubscribe', 'Tout télécharger ({0})': 'Download all ({0})', 'Télécharger': 'Download', 'Lecture de l’invitation…': 'Reading the invitation…',
+  'Ajouté à votre agenda': 'Added to your calendar', 'Ajouter à l’agenda': 'Add to calendar', 'Annulé : {0}': 'Cancelled: {0}', 'Organisé par {0}': 'Organized by {0}',
+  'Se désabonner de {0} ?': 'Unsubscribe from {0}?', 'La page de désabonnement de l’expéditeur s’ouvrira dans un nouvel onglet.': 'The sender’s unsubscribe page will open in a new tab.',
+  'Ouvrir la page': 'Open the page', 'Un message de désabonnement sera préparé ; il vous restera à l’envoyer.': 'An unsubscribe message will be prepared; you still need to send it.',
+  'Préparer le message': 'Prepare the message', 'Mois': 'Month', 'Semaine': 'Week', 'Affichage': 'View', 'Précédent': 'Previous', 'Suivant': 'Next',
+  'Aucun événement cette semaine': 'No events this week', 'Aucune fiche lisible dans ce fichier.': 'No readable card in this file.', '{0} contacts importés': '{0} contacts imported',
+  'Importer un fichier vCard (.vcf)': 'Import a vCard file (.vcf)', 'Importer': 'Import', 'Afficher ou masquer le texte cité': 'Show or hide quoted text',
+  'Notifications en arrière-plan indisponibles : {0}': 'Background notifications unavailable: {0}', 'Texte cité dans les réponses': 'Quoted text in replies',
+  'Replier derrière « ••• »': 'Collapse behind “•••”', 'L’historique repris sous une réponse. Rien n’est retiré du message.': 'The history repeated under a reply. Nothing is removed from the message.',
+  'Même quand Harfang est fermé, si l’appareil le permet. Sur iPhone, ajoutez d’abord Harfang à l’écran d’accueil.': 'Even when Harfang is closed, if the device allows it. On iPhone, add Harfang to the Home Screen first.',
+  'Aucun calendrier sur le serveur': 'No calendar on the server', 'Réglages invalides': 'Invalid settings', 'Impossible d’enregistrer les réglages sur le serveur': 'Could not save settings on the server',
+});

@@ -1,6 +1,6 @@
 {
   "name": "harfang",
-  "version": "2026.11.1-beta",
+  "version": "2026.11.2-beta",
   "private": true,
   "type": "module",
   "description": "Harfang — self-hosted webmail for Stalwart (JMAP), three-pane reading experience.",

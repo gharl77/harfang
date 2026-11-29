@@ -1,11 +1,11 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
 import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs,
-  shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale } from './ui.js';
-import { api, jmap, ref, blobUrl, onUnauthorized, setCaps, has, CAP } from './jmap.js';
+  shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale, pullPrefs } from './ui.js';
+import { api, jmap, ref, blobUrl, blobText, onUnauthorized, setCaps, has, CAP } from './jmap.js';
 import { initRules, loadRules, rulesAvailable, addSender, isSafe, isBlocked, newId } from './rules.js';
 import { openSettings as openSettingsDialog, editRule } from './settings.js';
 import { mountContacts } from './contacts.js';
-import { mountCalendar } from './calendar.js';
+import { mountCalendar, parseIcs } from './calendar.js';
 import { bodyOf, mailFrame } from './mailview.js';
 import { createComposer, parseAddrs } from './compose.js';
 
@@ -26,8 +26,9 @@ export const CATS = [['red', 'Rouge', '#d8453f'], ['orange', 'Orange', '#d9822b'
 const catKw = (key) => 'harfang-cat-' + key;
 export const catName = (key) => prefs.catNames[key] || t(CATS.find((c) => c[0] === key)?.[1] || key);
 const catColor = (key) => CATS.find((c) => c[0] === key)?.[2] || '#888';
+const UNSUB = 'header:List-Unsubscribe:asURLs';
 const S = {
-  pos: 0, cat: null, view: 'mail',
+  pos: 0, cat: null, view: 'mail', headersOk: true,
   session: null, acc: '', identities: [], boxes: new Map(), boxId: null,
   filter: 'all', search: '', searchAll: false,
   rows: [], total: 0, loading: false, sel: new Set(), openId: null, anchor: null, thread: null,
@@ -674,11 +675,17 @@ async function openRow(row) {
 }
 const newest = (emails) => (prefs.convOrder === 'oldest' ? emails[emails.length - 1] : emails[0]);
 async function fetchThread(row) {
-  const body = { properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 };
-  const r = prefs.threads === 'on' ? await jmap([
-    ['Thread/get', { accountId: S.acc, ids: [row.email.threadId] }, 't'],
-    ['Email/get', { accountId: S.acc, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), ...body }, 'e'],
-  ]) : await jmap([['Email/get', { accountId: S.acc, ids: [row.id], ...body }, 'e']]);
+  const run = (properties) => {
+    const body = { properties, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 };
+    return prefs.threads === 'on' ? jmap([
+      ['Thread/get', { accountId: S.acc, ids: [row.email.threadId] }, 't'],
+      ['Email/get', { accountId: S.acc, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), ...body }, 'e'],
+    ]) : jmap([['Email/get', { accountId: S.acc, ids: [row.id], ...body }, 'e']]);
+  };
+  // L'en-tête de désabonnement est un plus : si le serveur le refuse, on lit le message sans lui.
+  let r;
+  try { r = await run(S.headersOk ? [...FULL_PROPS, UNSUB] : FULL_PROPS); }
+  catch (err) { if (!S.headersOk || err.auth) throw err; S.headersOk = false; r = await run(FULL_PROPS); }
   const trash = role('trash');
   const inTrash = trash && row.email.mailboxIds[trash.id];
   let emails = r.e.list.filter((e) => !e.keywords.$draft && (inTrash || !trash || !e.mailboxIds[trash.id] || e.id === row.id));
@@ -749,7 +756,8 @@ function msgCard(e) {
     avatar(from, 'lg'),
     h('div.msg-who',
       h('div.msg-from', h('strong', who(from) || t('(expéditeur inconnu)')), open && from?.name && h('span.muted', `<${from.email}>`)),
-      open ? h('div.msg-to', recipients(e)) : h('div.msg-prev', e.preview || '')),
+      open ? h('div.msg-to', recipients(e), e[UNSUB]?.length > 0 && h('button.linkbtn.unsub', { type: 'button', onclick: () => unsubscribe(e) }, t('Se désabonner')))
+        : h('div.msg-prev', e.preview || '')),
     h('div.msg-meta',
       h('time', { datetime: e.receivedAt, title: fullDate(e.receivedAt) }, open ? fullDate(e.receivedAt) : shortDate(e.receivedAt)),
       open && h('div.msg-actions',
@@ -769,7 +777,9 @@ function msgCard(e) {
     card.append(h('div.banner.is-junk', icon('junk', 16), h('span', t('Ce message est dans le courrier indésirable.')),
       h('button.linkbtn', { type: 'button', onclick: () => moveOne(e, role('inbox').id) }, t('Ce n’est pas un indésirable'))));
   }
-  card.append(mailFrame(body, { showImages, dark: isDark(), onMailto: (href) => {
+  const ics = (e.attachments || []).find((a) => a.type === 'text/calendar' || /\.ics$/i.test(a.name || ''));
+  if (ics) card.append(inviteCard(ics));
+  card.append(mailFrame(body, { showImages, dark: isDark(), foldQuotes: prefs.quotes === 'fold', onMailto: (href) => {
     const { ok } = parseAddrs(decodeURIComponent(href.replace(/^mailto:/i, '').split('?')[0]));
     composer.open({ mode: 'new', to: ok });
   } }));
@@ -778,10 +788,11 @@ function msgCard(e) {
     card.append(h('div.atts', { 'aria-label': t('Pièces jointes') }, atts.map((a) => {
       const name = a.name || t('pièce jointe');
       return h('div.att',
-        h('a.att-open', { href: blobUrl(a.blobId, name, a.type), target: '_blank', rel: 'noopener', title: t('Ouvrir « {0} »', name) },
+        h('a.att-open', { href: blobUrl(a.blobId, name, a.type), target: '_blank', rel: 'noopener', title: t('Ouvrir « {0} »', name),
+          onclick: (ev) => { if (canPreview(a) && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); viewAttachment(a); } } },
           icon(a.type?.startsWith('image/') ? 'image' : 'draft', 18), h('span.att-name', name), h('span.muted', fmtSize(a.size || 0))),
         h('a.ibtn', { href: blobUrl(a.blobId, name, a.type, true), download: name, title: t('Télécharger « {0} »', name), 'aria-label': t('Télécharger « {0} »', name) }, icon('download', 16)));
-    })));
+    }), atts.length > 1 && h('button.linkbtn', { type: 'button', onclick: () => downloadAll(atts) }, t('Tout télécharger ({0})', atts.length))));
   }
   return card;
 }
@@ -821,6 +832,69 @@ async function reportPhishing(e) {
   await setKeyword([e], '$phishing', true, { quiet: true });
   moveOne(e, role('junk').id);
 }
+// ----- pièces jointes : aperçu sur place, téléchargement groupé -----
+const canPreview = (a) => /^(image\/(png|jpe?g|gif|webp|avif|bmp)|application\/pdf|text\/plain)$/.test(a.type || '');
+function viewAttachment(a) {
+  const name = a.name || t('pièce jointe');
+  const url = blobUrl(a.blobId, name, a.type);
+  dialog({ title: name, ok: null, cancel: t('Fermer'), wide: true, body: h('div.viewer',
+    a.type.startsWith('image/') ? h('img.viewer-img', { src: url, alt: name }) : h('iframe.viewer-frame', { src: url, title: name }),
+    h('div', h('a.btn', { href: blobUrl(a.blobId, name, a.type, true), download: name }, icon('download', 16), t('Télécharger')))) });
+}
+async function downloadAll(atts) {
+  for (const a of atts) {
+    const name = a.name || 'fichier';
+    const link = h('a', { href: blobUrl(a.blobId, name, a.type, true), download: name, hidden: true });
+    document.body.append(link); link.click(); link.remove();
+    await new Promise((r) => setTimeout(r, 450));
+  }
+}
+// ----- invitation de calendrier reçue par courriel -----
+function inviteCard(att) {
+  const box = h('div.invite', icon('calendar', 20), h('span.muted', t('Lecture de l’invitation…')));
+  blobText(att.blobId).then((text) => {
+    const ev = parseIcs(text);
+    if (!ev) return box.remove();
+    const day = new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const time = new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit' });
+    const lastDay = new Date(ev.endDate.getTime() - (ev.allDay ? 86400e3 : 0));
+    const sameDay = day.format(ev.startDate) === day.format(lastDay);
+    const when = ev.allDay ? (sameDay ? day.format(ev.startDate) : `${day.format(ev.startDate)} – ${day.format(lastDay)}`)
+      : `${day.format(ev.startDate)}, ${time.format(ev.startDate)} – ${sameDay ? time.format(ev.endDate) : `${day.format(ev.endDate)}, ${time.format(ev.endDate)}`}`;
+    const cancelled = ev.method === 'CANCEL';
+    const add = has(CAP.calendars) && !cancelled && h('button.btn.primary', { type: 'button', onclick: async () => {
+      add.disabled = true;
+      try {
+        const c = await jmap([['Calendar/get', { accountId: S.acc, ids: null }, 'c']], [CAP.calendars]);
+        const cal = c.c.list.find((x) => x.isDefault) || c.c.list[0];
+        if (!cal) throw new Error('Aucun calendrier sur le serveur');
+        await jmap([['CalendarEvent/set', { accountId: S.acc, create: { n: { '@type': 'Event', calendarIds: { [cal.id]: true }, ...(ev.uid ? { uid: ev.uid } : {}), title: ev.title || t('(sans titre)'),
+          start: ev.start, timeZone: ev.timeZone, showWithoutTime: ev.allDay, duration: ev.duration, description: ev.description,
+          ...(ev.location ? { locations: { l1: { '@type': 'Location', name: ev.location } } } : {}) } } }, 's']], [CAP.calendars]);
+        add.replaceWith(h('span.muted', t('Ajouté à votre agenda')));
+        toast(t('Événement enregistré'));
+      } catch (err) { add.disabled = false; fail(err); }
+    } }, icon('plus', 16), h('span', t('Ajouter à l’agenda')));
+    box.replaceChildren(icon('calendar', 22), h('div.invite-main',
+      h('strong', cancelled ? t('Annulé : {0}', ev.title) : ev.title || t('(sans titre)')), h('span', when),
+      ev.location && h('span.muted', ev.location), ev.organizer && h('span.muted', t('Organisé par {0}', ev.organizer.name || ev.organizer.email))), add);
+  }).catch(() => box.remove());
+  return box;
+}
+// ----- désabonnement d'une liste de diffusion -----
+async function unsubscribe(e) {
+  const urls = e[UNSUB] || [];
+  const web = urls.find((u) => /^https:/i.test(u)), mail = urls.find((u) => /^mailto:/i.test(u));
+  const name = who(e.from?.[0]);
+  if (web) {
+    if (await confirmDialog(t('Se désabonner de {0} ?', name), t('La page de désabonnement de l’expéditeur s’ouvrira dans un nouvel onglet.'), t('Ouvrir la page'), false)) window.open(web, '_blank', 'noopener,noreferrer');
+  } else if (mail) {
+    const [addr, query = ''] = mail.replace(/^mailto:/i, '').split('?');
+    const subject = new URLSearchParams(query).get('subject') || 'unsubscribe';
+    if (await confirmDialog(t('Se désabonner de {0} ?', name), t('Un message de désabonnement sera préparé ; il vous restera à l’envoyer.'), t('Préparer le message'), false))
+      composer.open({ mode: 'new', to: [{ name: '', email: decodeURIComponent(addr) }], subject });
+  }
+}
 // Action sur un seul message d'une conversation ouverte.
 async function moveOne(e, destId) {
   if (S.thread.emails.length <= 1 && rowById(S.thread.row.id)) return moveRows([S.thread.row], destId);
@@ -859,7 +933,7 @@ async function sync() {
   try {
     await Promise.all([loadBoxes(), loadList({ silent: true })]);
     const inbox = role('inbox');
-    if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && globalThis.Notification?.permission === 'granted') {
+    if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted') {
       const first = S.boxId === inbox.id ? S.rows.find(rowUnread) : null;
       new Notification(first ? who(first.email.from?.[0]) : t('Nouveau courriel'), { body: first ? first.email.subject : t('Vous avez {0} messages non lus', inbox.unreadEmails), icon: LOGO, tag: 'harfang' });
     }
@@ -1068,12 +1142,17 @@ async function start() {
       if (r.e.list[0]) composer.open({ mode: 'draft', email: r.e.list[0] });
     },
   });
+  await pullPrefs();
   buildShell();
   S.started = true;
   await loadBoxes();
   renderReader();
   await loadList();
   connectEvents();
+  // Les adresses du carnet du serveur servent de suggestions dès la rédaction.
+  if (has(CAP.contacts)) jmap([['ContactCard/query', { accountId: S.acc }, 'q'], ['ContactCard/get', { accountId: S.acc, '#ids': ref('q', 'ContactCard/query', '/ids'), properties: ['name', 'emails'] }, 'c']], [CAP.contacts])
+    .then((r) => remember(r.c.list.flatMap((c) => Object.values(c.emails || {}).map((e) => ({ name: c.name?.full || (c.name?.components || []).map((x) => x.value).join(' '), email: e.address })))))
+    .catch(() => {});
   loadRules().then(() => { if (S.thread && !composer.isOpen()) renderReader(); }).catch(() => {});
 }
 function renderLogin(about, message = '') {

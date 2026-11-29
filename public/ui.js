@@ -1,20 +1,39 @@
 // Briques d'interface : préférences, traduction, éléments, icônes, menus, dialogues, formats.
 import { EN } from './i18n.js';
+import { api } from './jmap.js';
 
 // ---------- préférences (par appareil) ----------
 const DEFAULTS = {
   theme: 'dark', density: 'cozy', pane: 'right', lang: '', images: 'ask', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [],
   preview: '1', avatars: 'on', threads: 'on', sort: 'date', convOrder: 'newest', markRead: 'now', afterDelete: 'next',
   signatures: {}, font: 'system', fontSize: '11', undoSend: '0', replyAll: 'off', quick: ['archive', 'trash', 'read', 'flag'],
-  favs: [], catNames: {}, templates: [],
+  favs: [], catNames: {}, templates: [], quotes: 'off',
 };
 export const prefs = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}') }; } catch { return { ...DEFAULTS }; }
 })();
 // Passage au look BD : le style nocturne devient le choix de départ, une seule fois.
 if (prefs.look !== 'bd') { prefs.look = 'bd'; prefs.theme = 'dark'; try { localStorage.setItem('harfang.prefs', JSON.stringify(prefs)); } catch {} }
+// Ces réglages sont aussi gardés sur le serveur, pour suivre l'utilisateur d'un appareil à l'autre.
+// Le reste (largeurs, dossiers repliés, notifications) reste propre à chaque appareil.
+const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars'];
+let syncOn = false, pushTimer = 0;
+const pick = (o) => Object.fromEntries(SYNCED.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+function pushPrefs() {
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => { api('/api/prefs', { method: 'PUT', body: JSON.stringify(pick(prefs)) }).catch(() => {}); }, 1200);
+}
+export async function pullPrefs() {
+  try {
+    const { prefs: remote } = await api('/api/prefs');
+    syncOn = true;
+    if (remote) { Object.assign(prefs, pick(remote)); try { localStorage.setItem('harfang.prefs', JSON.stringify(prefs)); } catch {} }
+    else pushPrefs(); // premier appareil : il sert de point de départ
+  } catch {}
+}
 export function savePrefs() {
   try { localStorage.setItem('harfang.prefs', JSON.stringify(prefs)); } catch {}
+  if (syncOn) pushPrefs();
 }
 export const lang = () => prefs.lang || ((navigator.language || 'fr').toLowerCase().startsWith('fr') ? 'fr' : 'en');
 export const locale = () => (lang() === 'fr' ? 'fr-CA' : 'en-CA');

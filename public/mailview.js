@@ -33,7 +33,7 @@ export function bodyOf(e) {
   return { html, isHtml, used, hasRemote };
 }
 
-export function mailFrame(body, { showImages = false, dark = false, onMailto } = {}) {
+export function mailFrame(body, { showImages = false, dark = false, onMailto, foldQuotes = false } = {}) {
   const img = `${location.origin} data:${showImages ? ' https: http:' : ''}`;
   const plainDark = !body.isHtml && dark;
   const css = `html{color-scheme:${plainDark ? 'dark' : 'light'}}
@@ -58,6 +58,22 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}`;
       const height = zoomed ? doc.documentElement.offsetHeight : Math.max(doc.body.scrollHeight, doc.documentElement.offsetHeight);
       f.style.height = Math.ceil(height) + (wide ? 18 : 0) + 'px';
     };
+    // Facultatif : replier l'historique cité, comme les « … » de Gmail. Rien n'est retiré du message.
+    if (foldQuotes) {
+      const sel = 'blockquote[type="cite"], .gmail_quote, .yahoo_quoted, #divRplyFwdMsg, .moz-cite-prefix';
+      for (const q of doc.querySelectorAll(sel)) {
+        if (q.parentElement?.closest(sel)) continue;
+        const hidden = [q];
+        if (q.matches('#divRplyFwdMsg, .moz-cite-prefix')) for (let n = q.nextElementSibling; n; n = n.nextElementSibling) hidden.push(n);
+        const btn = doc.createElement('button');
+        btn.type = 'button'; btn.textContent = '•••'; btn.title = t('Afficher ou masquer le texte cité');
+        btn.style.cssText = 'display:block;margin:8px 0;padding:0 10px;height:20px;line-height:14px;border:1px solid #c5c9d6;border-radius:10px;background:#eef0f5;color:#555b68;font-size:12px;cursor:pointer';
+        let open = false;
+        const apply = () => { for (const n of hidden) n.style.display = open ? '' : 'none'; };
+        btn.addEventListener('click', () => { open = !open; apply(); fit(); });
+        q.before(btn); apply();
+      }
+    }
     fit();
     new ResizeObserver(fit).observe(doc.body);
     doc.addEventListener('click', (ev) => {

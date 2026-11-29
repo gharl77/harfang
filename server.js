@@ -63,15 +63,15 @@ class HttpError extends Error {
 }
 const BUILD = (() => {
   const hsh = crypto.createHash('sha1').update(VERSION);
-  for (const f of fs.readdirSync(PUBLIC).sort()) {
+  for (const f of fs.readdirSync(PUBLIC, { recursive: true }).map(String).sort()) {
     const st = fs.statSync(path.join(PUBLIC, f));
-    hsh.update(f + st.size + st.mtimeMs);
+    if (st.isFile()) hsh.update(f + st.size + st.mtimeMs);
   }
   return hsh.digest('hex').slice(0, 10);
 })();
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json',
+  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json',
 };
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
@@ -145,6 +145,7 @@ async function jmapSession(authz, fresh = false) {
     maxSizeUpload: raw.capabilities?.['urn:ietf:params:jmap:core']?.maxSizeUpload || 25e6,
     canSubmit: !!raw.capabilities?.['urn:ietf:params:jmap:submission'],
     caps: Object.keys(raw.capabilities || {}),
+    vapidKey: raw.capabilities?.['urn:ietf:params:jmap:webpush-vapid']?.applicationServerKey || '',
   };
   sessions.set(k, { at: Date.now(), s });
   if (sessions.size > 500) sessions.delete(sessions.keys().next().value);
@@ -152,7 +153,7 @@ async function jmapSession(authz, fresh = false) {
 }
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName,
-  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, caps: s.caps, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
+  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, caps: s.caps, vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
 });
 
 // ---------- limitation des tentatives ----------
@@ -215,6 +216,26 @@ async function handleApi(req, res, url) {
   const s = await jmapSession(auth.a);
 
   if (p === '/api/session') return json(res, 200, publicSession(s, auth.u));
+
+  // Réglages qui suivent l'utilisateur d'un appareil à l'autre (signatures, modèles, favoris…).
+  if (p === '/api/prefs') {
+    const file = path.join(DATA_DIR, 'prefs', crypto.createHash('sha256').update(auth.u.trim().toLowerCase()).digest('hex') + '.json');
+    if (req.method === 'GET') {
+      let data = null;
+      try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+      return json(res, 200, { prefs: data });
+    }
+    if (req.method === 'PUT') {
+      const body = JSON.parse((await readBody(req, 400e3)).toString('utf8') || '{}');
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Réglages invalides');
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file + '.tmp', JSON.stringify(body), { mode: 0o600 });
+        fs.renameSync(file + '.tmp', file);
+      } catch { throw new HttpError(507, 'Impossible d’enregistrer les réglages sur le serveur'); }
+      return json(res, 200, { ok: true });
+    }
+  }
 
   if (p === '/api/jmap' && req.method === 'POST') {
     const body = await readBody(req, 20e6);

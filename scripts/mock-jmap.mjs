@@ -110,6 +110,12 @@ function seed() {
 </td></tr></table></td></tr></table><script>document.title='pirate'</script>`,
     attachments: [{ blobId: pdfBlob, name: 'facture-2026-11.pdf', type: 'application/pdf', size: PDF.length, cid: null, disposition: 'attachment' }] });
 
+  const d = new Date(Date.now() + 3 * 86400e3), z = (n) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}`;
+  const icsBlob = addBlob('text/calendar', `BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:reunion-1@exemple.test\r\nSUMMARY:Rencontre du comité\r\nDTSTART;TZID=America/Toronto:${stamp}T190000\r\nDTEND;TZID=America/Toronto:${stamp}T203000\r\nLOCATION:Centre communautaire\\, salle B\r\nORGANIZER;CN=Léa Fortin:mailto:lea@exemple.test\r\nBEGIN:VALARM\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`);
+  addEmail({ from: P('Léa Fortin', 'lea@exemple.test'), subject: 'Invitation : Rencontre du comité', receivedAt: ago(50),
+    html: '<p>Bonjour, vous êtes invités à la prochaine rencontre.</p><blockquote type="cite"><p>Le 20 nov., Camille a écrit :</p><p>On se voit bientôt ?</p></blockquote>',
+    attachments: [{ blobId: icsBlob, name: 'invitation.ics', type: 'text/calendar', size: 300, cid: null, disposition: 'attachment' }] });
   addEmail({ from: P('Olivier Roy', 'olivier@exemple.test'), subject: 'Plan de la terrasse — version 3', receivedAt: ago(95),
     text: 'Bonjour,\n\nVoici la version 3 du plan. Les changements :\n  - poutres de 2x10 au lieu de 2x8\n  - escalier déplacé côté jardin\n\nDétails : https://exemple.test/plans/terrasse-v3\n\nOlivier' });
   addEmail({ from: P('Bibliothèque municipale', 'avis@biblio.exemple.test'), subject: 'Rappel : 2 documents à rendre vendredi', receivedAt: ago(60 * 5), keywords: { $seen: true },
@@ -166,6 +172,7 @@ function emailOut(e, props) {
     textBody: [{ partId: 't', type: 'text/plain' }],
     htmlBody: [e.html ? { partId: 'h', type: 'text/html' } : { partId: 't', type: 'text/plain' }] };
   delete full.html; delete full.text;
+  if (/Infolettre/.test(e.subject)) full['header:List-Unsubscribe:asURLs'] = ['https://exemple.test/desabonnement', 'mailto:stop@exemple.test?subject=unsubscribe'];
   if (!props) return full;
   const out = { id: e.id };
   for (const p of props) if (p in full) out[p] = full[p];

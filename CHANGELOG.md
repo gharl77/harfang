@@ -2,7 +2,20 @@
 
 Les versions suivent le format `année.mois.numéro`.
 
-## Depuis la bêta (pas encore numéroté)
+## 2026.11.2-beta — 28 novembre 2026
+
+Deuxième bêta. Tout ce qui suit a été essayé sur le faux serveur de démonstration ; une partie reste à confirmer sur un vrai serveur Stalwart.
+
+- Réglages gardés sur le serveur (signatures, modèles, favoris, catégories, préférences de lecture) : ils suivent d'un appareil à l'autre.
+- Notifications poussées quand l'application est fermée, si le serveur et l'appareil le permettent.
+- Invitations de calendrier : carte dans le message et « Ajouter à l'agenda ».
+- Bouton « Se désabonner » sur les infolettres qui le permettent.
+- Aperçu des pièces jointes (images, PDF, texte) et « Tout télécharger ».
+- Images collées ou déposées directement dans le texte d'un message.
+- Repli facultatif du texte cité dans les réponses.
+- Agenda : vue semaine. Contacts : import d'un fichier vCard, suggestions du carnet dès la rédaction.
+- Polices de bande dessinée embarquées (Bangers, Comic Neue).
+- Envoi : corrections pour Stalwart et messages d'erreur détaillés. iPhone : un seul toucher ouvre un message.
 
 - Petite icône : l'enveloppe jaune au flocon ; le harfang reste sur la page de connexion.
 - « Non indésirable » dans la barre, les menus et le volet de lecture ; signalement d'hameçonnage.

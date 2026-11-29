@@ -1,0 +1,7 @@
+Polices embarquées, distribuées sous la licence SIL Open Font License 1.1
+(texte complet : https://openfontlicense.org/open-font-license-official-text/).
+
+- Bangers — Copyright 2010 The Bangers Project Authors (Vernon Adams).
+- Comic Neue — Copyright 2014 The Comic Neue Project Authors (Craig Rozynski).
+
+Sous-ensembles latins au format WOFF2, tels que servis par Google Fonts.

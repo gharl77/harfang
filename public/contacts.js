@@ -12,9 +12,43 @@ export async function mountContacts(host, ctx) {
   const listEl = h('div.c-list', { role: 'listbox', 'aria-label': t('Contacts') });
   const detail = h('section.c-detail', { 'aria-label': t('Fiche du contact') });
   const search = h('input', { type: 'search', placeholder: t('Rechercher un contact'), 'aria-label': t('Rechercher un contact'), oninput: () => { st.q = search.value.toLowerCase(); paintList(); } });
+  const picker = h('input', { type: 'file', accept: '.vcf,text/vcard,text/x-vcard', hidden: true, onchange: async () => { const f = picker.files[0]; picker.value = ''; if (f) importVcf(await f.text()); } });
+  // Import d'un carnet existant : on lit nom, courriels, téléphones, entreprise et note de chaque fiche vCard.
+  async function importVcf(text) {
+    const cards = [];
+    for (const block of text.replace(/\r?\n[ \t]/g, '').split(/BEGIN:VCARD/i).slice(1)) {
+      const c = { emails: [], phones: [] };
+      for (const line of block.split(/\r?\n/)) {
+        const m = /^(?:[\w-]+\.)?([\w-]+)((?:;[^:]*)?):(.*)$/.exec(line);
+        if (!m) continue;
+        const key = m[1].toUpperCase(), val = m[3].replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1').trim();
+        if (!val) continue;
+        if (key === 'FN') c.full = val;
+        else if (key === 'N' && !c.full) c.full = val.split(';').slice(0, 2).reverse().join(' ').trim();
+        else if (key === 'EMAIL') c.emails.push(val);
+        else if (key === 'TEL') c.phones.push(val);
+        else if (key === 'ORG') c.org = val.split(';')[0];
+        else if (key === 'NOTE') c.note = val;
+      }
+      if (c.full || c.emails.length) cards.push(c);
+    }
+    if (!cards.length) return toast(t('Aucune fiche lisible dans ce fichier.'), { error: true });
+    try {
+      for (let i = 0; i < cards.length; i += 50) {
+        await jmap([['ContactCard/set', { accountId: ctx.accountId(), create: Object.fromEntries(cards.slice(i, i + 50).map((c, n) => ['c' + n, {
+          '@type': 'Card', version: '1.0', kind: 'individual', ...(st.book ? { addressBookIds: { [st.book]: true } } : {}), name: { full: c.full || c.emails[0] },
+          ...(c.emails.length ? { emails: Object.fromEntries(c.emails.map((address, k) => ['e' + (k + 1), { address }])) } : {}),
+          ...(c.phones.length ? { phones: Object.fromEntries(c.phones.map((number, k) => ['p' + (k + 1), { number }])) } : {}),
+          ...(c.org ? { organizations: { o1: { name: c.org } } } : {}), ...(c.note ? { notes: { n1: { note: c.note } } } : {}) }])) }, 's']], [CAP.contacts]);
+      }
+      toast(t('{0} contacts importés', cards.length));
+    } catch (e) { ctx.fail(e); }
+    load();
+  }
   document.title = `${t('Contacts')} — Harfang`;
   host.replaceChildren(h('div.mod',
     h('div.mod-bar', h('h1', t('Contacts')), h('div.search.mod-search', icon('search'), search),
+      h('button.btn', { type: 'button', title: t('Importer un fichier vCard (.vcf)'), onclick: () => picker.click() }, icon('download', 16), h('span', t('Importer'))), picker,
       h('button.btn.primary', { type: 'button', onclick: () => edit(null) }, icon('plus', 16), h('span', t('Nouveau contact')))),
     h('div.c-panes', listEl, detail)));
 

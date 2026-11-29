@@ -428,6 +428,20 @@ body.reading .main[data-pane="off"] .list { display: none; }
   .cal-grid { display: none; }
   .cal-agenda { display: block; }
 }
+/* ---------- aperçu des pièces, invitations, agenda semaine ---------- */
+.dlg.wide:has(.viewer) { width: min(1040px, calc(100vw - 24px)); }
+.viewer { display: grid; gap: 12px; justify-items: center; }
+.viewer-img { max-width: 100%; max-height: 68dvh; border-radius: 6px; }
+.viewer-frame { width: 100%; height: 68dvh; border: 0; background: #fff; border-radius: 6px; }
+.invite { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 0 14px 12px; padding: 12px 14px; border: 2px solid var(--ink, var(--border)); border-radius: 10px; background: var(--surface-2); }
+.invite > .ico { color: var(--accent); }
+.invite-main { flex: 1; min-width: 200px; display: grid; gap: 1px; }
+.invite-main strong { font-size: 15.5px; }
+.unsub { margin-inline-start: 10px; font-size: 12.5px; }
+.atts > .linkbtn { align-self: center; }
+.cal-modes { display: flex; gap: 6px; }
+.cal-grid.is-week { grid-template-rows: auto minmax(0, 1fr); }
+.cal-grid.is-week .cal-day { overflow: auto; }
 /* ---------- signature, règles ---------- */
 .sig-box { border: 1px solid var(--border); border-radius: 9px; background: var(--surface); overflow: hidden; }
 .sig-box .comp-tools { padding: 4px 6px; background: var(--surface-2); }
@@ -567,11 +581,15 @@ body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   --flag: light-dark(#c9400f, #ffa56e);
   --shadow: 5px 5px 0 var(--ink);
   --radius: 10px;
-  --font: "Chalkboard SE", "Comic Neue", "Comic Sans MS", "Segoe Print", system-ui, sans-serif;
-  --font-title: "Marker Felt", "Bangers", "Chalkboard SE", "Comic Sans MS", "Segoe Print", system-ui, sans-serif;
+  --font: "Comic Neue", "Chalkboard SE", "Comic Sans MS", system-ui, sans-serif;
+  --font-title: "Bangers", "Marker Felt", "Chalkboard SE", "Comic Sans MS", system-ui, sans-serif;
 }
+/* Polices embarquées (licence OFL) : le même lettrage sur tous les appareils, sans appel extérieur. */
+@font-face { font-family: "Bangers"; src: url("fonts/Bangers-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Comic Neue"; src: url("fonts/ComicNeue-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Comic Neue"; src: url("fonts/ComicNeue-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 body { font-family: var(--font); }
-.brand span, .lh-top h1, .rd-head h2, .mod-bar h1, .login-card h1, .dlg h2, .set-pane h3, .c-head h2, .empty .big { font-family: var(--font-title); font-weight: 400; letter-spacing: .03em; }
+.brand span, .lh-top h1, .rd-head h2, .mod-bar h1, .login-card h1, .dlg h2, .set-pane h3, .c-head h2, .empty .big { font-family: var(--font-title); font-weight: 400; letter-spacing: .05em; }
 .brand span { font-size: 22px; }
 .lh-top h1 { font-size: 21px; }
 .rd-head h2 { font-size: 22px; }

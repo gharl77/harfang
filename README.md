@@ -15,6 +15,7 @@ Webmail auto-hébergé pour un serveur [Stalwart](https://stalw.art), dans l'esp
 - **Organisation** : épingler, catégories de couleur, dossiers favoris, expéditeurs bloqués ou approuvés, règles de classement, recherche avancée (`de:` `à:` `objet:` `avant:` `après:` `pj`).
 - **Contacts et agenda** : carnet d'adresses du serveur, vue mensuelle et événements simples.
 - **Réglages** : liste, lecture, rédaction (signature par adresse, modèles, annulation de l'envoi), réponse d'absence.
+- **Au quotidien** : notifications même application fermée, invitations de calendrier, désabonnement en un clic, aperçu des pièces jointes, images dans le texte.
 - **Confort** : thème clair / sombre, densité, raccourcis clavier (`?` pour la liste), mise en page adaptée au téléphone, installable comme application.
 
 ## Mise en route
@@ -71,4 +72,4 @@ Format `année.mois.numéro` (voir [CHANGELOG.md](CHANGELOG.md)). La branche `ma
 
 ## Limites connues
 
-Une seule boîte par session. Les événements récurrents de l'agenda s'affichent mais ne se modifient pas. Les noms des catégories, les favoris, les modèles et les signatures sont gardés par navigateur, pas sur le serveur. Les règles passent par un script Sieve nommé `harfang` ; s'il en existe un autre actif, Harfang demande avant de le remplacer.
+Une seule boîte par session. Les événements récurrents de l'agenda s'affichent mais ne se modifient pas. Les réglages personnels (signatures, modèles, favoris, catégories) sont gardés dans le volume `/data` du conteneur et suivent l'utilisateur d'un appareil à l'autre. Les règles passent par un script Sieve nommé `harfang` ; s'il en existe un autre actif, Harfang demande avant de le remplacer.

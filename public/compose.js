@@ -1,6 +1,6 @@
 // Rédaction : nouveau message, réponse, transfert, reprise d'un brouillon.
 import { h, icon, ibtn, t, toast, menu, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss } from './ui.js';
-import { jmap, upload } from './jmap.js';
+import { jmap, upload, blobUrl } from './jmap.js';
 import { bodyOf, sanitize } from './mailview.js';
 import { richTools } from './richtext.js';
 
@@ -43,14 +43,14 @@ export function createComposer(ctx) {
       + `<div>${sanitize(bodyOf(e).html)}</div>`;
   }
 
-  async function open({ mode = 'new', email = null, to = [] } = {}) {
+  async function open({ mode = 'new', email = null, to = [], subject = '' } = {}) {
     if (c) await close();
     const ids = ctx.identities();
     const me = myEmails();
-    c = { mode, orig: email, draftId: null, identityId: ids[0]?.id, to: [...to], cc: [], bcc: [], atts: [], subject: '', html: '', dirty: false, busy: false, refs: null };
+    c = { mode, orig: email, draftId: null, identityId: ids[0]?.id, to: [...to], cc: [], bcc: [], atts: [], subject, html: '', dirty: false, busy: false, refs: null };
     if (mode === 'draft') {
       Object.assign(c, { draftId: email.id, to: [...(email.to || [])], cc: [...(email.cc || [])], bcc: [...(email.bcc || [])], subject: email.subject || '', html: sanitize(bodyOf(email).html), orig: null });
-      c.atts = (email.attachments || []).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size }));
+      c.atts = (email.attachments || []).filter((a) => !bodyOf(email).used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size }));
       if (email.inReplyTo) c.refs = { inReplyTo: email.inReplyTo, references: email.references || email.inReplyTo };
       const from = email.from?.[0]?.email?.toLowerCase();
       c.identityId = ids.find((i) => i.email.toLowerCase() === from)?.id || c.identityId;
@@ -60,7 +60,7 @@ export function createComposer(ctx) {
       const fw = mode === 'forward';
       c.subject = prefix(fw ? 'fw' : 're', email.subject);
       if (fw) {
-        c.atts = (email.attachments || []).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size }));
+        c.atts = (email.attachments || []).filter((a) => !bodyOf(email).used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size }));
       } else {
         const sender = email.replyTo?.length ? email.replyTo : (email.from || []);
         const iSent = (email.from || []).some((a) => me.has(a.email.toLowerCase()));
@@ -122,7 +122,8 @@ export function createComposer(ctx) {
     const editor = h('div.comp-editor', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': t('Corps du message'), spellcheck: 'true', html: c.html,
       oninput: touch,
       onkeydown: (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(); } },
-      onpaste: (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); addFiles(f); } } });
+      onpaste: (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); placeFiles(f); } },
+      ondrop: (e) => { const f = [...(e.dataTransfer?.files || [])]; if (f.some(isImage)) { e.preventDefault(); e.stopPropagation(); editor.focus(); placeFiles(f); } } });
     c.editor = editor;
     editor.style.cssText = fontCss();
     const tplMenu = (e) => menu(e.currentTarget, [
@@ -184,6 +185,35 @@ export function createComposer(ctx) {
     touch();
   }
 
+  // Une image collée ou déposée dans le texte y reste (image « en ligne ») ; le reste devient pièce jointe.
+  const isImage = (f) => /^image\/(png|jpe?g|gif|webp)$/.test(f.type);
+  function placeFiles(files) {
+    const cur = c;
+    addFiles(files.filter((f) => !isImage(f)));
+    for (const file of files.filter(isImage)) {
+      if (file.size > ctx.maxUpload()) { toast(t('« {0} » dépasse la taille permise ({1}).', file.name, fmtSize(ctx.maxUpload())), { error: true }); continue; }
+      setStatus(t('envoi…'));
+      upload(file).then((r) => {
+        if (c !== cur) return;
+        cur.editor.focus();
+        document.execCommand('insertHTML', false, `<img src="${escapeHtml(blobUrl(r.blobId, file.name || 'image', file.type))}" alt="" style="max-width:100%">`);
+        setStatus(''); touch();
+      }).catch((e) => { setStatus(''); toast(t('Échec de l’envoi de « {0} » : {1}', file.name, t(e.message)), { error: true }); });
+    }
+  }
+  // Les images du texte partent avec le message : elles deviennent des pièces « en ligne » référencées par cid.
+  function inlineImages(html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const parts = [];
+    doc.querySelectorAll('img[src^="/api/blob/"]').forEach((img, i) => {
+      const u = new URL(img.getAttribute('src'), location.origin);
+      const [blobId, name = 'image'] = u.pathname.slice('/api/blob/'.length).split('/').map(decodeURIComponent);
+      const cid = `img${i + 1}.${Date.now().toString(36)}@harfang`;
+      parts.push({ blobId, name, type: u.searchParams.get('type') || 'image/png', cid, disposition: 'inline' });
+      img.setAttribute('src', 'cid:' + cid);
+    });
+    return { html: doc.body.innerHTML, parts };
+  }
   function paintAtts() {
     if (!c) return;
     c.attsEl.replaceChildren(...c.atts.map((a) => h('div.att', { class: a.pending ? 'is-pending' : '' },
@@ -211,7 +241,8 @@ export function createComposer(ctx) {
 
   function emailObject(cur, boxId) {
     const ident = ctx.identities().find((i) => i.id === cur.identityId) || ctx.identities()[0];
-    const html = cur.editor.innerHTML;
+    const { html, parts } = inlineImages(cur.editor.innerHTML);
+    const files = [...parts, ...cur.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, disposition: 'attachment' }))];
     return {
       mailboxIds: { [boxId]: true }, keywords: { $draft: true, $seen: true },
       // Ni valeur nulle ni liste vide : certains serveurs les refusent à la création.
@@ -220,7 +251,7 @@ export function createComposer(ctx) {
       subject: cur.subject, ...(cur.refs || {}),
       bodyValues: { t: { value: cur.editor.innerText }, h: { value: `<div style='${fontCss()}'>${html}</div>` } },
       textBody: [{ partId: 't', type: 'text/plain' }], htmlBody: [{ partId: 'h', type: 'text/html' }],
-      ...(cur.atts.some((a) => a.blobId) ? { attachments: cur.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, disposition: 'attachment' })) } : {}),
+      ...(files.length ? { attachments: files } : {}),
     };
   }
   const draftBox = () => ctx.role('drafts') || ctx.role('sent') || ctx.role('inbox');

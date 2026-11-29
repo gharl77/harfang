@@ -1,6 +1,7 @@
 // Panneau des réglages, organisé par sections comme dans Outlook et Gmail.
 import { h, icon, ibtn, t, toast, dialog, confirmDialog, prefs, savePrefs, fmtSize, signatureFor } from './ui.js';
 import { richTools } from './richtext.js';
+import { pushSupported, enablePush, disablePush } from './push.js';
 import { jmap, has, CAP } from './jmap.js';
 import { sanitize } from './mailview.js';
 import { rulesAvailable, loadRules, rules, addSender, removeSender, saveRule, deleteRule, shiftRule, newId, isDomain } from './rules.js';
@@ -36,6 +37,11 @@ export function openSettings(ctx) {
         onchange: async () => {
           if (notify.checked && Notification.permission !== 'granted') notify.checked = (await Notification.requestPermission()) === 'granted';
           prefs.notify = notify.checked; savePrefs();
+          if (!pushSupported(ctx.session.vapidKey)) return;
+          try {
+            if (notify.checked) { await enablePush(ctx.session.vapidKey); prefs.pushOn = true; } else { await disablePush(); prefs.pushOn = false; }
+          } catch (e) { prefs.pushOn = false; toast(t('Notifications en arrière-plan indisponibles : {0}', t(e.message)), { error: true }); }
+          savePrefs();
         } });
       return [
         field(t('Volet de lecture'), select('pane', [['right', t('À droite')], ['bottom', t('En bas')], ['off', t('Masqué (plein écran à l’ouverture)')]])),
@@ -44,7 +50,9 @@ export function openSettings(ctx) {
         field(t('Après une suppression ou un déplacement'), select('afterDelete', [['next', t('Ouvrir le message suivant')], ['prev', t('Ouvrir le message précédent')], ['list', t('Revenir à la liste')]])),
         field(t('Images externes'), select('images', [['ask', t('Demander avant d’afficher')], ['always', t('Toujours afficher')]]),
           t('Les images externes peuvent indiquer à l’expéditeur que vous avez ouvert son message.')),
-        field(t('Notifications de nouveaux courriels'), notify, t('Quand la fenêtre est en arrière-plan.')),
+        field(t('Texte cité dans les réponses'), select('quotes', [['off', t('Toujours afficher')], ['fold', t('Replier derrière « ••• »')]]),
+          t('L’historique repris sous une réponse. Rien n’est retiré du message.')),
+        field(t('Notifications de nouveaux courriels'), notify, t('Même quand Harfang est fermé, si l’appareil le permet. Sur iPhone, ajoutez d’abord Harfang à l’écran d’accueil.')),
       ];
     }],
     write: [t('Rédaction'), 'compose', () => {

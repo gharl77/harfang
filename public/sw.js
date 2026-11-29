@@ -1,0 +1,44 @@
+// Harfang — travailleur de service : reçoit les notifications poussées par le serveur de courriel,
+// même quand l'application est fermée. Il ne met rien en cache.
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+
+const call = (methodCalls) => fetch('/api/jmap', {
+  method: 'POST', credentials: 'same-origin', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'], methodCalls }),
+}).then((r) => (r.ok ? r.json() : null));
+const show = (title, body, tag) => self.registration.showNotification(title, { body, tag, icon: '/harfang-180.png', badge: '/harfang-180.png' });
+
+async function onPush(event) {
+  let data = null;
+  try { data = event.data ? event.data.json() : null; } catch {}
+  // Le serveur vérifie d'abord que l'abonnement nous appartient : on lui renvoie son code.
+  if (data && data['@type'] === 'PushVerification') {
+    await call([['PushSubscription/set', { update: { [data.pushSubscriptionId]: { verificationCode: data.verificationCode } } }, 'v']]).catch(() => {});
+    return show('Harfang', 'Les notifications sont activées sur cet appareil.', 'harfang-reglage');
+  }
+  try {
+    const s = await fetch('/api/session', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null));
+    if (s) {
+      const boxes = await call([['Mailbox/get', { accountId: s.accountId, properties: ['role'] }, 'm']]);
+      const inbox = boxes?.methodResponses?.[0]?.[1]?.list?.find((b) => b.role === 'inbox');
+      if (inbox) {
+        const r = await call([
+          ['Email/query', { accountId: s.accountId, filter: { inMailbox: inbox.id, notKeyword: '$seen' }, sort: [{ property: 'receivedAt', isAscending: false }], limit: 1 }, 'q'],
+          ['Email/get', { accountId: s.accountId, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['from', 'subject'] }, 'e'],
+        ]);
+        const e = r?.methodResponses?.[1]?.[1]?.list?.[0];
+        if (e) return show((e.from && e.from[0] && (e.from[0].name || e.from[0].email)) || 'Nouveau courriel', e.subject || '', 'harfang-courriel');
+      }
+    }
+  } catch {}
+  return show('Harfang', 'Nouveau courriel', 'harfang-courriel');
+}
+self.addEventListener('push', (event) => event.waitUntil(onPush(event)));
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) if ('focus' in c) return c.focus();
+    return self.clients.openWindow('/');
+  }));
+});

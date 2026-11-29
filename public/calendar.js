@@ -38,31 +38,83 @@ function spanOf(e) {
   return { start, end, allDay };
 }
 
+// Lit le premier événement d'un fichier iCalendar (invitation reçue par courriel).
+export function parseIcs(text) {
+  const lines = String(text).replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
+  const ev = {};
+  let method = '', depth = 0, seen = false;
+  for (const line of lines) {
+    const m = /^([^:;]+)((?:;[^:]*)?):(.*)$/.exec(line);
+    if (!m) continue;
+    const name = m[1].toUpperCase(), val = m[3];
+    if (name === 'METHOD') method = val.toUpperCase();
+    if (name === 'BEGIN') { if (val.toUpperCase() === 'VEVENT' && !seen) { seen = true; depth = 1; } else if (depth) depth++; continue; }
+    if (name === 'END') { if (depth) depth--; if (seen && !depth) break; continue; }
+    if (depth === 1 && !ev[name]) ev[name] = { params: m[2], val };
+  }
+  if (!ev.DTSTART) return null;
+  const txt = (k) => (ev[k]?.val || '').replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1').trim();
+  const point = (p) => {
+    const d = /^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(Z)?)?$/.exec(p.val.trim());
+    if (!d) return null;
+    if (!d[4]) return { local: `${d[1]}-${d[2]}-${d[3]}T00:00:00`, tz: null, allDay: true };
+    const local = `${d[1]}-${d[2]}-${d[3]}T${d[4]}:${d[5]}:${d[6] || '00'}`;
+    if (d[7]) { const u = new Date(local + 'Z'); return { local: `${ymd(u)}T${hm(u)}:00`, tz: LOCAL_TZ, allDay: false }; }
+    let tz = /TZID=("?)([^;:"]+)\1/i.exec(p.params)?.[2] || LOCAL_TZ;
+    try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { tz = LOCAL_TZ; }
+    return { local, tz, allDay: false };
+  };
+  const a = point(ev.DTSTART);
+  if (!a) return null;
+  const startDate = zoned(a.local, a.tz);
+  const b = ev.DTEND && point(ev.DTEND);
+  let ms = b ? zoned(b.local, b.tz) - startDate : durationMs(ev.DURATION?.val);
+  if (!(ms > 0)) ms = a.allDay ? 86400e3 : 3600e3;
+  const org = ev.ORGANIZER;
+  return {
+    method, uid: txt('UID'), title: txt('SUMMARY'), location: txt('LOCATION'), description: txt('DESCRIPTION'),
+    start: a.local, timeZone: a.tz, allDay: a.allDay, duration: a.allDay ? `P${Math.max(1, Math.round(ms / 86400e3))}D` : durationIso(ms),
+    startDate, endDate: new Date(startDate.getTime() + ms),
+    organizer: org ? { name: (/CN=("?)([^;:"]+)\1/i.exec(org.params)?.[2] || '').trim(), email: org.val.replace(/^mailto:/i, '') } : null,
+  };
+}
+
 export async function mountCalendar(host, ctx) {
-  const st = { month: new Date(new Date().getFullYear(), new Date().getMonth(), 1), cals: [], events: [] };
+  const st = { month: new Date(new Date().getFullYear(), new Date().getMonth(), 1), week: addDays(new Date(new Date().setHours(0, 0, 0, 0)), -new Date().getDay()), mode: 'month', cals: [], events: [] };
   const title = h('h1');
   const grid = h('div.cal-grid', { role: 'grid' });
   const agenda = h('div.cal-agenda');
   const fmtMonth = new Intl.DateTimeFormat(locale(), { month: 'long', year: 'numeric' });
   const fmtDow = new Intl.DateTimeFormat(locale(), { weekday: 'short' });
+  const fmtShort = new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short', year: 'numeric' });
   const fmtDay = new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
   const fmtTime = new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit' });
-  const go = (n) => { st.month = n === 0 ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : new Date(st.month.getFullYear(), st.month.getMonth() + n, 1); load(); };
+  const today0 = () => new Date(new Date().setHours(0, 0, 0, 0));
+  const go = (n) => {
+    if (st.mode === 'week') st.week = n === 0 ? addDays(today0(), -new Date().getDay()) : addDays(st.week, 7 * n);
+    else st.month = n === 0 ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : new Date(st.month.getFullYear(), st.month.getMonth() + n, 1);
+    load();
+  };
+  const modeBtn = (key, label) => h('button.chipbtn', { type: 'button', 'aria-pressed': String(st.mode === key), onclick: () => { st.mode = key; if (key === 'week') st.week = addDays(st.month.getMonth() === new Date().getMonth() ? today0() : st.month, 0), st.week = addDays(st.week, -st.week.getDay()); modes.replaceChildren(modeBtn('month', t('Mois')), modeBtn('week', t('Semaine'))); load(); } }, label);
+  const modes = h('div.cal-modes', { role: 'group', 'aria-label': t('Affichage') });
+  modes.append(modeBtn('month', t('Mois')), modeBtn('week', t('Semaine')));
   host.replaceChildren(h('div.mod',
     h('div.mod-bar', title,
-      h('div.cal-nav', h('button.btn', { type: 'button', onclick: () => go(0) }, t('Aujourd’hui')), ibtn('chevLeft', t('Mois précédent'), () => go(-1)), ibtn('chevRight', t('Mois suivant'), () => go(1))),
+      modes,
+      h('div.cal-nav', h('button.btn', { type: 'button', onclick: () => go(0) }, t('Aujourd’hui')), ibtn('chevLeft', t('Précédent'), () => go(-1)), ibtn('chevRight', t('Suivant'), () => go(1))),
       h('button.btn.primary', { type: 'button', onclick: () => edit(null, new Date()) }, icon('plus', 16), h('span', t('Nouvel événement')))),
     grid, agenda));
 
-  const first = () => addDays(st.month, -st.month.getDay());
+  const first = () => (st.mode === 'week' ? st.week : addDays(st.month, -st.month.getDay()));
+  const span = () => (st.mode === 'week' ? 7 : 42);
   const calOf = (e) => st.cals.find((c) => e.calendarIds?.[c.id]) || st.cals[0];
   const colorOf = (e) => e.color || calOf(e)?.color || '#4353d6';
 
   async function load() {
-    const m = fmtMonth.format(st.month);
+    const m = st.mode === 'week' ? `${fmtShort.format(st.week)} – ${fmtShort.format(addDays(st.week, 6))}` : fmtMonth.format(st.month);
     title.textContent = m.charAt(0).toUpperCase() + m.slice(1);
     document.title = `${t('Agenda')} — Harfang`;
-    const from = first(), to = addDays(from, 42);
+    const from = first(), to = addDays(from, span());
     const query = (expand) => jmap([
       ['Calendar/get', { accountId: ctx.accountId(), ids: null }, 'c'],
       ['CalendarEvent/query', { accountId: ctx.accountId(), filter: { after: from.toISOString().slice(0, 19) + 'Z', before: to.toISOString().slice(0, 19) + 'Z' }, ...(expand ? { expandRecurrences: true, timeZone: LOCAL_TZ } : {}), limit: 500 }, 'q'],
@@ -83,18 +135,20 @@ export async function mountCalendar(host, ctx) {
   function paint() {
     const today = ymd(new Date()), start = first();
     const cells = [];
+    const weekly = st.mode === 'week';
+    grid.classList.toggle('is-week', weekly);
     for (let i = 0; i < 7; i++) cells.push(h('div.cal-dow', { role: 'columnheader' }, fmtDow.format(addDays(start, i))));
     const days = [];
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < span(); i++) {
       const day = addDays(start, i), evs = eventsOn(day);
-      if (day.getMonth() === st.month.getMonth() && evs.length) days.push([day, evs]);
-      cells.push(h('div.cal-day', { role: 'gridcell', tabIndex: 0, class: [day.getMonth() !== st.month.getMonth() && 'is-out', ymd(day) === today && 'is-today'].filter(Boolean).join(' '),
+      if ((weekly || day.getMonth() === st.month.getMonth()) && evs.length) days.push([day, evs]);
+      cells.push(h('div.cal-day', { role: 'gridcell', tabIndex: 0, class: [!weekly && day.getMonth() !== st.month.getMonth() && 'is-out', ymd(day) === today && 'is-today'].filter(Boolean).join(' '),
         'aria-label': fmtDay.format(day), onclick: () => edit(null, day), onkeydown: (ev) => { if (ev.key === 'Enter') edit(null, day); } },
-      h('span.cal-num', String(day.getDate())), evs.slice(0, 3).map(chip), evs.length > 3 && h('span.cal-more', t('+{0} autres', evs.length - 3))));
+      h('span.cal-num', String(day.getDate())), evs.slice(0, weekly ? 40 : 3).map(chip), !weekly && evs.length > 3 && h('span.cal-more', t('+{0} autres', evs.length - 3))));
     }
     grid.replaceChildren(...cells);
     agenda.replaceChildren(...(days.length ? days.map(([day, evs]) => h('section.cal-agenda-day', { class: ymd(day) === today ? 'is-today' : '' }, h('h3', fmtDay.format(day)), evs.map(chip)))
-      : [h('div.empty', icon('calendar', 44), h('p', t('Aucun événement ce mois-ci')))]));
+      : [h('div.empty', icon('calendar', 44), h('p', weekly ? t('Aucun événement cette semaine') : t('Aucun événement ce mois-ci')))]));
   }
 
   async function edit(x, day) {

@@ -56,6 +56,10 @@ try {
   ]);
   assert.equal(sent[2][1].ids.length, 1, 'le message envoyé est dans Éléments envoyés');
 
+  assert.equal((await (await call('/api/prefs')).json()).prefs, null, 'pas de réglages au départ');
+  assert.equal((await call('/api/prefs', { method: 'PUT', body: JSON.stringify({ favs: ['m-proj'] }) })).status, 200);
+  assert.deepEqual((await (await call('/api/prefs')).json()).prefs.favs, ['m-proj'], 'réglages relus depuis le serveur');
+
   const es = await call('/api/events');
   assert.match(es.headers.get('content-type'), /event-stream/);
   await es.body.cancel();
