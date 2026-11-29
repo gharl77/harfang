@@ -2,7 +2,7 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.11.4 — 29 novembre 2026
 
 - **Reporter un message** : il quitte la boîte de réception et y revient, non lu, à l'heure choisie.
 - **Envois programmés** : la liste de ce qui attend, avec annulation.
