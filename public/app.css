@@ -135,7 +135,7 @@ body.nav-closed .nav { display: none; }
 .compose-btn { min-height: 42px; border-radius: 12px; justify-content: flex-start; padding-inline: 16px; box-shadow: 0 2px 8px color-mix(in oklab, var(--accent) 35%, transparent); }
 .tree { display: grid; gap: 1px; }
 .folder { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 6px 0 calc(2px + var(--depth, 0) * 16px); border-radius: 9px; cursor: pointer; position: relative; user-select: none; }
-.folder:hover { background: var(--hover); }
+@media (hover: hover) { .folder:hover { background: var(--hover); } }
 .folder.is-active { background: var(--selected); font-weight: 650; }
 .folder.is-active > .ico { color: var(--accent); }
 .folder.is-drop { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--selected); }
@@ -143,8 +143,10 @@ body.nav-closed .nav { display: none; }
 .folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .twisty { width: 18px; height: 24px; flex: none; display: grid; place-items: center; border: 0; background: none; padding: 0; color: var(--muted); border-radius: 5px; }
 .folder-more { width: 26px; height: 26px; display: none; }
-.folder:hover .folder-more, .folder:focus-within .folder-more { display: inline-grid; }
-.folder:hover .badge, .folder:focus-within .badge { display: none; }
+.folder:focus-within .folder-more { display: inline-grid; }
+@media (hover: hover) { .folder:hover .folder-more { display: inline-grid; } }
+.folder:focus-within .badge { display: none; }
+@media (hover: hover) { .folder:hover .badge { display: none; } }
 .navlink { display: flex; align-items: center; gap: 8px; border: 0; background: none; color: var(--muted); padding: 8px 10px; border-radius: 9px; text-align: start; }
 .navlink:hover { background: var(--hover); color: var(--text); }
 .scrim, .fab { display: none; }
@@ -180,15 +182,17 @@ body.nav-closed .main { padding-inline-start: 12px; }
 .rows { flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .group { position: sticky; top: 0; z-index: 2; padding: 6px 14px; font-size: 12px; font-weight: 650; color: var(--muted); background: color-mix(in oklab, var(--surface) 92%, transparent); backdrop-filter: blur(6px); }
 .row { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; padding: var(--row-py) 14px var(--row-py) 15px; cursor: default; border-bottom: 1px solid color-mix(in oklab, var(--border) 60%, transparent); content-visibility: auto; contain-intrinsic-size: auto 74px; }
-.row:hover { background: var(--hover); }
+@media (hover: hover) { .row:hover { background: var(--hover); } }
 .row.is-open, .row.is-checked { background: var(--selected); }
 .row:focus-visible { outline-offset: -2px; }
 .row::before { content: ""; position: absolute; inset: 6px auto 6px 3px; width: 3px; border-radius: 3px; background: transparent; }
 .row.is-unread::before { background: var(--accent); }
 .row-lead { position: relative; width: 34px; height: 34px; align-self: start; margin-top: 2px; }
 .row-check { position: absolute; inset: 0; width: 34px; height: 34px; opacity: 0; cursor: pointer; }
-.row:hover .row-check, .row.is-checked .row-check, .row-check:focus-visible { opacity: 1; inset: 9px; width: 16px; height: 16px; }
-.row:hover .avatar, .row.is-checked .avatar, .row-lead:focus-within .avatar { visibility: hidden; }
+.row.is-checked .row-check, .row-check:focus-visible { opacity: 1; inset: 9px; width: 16px; height: 16px; }
+@media (hover: hover) { .row:hover .row-check { opacity: 1; inset: 9px; width: 16px; height: 16px; } }
+.row.is-checked .avatar, .row-lead:focus-within .avatar { visibility: hidden; }
+@media (hover: hover) { .row:hover .avatar { visibility: hidden; } }
 .row-main { min-width: 0; display: grid; gap: 1px; }
 .row-l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .row-from { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; }
@@ -472,7 +476,7 @@ body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .row { grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 12px 16px 12px 18px; }
   .row-lead, .row-check { width: 40px; height: 40px; }
   .row .avatar { width: 40px; height: 40px; font-size: 14px; }
-  .row.is-checked .row-check { inset: 12px; }
+  .row.is-checked .row-check, .row-check:focus-visible { inset: 12px; }
   .row-from { font-size: 16px; }
   .row-subj { font-size: 15px; }
   .row-prev { font-size: 14px; }
