@@ -110,6 +110,10 @@ You can narrow it with operators, or use the advanced search button:
 
 Ctrl + Enter sends the message.
 
+- **Send later**: when your mail server can hold a message, a clock button next to “Send” offers “In one
+  hour”, “Tomorrow morning” or a date and time of your choice. The server sends it at that time, whether
+  Harfang is open or not.
+
 With an IMAP server, the name that goes with your messages is the one you enter in **Settings → Account**:
 Harfang reminds you once if it is missing.
 
@@ -168,19 +172,22 @@ accounts — as many as you like.
 
   ![Adding a mail account](../images/en/ajout-compte.jpg)
 - **Switching**: the bar on the left shows one badge per account, with its title and its unread count. A
-  click opens that account; the open one is recalled above the folders. Their order is changed with the
-  arrows in **Settings → Mail accounts**.
+  click opens that account; the open one is recalled above the folders. Their order is changed in
+  **Settings → Mail accounts**, by dragging an account or with the arrows. If an account cannot be opened,
+  Harfang says why and stays on the one you were reading.
 - **Writing from another account**: in a new message, the “From” line lists your accounts; what you already
-  typed follows.
+  typed follows, attachments included.
 - **All inboxes**: the first badge gathers the recent arrivals of every account, and searches all of them at
-  once. Hovering a message offers read/unread, archive and delete; a click opens it in its own account.
+  once. Hovering a message offers read/unread, archive and delete, with “Undo”; a click opens it in its own
+  account. The view refreshes on its own.
 
   ![All inboxes](../images/en/toutes-les-boites.jpg)
 - **Notifications while Harfang is closed**: in **Settings → Mail accounts → Set up**, tick “Notify me of
   new mail on this account while Harfang is closed” for the accounts you want, then turn notifications on in
   **Settings → Notifications** on each device. This works for Gmail too.
 - **Two-step verification**: in **Settings → Profile and security**, you can require a 6-digit code from an
-  authenticator app at each sign-in. Keep the recovery codes Harfang gives you.
+  authenticator app at each sign-in. Scan the QR code Harfang shows with that app, and keep the recovery
+  codes it gives you.
 - **Changing a title, a color or a password**: **Settings → Mail accounts → Set up**.
 - **Your Harfang password** is changed in **Settings → Profile and security**. It also protects the passwords of
   your mail accounts: if it is ever reset by the administrator, you will have to enter those again.

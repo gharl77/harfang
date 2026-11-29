@@ -2,6 +2,26 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## 2026.11.3 — 29 novembre 2026
+
+- **Téléphone** : la rangée des comptes ne se fait plus écraser par une longue liste de dossiers ; elle reste en haut du tiroir, et les comptes sont aussi offerts dans le menu en haut à droite.
+- **Validation en deux étapes** : un code QR à lire avec l'application d'authentification.
+- **Envoyer plus tard**, quand le serveur de courriel sait retenir un message (JMAP, par exemple Stalwart).
+- **Toutes les boîtes** : « Annuler » après un archivage ou une suppression ; la vue et les non-lus des autres comptes se tiennent à jour seuls.
+- **Comptes de courriel** : un compte qui ne s'ouvre pas est signalé sur place, sans quitter celui qu'on lisait ; ordre par glisser-déposer ; adresses des contacts et de l'agenda modifiables ; les pièces jointes suivent un changement de compte d'envoi.
+- **Administration** : état du service (mémoire, comptes à l'écoute, appareils, dernières notifications, avertissements) ; restauration d'une sauvegarde depuis les réglages.
+- **Règles sur un serveur IMAP** : les dossiers sont nommés avec le séparateur du serveur.
+- **Documentation** : les trois façons d'installer, et la construction de l'image soi-même.
+
+- **Phone**: the account row is no longer squashed by a long folder list; it stays at the top of the drawer, and accounts are also offered in the top-right menu.
+- **Two-step verification**: a QR code to scan with the authenticator app.
+- **Send later**, when the mail server can hold a message (JMAP, for example Stalwart).
+- **All inboxes**: “Undo” after archiving or deleting; the view and the other accounts' unread counts refresh on their own.
+- **Mail accounts**: an account that cannot be opened is reported in place, without leaving the one being read; drag-and-drop ordering; editable contacts and calendar addresses; attachments follow a change of sending account.
+- **Administration**: service status (memory, listening accounts, devices, latest notifications, warnings); restoring a backup from the settings.
+- **Rules on an IMAP server**: folders are named with the server's own separator.
+- **Documentation**: the three ways to install, and building the image yourself.
+
 ## 2026.11.2 — 29 novembre 2026
 
 Harfang s'ouvre aux autres serveurs de courriel et à plusieurs comptes. Une installation existante continue de fonctionner sans rien changer.

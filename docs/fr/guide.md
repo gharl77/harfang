@@ -113,6 +113,10 @@ d'origine sous votre texte.
 
 Ctrl + Entrée envoie le message.
 
+- **Envoyer plus tard** : quand votre serveur de courriel sait retenir un message, un bouton en forme
+  d'horloge, à côté de « Envoyer », propose « Dans une heure », « Demain matin » ou une date et une heure de
+  votre choix. Le serveur l'envoie à ce moment-là, que Harfang soit ouvert ou non.
+
 Avec un serveur IMAP, le nom qui accompagne vos messages est celui que vous indiquez dans **Réglages →
 Compte** : Harfang vous le rappelle une fois s'il manque.
 
@@ -176,20 +180,21 @@ y rattachez vos comptes de courriel — autant que vous voulez.
   ![L'ajout d'un compte de courriel](../images/fr/ajout-compte.jpg)
 - **Passer de l'un à l'autre** : la barre de gauche montre une pastille par compte, avec son titre et son
   nombre de non-lus. Un clic ouvre ce compte ; celui qui est ouvert est rappelé au-dessus des dossiers. Leur
-  ordre se change avec les flèches de **Réglages → Comptes de courriel**.
+  ordre se change dans **Réglages → Comptes de courriel**, en glissant un compte ou avec les flèches. Si un
+  compte ne peut pas s'ouvrir, Harfang dit pourquoi et reste sur celui que vous lisiez.
 - **Écrire depuis un autre compte** : dans un nouveau message, la ligne « De » liste vos comptes ; ce que
-  vous avez déjà saisi suit.
+  vous avez déjà saisi suit, pièces jointes comprises.
 - **Toutes les boîtes** : la première pastille rassemble les arrivées récentes de tous les comptes, et
-  recherche dans tous à la fois. Au survol d'un message : lu / non lu, archiver, supprimer ; un clic l'ouvre
-  dans son compte.
+  recherche dans tous à la fois. Au survol d'un message : lu / non lu, archiver, supprimer, avec
+  « Annuler » ; un clic l'ouvre dans son compte. La vue se tient à jour seule.
 
   ![Toutes les boîtes](../images/fr/toutes-les-boites.jpg)
 - **Notifications quand Harfang est fermé** : dans **Réglages → Comptes de courriel → Régler**, cochez « Me
   prévenir des nouveaux courriels de ce compte quand Harfang est fermé » pour les comptes voulus, puis
   activez les notifications dans **Réglages → Notifications** sur chaque appareil. Cela vaut aussi pour Gmail.
 - **Validation en deux étapes** : dans **Réglages → Profil et sécurité**, vous pouvez exiger à chaque connexion
-  un code à 6 chiffres donné par une application d'authentification. Conservez les codes de secours que
-  Harfang vous remet.
+  un code à 6 chiffres donné par une application d'authentification. Lisez avec cette application le code QR
+  que Harfang affiche, et conservez les codes de secours qu'il vous remet.
 - **Changer un titre, une couleur ou un mot de passe** : **Réglages → Comptes de courriel → Régler**.
 - **Votre mot de passe Harfang** se change dans **Réglages → Profil et sécurité**. Il protège aussi les mots de
   passe de vos comptes de courriel : s'il est un jour réinitialisé par l'administrateur, vous devrez les

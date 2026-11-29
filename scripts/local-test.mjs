@@ -52,6 +52,7 @@ const client = () => {
     return [r.status, await r.json().catch(() => null)];
   };
   call.raw = (p) => fetch(BASE + p, { headers: { 'X-Harfang': '1', Cookie: cookie } });
+  call.cookie = () => cookie;
   return call;
 };
 
@@ -219,6 +220,17 @@ try {
   const bk = await admin.raw('/api/admin/backup');
   const copy = Buffer.from(await bk.arrayBuffer());
   ok(bk.status === 200 && copy.subarray(0, 15).toString() === 'SQLite format 3' && !copy.toString('latin1').includes('mot-de-passe-leo'), 'sauvegarde : une base complète, sans mot de passe lisible');
+  // État du service et restauration d'une sauvegarde
+  [st, r] = await admin('GET', '/api/admin/status');
+  ok(st === 200 && r.people >= 2 && r.memory > 1e6 && Array.isArray(r.issues), 'état du service', JSON.stringify(r).slice(0, 160));
+  const pw = (v) => Buffer.from(v).toString('base64url');
+  const send = (body, password) => fetch(BASE + '/api/admin/restore', { method: 'POST', body, headers: { 'X-Harfang': '1', 'Content-Type': 'application/octet-stream', 'X-Harfang-Password': pw(password), Cookie: admin.cookie() } });
+  ok((await send(copy, 'mauvais-mot-de-passe')).status === 403, 'restauration : le mot de passe est redemandé');
+  ok((await send(Buffer.from('pas une base'), 'un-bon-mot-de-passe')).status === 400, 'restauration : un fichier quelconque est refusé');
+  await admin('POST', '/api/admin/users', { username: 'ephemere', password: 'mot-de-passe-ephemere' });
+  ok((await send(copy, 'un-bon-mot-de-passe')).status === 200, 'sauvegarde restaurée');
+  ok((await admin('POST', '/api/login', { username: 'dave', password: 'un-bon-mot-de-passe' }))[0] === 200 && !(await admin('GET', '/api/admin/users'))[1].users.some((u) => u.name === 'ephemere'), 'après restauration : on se reconnecte, la base est celle de la sauvegarde');
+  await anna('POST', '/api/login', { username: 'anna', password: 'reinitialise-par-admin' });
   [st] = await anna('GET', '/api/admin/backup');
   ok(st === 403, 'sauvegarde réservée à l’administrateur');
 

@@ -65,8 +65,16 @@ volumes:
   harfang-data:
 ```
 
-Replace `JMAP_URL` with the address of your JMAP server — or replace that line with `IMAP_HOST` and
-`SMTP_HOST` for an IMAP server (see [Mail servers](#mail-servers)) — then start it:
+Choose how Harfang reaches the mail, by editing the `environment` block:
+
+- **Local accounts** — remove the `JMAP_URL` line. Each person signs in to Harfang and attaches their own
+  mail accounts; this is the mode to choose for several mailboxes or several providers. See
+  [Local accounts](#local-accounts-and-several-mailboxes).
+- **One JMAP server for everyone** — keep `JMAP_URL` and set it to your server.
+- **One IMAP/SMTP server for everyone** — replace `JMAP_URL` with `IMAP_HOST` and `SMTP_HOST`
+  (see [Mail servers](#mail-servers)).
+
+Then start it:
 
 ```bash
 docker compose up -d
@@ -85,8 +93,39 @@ Harfang now answers on `http://<server>:8780`.
 | Tag | Content |
 |---|---|
 | `latest` | The latest published version |
-| `2026.11.2` | A specific version (`year.month.number` format) |
+| `2026.11.3` | A specific version (`year.month.number` format) |
 | `test` | The development branch, to try things before a release |
+
+### Building the image yourself
+
+You do not need to: the published image is ready to use. To build from the source, for example to try a
+change:
+
+```bash
+git clone https://github.com/gharl77/harfang.git
+```
+
+```bash
+cd harfang
+```
+
+```bash
+docker build -t harfang:local .
+```
+
+Then use `image: harfang:local` in your `compose.yaml`. The build starts from `node:24-alpine`, installs the
+two libraries listed in `package-lock.json` (`npm ci --omit=dev --ignore-scripts`: nothing else is
+downloaded and no install script runs), then copies `server.js`, `lib/` and `public/`. The database uses the
+SQLite built into Node, so there is nothing to compile. Node 24 or later is required.
+
+To build for another processor family than your machine's (a Raspberry Pi from a PC, for example):
+
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 -t harfang:local .
+```
+
+Without Docker, Harfang also runs directly with Node 24: `npm ci --omit=dev`, then `node server.js` with the
+same environment variables and `DATA_DIR` pointing to a writable folder.
 
 ## Configuration
 
@@ -147,6 +186,7 @@ Personal settings (theme, signature, rules, etc.) are made in the application, b
 | Contacts and calendar | if the server offers them | if a CardDAV / CalDAV address is given (iCloud, mailcow, Nextcloud, Radicale… — not Gmail) |
 | Out-of-office reply | if the server offers it | no |
 | Storage used | if the server reports it | if the server reports it |
+| Send later | if the server can hold a message (Stalwart can) | no |
 | Display name and sending address | from the server | set by each person in **Settings → Account** |
 
 Harfang shows only what the server can do: sections that do not apply are hidden or explained.
@@ -213,9 +253,10 @@ operation was refused.
 - **Contacts and calendar** go through CardDAV and CalDAV. Harfang reads and writes the fields it shows
   (name, emails, phones, organization, note; title, time, place, description) and leaves the rest of a card
   untouched. Recurring events are displayed, each occurrence at its date, and are edited in a calendar
-  application. With local accounts, the two addresses are entered when adding the mail account.
-- **Rules** need a ManageSieve service next to the IMAP server. Folder names in rules assume `/` as the
-  folder separator.
+  application. With local accounts, the two addresses are entered when adding the mail account, and can be
+  changed afterwards in its settings.
+- **Rules** need a ManageSieve service next to the IMAP server. Folders are named the way the server names
+  them, whatever its folder separator.
 - **Categories and pins** are stored as IMAP keywords. A few servers refuse custom keywords; Harfang then
   says so.
 
@@ -254,8 +295,14 @@ and switches between them from a bar of colored badges.
   remove it from their account.
 - **Sign-in log**: the last sign-ins, accepted and refused, with their address, are listed at the bottom of
   **Settings → Administration**.
-- **Backup**: the same page downloads a consistent copy of the database. To restore it, stop the container
-  and replace `harfang.db` in the volume (remove `harfang.db-wal` and `harfang.db-shm` if present).
+- **Service status**: the top of **Settings → Administration** shows the version, uptime, memory used, the
+  number of listening accounts and subscribed devices, the latest notifications sent and the recent warnings
+  — the first place to look when something seems wrong.
+- **Backup and restore**: the same page downloads a consistent copy of the database, and restores one. A
+  restore asks for your password, replaces everything — people, mail accounts, security settings — and makes
+  everyone sign in again; the previous database is kept in the volume as `harfang.db.avant-restauration`.
+  Restored on another server, or with another `SESSION_SECRET`, the accounts set to listen while Harfang is
+  closed must be switched on again.
 - **Coming from a fixed-server installation**: keep the same `/data` volume and remove `JMAP_URL` (or
   `IMAP_HOST`). When a person adds the mail account they used before, their signatures, templates, favorites
   and preferences are picked up again.
@@ -396,7 +443,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.2 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.3 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"

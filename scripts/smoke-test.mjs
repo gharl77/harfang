@@ -46,6 +46,7 @@ try {
   assert.match(html.headers.get('content-disposition'), /^attachment/, 'le HTML n’est jamais affiché depuis notre origine');
   assert.match(html.headers.get('content-security-policy'), /sandbox/);
 
+  assert.ok((await (await call('/api/session')).json()).maxDelayedSend > 0, 'envoi différé annoncé par le serveur');
   // Connexion par jeton d'accès : le nom retenu est celui que le serveur annonce, pas celui qui est saisi.
   const tok = await fetch(base + '/api/login', { method: 'POST', headers: H, body: JSON.stringify({ username: 'quelqu-un-d-autre@exemple.test', password: 'jeton-demo' }) });
   assert.equal(tok.status, 200, 'connexion par jeton');

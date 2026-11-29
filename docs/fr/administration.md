@@ -66,8 +66,16 @@ volumes:
   harfang-data:
 ```
 
-Remplacez `JMAP_URL` par l'adresse de votre serveur JMAP — ou remplacez cette ligne par `IMAP_HOST` et
-`SMTP_HOST` pour un serveur IMAP (voir [Serveurs de courriel](#serveurs-de-courriel)) — puis lancez :
+Choisissez comment Harfang atteint le courriel, en modifiant le bloc `environment` :
+
+- **Comptes locaux** — retirez la ligne `JMAP_URL`. Chaque personne se connecte à Harfang et y rattache ses
+  propres comptes de courriel ; c'est le mode à choisir pour plusieurs boîtes ou plusieurs fournisseurs. Voir
+  [Comptes locaux](#comptes-locaux-et-plusieurs-boîtes).
+- **Un serveur JMAP pour tout le monde** — gardez `JMAP_URL` et indiquez-y votre serveur.
+- **Un serveur IMAP/SMTP pour tout le monde** — remplacez `JMAP_URL` par `IMAP_HOST` et `SMTP_HOST`
+  (voir [Serveurs de courriel](#serveurs-de-courriel)).
+
+Puis lancez :
 
 ```bash
 docker compose up -d
@@ -87,8 +95,41 @@ Harfang répond alors sur `http://<serveur>:8780`.
 | Étiquette | Contenu |
 |---|---|
 | `latest` | La dernière version publiée |
-| `2026.11.2` | Une version précise (format `année.mois.numéro`) |
+| `2026.11.3` | Une version précise (format `année.mois.numéro`) |
 | `test` | La branche de développement, pour essayer avant une version |
+
+### Construire l'image soi-même
+
+Ce n'est pas nécessaire : l'image publiée est prête à l'emploi. Pour construire à partir du code, par exemple
+pour essayer une modification :
+
+```bash
+git clone https://github.com/gharl77/harfang.git
+```
+
+```bash
+cd harfang
+```
+
+```bash
+docker build -t harfang:local .
+```
+
+Utilisez ensuite `image: harfang:local` dans votre `compose.yaml`. La construction part de `node:24-alpine`,
+installe les deux bibliothèques listées dans `package-lock.json` (`npm ci --omit=dev --ignore-scripts` :
+rien d'autre n'est téléchargé et aucun script d'installation ne s'exécute), puis copie `server.js`, `lib/` et
+`public/`. La base de données utilise le SQLite intégré à Node : il n'y a rien à compiler. Node 24 ou plus
+récent est requis.
+
+Pour construire pour une autre famille de processeurs que celle de votre machine (un Raspberry Pi depuis un
+PC, par exemple) :
+
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 -t harfang:local .
+```
+
+Sans Docker, Harfang fonctionne aussi directement avec Node 24 : `npm ci --omit=dev`, puis `node server.js`
+avec les mêmes variables d'environnement et `DATA_DIR` pointant vers un dossier inscriptible.
 
 ## Configuration
 
@@ -149,6 +190,7 @@ Les réglages personnels (thème, signature, règles, etc.) se font dans l'appli
 | Contacts et agenda | si le serveur les offre | si une adresse CardDAV / CalDAV est indiquée (iCloud, mailcow, Nextcloud, Radicale… — pas Gmail) |
 | Réponse automatique d'absence | si le serveur l'offre | non |
 | Espace utilisé | si le serveur l'indique | si le serveur l'indique |
+| Envoi différé | si le serveur sait retenir un message (c'est le cas de Stalwart) | non |
 | Nom affiché et adresse d'envoi | fournis par le serveur | réglés par chaque personne dans **Réglages → Compte** |
 
 Harfang ne montre que ce que le serveur sait faire : les sections sans objet sont masquées ou expliquées.
@@ -219,9 +261,9 @@ du conteneur (`LOG_LEVEL=debug`) montre quelle opération a été refusée.
   courriels, téléphones, entreprise, note ; titre, heure, lieu, description) et laisse intact le reste d'une
   fiche. Les événements récurrents s'affichent, chaque occurrence à sa date, et se modifient dans une
   application d'agenda. Avec les comptes locaux, les deux adresses se saisissent à l'ajout du compte de
-  courriel.
-- **Les règles** demandent un service ManageSieve à côté du serveur IMAP. Les noms de dossiers dans les
-  règles supposent `/` comme séparateur de dossiers.
+  courriel, et se changent ensuite dans ses réglages.
+- **Les règles** demandent un service ManageSieve à côté du serveur IMAP. Les dossiers y sont nommés comme
+  le serveur les nomme, quel que soit son séparateur de dossiers.
 - **Catégories et épingles** sont enregistrées comme mots-clés IMAP. Quelques serveurs refusent les
   mots-clés personnalisés ; Harfang le signale alors.
 
@@ -261,9 +303,15 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
   son téléphone, l'administrateur peut la retirer de son compte.
 - **Journal des connexions** : les dernières connexions, acceptées et refusées, avec leur adresse, sont
   listées au bas de **Réglages → Administration**.
-- **Sauvegarde** : la même page télécharge une copie cohérente de la base. Pour la restaurer, arrêtez le
-  conteneur et remplacez `harfang.db` dans le volume (retirez `harfang.db-wal` et `harfang.db-shm` s'ils
-  existent).
+- **État du service** : le haut de **Réglages → Administration** montre la version, la durée de
+  fonctionnement, la mémoire utilisée, le nombre de comptes à l'écoute et d'appareils abonnés, les dernières
+  notifications envoyées et les avertissements récents — le premier endroit où regarder quand quelque chose
+  semble clocher.
+- **Sauvegarde et restauration** : la même page télécharge une copie cohérente de la base, et en restaure
+  une. Une restauration redemande votre mot de passe, remplace tout — personnes, comptes de courriel,
+  réglages de sécurité — et oblige tout le monde à se reconnecter ; la base précédente est gardée dans le
+  volume sous le nom `harfang.db.avant-restauration`. Restaurée sur un autre serveur, ou avec un autre
+  `SESSION_SECRET`, il faut réactiver l'écoute des comptes qui préviennent quand Harfang est fermé.
 - **En venant d'une installation à serveur fixé** : gardez le même volume `/data` et retirez `JMAP_URL` (ou
   `IMAP_HOST`). Quand une personne ajoute le compte de courriel qu'elle utilisait, ses signatures, modèles,
   favoris et préférences sont repris.
@@ -411,7 +459,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.2 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.3 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"

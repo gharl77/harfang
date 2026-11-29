@@ -1,7 +1,7 @@
 # Harfang
 
 [![Image Docker](https://github.com/gharl77/harfang/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/harfang/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.11.2-blue)
+![Version](https://img.shields.io/badge/version-2026.11.3-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![Plateformes](https://img.shields.io/badge/plateformes-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -48,10 +48,11 @@ services:
       - "8780:8080"
     environment:
       TZ: America/Toronto
-      JMAP_URL: https://mail.example.com   # votre serveur JMAP (Stalwart, Fastmail…)
-      # — ou, pour un serveur IMAP —
-      # IMAP_HOST: imap.example.com
-      # SMTP_HOST: smtp.example.com
+      # Rien de plus : chaque personne se connecte à Harfang et y rattache ses comptes de courriel.
+      # Ou un seul serveur pour tout le monde :
+      # JMAP_URL: https://mail.example.com       # un serveur JMAP (Stalwart, Fastmail…)
+      # IMAP_HOST: imap.example.com              # ou un serveur IMAP…
+      # SMTP_HOST: smtp.example.com              # …et son serveur d'envoi
     volumes:
       - harfang-data:/data
 
@@ -63,8 +64,11 @@ volumes:
 docker compose up -d
 ```
 
-Ouvrez `http://<serveur>:8780` et connectez-vous avec l'adresse et le mot de passe de votre compte de
-courriel (ou un mot de passe d'application si la double authentification est activée).
+Ouvrez `http://<serveur>:8780`. Sans serveur indiqué, la première personne crée le compte administrateur,
+puis ajoute ses comptes de courriel ; avec un serveur indiqué, connectez-vous avec l'adresse et le mot de
+passe de votre compte de courriel (ou un mot de passe d'application si la double authentification est
+activée). Pour construire l'image vous-même, voir le
+[guide d'administration](docs/fr/administration.md#construire-limage-soi-même).
 
 | Variable | Rôle |
 |---|---|

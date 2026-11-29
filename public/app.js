@@ -2,7 +2,7 @@
 import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs,
   shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale, pullPrefs, undoLabel, scopePrefs } from './ui.js';
 import { api, jmap, ref, blobUrl, blobText, onUnauthorized, setCaps, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
-import { L, setLocal, accountBar, navHead, refreshUnread, renderWelcome, setupFields, localSections, mountUnified, takePendingOpen, repaintBars, renderInvite, finishOauth } from './local.js';
+import { L, setLocal, accountBar, navHead, refreshUnread, renderWelcome, setupFields, localSections, mountUnified, takePendingOpen, repaintBars, renderInvite, finishOauth, accountDialog } from './local.js';
 import { initRules, loadRules, rulesAvailable, addSender, isSafe, isBlocked, newId } from './rules.js';
 import { openSettings as openSettingsDialog, editRule } from './settings.js';
 import { mountContacts } from './contacts.js';
@@ -83,6 +83,7 @@ function boxPath(idOrRole) {
   let b = S.boxes.get(idOrRole) || role(idOrRole);
   if (!b) return null;
   if (b.role === 'inbox') return 'INBOX';
+  if (b.serverPath) return b.serverPath; // serveur IMAP : son propre séparateur de dossiers
   const parts = [];
   for (; b; b = S.boxes.get(b.parentId)) parts.unshift(b.name);
   return parts.join('/');
@@ -992,7 +993,7 @@ function applyLayout() {
 // Passe à un autre compte de courriel sans recharger la page : on repart d'un état vierge pour ce compte.
 let switching = false;
 async function switchAccount(id, then) {
-  const acc = L.accounts.find((a) => a.id === id);
+  const acc = L.accounts.find((a) => a.id === id), previous = L.active;
   if (!acc || switching) return;
   if (composer?.isOpen()) await composer.close();
   switching = true;
@@ -1009,8 +1010,13 @@ async function switchAccount(id, then) {
     await start();
     await then?.();
   } catch (e) {
-    // Compte en panne (mot de passe changé, serveur absent) : l'écran d'accueil sait le dire et le réparer.
-    if (!e.auth) location.reload();
+    switching = false;
+    if (e.auth) return;
+    // Compte en panne (serveur absent, mot de passe changé) : on le dit sur place, avec de quoi le régler,
+    // et on revient au compte d'où l'on venait plutôt que de laisser un écran vide.
+    toast(`${acc.title} : ${t(e.message)}`, { error: true, timeout: 12000, action: { label: t('Régler'), fn: () => accountDialog(acc) } });
+    if (previous && previous.id !== id) return switchAccount(previous.id);
+    location.reload();
   } finally { switching = false; }
 }
 // Dans un nouveau message : choisir le compte d'où il part. Ce qui est déjà saisi suit.
@@ -1019,8 +1025,12 @@ function fromAccounts(c) {
   return h('div.comp-row', h('span.comp-label', t('De')),
     h('select.comp-from', { 'aria-label': t('Compte d’envoi'), onchange: async (e) => {
       const id = e.target.value, kept = composer.peek();
+      // Les pièces déjà jointes sont rapatriées pour être déposées sur le nouveau compte.
+      const files = (await Promise.all((kept.atts || []).map(async (a) => {
+        try { const r = await fetch(blobUrl(a.blobId, a.name, a.type, true)); return r.ok ? new File([await r.blob()], a.name, { type: a.type }) : null; } catch { return null; }
+      }))).filter(Boolean);
       await composer.abandon();
-      switchAccount(id, () => composer.open({ mode: 'new', ...kept }));
+      switchAccount(id, async () => { await composer.open({ mode: 'new', ...kept }); if (files.length) composer.attach(files); });
     } }, L.accounts.filter((a) => !a.needsPassword).map((a) => h('option', { value: a.id, selected: a.id === L.active.id }, `${a.title} — ${a.email || a.username}`))));
 }
 // Ouvre un message désigné par son identifiant, qu'il soit ou non dans la liste affichée.
@@ -1228,7 +1238,7 @@ async function start() {
   composer ||= createComposer({
     fromAccounts,
     get host() { return els.reader; },
-    accountId: () => S.acc, identities: () => S.identities, role, maxUpload: () => S.session.maxSizeUpload,
+    accountId: () => S.acc, identities: () => S.identities, role, maxUpload: () => S.session.maxSizeUpload, maxDelay: () => S.session.maxDelayedSend || 0,
     contacts: () => [...contacts].reverse().map(([email, name]) => ({ name, email })),
     remember,
     opened: () => { document.body.classList.add('reading'); renderCmd(); },
@@ -1274,6 +1284,9 @@ async function start() {
   } else reportPush(S.session.vapidKey, prefs.notify);
   loadRules().then(() => { if (S.thread && !composer.isOpen()) renderReader(); }).catch(() => {});
   if (L.on) {
+    // Les pastilles des autres comptes sont tenues à jour toutes les 45 secondes tant que la page est visible.
+    clearInterval(unreadTimer);
+    unreadTimer = setInterval(() => { if (!document.hidden && L.accounts.length > 1) { unreadAt = Date.now(); refreshUnread().catch(() => {}); } }, 45000);
     L.showAll = (on = true) => setView(on ? 'all' : 'mail');
     L.switch = switchAccount;
     const pending = takePendingOpen();
@@ -1286,10 +1299,10 @@ async function start() {
   }
 }
 // Les non-lus des autres comptes : au plus une fois par minute, et quand le compte ouvert change de compte.
-let unreadAt = 0;
+let unreadAt = 0, unreadTimer = 0;
 function refreshUnreadSoon(n) {
   L.unread.set(L.active.id, n);
-  if (Date.now() - unreadAt < 60000) return;
+  if (Date.now() - unreadAt < 20000) return;
   unreadAt = Date.now();
   refreshUnread(n).catch(() => {});
 }

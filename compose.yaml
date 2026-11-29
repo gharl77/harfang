@@ -7,12 +7,21 @@ services:
       - "8780:8080"
     environment:
       TZ: America/Toronto
-      # Serveur JMAP (Stalwart, Fastmail, Cyrus…) : l'adresse qui répond à /.well-known/jmap
-      JMAP_URL: https://mail.example.com
-      # — ou — serveur IMAP/SMTP (Dovecot, mailcow, Gmail, iCloud…) : retirez JMAP_URL et indiquez
+      # Trois façons de brancher Harfang sur le courriel — une seule à la fois.
+      #
+      # 1. Comptes locaux (ne rien ajouter) : chaque personne se connecte à Harfang et y rattache ses
+      #    comptes de courriel — Stalwart, Gmail, iCloud, tout serveur JMAP ou IMAP. La première personne
+      #    qui ouvre Harfang crée le compte administrateur.
+      #
+      # 2. Un serveur JMAP pour tout le monde (Stalwart, Fastmail, Cyrus…) :
+      # JMAP_URL: https://mail.example.com
+      #
+      # 3. Un serveur IMAP/SMTP pour tout le monde (Dovecot, mailcow, Mailu…) :
       # IMAP_HOST: imap.example.com
       # SMTP_HOST: smtp.example.com
+      #
       # MAIL_TLS_INSECURE: "1"      # seulement si le serveur de courriel a un certificat auto-signé
+      # PUBLIC_URL: https://harfang.example.com   # requis pour la connexion par Microsoft ou Google
     volumes:
       - harfang-data:/data
     read_only: true

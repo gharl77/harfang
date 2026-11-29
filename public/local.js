@@ -1,7 +1,8 @@
 // Mode comptes locaux : la personne se connecte à Harfang, puis passe d'un compte de courriel à l'autre.
 // Barre de comptes (pastilles), ajout et réglage d'un compte, profil, administration.
-import { h, t, icon, toast, confirmDialog, fullDate, shortDate, who } from './ui.js';
+import { h, t, icon, toast, confirmDialog, fullDate, shortDate, who, undoLabel } from './ui.js';
 import { api } from './jmap.js';
+import { qrSvg } from './qr.js';
 
 export const COLORS = { gold: '#f0b840', coral: '#f0997b', teal: '#5dcaa5', purple: '#afa9ec', green: '#97c459', blue: '#85b7eb', pink: '#ed93b1', gray: '#b4b2a9' };
 export const L = { on: false, user: null, accounts: [], active: null, unread: new Map(), showAll: null, switch: null, allOn: false };
@@ -124,9 +125,14 @@ export function mountUnified(host, openHere) {
   // Une action sur une ligne s'adresse au compte du message, sans l'ouvrir.
   const act = async (x, el, patch, gone) => {
     try {
+      const before = { mailboxIds: { ...x.e.mailboxIds } };
       await x.c.call([['Email/set', { accountId: x.c.accountId, update: { [x.e.id]: patch } }, 's']]);
-      if (gone) el.remove(); else { x.e.keywords = { ...x.e.keywords, $seen: !x.e.keywords?.$seen || undefined }; el.classList.toggle('is-unread'); }
-      if (!x.e.keywords?.$seen || gone) refreshUnread().catch(() => {});
+      if (gone) {
+        el.remove();
+        // Comme dans une boîte : quelques secondes pour revenir en arrière.
+        toast(gone, { action: { label: undoLabel(), fn: async () => { try { await x.c.call([['Email/set', { accountId: x.c.accountId, update: { [x.e.id]: before } }, 's']]); } catch (e) { fail(e); } load(true); } } });
+      } else { x.e.keywords = { ...x.e.keywords, $seen: !x.e.keywords?.$seen || undefined }; el.classList.toggle('is-unread'); }
+      refreshUnread().catch(() => {});
     } catch (e) { fail(e); }
   };
   const row = (x) => {
@@ -139,13 +145,15 @@ export function mountUnified(host, openHere) {
           h('span.all-subject', e.subject || t('(sans objet)')), h('span.all-preview', e.preview || ''))),
       h('span.all-actions',
         ibtn2('mailOpen', t('Lu / non lu'), () => act(x, el, { 'keywords/$seen': e.keywords?.$seen ? null : true }, false)),
-        archive && ibtn2('archive', t('Archiver'), () => act(x, el, { mailboxIds: { [archive.id]: true } }, true)),
-        trash && ibtn2('trash', t('Supprimer'), () => act(x, el, { mailboxIds: { [trash.id]: true } }, true))));
+        archive && ibtn2('archive', t('Archiver'), () => act(x, el, { mailboxIds: { [archive.id]: true } }, t('Message archivé'))),
+        trash && ibtn2('trash', t('Supprimer'), () => act(x, el, { mailboxIds: { [trash.id]: true } }, t('Message supprimé')))));
     return el;
   };
-  async function load() {
+  // La vue se tient à jour seule tant qu'elle est à l'écran ; une actualisation silencieuse ne vide pas la liste.
+  const timer = setInterval(() => { if (!list.isConnected) return clearInterval(timer); if (!document.hidden && !query) load(true); }, 60000);
+  async function load(quiet = false) {
     title.textContent = query ? t('Résultats pour « {0} »', query) : t('Toutes les boîtes');
-    list.replaceChildren(h('p.muted.pad', t('Chargement…')));
+    if (!quiet) list.replaceChildren(h('p.muted.pad', t('Chargement…')));
     const out = await Promise.all(L.accounts.filter((a) => !a.needsPassword).map((a) => listOf(a, query).catch((e) => [{ a, error: t(e.message) }])));
     const items = out.flat();
     const rows = items.filter((x) => x.e).sort((x, y) => (x.e.receivedAt < y.e.receivedAt ? 1 : -1));
@@ -234,13 +242,14 @@ export function accountDialog(existing = null, after = () => location.reload()) 
   creds.append(h('label.stack', h('span', t('Adresse courriel ou nom d’utilisateur')), user),
     h('label.stack', h('span', existing ? t('Nouveau mot de passe du compte de courriel') : t('Mot de passe du compte de courriel')), pass));
   preset.onchange = paint;
-  if (!existing) paint();
+  if (!existing) paint(); else { cardUrl.value = existing.cardUrl || ''; calUrl.value = existing.calUrl || ''; }
   const body = [
     !existing && h('label.stack', h('span', t('Fournisseur')), preset),
     h('div.two', h('label.stack', h('span', t('Titre du compte')), title), h('div.stack', h('span', t('Pastille')), color.el)),
     !existing && hint, !existing && server,
     !existing?.oauth && h('div.stackgap', { hidden: false }, creds),
     (!existing || existing.kind === 'imap') && h('div.two', h('label.stack', h('span', t('Nom affiché')), name), h('label.stack', h('span', t('Adresse d’envoi')), email)),
+    existing?.kind === 'imap' && !existing.oauth && h('div.two', h('label.stack', h('span', t('Contacts (CardDAV), facultatif')), cardUrl), h('label.stack', h('span', t('Agenda (CalDAV), facultatif')), calUrl)),
     h('p.muted', t('Le mot de passe est enregistré chiffré ; seul votre mot de passe Harfang permet de le relire.')),
     h('label.inline', watch, h('span', t('Me prévenir des nouveaux courriels de ce compte quand Harfang est fermé'))),
     h('p.muted', t('Harfang reste alors à l’écoute de ce compte en votre absence. Il doit pour cela garder une seconde copie de son mot de passe, chiffrée avec une clé du serveur : quelqu’un qui copierait tout le volume de données pourrait la lire. Activez aussi les notifications sur chaque appareil, dans Réglages → Notifications.')),
@@ -251,7 +260,8 @@ export function accountDialog(existing = null, after = () => location.reload()) 
   } }, t('Retirer ce compte'));
   modal(existing ? t('Régler le compte') : t('Ajouter un compte de courriel'), body, existing ? t('Enregistrer') : t('Ajouter'), async () => {
     if (existing) {
-      const b = { title: title.value, color: color.value, ...(pass.value ? { password: pass.value } : {}), ...(existing.kind === 'imap' ? { name: name.value, email: email.value } : {}), ...(watch.checked !== !!existing.watch ? { watch: watch.checked } : {}) };
+      const b = { title: title.value, color: color.value, ...(pass.value ? { password: pass.value } : {}), ...(existing.kind === 'imap' ? { name: name.value, email: email.value } : {}),
+        ...(existing.kind === 'imap' && !existing.oauth && (cardUrl.value !== (existing.cardUrl || '') || calUrl.value !== (existing.calUrl || '')) ? { cardUrl: cardUrl.value, calUrl: calUrl.value } : {}), ...(watch.checked !== !!existing.watch ? { watch: watch.checked } : {}) };
       await api(`/api/accounts/${existing.id}`, { method: 'PATCH', body: JSON.stringify(b) });
       return after();
     }
@@ -368,7 +378,17 @@ function accountList() {
     paint(); repaintBars();
     try { await Promise.all(L.accounts.map((a, k) => api(`/api/accounts/${a.id}`, { method: 'PATCH', body: JSON.stringify({ position: k }) }))); } catch (e) { fail(e); }
   };
-  const paint = () => box.replaceChildren(...L.accounts.map((a, i) => h('div.acct-row', pastille(a, { count: false }),
+  const place = async (from, to) => {
+    if (from === to || from < 0 || to < 0) return;
+    L.accounts.splice(to, 0, L.accounts.splice(from, 1)[0]);
+    paint(); repaintBars();
+    try { await Promise.all(L.accounts.map((a, k) => api(`/api/accounts/${a.id}`, { method: 'PATCH', body: JSON.stringify({ position: k }) }))); } catch (e) { fail(e); }
+  };
+  let dragged = -1;
+  const paint = () => box.replaceChildren(...L.accounts.map((a, i) => h('div.acct-row', { draggable: L.accounts.length > 1 ? 'true' : null, title: L.accounts.length > 1 ? t('Glissez pour changer l’ordre') : null,
+    ondragstart: (e) => { dragged = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', a.id); },
+    ondragover: (e) => { if (dragged >= 0) { e.preventDefault(); e.currentTarget.classList.add('is-over'); } }, ondragleave: (e) => e.currentTarget.classList.remove('is-over'),
+    ondrop: (e) => { e.preventDefault(); const from = dragged; dragged = -1; place(from, i); }, ondragend: () => { dragged = -1; } }, pastille(a, { count: false }),
     h('span.acct-row-text', h('b', a.title), h('small', `${a.email || a.username} · ${a.kind === 'imap' ? 'IMAP' : 'JMAP'} · ${a.server || ''}`),
       a.needsPassword && h('small.warn', t('Mot de passe à saisir de nouveau')), a.watch && h('small', t('À l’écoute quand Harfang est fermé'))),
     L.accounts.length > 1 && h('span.acct-order', ibtn2('up', t('Monter'), () => move(i, -1)), ibtn2('down', t('Descendre'), () => move(i, 1))),
@@ -392,7 +412,8 @@ function totpSetting() {
         const r = await api('/api/me/totp', { method: 'POST', body: JSON.stringify({ action: 'start' }) });
         const code = h('input.field', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: '000000' });
         box.replaceChildren(head,
-          h('p', t('1. Dans votre application d’authentification, ajoutez un compte avec cette clé :')),
+          h('p', t('1. Dans votre application d’authentification, lisez ce code avec l’appareil photo, ou saisissez la clé :')),
+          h('div.qr', { 'aria-label': t('Code QR de la clé') }, qrSvg(r.uri)),
           h('p.totp-key', r.secret.match(/.{4}/g).join(' ')),
           h('p', h('a', { href: r.uri }, t('Ou ouvrez ce lien sur l’appareil où se trouve l’application.'))),
           h('p', t('2. Saisissez le code à 6 chiffres qu’elle affiche :')),
@@ -434,6 +455,7 @@ function adminSection() {
   mode.onchange = sync;
   api('/api/admin/settings').then((r) => { mode.value = r.servers; hosts.value = r.allowed.join('\n'); save.disabled = false; sync(); }).catch(fail);
   return [
+    statusPanel(),
     h('p.muted', t('Vous créez les personnes qui peuvent se connecter à Harfang. Chacune ajoute ensuite ses propres comptes de courriel, que vous ne pouvez pas lire.')),
     list,
     h('div', h('button.btn.primary', { type: 'button', onclick: () => userDialog(null, load) }, icon('plus', 16), t('Créer une personne'))),
@@ -441,9 +463,39 @@ function adminSection() {
     h('div.setting.col', h('span.setting-label', t('Serveurs de courriel permis'), h('small', t('S’applique aux personnes qui ne sont pas administrateurs. Un nom de serveur par ligne ; pour Gmail ou iCloud, indiquez le serveur de réception et celui d’envoi.'))),
       mode, hosts, h('div', save)),
     h('div.setting.col', h('span.setting-label', t('Sauvegarde'), h('small', t('Une copie de la base de Harfang : personnes, comptes de courriel et réglages de sécurité. Les mots de passe y restent chiffrés. Pour la restaurer, remplacez le fichier harfang.db du volume, conteneur arrêté.'))),
-      h('div', h('a.btn', { href: '/api/admin/backup', download: '' }, icon('download', 16), t('Télécharger la sauvegarde')))),
+      h('div.btn-row', h('a.btn', { href: '/api/admin/backup', download: '' }, icon('download', 16), t('Télécharger la sauvegarde')),
+        h('button.btn', { type: 'button', onclick: restoreDialog }, t('Restaurer une sauvegarde…')))),
     loginLog(),
   ];
+}
+// État du service, pour l'administrateur : tout va-t-il bien, sans lire les journaux du conteneur ?
+function statusPanel() {
+  const box = h('div.setting.col', h('span.setting-label', t('État du service')), h('p.muted', t('Chargement…')));
+  const since = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 60 ? t('{0} min', m) : m < 2880 ? t('{0} h', Math.round(m / 60)) : t('{0} jours', Math.round(m / 1440)); };
+  api('/api/admin/status').then((s) => {
+    const tile = (label, value) => h('div.stat', h('small', label), h('b', String(value)));
+    box.replaceChildren(h('span.setting-label', t('État du service')),
+      h('div.stats', tile(t('Version'), s.version), tile(t('En marche depuis'), since(s.started)), tile(t('Mémoire'), `${Math.round(s.memory / 1048576)} Mo`),
+        tile(t('Personnes'), s.people), tile(t('Comptes à l’écoute'), s.listening), tile(t('Appareils abonnés'), s.devices)),
+      h('details', h('summary', t('Dernières notifications envoyées ({0})', s.pushes.length)),
+        h('div.log-list', s.pushes.length ? s.pushes.map((p) => h('div.log-row', h('time', fullDate(new Date(p.at).toISOString())), h('b', p.who), h('span', t('{0} appareil(s)', p.devices)), h('small', ''))) : h('p.muted', t('Aucune depuis le démarrage.')))),
+      h('details', { open: s.issues.length > 0 && s.issues.length < 6 ? '' : null }, h('summary', t('Avertissements récents ({0})', s.issues.length)),
+        h('div.log-list', s.issues.length ? s.issues.map((i) => h('div.log-row', { class: i.level === 'error' ? 'is-bad' : '' }, h('time', fullDate(new Date(i.at).toISOString())), h('b', i.event), h('span', i.detail), h('small', i.who))) : h('p.muted', t('Aucun depuis le démarrage.')))));
+  }).catch((e) => box.replaceChildren(h('p.form-error', t(e.message))));
+  return box;
+}
+// Restauration : remplace toute la base. On redemande le mot de passe, et tout le monde devra se reconnecter.
+function restoreDialog() {
+  const file = h('input.field', { type: 'file', accept: '.db', required: true });
+  const pass = h('input.field', { type: 'password', autocomplete: 'current-password', required: true });
+  modal(t('Restaurer une sauvegarde'), [
+    h('p', t('La base actuelle — personnes, comptes de courriel, réglages de sécurité — sera remplacée par celle du fichier. Tout le monde devra se reconnecter. L’ancienne base est gardée dans le volume, sous le nom harfang.db.avant-restauration.')),
+    h('label.stack', h('span', t('Fichier de sauvegarde')), file), h('label.stack', h('span', t('Votre mot de passe Harfang')), pass),
+  ], t('Restaurer'), async () => {
+    const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(pass.value))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    await api('/api/admin/restore', { method: 'POST', body: file.files[0], headers: { 'Content-Type': 'application/octet-stream', 'X-Harfang-Password': b64 } });
+    location.reload();
+  });
 }
 function inviteSetting() {
   const list = h('div.acct-list');

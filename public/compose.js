@@ -1,5 +1,5 @@
 // Rédaction : nouveau message, réponse, transfert, reprise d'un brouillon.
-import { h, icon, ibtn, t, toast, menu, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss, undoLabel } from './ui.js';
+import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss, undoLabel } from './ui.js';
 import { jmap, upload, blobUrl, BLOB_PATH } from './jmap.js';
 import { bodyOf, sanitize } from './mailview.js';
 import { richTools } from './richtext.js';
@@ -151,6 +151,7 @@ export function createComposer(ctx) {
       h('div.comp-bar',
         ibtn('back', t('Fermer et garder le brouillon'), () => close(), { class: 'only-mobile' }),
         c.sendBtn,
+        ctx.maxDelay?.() > 0 && ibtn('clock', t('Envoyer plus tard'), (e) => later(e.currentTarget)),
         h('button.btn', { type: 'button', onclick: () => fileInput.click() }, icon('clip', 16), h('span', t('Joindre'))), fileInput,
         c.statusEl,
         ibtn('trash', t('Supprimer le brouillon'), discard),
@@ -274,9 +275,29 @@ export function createComposer(ctx) {
     }
   }
 
-  async function send() {
+  // Envoi différé : le serveur de courriel garde le message et l'envoie à l'heure dite, Harfang fermé ou non.
+  function later(anchor) {
+    const at = (d, h) => { const x = new Date(); x.setDate(x.getDate() + d); x.setHours(h, 0, 0, 0); return x; };
+    const monday = ((8 - new Date().getDay()) % 7) || 7;
+    const label = (d) => new Intl.DateTimeFormat(lang() === 'fr' ? 'fr-CA' : 'en-CA', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(d);
+    const pick = async () => {
+      const input = h('input.field', { type: 'datetime-local', required: true, min: new Date(Date.now() - new Date().getTimezoneOffset() * 60e3 + 5 * 60e3).toISOString().slice(0, 16) });
+      if (!(await dialog({ title: t('Envoyer plus tard'), ok: t('Programmer l’envoi'), body: h('label.stack', h('span', t('Date et heure de l’envoi')), input) })) || !input.value) return;
+      send(new Date(input.value));
+    };
+    menu(anchor, [
+      { label: t('Dans une heure'), fn: () => send(new Date(Date.now() + 3600e3)) },
+      { label: t('Demain matin — {0}', label(at(1, 8))), fn: () => send(at(1, 8)) },
+      monday > 1 && { label: t('Lundi matin — {0}', label(at(monday, 8))), fn: () => send(at(monday, 8)) },
+      '-',
+      { label: t('Choisir la date et l’heure…'), fn: pick },
+    ].filter(Boolean));
+  }
+  async function send(holdUntil = null) {
     const cur = c;
+    if (!(holdUntil instanceof Date)) holdUntil = null; // appelé aussi par un clic ou un raccourci clavier
     if (!cur || cur.sending) return;
+    if (holdUntil && !(holdUntil.getTime() > Date.now() + 60e3 && holdUntil.getTime() < Date.now() + ctx.maxDelay() * 1000)) return toast(t('Cette date est trop proche ou trop lointaine pour un envoi différé.'), { error: true });
     const okAll = [cur.fields.to, cur.fields.cc, cur.fields.bcc].map((f) => f.commit()).every(Boolean);
     if (!okAll) return toast(t('Une adresse est invalide. Corrigez-la avant d’envoyer.'), { error: true });
     if (!cur.to.length && !cur.cc.length && !cur.bcc.length) { cur.fields.to.input.focus(); return toast(t('Ajoutez au moins un destinataire.'), { error: true }); }
@@ -294,14 +315,18 @@ export function createComposer(ctx) {
       // les propriétés en entier plutôt que de les retoucher, ce que tous les serveurs acceptent.
       if (sent) args.onSuccessUpdateEmail = { '#sub': { mailboxIds: { [sent.id]: true }, keywords: { $seen: true } } };
       else args.onSuccessDestroyEmail = ['#sub'];
+      if (holdUntil) {
+        const ident = ctx.identities().find((i) => i.id === cur.identityId) || ctx.identities()[0];
+        args.create.sub.envelope = { mailFrom: { email: ident.email, parameters: { HOLDUNTIL: holdUntil.toISOString().slice(0, 19) + 'Z' } }, rcptTo: [...cur.to, ...cur.cc, ...cur.bcc].map((a) => ({ email: a.email, parameters: null })) };
+      }
       const calls = [['EmailSubmission/set', args, 'x']];
       if (cur.orig && cur.mode !== 'draft') calls.push(['Email/set', { accountId: ctx.accountId(), update: { [cur.orig.id]: { [cur.mode === 'forward' ? 'keywords/$forwarded' : 'keywords/$answered']: true } } }, 'k']);
-      const delay = Number(prefs.undoSend) || 0;
+      const delay = holdUntil ? 0 : Number(prefs.undoSend) || 0;
       if (!delay) {
         await jmap(calls);
         ctx.remember([...cur.to, ...cur.cc, ...cur.bcc]);
         if (c === cur) { c = null; ctx.closed(); }
-        toast(t('Message envoyé'));
+        toast(holdUntil ? t('Envoi programmé : {0}', fullDate(holdUntil.toISOString())) : t('Message envoyé'));
         ctx.sent();
       } else {
         // Annuler l'envoi : le message attend dans les brouillons ; il part à la fin du délai.
@@ -349,6 +374,6 @@ export function createComposer(ctx) {
   }
 
   // Ce qui est déjà saisi, pour reprendre la rédaction depuis un autre compte de courriel.
-  const peek = () => (c ? { to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, body: c.editor?.innerHTML || '' } : null);
-  return { open, close, peek, abandon: () => discard(true), isOpen: () => !!c, isDirty: () => !!c?.dirty };
+  const peek = () => (c ? { to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, body: c.editor?.innerHTML || '', atts: c.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type })) } : null);
+  return { open, close, peek, attach: (files) => addFiles(files), abandon: () => discard(true), isOpen: () => !!c, isDirty: () => !!c?.dirty };
 }

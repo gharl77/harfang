@@ -1,7 +1,7 @@
 # Harfang
 
 [![Docker image](https://github.com/gharl77/harfang/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/harfang/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.11.2-blue)
+![Version](https://img.shields.io/badge/version-2026.11.3-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -47,10 +47,11 @@ services:
       - "8780:8080"
     environment:
       TZ: America/Toronto
-      JMAP_URL: https://mail.example.com   # your JMAP server (Stalwart, Fastmail…)
-      # — or, for an IMAP server —
-      # IMAP_HOST: imap.example.com
-      # SMTP_HOST: smtp.example.com
+      # Nothing more: each person signs in to Harfang and attaches their mail accounts.
+      # Or one server for everyone:
+      # JMAP_URL: https://mail.example.com       # a JMAP server (Stalwart, Fastmail…)
+      # IMAP_HOST: imap.example.com              # or an IMAP server…
+      # SMTP_HOST: smtp.example.com              # …and its sending server
     volumes:
       - harfang-data:/data
 
@@ -62,8 +63,10 @@ volumes:
 docker compose up -d
 ```
 
-Open `http://<server>:8780` and sign in with the address and password of your mail account (or an app
-password if two-factor authentication is on).
+Open `http://<server>:8780`. With no server set, the first person creates the administrator account, then
+adds their mail accounts; with a server set, sign in with the address and password of your mail account (or
+an app password if two-factor authentication is on). To build the image yourself, see the
+[administration guide](docs/en/administration.md#building-the-image-yourself).
 
 | Variable | Purpose |
 |---|---|

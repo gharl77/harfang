@@ -282,3 +282,15 @@ Object.assign(EN, {
   'Le serveur de contacts et d’agenda renvoie vers un autre domaine : indiquez son adresse définitive': 'The contacts and calendar server redirects to another domain: enter its final address',
 });
 Object.assign(EN, { 'Ouvrir « {0} »': 'Open “{0}”' });
+Object.assign(EN, {
+  '1. Dans votre application d’authentification, lisez ce code avec l’appareil photo, ou saisissez la clé :': '1. In your authenticator app, scan this code with the camera, or type the key:', 'Code QR de la clé': 'QR code of the key',
+  'Message archivé': 'Message archived', 'Message supprimé': 'Message deleted', 'Glissez pour changer l’ordre': 'Drag to change the order',
+  'État du service': 'Service status', 'Version': 'Version', 'En marche depuis': 'Running for', 'Mémoire': 'Memory', 'Personnes': 'People', 'Comptes à l’écoute': 'Listening accounts', 'Appareils abonnés': 'Subscribed devices',
+  '{0} min': '{0} min', '{0} h': '{0} h', '{0} jours': '{0} days', 'Dernières notifications envoyées ({0})': 'Latest notifications sent ({0})', '{0} appareil(s)': '{0} device(s)',
+  'Aucune depuis le démarrage.': 'None since start-up.', 'Avertissements récents ({0})': 'Recent warnings ({0})', 'Aucun depuis le démarrage.': 'None since start-up.',
+  'Restaurer une sauvegarde…': 'Restore a backup…', 'Restaurer une sauvegarde': 'Restore a backup', 'Restaurer': 'Restore', 'Fichier de sauvegarde': 'Backup file', 'Votre mot de passe Harfang': 'Your Harfang password',
+  'La base actuelle — personnes, comptes de courriel, réglages de sécurité — sera remplacée par celle du fichier. Tout le monde devra se reconnecter. L’ancienne base est gardée dans le volume, sous le nom harfang.db.avant-restauration.': 'The current database — people, mail accounts, security settings — will be replaced by the one in the file. Everyone will have to sign in again. The old database is kept in the volume, under the name harfang.db.avant-restauration.',
+  'Ce fichier n’est pas une sauvegarde de Harfang': 'This file is not a Harfang backup', 'Ce fichier n’est pas une sauvegarde de Harfang, ou elle ne contient aucun administrateur actif': 'This file is not a Harfang backup, or it contains no active administrator',
+  'Envoyer plus tard': 'Send later', 'Programmer l’envoi': 'Schedule', 'Date et heure de l’envoi': 'Date and time to send', 'Dans une heure': 'In one hour', 'Demain matin — {0}': 'Tomorrow morning — {0}', 'Lundi matin — {0}': 'Monday morning — {0}',
+  'Choisir la date et l’heure…': 'Choose date and time…', 'Envoi programmé : {0}': 'Scheduled to send: {0}', 'Cette date est trop proche ou trop lointaine pour un envoi différé.': 'This date is too close or too far away for a scheduled send.',
+});

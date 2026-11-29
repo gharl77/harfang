@@ -29,7 +29,11 @@ if (TLS_INSECURE && JMAP_URL) process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 // On n'y écrit jamais de mot de passe ni de contenu de courriel ; les adresses sont abrégées.
 const LEVELS = { error: 0, warn: 1, info: 2, debug: 3 };
 const LOG_LEVEL = LEVELS[String(process.env.LOG_LEVEL || 'info').toLowerCase()] ?? LEVELS.info;
+// Les derniers avertissements et erreurs sont aussi gardés en mémoire, pour la page d'état de l'administrateur.
+const recentIssues = [], recentPushes = [];
 function log(level, event, fields = {}) {
+  if (LEVELS[level] <= LEVELS.warn && event !== 'http') { recentIssues.unshift({ at: Date.now(), level, event, detail: String(fields.raison ?? fields.detail ?? '').slice(0, 200), who: String(fields.utilisateur ?? fields.compte ?? '') }); recentIssues.length = Math.min(recentIssues.length, 40); }
+  if (event === 'ecoute.notification') { recentPushes.unshift({ at: Date.now(), who: String(fields.compte ?? ''), devices: Number(fields.appareils) || 0 }); recentPushes.length = Math.min(recentPushes.length, 20); }
   if (LEVELS[level] > LOG_LEVEL) return;
   const extra = Object.entries(fields).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `${k}=${/[\s"=]/.test(String(v)) ? JSON.stringify(String(v)) : v}`).join(' ');
   (level === 'error' ? console.error : level === 'warn' ? console.warn : console.log)(`${new Date().toISOString()} ${level.toUpperCase().padEnd(5)} ${event}${extra ? ' ' + extra : ''}`);
@@ -166,6 +170,8 @@ async function jmapSession(authz, fresh = false, base = JMAP_URL) {
     eventSourceUrl: raw.eventSourceUrl ? rebase(raw.eventSourceUrl) : '',
     maxSizeUpload: raw.capabilities?.['urn:ietf:params:jmap:core']?.maxSizeUpload || 25e6,
     canSubmit: !!raw.capabilities?.['urn:ietf:params:jmap:submission'],
+    // Durée maximale d'un envoi différé (secondes) : zéro si le serveur ne sait pas retenir un message.
+    maxDelayedSend: Number(raw.capabilities?.['urn:ietf:params:jmap:submission']?.maxDelayedSend ?? raw.accounts?.[accountId]?.accountCapabilities?.['urn:ietf:params:jmap:submission']?.maxDelayedSend) || 0,
     caps: Object.keys(raw.capabilities || {}),
     vapidKey: raw.capabilities?.['urn:ietf:params:jmap:webpush-vapid']?.applicationServerKey || '',
   };
@@ -175,7 +181,7 @@ async function jmapSession(authz, fresh = false, base = JMAP_URL) {
 }
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
-  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, caps: s.caps, vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
+  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: s.caps, vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
 });
 
 // ---------- mode IMAP/SMTP ----------
@@ -445,7 +451,7 @@ const localCookie = (req, uid, dk, ep, remember) => {
   const days = remember ? 30 : 1;
   return cookieHeader(req, seal({ uid, dk: dk.toString('base64'), ep, r: remember ? 1 : 0, exp: Date.now() + days * DAY }), remember ? days * 86400 : null);
 };
-const pubAccount = ({ config, sealed, ...a }) => ({ ...a, oauth: config.oauth || '', ...(a.kind === 'imap' ? { imapHost: config.imapHost, imapPort: config.imapPort, smtpHost: config.smtpHost, smtpPort: config.smtpPort } : { url: config.url }) });
+const pubAccount = ({ config, sealed, ...a }) => ({ ...a, oauth: config.oauth || '', ...(a.kind === 'imap' ? { cardUrl: config.cardUrl || '', calUrl: config.calUrl || '', imapHost: config.imapHost, imapPort: config.imapPort, smtpHost: config.smtpHost, smtpPort: config.smtpPort } : { url: config.url }) });
 const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i;
 const portOf = (v, d) => { const n = Number(v) || d; if (!Number.isInteger(n) || n < 1 || n > 65535) throw new HttpError(400, 'Port invalide'); return n; };
 const secOf = (v) => (['tls', 'starttls', 'none'].includes(v) ? v : '');
@@ -838,6 +844,11 @@ async function handleLocal(req, res, url) {
       const cfg = {};
       if ('name' in b) cfg.name = String(b.name || '').trim().slice(0, 200);
       if ('email' in b) cfg.email = String(b.email || '').trim().slice(0, 320);
+      // Adresses des contacts et de l'agenda : modifiables après coup, pour un compte à mot de passe.
+      if (acc.kind === 'imap' && !acc.config.oauth && ('cardUrl' in b || 'calUrl' in b)) {
+        const fresh = accountConfig({ kind: 'imap', imapHost: acc.config.imapHost, username: acc.config.username, cardUrl: b.cardUrl ?? acc.config.cardUrl, calUrl: b.calUrl ?? acc.config.calUrl }).config;
+        cfg.cardUrl = fresh.cardUrl; cfg.calUrl = fresh.calUrl;
+      }
       let secret = store.secretOf(acc, me.dk);
       if (typeof b.password === 'string' && b.password) {
         secret = b.password.slice(0, 2048);
@@ -864,6 +875,24 @@ async function handleLocal(req, res, url) {
   if (p.startsWith('/api/admin/')) {
     if (user.role !== 'admin') throw new HttpError(403, 'Réservé à l’administrateur');
     if (p === '/api/admin/users' && req.method === 'GET') return json(res, 200, { users: store.listUsers() });
+    // État du service : de quoi voir d'un coup d'œil si tout va bien, sans lire les journaux du conteneur.
+    if (p === '/api/admin/status' && req.method === 'GET') {
+      const mem = process.memoryUsage();
+      return json(res, 200, { version: VERSION, started: Date.now() - Math.round(process.uptime() * 1000), memory: mem.rss, people: store.userCount(), listening: watchers.size,
+        devices: store.listUsers().reduce((n, u) => n + store.subsOf(u.id).length, 0), pushes: recentPushes, issues: recentIssues, oauth: Object.keys(OAUTH), publicUrl: !!PUBLIC_URL });
+    }
+    // Restauration : la base est remplacée par la sauvegarde envoyée ; toutes les sessions sont à rouvrir.
+    if (p === '/api/admin/restore' && req.method === 'POST') {
+      // L'action la plus lourde de toutes : elle exige de redonner son mot de passe.
+      const again = Buffer.from(String(req.headers['x-harfang-password'] || ''), 'base64url').toString('utf8');
+      if (!again || !(await store.verify(user.name, again))) throw new HttpError(403, 'Mot de passe actuel incorrect');
+      const data = await readBody(req, 200e6);
+      await fromStore(() => store.restore(data));
+      for (const w of watchers.values()) w.ac.abort();
+      watchers.clear(); setTimeout(syncWatchers, 500);
+      log('warn', 'admin.restauration', { par: req.user, octets: data.length });
+      return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0) });
+    }
     if (p === '/api/admin/logins' && req.method === 'GET') return json(res, 200, { logins: store.listLogins() });
     if (p === '/api/admin/invites' && req.method === 'GET') return json(res, 200, { invites: store.listInvites() });
     if (p === '/api/admin/invites' && req.method === 'POST') {
