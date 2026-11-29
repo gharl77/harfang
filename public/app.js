@@ -6,7 +6,8 @@ import { bodyOf, mailFrame } from './mailview.js';
 import { createComposer, parseAddrs } from './compose.js';
 
 const app = document.getElementById('app');
-const LOGO = new URL('./logo.svg', import.meta.url).href;
+const LOGO = new URL('./logo.svg', import.meta.url).href; // le harfang, pour les grandes tailles
+const ICON = new URL('./icon.svg', import.meta.url).href; // l'enveloppe au flocon, pour les petites
 const PAGE = 50;
 const ROLES = ['inbox', 'drafts', 'sent', 'archive', 'junk', 'trash'];
 const ROLE_NAME = { inbox: 'Boîte de réception', drafts: 'Brouillons', sent: 'Éléments envoyés', archive: 'Archives', junk: 'Courrier indésirable', trash: 'Éléments supprimés' };
@@ -368,12 +369,12 @@ function renderCmd() {
   const none = !tg.length || composer?.isOpen() && !S.sel.size;
   const single = !S.sel.size && !!S.thread && !composer?.isOpen();
   const unread = tg.some(rowUnread), flagged = tg.length > 0 && tg.every(rowFlagged);
-  const inJunk = S.boxes.get(S.boxId)?.role === 'junk';
+  const inJunk = tg.length ? tg.every(isJunk) : S.boxes.get(S.boxId)?.role === 'junk';
   els.cmd.replaceChildren(
     cmdBtn('trash', t('Supprimer'), () => deleteRows(targets()), { disabled: none, hint: 'Suppr' }),
     cmdBtn('archive', t('Archiver'), () => archiveRows(targets()), { disabled: none || !role('archive') || S.boxId === role('archive')?.id, hint: 'E' }),
     cmdBtn('move', t('Déplacer'), (e) => moveMenu(e.currentTarget), { disabled: none, hint: 'V' }),
-    inJunk ? cmdBtn('inbox', t('Légitime'), () => moveRows(targets(), role('inbox').id), { disabled: none })
+    inJunk ? cmdBtn('inbox', t('Non indésirable'), () => notJunk(targets()), { disabled: none || !role('inbox') })
       : cmdBtn('junk', t('Indésirable'), () => moveRows(targets(), role('junk').id), { disabled: none || !role('junk') }),
     h('span.cmd-sep'),
     cmdBtn(unread ? 'mailOpen' : 'mail', unread ? t('Lu') : t('Non lu'), () => toggleRead(), { disabled: none, hint: 'U', title: unread ? t('Marquer comme lu') : t('Marquer comme non lu') }),
@@ -404,7 +405,8 @@ function rowMenu(anchor, tg) {
     '-',
     role('archive') && { label: t('Archiver'), icon: 'archive', fn: () => archiveRows(tg) },
     { label: t('Déplacer vers…'), icon: 'move', fn: () => moveMenu(anchor, (id) => moveRows(tg, id)) },
-    role('junk') && { label: t('Indésirable'), icon: 'junk', fn: () => moveRows(tg, role('junk').id) },
+    tg.every(isJunk) ? role('inbox') && { label: t('Non indésirable'), icon: 'inbox', fn: () => notJunk(tg) }
+      : role('junk') && { label: t('Indésirable'), icon: 'junk', fn: () => moveRows(tg, role('junk').id) },
     { label: t('Supprimer'), icon: 'trash', danger: true, fn: () => deleteRows(tg) },
   ]);
 }
@@ -449,7 +451,7 @@ async function moveRows(rows, destId) {
   const before = Object.fromEntries(emails.map((m) => [m.id, { mailboxIds: { ...m.mailboxIds } }]));
   dropRows(rows);
   try {
-    await jmap([['Email/set', { accountId: S.acc, update: Object.fromEntries(emails.map((m) => [m.id, { mailboxIds: { [destId]: true } }])) }, 's']]);
+    await jmap([['Email/set', { accountId: S.acc, update: Object.fromEntries(emails.map((m) => [m.id, { mailboxIds: { [destId]: true }, ...junkPatch(m, destId) }])) }, 's']]);
     refreshBoxes();
     const label = rows.length > 1 ? t('{0} conversations déplacées vers « {1} »', rows.length, boxName(S.boxes.get(destId))) : t('Déplacé vers « {0} »', boxName(S.boxes.get(destId)));
     toast(label, { action: { label: t('Annuler'), fn: async () => {
@@ -458,6 +460,16 @@ async function moveRows(rows, destId) {
     } } });
   } catch (e) { fail(e); sync(); }
 }
+// Classer ou déclasser comme indésirable : en plus du déplacement, on pose les mots-clés
+// standard ($junk / $notjunk) dont le filtre antipourriel du serveur se sert pour apprendre.
+const isJunk = (x) => { const j = role('junk')?.id; return !!j && !!(x.email || x).mailboxIds[j]; };
+function junkPatch(m, destId) {
+  const j = role('junk')?.id;
+  if (!j) return {};
+  if (destId === j) return { 'keywords/$junk': true, 'keywords/$notjunk': null };
+  return m.mailboxIds[j] ? { 'keywords/$junk': null, 'keywords/$notjunk': true } : {};
+}
+const notJunk = (rows) => { const inbox = role('inbox'); if (inbox) moveRows(rows, inbox.id); };
 const archiveRows = (rows) => { const a = role('archive'); if (a) moveRows(rows, a.id); };
 async function deleteRows(rows) {
   if (!rows.length) return;
@@ -591,6 +603,10 @@ function msgCard(e) {
     card.append(h('div.banner', icon('image', 16), h('span', t('Les images externes sont bloquées pour protéger votre vie privée.')),
       h('button.linkbtn', { type: 'button', onclick: () => { S.imagesOk.add(e.id); renderThread(); } }, t('Afficher les images'))));
   }
+  if (isJunk(e) && role('inbox')) {
+    card.append(h('div.banner.is-junk', icon('junk', 16), h('span', t('Ce message est dans le courrier indésirable.')),
+      h('button.linkbtn', { type: 'button', onclick: () => moveOne(e, role('inbox').id) }, t('Ce n’est pas un indésirable'))));
+  }
   card.append(mailFrame(body, { showImages, dark: isDark(), onMailto: (href) => {
     const { ok } = parseAddrs(decodeURIComponent(href.replace(/^mailto:/i, '').split('?')[0]));
     composer.open({ mode: 'new', to: ok });
@@ -614,6 +630,8 @@ function msgMenu(e, anchor, card) {
     { label: flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), icon: 'flag', fn: () => setKeyword([e], '$flagged', !flagged) },
     '-',
     { label: t('Déplacer vers…'), icon: 'move', fn: () => moveMenu(anchor, (id) => moveOne(e, id)) },
+    isJunk(e) ? role('inbox') && { label: t('Non indésirable'), icon: 'inbox', fn: () => moveOne(e, role('inbox').id) }
+      : role('junk') && { label: t('Indésirable'), icon: 'junk', fn: () => moveOne(e, role('junk').id) },
     { label: t('Supprimer ce message'), icon: 'trash', danger: true, fn: () => deleteOne(e) },
     '-',
     { label: t('Imprimer'), icon: 'print', fn: () => card.querySelector('iframe')?.contentWindow?.print() },
@@ -624,7 +642,7 @@ function msgMenu(e, anchor, card) {
 async function moveOne(e, destId) {
   if (S.thread.emails.length <= 1 && rowById(S.thread.row.id)) return moveRows([S.thread.row], destId);
   try {
-    await jmap([['Email/set', { accountId: S.acc, update: { [e.id]: { mailboxIds: { [destId]: true } } } }, 's']]);
+    await jmap([['Email/set', { accountId: S.acc, update: { [e.id]: { mailboxIds: { [destId]: true }, ...junkPatch(e, destId) } } }, 's']]);
     afterOne(e);
     toast(t('Déplacé vers « {0} »', boxName(S.boxes.get(destId))));
   } catch (err) { fail(err); }
@@ -793,7 +811,7 @@ function buildShell() {
         if (mobile.matches) document.body.classList.toggle('nav-open');
         else { prefs.navOpen = !prefs.navOpen; savePrefs(); applyLayout(); }
       }),
-      h('a.brand', { href: '/', 'aria-label': 'Harfang' }, h('img', { src: LOGO, alt: '', width: '26', height: '26' }), h('span', 'Harfang')),
+      h('a.brand', { href: '/', 'aria-label': 'Harfang' }, h('img', { src: ICON, alt: '', width: '28', height: '28' }), h('span', 'Harfang')),
       h('form.search', { role: 'search', onsubmit: (e) => { e.preventDefault(); runSearch(els.search.value); els.search.blur(); } }, icon('search'), els.search),
       h('div.top-actions',
         ibtn('refresh', t('Actualiser'), () => { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); }),

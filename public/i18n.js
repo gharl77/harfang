@@ -14,7 +14,7 @@ export const EN = {
   '(aucun destinataire)': '(no recipient)', '(expéditeur inconnu)': '(unknown sender)', 'Sélectionner': 'Select', 'Brouillon': 'Draft',
   '{0} messages dans la conversation': '{0} messages in this conversation', 'Vous avez répondu': 'You replied', 'Pièce jointe': 'Attachment',
   '(sans objet)': '(no subject)', 'Archiver': 'Archive', 'Marquer comme lu': 'Mark as read', 'Marquer comme non lu': 'Mark as unread',
-  'Retirer l’indicateur': 'Remove flag', 'Ajouter un indicateur': 'Flag', 'Déplacer': 'Move', 'Légitime': 'Not junk', 'Indésirable': 'Junk',
+  'Retirer l’indicateur': 'Remove flag', 'Ajouter un indicateur': 'Flag', 'Déplacer': 'Move', 'Légitime': 'Not junk', 'Indésirable': 'Junk', 'Non indésirable': 'Not junk', 'Ce message est dans le courrier indésirable.': 'This message is in Junk Email.', 'Ce n’est pas un indésirable': 'It’s not junk',
   'Indicateur': 'Flag', 'Lu': 'Read', 'Non lu': 'Unread', 'Répondre': 'Reply', 'Répondre à tous': 'Reply all', 'Transférer': 'Forward', 'Déplacer vers…': 'Move to…',
   '{0} conversations déplacées vers « {1} »': '{0} conversations moved to “{1}”', 'Déplacé vers « {0} »': 'Moved to “{0}”', 'Annuler': 'Undo',
   'Supprimer définitivement {0} conversations ?': 'Permanently delete {0} conversations?', 'Supprimer définitivement ?': 'Delete permanently?',
