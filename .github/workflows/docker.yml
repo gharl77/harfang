@@ -54,7 +54,8 @@ jobs:
           fi
 
       - name: Les bibliothèques du mode IMAP se chargent dans l'image
-        run: docker run --rm --read-only --entrypoint node harfang:test -e "await import('/app/lib/imap.js'); console.log('mode IMAP : chargé')" --input-type=module
+        run: |
+          docker run --rm --read-only --entrypoint node harfang:test --input-type=module -e "await import('/app/lib/imap.js'); console.log('mode IMAP chargé')"
 
       # Le conteneur réel, en lecture seule, branché sur le faux serveur JMAP de l'hôte.
       - name: Conteneur renforcé (lecture seule) contre le faux JMAP
