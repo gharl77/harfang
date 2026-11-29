@@ -16,7 +16,7 @@ export const EN = {
   '(sans objet)': '(no subject)', 'Archiver': 'Archive', 'Marquer comme lu': 'Mark as read', 'Marquer comme non lu': 'Mark as unread',
   'Retirer l’indicateur': 'Remove flag', 'Ajouter un indicateur': 'Flag', 'Déplacer': 'Move', 'Légitime': 'Not junk', 'Indésirable': 'Junk', 'Non indésirable': 'Not junk', 'Ce message est dans le courrier indésirable.': 'This message is in Junk Email.', 'Ce n’est pas un indésirable': 'It’s not junk',
   'Indicateur': 'Flag', 'Lu': 'Read', 'Non lu': 'Unread', 'Répondre': 'Reply', 'Répondre à tous': 'Reply all', 'Transférer': 'Forward', 'Déplacer vers…': 'Move to…',
-  '{0} conversations déplacées vers « {1} »': '{0} conversations moved to “{1}”', 'Déplacé vers « {0} »': 'Moved to “{0}”', 'Annuler': 'Undo',
+  '{0} conversations déplacées vers « {1} »': '{0} conversations moved to “{1}”', 'Déplacé vers « {0} »': 'Moved to “{0}”', 'Annuler': 'Cancel',
   'Supprimer définitivement {0} conversations ?': 'Permanently delete {0} conversations?', 'Supprimer définitivement ?': 'Delete permanently?',
   'Cette action est irréversible.': 'This cannot be undone.', '{0} conversations sélectionnées': '{0} conversations selected',
   '1 conversation sélectionnée': '1 conversation selected', 'Lu / non lu': 'Read / unread', 'Annuler la sélection': 'Clear selection',
@@ -153,3 +153,17 @@ Object.assign(EN, {
 });
 
 Object.assign(EN, { 'Une nouvelle version de Harfang est prête.': 'A new version of Harfang is ready.', 'Recharger': 'Reload' });
+
+// Débuts de messages du serveur suivis d'un détail variable.
+export const EN_PREFIX = [
+  ['Serveur de courriel injoignable : ', 'Mail server unreachable: '],
+  ['Le serveur de courriel a répondu ', 'The mail server answered '],
+  ['Erreur ', 'Error '],
+];
+Object.assign(EN, {
+  'Requête invalide': 'Invalid request', 'Méthode refusée': 'Method not allowed', 'Refusé': 'Forbidden', 'Flux indisponible': 'Stream unavailable', 'Pas de notifications en direct': 'No live notifications',
+  'Erreur interne': 'Internal error', 'Erreur JMAP': 'JMAP error', 'Opération refusée': 'Operation refused', 'Aller à la liste des messages': 'Skip to the message list',
+  'Notification d’essai : cet appareil sait les afficher.': 'Test notification: this device can display them.',
+  'Raccourcis clavier à une touche': 'Single-key keyboard shortcuts', 'Activés': 'On', 'Désactivés': 'Off', 'Par exemple R pour répondre. Les flèches et Échap restent actifs.': 'For example R to reply. Arrow keys and Escape stay active.',
+  'Mode débogage': 'Debug mode', 'Écrit le détail de chaque opération dans la console du navigateur. Utile pour chercher une panne.': 'Writes the detail of every operation to the browser console. Useful when troubleshooting.',
+});

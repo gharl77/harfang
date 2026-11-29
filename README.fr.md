@@ -1,0 +1,106 @@
+# Harfang
+
+[![Image Docker](https://github.com/gharl77/harfang/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/harfang/actions/workflows/docker.yml)
+![Version](https://img.shields.io/badge/version-2026.11.1-blue)
+![Licence](https://img.shields.io/badge/licence-MIT-green)
+![Plateformes](https://img.shields.io/badge/plateformes-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
+
+*[English](README.md)*
+
+Harfang est un webmail auto-hébergé pour un serveur de courriel [Stalwart](https://stalw.art). Il
+fonctionne comme les logiciels de courriel que vous connaissez — dossiers, liste des messages, volet de
+lecture — dans un seul petit conteneur, sans base de données ni dépendance externe.
+
+![La boîte de réception de Harfang](docs/images/fr/boite-de-reception.jpg)
+
+**Documentation complète :** [guide d'utilisation](docs/fr/guide.md) ·
+[guide d'administration](docs/fr/administration.md)
+
+- **Lecture** : conversations regroupées, images externes bloquées par défaut, aperçu des pièces jointes,
+  invitations de calendrier, désabonnement en un clic
+- **Organisation** : supprimer, archiver, déplacer (menu ou glisser-déposer), indésirable, indicateur,
+  épingler, catégories de couleur, dossiers favoris — sur un message ou plusieurs, avec « Annuler »
+- **Rédaction** : répondre, répondre à tous, transférer, mise en forme, images dans le texte, pièces
+  jointes, brouillons automatiques, signatures, modèles, annulation de l'envoi
+- **Règles** : classement automatique à plusieurs conditions et actions ; expéditeurs bloqués et approuvés
+- **Recherche** : dossier courant ou partout, avec opérateurs (`de:` `à:` `objet:` `avant:` `après:`)
+- **Contacts et agenda** : le carnet d'adresses du serveur, vues mois et semaine
+- **En direct** : les nouveaux courriels arrivent sans recharger ; notifications même application fermée
+- **Sur téléphone** : affichage plein écran, gestes, installation sur l'écran d'accueil
+- Des réglages qui vous suivent d'un appareil à l'autre
+- Interface bilingue (français / anglais), styles clair et sombre, raccourcis clavier
+
+## Mise en route
+
+```yaml
+services:
+  harfang:
+    image: ghcr.io/gharl77/harfang:latest
+    container_name: harfang
+    restart: unless-stopped
+    ports:
+      - "8780:8080"
+    environment:
+      TZ: America/Toronto
+      JMAP_URL: https://mail.example.com   # votre serveur Stalwart
+    volumes:
+      - harfang-data:/data
+
+volumes:
+  harfang-data:
+```
+
+```bash
+docker compose up -d
+```
+
+Ouvrez `http://<serveur>:8780` et connectez-vous avec votre adresse et votre mot de passe Stalwart (ou un
+mot de passe d'application si la double authentification est activée).
+
+| Variable | Rôle |
+|---|---|
+| `JMAP_URL` | Adresse de Stalwart, celle qui répond à `/.well-known/jmap`. Obligatoire. |
+| `LOG_LEVEL` | Détail du journal : `error`, `warn`, `info` (par défaut) ou `debug`. |
+| `SESSION_SECRET` | Clé de chiffrement des sessions. Sinon, une clé est créée dans `/data/session.key`. |
+| `JMAP_TLS_INSECURE=1` | Accepte un certificat auto-signé côté Stalwart. Réseau local seulement. |
+
+Proxy inverse, mise à jour, journaux, sécurité et dépannage sont décrits dans le
+[guide d'administration](docs/fr/administration.md).
+
+## La sécurité en bref
+
+- Le mot de passe n'est jamais gardé dans le navigateur ni sur disque : il voyage dans un témoin chiffré,
+  `HttpOnly`, `SameSite=Strict`.
+- Le contenu des courriels est affiché dans un cadre isolé, sans script ; tout chargement externe est
+  bloqué tant que vous n'avez pas accepté les images.
+- Les pièces jointes ne sont jamais interprétées comme des pages de l'application.
+- Le conteneur tourne sans privilège, avec un système de fichiers en lecture seule.
+
+Voir [SECURITY.md](SECURITY.md) pour signaler une faille.
+
+## Essayer sans serveur de courriel
+
+```bash
+npm run demo
+```
+
+Lance un faux serveur JMAP avec des messages d'exemple, puis Harfang sur `http://localhost:8780` (compte
+`demo@exemple.test`, mot de passe `demo`). `npm test` exécute les contrôles de bout en bout sur ce même faux
+serveur.
+
+## Versions
+
+Les versions suivent le format `année.mois.numéro` ; voir le [journal des versions](CHANGELOG.md). La
+branche `main` publie l'image `latest`, la branche `dev` l'image `test`, et chaque étiquette de version sa
+propre image.
+
+## Limites connues
+
+Une seule boîte par session. Les événements récurrents de l'agenda s'affichent mais ne se modifient pas.
+Répondre à une invitation (accepter ou refuser) n'est pas proposé. Les règles passent par un script Sieve
+nommé `harfang` ; s'il en existe un autre actif, Harfang demande avant de le remplacer.
+
+## Licence
+
+[MIT](LICENSE). Les polices embarquées (Bangers, Comic Neue) sont sous licence SIL Open Font License ; voir
+`public/fonts/LICENCE.txt`.

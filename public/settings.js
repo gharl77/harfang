@@ -2,7 +2,7 @@
 import { h, icon, ibtn, t, toast, dialog, confirmDialog, prefs, savePrefs, fmtSize, signatureFor } from './ui.js';
 import { richTools } from './richtext.js';
 import { pushSupported, enablePush, disablePush, pushStatus, testNotification, reportPush } from './push.js';
-import { jmap, has, CAP, diag } from './jmap.js';
+import { jmap, has, CAP, diag, debugOn, setDebug } from './jmap.js';
 import { sanitize } from './mailview.js';
 import { rulesAvailable, loadRules, rules, addSender, removeSender, saveRule, deleteRule, shiftRule, newId, isDomain } from './rules.js';
 
@@ -18,7 +18,10 @@ export function openSettings(ctx) {
       field(t('Style'), select('theme', [['dark', t('BD nocturne (sombre)')], ['light', t('Ligne claire (clair)')], ['auto', t('Selon le système')]])),
       field(t('Densité de la liste'), select('density', [['roomy', t('Aérée')], ['cozy', t('Confortable')], ['compact', t('Compacte')]])),
       field(t('Langue'), select('lang', [['', t('Selon le navigateur')], ['fr', 'Français'], ['en', 'English']], () => location.reload())),
-      h('p.muted.about', `Harfang ${ctx.session.version} · ${ctx.session.username}`),
+      field(t('Raccourcis clavier à une touche'), select('keys', [['on', t('Activés')], ['off', t('Désactivés')]]), t('Par exemple R pour répondre. Les flèches et Échap restent actifs.')),
+      field(t('Mode débogage'), h('input.switch', { type: 'checkbox', role: 'switch', checked: debugOn(), onchange: (e) => setDebug(e.target.checked) }),
+        t('Écrit le détail de chaque opération dans la console du navigateur. Utile pour chercher une panne.')),
+      h('p.muted.about', `Harfang ${ctx.session.version} (${ctx.session.build}) · ${ctx.session.username}`),
     ]],
     list: [t('Liste des messages'), 'list', () => {
       const QUICK = [['archive', t('Archiver')], ['trash', t('Supprimer')], ['read', t('Lu / non lu')], ['flag', t('Indicateur')], ['pin', t('Épingler')], ['junk', t('Indésirable')]];
@@ -74,7 +77,7 @@ export function openSettings(ctx) {
     write: [t('Rédaction'), 'compose', () => {
       const sigs = ctx.identities.map((idn) => {
         const key = idn.id || '*';
-        const ed = h('div.sig-edit', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': t('Signature pour {0}', idn.email), html: signatureFor(idn.id),
+        const ed = h('div.sig-edit', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': t('Signature pour {0}', idn.email), html: sanitize(signatureFor(idn.id)),
           oninput: () => { prefs.signatures[key] = sanitize(ed.innerHTML); savePrefs(); },
           onkeydown: (e) => { if ((e.ctrlKey || e.metaKey) && ['b', 'i', 'u'].includes(e.key.toLowerCase())) { e.preventDefault(); document.execCommand({ b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()]); } } });
         return h('div.setting.col', h('span.setting-label', ctx.identities.length > 1 ? t('Signature pour {0}', idn.email) : t('Signature'),

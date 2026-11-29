@@ -1,6 +1,7 @@
 .git
 .github
 data
+docs
 scripts
 *.md
 compose.yaml

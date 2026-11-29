@@ -20,6 +20,18 @@ const DAY = 86400e3;
 
 if (process.env.JMAP_TLS_INSECURE === '1') process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
+// ---------- journal ----------
+// Une ligne par événement, lisible avec « docker logs ». LOG_LEVEL : error, warn, info (par défaut) ou debug.
+// On n'y écrit jamais de mot de passe ni de contenu de courriel ; les adresses sont abrégées.
+const LEVELS = { error: 0, warn: 1, info: 2, debug: 3 };
+const LOG_LEVEL = LEVELS[String(process.env.LOG_LEVEL || 'info').toLowerCase()] ?? LEVELS.info;
+function log(level, event, fields = {}) {
+  if (LEVELS[level] > LOG_LEVEL) return;
+  const extra = Object.entries(fields).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `${k}=${/[\s"=]/.test(String(v)) ? JSON.stringify(String(v)) : v}`).join(' ');
+  (level === 'error' ? console.error : level === 'warn' ? console.warn : console.log)(`${new Date().toISOString()} ${level.toUpperCase().padEnd(5)} ${event}${extra ? ' ' + extra : ''}`);
+}
+const mask = (user) => { const [a, d] = String(user).split('@'); return (a.length > 2 ? a.slice(0, 2) + '…' : a) + (d ? '@' + d : ''); };
+
 // ---------- clé de session ----------
 function loadKey() {
   if (process.env.SESSION_SECRET) return crypto.createHash('sha256').update(process.env.SESSION_SECRET).digest();
@@ -33,7 +45,7 @@ function loadKey() {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.writeFileSync(file, k, { mode: 0o600 });
   } catch {
-    console.warn('[harfang] /data non inscriptible : les sessions seront perdues au redémarrage.');
+    log('warn', 'session.cle-volatile', { raison: 'le dossier de données n’est pas inscriptible ; les sessions seront perdues au redémarrage' });
   }
   return k;
 }
@@ -169,6 +181,13 @@ function noteFail(ip) {
   fails.set(ip, f);
   if (fails.size > 5000) fails.clear();
 }
+// Le corps d'une requête doit être du JSON valide : sinon c'est une erreur du client (400), pas du serveur.
+async function readJson(req, limit) {
+  const text = (await readBody(req, limit)).toString('utf8');
+  try { const v = JSON.parse(text || '{}'); if (v && typeof v === 'object') return v; } catch {}
+  throw new HttpError(400, 'Requête invalide');
+}
+const diagCount = new Map(); // garde-fou : nombre de lignes de diagnostic par utilisateur et par heure
 
 // ---------- routes ----------
 function authOf(req) {
@@ -190,29 +209,41 @@ function pipeBody(r, res) {
 async function handleApi(req, res, url) {
   const p = url.pathname;
   if (p === '/api/about') return json(res, 200, { version: VERSION, build: BUILD, configured: !!JMAP_URL });
+  // Protection contre les requêtes forgées depuis un autre site : en-tête maison obligatoire pour toute
+  // écriture, et refus de tout appel que le navigateur signale comme venant d'ailleurs.
   if (req.method !== 'GET' && req.headers['x-harfang'] !== '1') throw new HttpError(403, 'Requête refusée');
+  if (req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'Requête refusée');
   if (!JMAP_URL) throw new HttpError(503, 'JMAP_URL n’est pas configurée');
 
   if (p === '/api/login' && req.method === 'POST') {
     const ip = clientIp(req);
-    checkRate(ip);
-    const b = JSON.parse((await readBody(req, 1e4)).toString('utf8') || '{}');
-    const user = String(b.username || '').trim();
-    const pass = String(b.password || '');
+    const b = await readJson(req, 1e4);
+    const user = String(b.username || '').trim().slice(0, 320);
+    const pass = String(b.password || '').slice(0, 1024);
     if (!user || !pass) throw new HttpError(400, 'Nom d’utilisateur et mot de passe requis');
+    // Deux compteurs : par adresse IP et par compte visé (l'adresse IP peut être usurpée derrière un proxy).
+    const who = 'u:' + user.toLowerCase();
+    try { checkRate(ip); checkRate(who); } catch (e) { log('warn', 'connexion.bloquee', { utilisateur: mask(user), ip }); throw e; }
     const authz = 'Basic ' + Buffer.from(user + ':' + pass, 'utf8').toString('base64');
     let s;
-    try { s = await jmapSession(authz, true); } catch (e) { if (e.status === 401) noteFail(ip); throw e; }
-    fails.delete(ip);
+    try { s = await jmapSession(authz, true); } catch (e) {
+      if (e.status === 401) { noteFail(ip); noteFail(who); }
+      log(e.status === 401 ? 'warn' : 'error', 'connexion.echec', { utilisateur: mask(user), ip, raison: e.message });
+      throw e;
+    }
+    fails.delete(ip); fails.delete(who);
+    log('info', 'connexion.ok', { utilisateur: mask(user), ip, duree: b.remember ? '30j' : 'session' });
     const days = b.remember ? 30 : 1;
     const token = seal({ u: user, a: authz, exp: Date.now() + days * DAY });
     return json(res, 200, publicSession(s, user), { 'Set-Cookie': cookieHeader(req, token, b.remember ? days * 86400 : null) });
   }
   if (p === '/api/logout' && req.method === 'POST') {
+    log('info', 'deconnexion', { ip: clientIp(req) });
     return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0) });
   }
 
   const auth = authOf(req);
+  req.user = mask(auth.u);
   const s = await jmapSession(auth.a);
 
   if (p === '/api/session') return json(res, 200, publicSession(s, auth.u));
@@ -220,10 +251,12 @@ async function handleApi(req, res, url) {
   // Journal de diagnostic : l'interface y note l'état des notifications (jamais de contenu de courriel),
   // pour qu'on puisse comprendre un problème en lisant les journaux du conteneur.
   if (p === '/api/log' && req.method === 'POST') {
-    const b = JSON.parse((await readBody(req, 4000)).toString('utf8') || '{}');
-    const clean = (v, n) => String(v ?? '').replace(/[^\p{L}\p{N} .,:;()\/=+_-]/gu, '?').slice(0, n);
-    const who = crypto.createHash('sha256').update(auth.u).digest('hex').slice(0, 6);
-    console.log(`[diag] ${new Date().toISOString()} ${who} ${clean(b.event, 40)} | ${clean(b.detail, 400)}`);
+    const b = await readJson(req, 4000);
+    const clean = (v, n) => String(v ?? '').replace(/[^\p{L}\p{N} .,:;()\/=+_'’-]/gu, '?').slice(0, n);
+    const hour = Math.floor(Date.now() / 3600e3), k = auth.u + hour;
+    diagCount.set(k, (diagCount.get(k) || 0) + 1);
+    if (diagCount.size > 2000) diagCount.clear();
+    if (diagCount.get(k) <= 200) log(b.level === 'error' ? 'warn' : 'info', 'client.' + (clean(b.event, 40) || 'note'), { utilisateur: mask(auth.u), detail: clean(b.detail, 400) });
     return json(res, 200, { ok: true });
   }
 
@@ -236,24 +269,29 @@ async function handleApi(req, res, url) {
       return json(res, 200, { prefs: data });
     }
     if (req.method === 'PUT') {
-      const body = JSON.parse((await readBody(req, 400e3)).toString('utf8') || '{}');
-      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Réglages invalides');
+      const body = await readJson(req, 400e3);
+      if (Array.isArray(body)) throw new HttpError(400, 'Réglages invalides');
       try {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file + '.tmp', JSON.stringify(body), { mode: 0o600 });
         fs.renameSync(file + '.tmp', file);
-      } catch { throw new HttpError(507, 'Impossible d’enregistrer les réglages sur le serveur'); }
+      } catch (e) { log('error', 'reglages.ecriture', { raison: e.code || e.message }); throw new HttpError(507, 'Impossible d’enregistrer les réglages sur le serveur'); }
       return json(res, 200, { ok: true });
     }
   }
 
   if (p === '/api/jmap' && req.method === 'POST') {
     const body = await readBody(req, 20e6);
+    // En mode débogage, on note le nom des méthodes JMAP appelées (jamais leurs arguments).
+    if (LOG_LEVEL >= LEVELS.debug && body.length < 300e3) {
+      try { req.detail = JSON.parse(body.toString('utf8')).methodCalls.map((c) => c[0]).join(','); } catch {}
+    }
     const r = await fetch(s.apiUrl, {
       method: 'POST', body,
       headers: { Authorization: auth.a, 'Content-Type': 'application/json', Accept: 'application/json' },
     });
     upstreamFailed(r);
+    if (!r.ok) log('warn', 'jmap.refus', { utilisateur: req.user, statut: r.status });
     res.writeHead(r.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return pipeBody(r, res);
   }
@@ -271,7 +309,9 @@ async function handleApi(req, res, url) {
   }
 
   if (p.startsWith('/api/blob/')) {
-    const [blobId, rawName = 'fichier'] = p.slice('/api/blob/'.length).split('/').map(decodeURIComponent);
+    let parts;
+    try { parts = p.slice('/api/blob/'.length).split('/').map(decodeURIComponent); } catch { throw new HttpError(400, 'Requête invalide'); }
+    const [blobId, rawName = 'fichier'] = parts;
     const name = rawName.replace(/[\r\n"\\/]/g, '_') || 'fichier';
     const asked = url.searchParams.get('type') || '';
     const type = /^[\w.+-]+\/[\w.+-]+$/.test(asked) ? asked.toLowerCase() : 'application/octet-stream';
@@ -303,6 +343,7 @@ async function handleApi(req, res, url) {
     // qui tarde ou un flux silencieux est coupé au bout d'une minute (erreurs 504).
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
     res.write('retry: 15000\n: ok\n\n');
+    log('debug', 'direct.ouvert', { utilisateur: req.user });
     const beat = setInterval(() => res.write(': .\n\n'), 20000);
     const ac = new AbortController();
     res.on('close', () => { clearInterval(beat); ac.abort(); });
@@ -312,7 +353,7 @@ async function handleApi(req, res, url) {
       if (!r.ok || !r.body) throw new Error('flux refusé (' + r.status + ')');
       for await (const chunk of r.body) res.write(chunk);
     } catch (e) {
-      if (!ac.signal.aborted) console.warn('[harfang] flux en direct interrompu :', e.cause?.code || e.message);
+      if (!ac.signal.aborted) log('warn', 'direct.interrompu', { utilisateur: req.user, raison: e.cause?.code || e.message });
     }
     clearInterval(beat);
     // Le navigateur se reconnectera de lui-même ; on lui demande d'attendre un peu.
@@ -324,7 +365,8 @@ async function handleApi(req, res, url) {
 }
 
 function serveStatic(req, res, url) {
-  let p = decodeURIComponent(url.pathname);
+  let p;
+  try { p = decodeURIComponent(url.pathname); } catch { throw new HttpError(400, 'Requête invalide'); }
   const versioned = p.startsWith('/v/');
   if (versioned) p = p.replace(/^\/v\/[^/]+/, '');
   if (p === '/' || !path.extname(p)) p = '/index.html';
@@ -334,8 +376,6 @@ function serveStatic(req, res, url) {
   try { data = fs.readFileSync(file); } catch { throw new HttpError(404, 'Introuvable'); }
   const headers = {
     'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
-    'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'no-referrer',
     'Cache-Control': versioned ? 'public, max-age=31536000, immutable' : 'no-cache',
   };
   if (p === '/index.html') {
@@ -343,21 +383,36 @@ function serveStatic(req, res, url) {
     headers['Cache-Control'] = 'no-store';
     headers['Content-Security-Policy'] = CSP;
     headers['X-Frame-Options'] = 'DENY';
-    headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()';
+    headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()';
   }
   res.writeHead(200, headers);
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
 const server = http.createServer(async (req, res) => {
+  const started = Date.now();
+  let url;
+  // En-têtes de sécurité communs à toutes les réponses.
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  if (isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  res.on('finish', () => {
+    if (!url || url.pathname === '/healthz') return;
+    const api = url.pathname.startsWith('/api/');
+    // Chaque appel d'API en mode débogage ; les erreurs du serveur à tous les niveaux.
+    if (res.statusCode >= 500) log('error', 'http', { methode: req.method, chemin: url.pathname, statut: res.statusCode, ms: Date.now() - started, utilisateur: req.user });
+    else if (api || res.statusCode >= 400) log('debug', 'http', { methode: req.method, chemin: url.pathname.replace(/^\/api\/blob\/.*/, '/api/blob/…'), statut: res.statusCode, ms: Date.now() - started, utilisateur: req.user, jmap: req.detail });
+  });
   try {
-    const url = new URL(req.url, 'http://x');
+    url = new URL(req.url, 'http://x');
     if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     // Le travailleur de service est servi sans extension : certains proxys gardent les « .js » en cache
     // pendant des heures, ce qui empêcherait ses mises à jour d'arriver.
     if (url.pathname === '/sw') {
-      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'Service-Worker-Allowed': '/', 'X-Content-Type-Options': 'nosniff' });
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'Service-Worker-Allowed': '/' });
       return res.end(fs.readFileSync(path.join(PUBLIC, 'sw.js')));
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Méthode refusée');
@@ -365,12 +420,20 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     if (res.headersSent) return res.destroy();
     const status = e.status || 500;
-    if (status >= 500 && !(e instanceof HttpError)) console.error('[harfang]', e);
+    if (!(e instanceof HttpError)) log('error', 'erreur-interne', { chemin: url?.pathname, raison: e.stack || e.message });
+    else if (status >= 500) log('warn', 'amont', { chemin: url?.pathname, statut: status, raison: e.message });
     const headers = status === 401 ? { 'Set-Cookie': cookieHeader(req, '', 0) } : {};
     json(res, status, { error: e instanceof HttpError ? e.message : 'Erreur interne' }, headers);
   }
 });
+server.requestTimeout = 120000;
+server.headersTimeout = 30000;
 server.listen(PORT, () => {
-  console.log(`[harfang] ${VERSION} à l'écoute sur :${PORT} → ${JMAP_URL || '(JMAP_URL manquante)'}`);
+  log('info', 'demarrage', { version: VERSION, port: PORT, jmap: JMAP_URL || '(JMAP_URL manquante)', donnees: DATA_DIR, journal: Object.keys(LEVELS)[LOG_LEVEL] });
+  if (!JMAP_URL) log('warn', 'configuration', { raison: 'JMAP_URL n’est pas définie : personne ne pourra se connecter' });
+  if (process.env.JMAP_TLS_INSECURE === '1') log('warn', 'configuration', { raison: 'JMAP_TLS_INSECURE=1 : le certificat du serveur de courriel n’est pas vérifié' });
 });
-for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { server.close(); process.exit(0); });
+// Une erreur imprévue est notée ; elle ne doit pas faire tomber le service.
+process.on('unhandledRejection', (e) => log('error', 'rejet-non-gere', { raison: e?.stack || String(e) }));
+process.on('uncaughtException', (e) => log('error', 'exception', { raison: e?.stack || String(e) }));
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { log('info', 'arret', { signal: sig }); server.close(); process.exit(0); });

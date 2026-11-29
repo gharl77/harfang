@@ -7,6 +7,9 @@ const call = (methodCalls) => fetch('/api/jmap', {
   method: 'POST', credentials: 'same-origin', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' },
   body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'], methodCalls }),
 }).then((r) => (r.ok ? r.json() : null));
+// Le travailleur de service n'a pas accès aux réglages : il suit la langue de l'appareil.
+const FR = (self.navigator.language || 'fr').toLowerCase().startsWith('fr');
+const say = (fr, en) => (FR ? fr : en);
 const diag = (event, detail = '') => fetch('/api/log', { method: 'POST', credentials: 'same-origin', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ event, detail: String(detail) }) }).catch(() => {});
 const show = (title, body, tag) => self.registration.showNotification(title, { body, tag, icon: '/harfang-180.png', badge: '/harfang-180.png' });
 
@@ -18,7 +21,7 @@ async function onPush(event) {
   if (data && data['@type'] === 'PushVerification') {
     const v = await call([['PushSubscription/set', { update: { [data.pushSubscriptionId]: { verificationCode: data.verificationCode } } }, 'v']]).catch((e) => ({ erreur: e.message }));
     diag('sw-verification', v && v.methodResponses ? JSON.stringify(v.methodResponses[0][1].notUpdated || 'ok').slice(0, 200) : `echec ${v ? v.erreur : 'session'}`);
-    return show('Harfang', 'Les notifications sont activées sur cet appareil.', 'harfang-reglage');
+    return show('Harfang', say('Les notifications sont activées sur cet appareil.', 'Notifications are turned on for this device.'), 'harfang-reglage');
   }
   try {
     const s = await fetch('/api/session', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null));
@@ -36,11 +39,11 @@ async function onPush(event) {
         const last = await memo.match('/dernier').then((x) => (x ? x.text() : ''));
         if (!e || e.id === last) return undefined;
         await memo.put('/dernier', new Response(e.id));
-        return show((e.from && e.from[0] && (e.from[0].name || e.from[0].email)) || 'Nouveau courriel', e.subject || '', 'harfang-courriel');
+        return show((e.from && e.from[0] && (e.from[0].name || e.from[0].email)) || say('Nouveau courriel', 'New email'), e.subject || '', 'harfang-courriel');
       }
     }
   } catch {}
-  return show('Harfang', 'Nouveau courriel', 'harfang-courriel');
+  return show('Harfang', say('Nouveau courriel', 'New email'), 'harfang-courriel');
 }
 self.addEventListener('push', (event) => event.waitUntil(onPush(event)));
 self.addEventListener('notificationclick', (event) => {

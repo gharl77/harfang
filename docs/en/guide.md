@@ -1,0 +1,219 @@
+# User guide
+
+*[Français](../fr/guide.md)*
+
+Harfang reads like most mail software: folders on the left, the message list in the middle, the open
+message on the right.
+
+![The inbox](../images/en/boite-de-reception.jpg)
+
+## Contents
+
+- [Reading](#reading)
+- [Sorting and organizing](#sorting-and-organizing)
+- [Searching](#searching)
+- [Writing](#writing)
+- [Junk and senders](#junk-and-senders)
+- [Rules](#rules)
+- [Contacts and calendar](#contacts-and-calendar)
+- [On a phone](#on-a-phone)
+- [Notifications](#notifications)
+- [Settings](#settings)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+
+## Reading
+
+Click a message to open it. Messages of the same conversation are grouped: the most recent one is expanded,
+the others expand with a click on their header.
+
+![An open message](../images/en/message.jpg)
+
+- **External images**: blocked by default, because they can tell the sender that you opened the message.
+  “Show images” loads them for that message.
+- **Attachments**: a click opens a preview for images, PDFs and text; the arrow downloads the file.
+  “Download all” appears when there are several.
+- **Unsubscribe**: the link appears next to the recipients when the newsletter allows it.
+- **Invitations**: a card summarizes the event, with “Add to calendar”.
+
+![A received invitation](../images/en/invitation.jpg)
+
+The content of an email is always shown as it was sent: Harfang's look does not alter it.
+
+The “⋯” button of a message gives the other actions: mark as unread, move, categorize, block or approve the
+sender, create a rule, print, download the message.
+
+![A message's menu](../images/en/menu-message.jpg)
+
+## Sorting and organizing
+
+The top bar acts on the open message, or on every checked message.
+
+| Action | Effect |
+|---|---|
+| Delete | Sends to Deleted Items; from that folder, deletes for good after confirmation |
+| Archive | Files into Archive |
+| Move | To the folder you choose; you can also drag a message onto a folder |
+| Junk / Not junk | See [Junk](#junk-and-senders) |
+| Read / Unread, Flag | Mark the message |
+| Pin | Keeps the message at the top of the list |
+| Categorize | Applies one or more colors |
+
+An “Undo” banner appears after a move or a deletion.
+
+- **Multiple selection**: tick the box that replaces the avatar on hover, or use Ctrl/Cmd-click and
+  Shift-click.
+- **Filters**: All, Unread, Flagged, Attachments, above the list.
+- **Sorting**: the button to the right of the folder name sorts by date, sender, subject or size, turns
+  conversation grouping on or off, and filters by category.
+- **Folders**: right-click a folder (or its “⋯” button) to create a subfolder, rename, delete, mark all as
+  read, empty, or add it to the **favorites** shown at the top.
+
+## Searching
+
+Type in the search bar and press Enter. The search covers the current folder; “All folders” extends it to
+the whole mailbox.
+
+You can narrow it with operators, or use the advanced search button:
+
+![Advanced search](../images/en/recherche-avancee.jpg)
+
+| Operator | Example |
+|---|---|
+| `from:` | `from:maude` |
+| `to:` | `to:olivier@exemple.test` |
+| `subject:` | `subject:"deck plan"` |
+| `before:` `after:` | `after:2026-11-01 before:2026-12-01` |
+| `has:attachment` | `bill has:attachment` |
+
+## Writing
+
+“New message” opens the editor; Reply, Reply all and Forward include the original message under your text.
+
+![Writing a reply](../images/en/redaction.jpg)
+
+- **Recipients**: type an address then Enter, a comma or a semicolon. Known addresses are suggested,
+  including those from your address book.
+- **Formatting**: bold, italic, underline, color, size, lists, link.
+- **Attachments**: the “Attach” button, or drag files into the window. An image pasted or dropped into the
+  text stays there, at the cursor.
+- **Draft**: saved on its own while you write. Closing the editor keeps it in Drafts.
+- **Templates**: save a text you reuse often, then insert it with one click.
+- **Undo send**: if you turn this delay on in the settings, a banner lets you take the message back for a
+  few seconds. Keep the page open until it is sent.
+
+Ctrl + Enter sends the message.
+
+## Junk and senders
+
+- **Junk** moves the message to Junk Email.
+- **Not junk**, in that folder or in the banner above the message, puts it back in the Inbox.
+- **Block a sender** (“⋯” menu): their next messages go straight to Junk.
+- **Approve a sender**: their images always show and their messages stay in the Inbox.
+- **Report phishing**: marks the message and sets it aside.
+
+Both lists are managed in **Settings → Junk**, by address or by domain (`@example.com`).
+
+## Rules
+
+Rules file new messages automatically. They are in **Settings → Rules**.
+
+![The rule editor](../images/en/regle.jpg)
+
+- **Conditions**: From, To or Cc, Subject, Message body; “contains”, “does not contain” or “is exactly”.
+  You can combine several.
+- **Actions**, which can be combined: move, categorize, mark as read, flag, delete.
+- **Order**: rules apply from top to bottom; the arrows change the order, the switch turns a rule off
+  without deleting it.
+
+![The list of rules](../images/en/regles.jpg)
+
+From a message, “⋯ → Create a rule…” opens the editor with the sender already filled in. Rules apply to
+incoming messages; they do not refile messages already received.
+
+## Contacts and calendar
+
+The buttons under “New message” switch between mail, contacts and calendar, if your server offers them.
+
+![Contacts](../images/en/contacts.jpg)
+
+**Contacts**: create, edit, delete, write to a contact, and import an existing address book in vCard format
+(`.vcf`).
+
+![The calendar](../images/en/agenda.jpg)
+
+**Calendar**: month or week view. Clicking a day creates an event; clicking an event edits it. Recurring
+events are shown but are edited in your calendar application.
+
+## On a phone
+
+Harfang adapts to the screen: the list takes the full width, and a message opens full screen with the
+action bar at the bottom.
+
+<img src="../images/en/telephone-liste.jpg" alt="The list on a phone" width="300"> <img src="../images/en/telephone-message.jpg" alt="A message on a phone" width="300">
+
+| Gesture | Effect |
+|---|---|
+| Tap a message | Opens it |
+| Tap the avatar | Selects it |
+| Long press | Opens the message menu |
+| Swipe right | Archives |
+| Swipe left | Deletes |
+| Pull the list down | Refreshes |
+
+**Installing it like an app**: on iPhone, in Safari, Share button → *Add to Home Screen*. On Android,
+browser menu → *Install app*.
+
+## Notifications
+
+In **Settings → Reading**, turn on “New email notifications”. You are then notified even when Harfang is
+closed, if the device allows it.
+
+On iPhone and iPad, first install Harfang on the Home Screen, then turn the setting on from that icon. The
+status line under the switch shows where the subscription stands, and “Show a test” checks that the device
+can display a notification.
+
+## Settings
+
+The settings button is at the top right (on a phone: in the account menu).
+
+![Settings](../images/en/reglages.jpg)
+
+| Section | Content |
+|---|---|
+| Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
+| Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover |
+| Reading | Reading pane, order within a conversation, mark as read, external images, quoted text, notifications |
+| Composing | Font, undo send, default reply, signature, templates |
+| Junk | Blocked and safe senders |
+| Rules | Automatic filing |
+| Categories | Name of each color |
+| Account | Storage used, automatic out-of-office reply |
+
+![The signature and its formatting bar](../images/en/reglages-redaction.jpg)
+
+Your signatures, templates, favorites, categories and reading preferences follow you from one device to
+another. Pane widths, style and notifications stay specific to each device.
+
+The “Clear line” style is the light counterpart of the default style:
+
+![The Clear line style](../images/en/ligne-claire.jpg)
+
+## Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| `J` or `↓`, `K` or `↑` | Next, previous message |
+| `N` | New message |
+| `R`, `A`, `F` | Reply, reply all, forward |
+| `E` | Archive |
+| `Delete` | Delete |
+| `V` | Move |
+| `U` | Read / unread |
+| `S` | Flag |
+| `X` | Select |
+| `/` | Search |
+| `Ctrl` + `Enter` | Send |
+| `Esc` | Close or cancel |
+| `?` | Show this list |
+
+Single-key shortcuts can be turned off in **Settings → Appearance**.

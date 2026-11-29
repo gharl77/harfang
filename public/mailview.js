@@ -41,23 +41,32 @@ body{margin:0;padding:${body.isHtml && dark ? '16px' : '2px'};font:15px/1.55 sys
 img{max-width:100%;height:auto}table{max-width:100%}a{color:${plainDark ? '#9aa7ff' : '#3b4bd0'}}
 blockquote{margin:.6em 0 .6em .2em;padding-left:1em;border-left:3px solid #c5c9d6;color:#555b68}
 pre{white-space:pre-wrap}.plain{white-space:pre-wrap}`;
-  const srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${img}; font-src data:"><base target="_blank"><style>${css}</style></head><body>${body.html}</body></html>`;
+  const srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${img}; font-src data:"><base target="_blank"><style>${css}</style></head><body>${body.html.replace(/<meta[^>]+http-equiv\s*=\s*["']?refresh[^>]*>/gi, '')}</body></html>`;
   const f = h('iframe.mailframe', { sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox', title: t('Contenu du message'), class: body.isHtml && dark ? 'on-paper' : '' });
   f.srcdoc = srcdoc;
   f.addEventListener('load', () => {
     const doc = f.contentDocument;
     if (!doc?.body) return;
-    const fit = () => {
-      // Sur téléphone, une infolettre plus large que l'écran est réduite pour tenir, comme dans Gmail.
-      doc.body.style.zoom = '';
-      const natural = doc.documentElement.scrollWidth, room = doc.documentElement.clientWidth;
-      const zoomed = innerWidth <= 860 && natural > room + 4 && room > 0;
-      if (zoomed) doc.body.style.zoom = String(Math.max(0.35, room / natural).toFixed(3));
+    // Ajuste la hauteur du cadre à son contenu. La mesure est regroupée par image d'animation et
+    // n'écrit que si la valeur change : sans cela, l'observateur de taille se relance sans fin.
+    let lastHeight = -1, lastWidth = -1, zoomed = false, pending = 0;
+    const measure = () => {
+      pending = 0;
+      const room = doc.documentElement.clientWidth;
+      if (room !== lastWidth) {
+        // Sur téléphone, une infolettre plus large que l'écran est réduite pour tenir, comme dans Gmail.
+        lastWidth = room;
+        doc.body.style.zoom = '';
+        const natural = doc.documentElement.scrollWidth;
+        zoomed = innerWidth <= 860 && natural > room + 4 && room > 0;
+        if (zoomed) doc.body.style.zoom = String(Math.max(0.35, room / natural).toFixed(3));
+      }
       const wide = doc.documentElement.scrollWidth > doc.documentElement.clientWidth + 1;
       // Sous zoom, la hauteur du corps est exprimée dans son propre repère : on lit celle de la page.
-      const height = zoomed ? doc.documentElement.offsetHeight : Math.max(doc.body.scrollHeight, doc.documentElement.offsetHeight);
-      f.style.height = Math.ceil(height) + (wide ? 18 : 0) + 'px';
+      const height = Math.ceil(zoomed ? doc.documentElement.offsetHeight : Math.max(doc.body.scrollHeight, doc.documentElement.offsetHeight)) + (wide ? 18 : 0);
+      if (Math.abs(height - lastHeight) > 1) { lastHeight = height; f.style.height = height + 'px'; }
     };
+    const fit = () => { if (!pending) pending = requestAnimationFrame(measure); };
     // Facultatif : replier l'historique cité, comme les « … » de Gmail. Rien n'est retiré du message.
     if (foldQuotes) {
       const sel = 'blockquote[type="cite"], .gmail_quote, .yahoo_quoted, #divRplyFwdMsg, .moz-cite-prefix';
@@ -74,7 +83,7 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}`;
         q.before(btn); apply();
       }
     }
-    fit();
+    measure();
     new ResizeObserver(fit).observe(doc.body);
     doc.addEventListener('click', (ev) => {
       const a = ev.target.closest?.('a[href]');

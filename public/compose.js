@@ -1,5 +1,5 @@
 // Rédaction : nouveau message, réponse, transfert, reprise d'un brouillon.
-import { h, icon, ibtn, t, toast, menu, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss } from './ui.js';
+import { h, icon, ibtn, t, toast, menu, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss, undoLabel } from './ui.js';
 import { jmap, upload, blobUrl } from './jmap.js';
 import { bodyOf, sanitize } from './mailview.js';
 import { richTools } from './richtext.js';
@@ -33,7 +33,7 @@ export function createComposer(ctx) {
     return re.test(s) ? s : `${p}: ${s}`;
   };
   function signatureHtml(identityId) {
-    const s = signatureFor(identityId);
+    const s = sanitize(signatureFor(identityId));
     return s ? `<div><br></div><div>-- <br>${s}</div>` : '';
   }
   function quoteHtml(e, identityId) {
@@ -127,7 +127,7 @@ export function createComposer(ctx) {
     c.editor = editor;
     editor.style.cssText = fontCss();
     const tplMenu = (e) => menu(e.currentTarget, [
-      ...prefs.templates.map((tp) => ({ label: tp.name, icon: 'template', fn: () => { editor.focus(); document.execCommand('insertHTML', false, tp.html); touch(); } })),
+      ...prefs.templates.map((tp) => ({ label: tp.name, icon: 'template', fn: () => { editor.focus(); document.execCommand('insertHTML', false, sanitize(tp.html)); touch(); } })),
       prefs.templates.length ? '-' : null,
       { label: t('Enregistrer comme modèle…'), icon: 'plus', fn: async () => {
         const name = await promptDialog(t('Nouveau modèle'), t('Nom du modèle'));
@@ -313,7 +313,7 @@ export function createComposer(ctx) {
           catch (e) { toast(t('Envoi impossible : {0}', t(e.message)) + ' ' + t('Le message est resté dans les brouillons.'), { error: true }); }
           ctx.sent();
         }, delay * 1000);
-        toast(t('Envoi dans {0} secondes…', delay), { timeout: delay * 1000, action: { label: t('Annuler'), fn: () => { cancelled = true; clearTimeout(timer); ctx.reopenDraft(cur.draftId); } } });
+        toast(t('Envoi dans {0} secondes…', delay), { timeout: delay * 1000, action: { label: undoLabel(), fn: () => { cancelled = true; clearTimeout(timer); ctx.reopenDraft(cur.draftId); } } });
       }
     } catch (e) {
       cur.sending = false; cur.sendBtn.disabled = false;

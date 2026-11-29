@@ -24,9 +24,9 @@ const mailboxes = [
   { id: 'm-archive', name: 'Archive', role: 'archive', parentId: null, sortOrder: 4 },
   { id: 'm-junk', name: 'Junk Mail', role: 'junk', parentId: null, sortOrder: 5 },
   { id: 'm-trash', name: 'Deleted Items', role: 'trash', parentId: null, sortOrder: 6 },
-  { id: 'm-proj', name: 'Projets', role: null, parentId: null, sortOrder: 10 },
-  { id: 'm-chalet', name: 'Chalet', role: null, parentId: 'm-proj', sortOrder: 10 },
-  { id: 'm-fact', name: 'Factures', role: null, parentId: null, sortOrder: 10 },
+  { id: 'm-proj', name: process.env.MOCK_LANG === 'en' ? 'Projects' : 'Projets', role: null, parentId: null, sortOrder: 10 },
+  { id: 'm-chalet', name: process.env.MOCK_LANG === 'en' ? 'Cottage' : 'Chalet', role: null, parentId: 'm-proj', sortOrder: 10 },
+  { id: 'm-fact', name: process.env.MOCK_LANG === 'en' ? 'Bills' : 'Factures', role: null, parentId: null, sortOrder: 10 },
 ];
 const blobs = new Map();
 const emails = new Map();
@@ -69,76 +69,89 @@ function addEmail(o) {
     subject: o.subject || '', receivedAt: o.receivedAt || new Date().toISOString(), sentAt: o.receivedAt || new Date().toISOString(),
     messageId: [id + '@exemple.test'], inReplyTo: o.inReplyTo || null, references: o.references || null,
     html: o.html || null, text, attachments: o.attachments || [],
-    hasAttachment: (o.attachments || []).some((a) => a.disposition !== 'inline'),
+    hasAttachment: (o.attachments || []).some((a) => a.disposition !== 'inline'), newsletter: !!o.newsletter,
     size: 1200 + text.length + (o.html || '').length, preview: text.slice(0, 200),
   };
   emails.set(id, e);
   return e;
 }
 
+// Contenu de démonstration en français ou en anglais (MOCK_LANG=en), pour les captures de la documentation.
+const EN_DEMO = process.env.MOCK_LANG === 'en';
+const L = (fr, en) => (EN_DEMO ? en : fr);
 function seed() {
   const ago = (min) => new Date(Date.now() - min * 60e3).toISOString();
   const P = (name, email) => [{ name, email }];
   const imgBlob = addBlob('image/png', PNG);
   const pdfBlob = addBlob('application/pdf', PDF);
-  const txtBlob = addBlob('text/plain', 'Liste de matériel\n- Vis 3 po\n- Colle\n- Lasure\n');
+  const txtBlob = addBlob('text/plain', L('Liste de matériel\n- Vis 3 po\n- Colle\n- Lasure\n', 'Supply list\n- 3 in. screws\n- Glue\n- Wood stain\n'));
 
   const t1 = 't-chalet';
   const a = addEmail({ threadId: t1, mailboxIds: { 'm-inbox': true }, keywords: { $seen: true }, from: P('Maude Gagnon', 'maude@exemple.test'),
-    subject: 'Fin de semaine au chalet', receivedAt: ago(60 * 26),
-    html: '<p>Salut Camille,</p><p>On monte toujours au chalet samedi ? Je peux apporter le souper du premier soir.</p><p>Maude</p>' });
+    subject: L('Fin de semaine au chalet', 'Weekend at the cottage'), receivedAt: ago(60 * 26),
+    html: L('<p>Salut Camille,</p><p>On monte toujours au chalet samedi ? Je peux apporter le souper du premier soir.</p><p>Maude</p>',
+      '<p>Hi Camille,</p><p>Are we still heading to the cottage on Saturday? I can bring dinner for the first night.</p><p>Maude</p>') });
   const b = addEmail({ threadId: t1, mailboxIds: { 'm-sent': true }, keywords: { $seen: true }, from: [ME], to: P('Maude Gagnon', 'maude@exemple.test'),
-    subject: 'RE: Fin de semaine au chalet', receivedAt: ago(60 * 22), inReplyTo: a.messageId, references: a.messageId,
-    html: '<p>Oui ! Départ vers 9 h. Je m’occupe du bois et du déjeuner.</p>' });
+    subject: L('RE: Fin de semaine au chalet', 'RE: Weekend at the cottage'), receivedAt: ago(60 * 22), inReplyTo: a.messageId, references: a.messageId,
+    html: L('<p>Oui ! Départ vers 9 h. Je m’occupe du bois et du déjeuner.</p>', '<p>Yes! Leaving around 9. I’ll take care of the firewood and breakfast.</p>') });
   addEmail({ threadId: t1, mailboxIds: { 'm-inbox': true }, from: P('Maude Gagnon', 'maude@exemple.test'), cc: P('Olivier Roy', 'olivier@exemple.test'),
-    subject: 'RE: Fin de semaine au chalet', receivedAt: ago(35), inReplyTo: b.messageId, references: [...a.messageId, ...b.messageId],
-    html: '<p>Parfait. Voici la liste de ce qu’il manque, et une photo du quai après la tempête.</p><p><img src="cid:quai" alt="Le quai" width="96"></p><p>À samedi !</p>',
+    subject: L('RE: Fin de semaine au chalet', 'RE: Weekend at the cottage'), receivedAt: ago(35), inReplyTo: b.messageId, references: [...a.messageId, ...b.messageId],
+    html: L('<p>Parfait. Voici la liste de ce qu’il manque, et une photo du quai après la tempête.</p><p><img src="cid:quai" alt="Le quai" width="96"></p><p>À samedi !</p>',
+      '<p>Perfect. Here is the list of what’s missing, and a photo of the dock after the storm.</p><p><img src="cid:quai" alt="The dock" width="96"></p><p>See you Saturday!</p>'),
     attachments: [
-      { blobId: imgBlob, name: 'quai.png', type: 'image/png', size: PNG.length, cid: 'quai', disposition: 'inline' },
-      { blobId: txtBlob, name: 'materiel.txt', type: 'text/plain', size: 52, cid: null, disposition: 'attachment' },
+      { blobId: imgBlob, name: L('quai.png', 'dock.png'), type: 'image/png', size: PNG.length, cid: 'quai', disposition: 'inline' },
+      { blobId: txtBlob, name: L('materiel.txt', 'supplies.txt'), type: 'text/plain', size: 52, cid: null, disposition: 'attachment' },
     ] });
 
-  addEmail({ from: P('Hydro Service', 'factures@hydro.exemple.test'), subject: 'Votre facture de novembre est disponible', receivedAt: ago(8),
+  addEmail({ from: P('Hydro Service', 'factures@hydro.exemple.test'), subject: L('Votre facture de novembre est disponible', 'Your November bill is ready'), receivedAt: ago(8),
     keywords: { $flagged: true },
     html: `<table width="100%" cellpadding="0" cellspacing="0" style="background:#f2f6f9;padding:24px;font-family:Arial,sans-serif"><tr><td align="center">
 <table width="520" style="background:#ffffff;border-radius:8px;padding:28px;text-align:left"><tr><td>
-<img src="https://picsum.photos/seed/harfang/520/120" alt="Bannière" width="464" style="border-radius:6px">
-<h2 style="color:#0b5cab;margin:18px 0 6px">Votre facture est prête</h2>
-<p style="color:#333;line-height:1.5">Bonjour Camille, le montant de <b>128,46 $</b> sera prélevé le 12 décembre.</p>
-<p><a href="https://exemple.test/facture" style="display:inline-block;background:#0b5cab;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Voir la facture</a></p>
-<p style="color:#777;font-size:12px">Ceci est un message automatique. <a href="mailto:aide@hydro.exemple.test">Nous écrire</a></p>
+<img src="https://picsum.photos/seed/harfang/520/120" alt="${L('Bannière', 'Banner')}" width="464" style="border-radius:6px">
+<h2 style="color:#0b5cab;margin:18px 0 6px">${L('Votre facture est prête', 'Your bill is ready')}</h2>
+<p style="color:#333;line-height:1.5">${L('Bonjour Camille, le montant de <b>128,46 $</b> sera prélevé le 12 décembre.', 'Hello Camille, the amount of <b>$128.46</b> will be withdrawn on December 12.')}</p>
+<p><a href="https://exemple.test/facture" style="display:inline-block;background:#0b5cab;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">${L('Voir la facture', 'View the bill')}</a></p>
+<p style="color:#777;font-size:12px">${L('Ceci est un message automatique.', 'This is an automated message.')} <a href="mailto:aide@hydro.exemple.test">${L('Nous écrire', 'Contact us')}</a></p>
 </td></tr></table></td></tr></table><script>document.title='pirate'</script>`,
-    attachments: [{ blobId: pdfBlob, name: 'facture-2026-11.pdf', type: 'application/pdf', size: PDF.length, cid: null, disposition: 'attachment' }] });
+    attachments: [{ blobId: pdfBlob, name: L('facture-2026-11.pdf', 'bill-2026-11.pdf'), type: 'application/pdf', size: PDF.length, cid: null, disposition: 'attachment' }] });
 
   const d = new Date(Date.now() + 3 * 86400e3), z = (n) => String(n).padStart(2, '0');
   const stamp = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}`;
-  const icsBlob = addBlob('text/calendar', `BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:reunion-1@exemple.test\r\nSUMMARY:Rencontre du comité\r\nDTSTART;TZID=America/Toronto:${stamp}T190000\r\nDTEND;TZID=America/Toronto:${stamp}T203000\r\nLOCATION:Centre communautaire\\, salle B\r\nORGANIZER;CN=Léa Fortin:mailto:lea@exemple.test\r\nBEGIN:VALARM\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`);
-  addEmail({ from: P('Léa Fortin', 'lea@exemple.test'), subject: 'Invitation : Rencontre du comité', receivedAt: ago(50),
-    html: '<p>Bonjour, vous êtes invités à la prochaine rencontre.</p><blockquote type="cite"><p>Le 20 nov., Camille a écrit :</p><p>On se voit bientôt ?</p></blockquote>',
+  const icsBlob = addBlob('text/calendar', `BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:reunion-1@exemple.test\r\nSUMMARY:${L('Rencontre du comité', 'Committee meeting')}\r\nDTSTART;TZID=America/Toronto:${stamp}T190000\r\nDTEND;TZID=America/Toronto:${stamp}T203000\r\nLOCATION:${L('Centre communautaire\\, salle B', 'Community centre\\, room B')}\r\nORGANIZER;CN=Léa Fortin:mailto:lea@exemple.test\r\nBEGIN:VALARM\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`);
+  addEmail({ from: P('Léa Fortin', 'lea@exemple.test'), subject: L('Invitation : Rencontre du comité', 'Invitation: Committee meeting'), receivedAt: ago(50),
+    html: L('<p>Bonjour, vous êtes invités à la prochaine rencontre.</p><blockquote type="cite"><p>Le 20 nov., Camille a écrit :</p><p>On se voit bientôt ?</p></blockquote>',
+      '<p>Hello, you are invited to the next meeting.</p><blockquote type="cite"><p>On Nov. 20, Camille wrote:</p><p>See you soon?</p></blockquote>'),
     attachments: [{ blobId: icsBlob, name: 'invitation.ics', type: 'text/calendar', size: 300, cid: null, disposition: 'attachment' }] });
-  addEmail({ from: P('Olivier Roy', 'olivier@exemple.test'), subject: 'Plan de la terrasse — version 3', receivedAt: ago(95),
-    text: 'Bonjour,\n\nVoici la version 3 du plan. Les changements :\n  - poutres de 2x10 au lieu de 2x8\n  - escalier déplacé côté jardin\n\nDétails : https://exemple.test/plans/terrasse-v3\n\nOlivier' });
-  addEmail({ from: P('Bibliothèque municipale', 'avis@biblio.exemple.test'), subject: 'Rappel : 2 documents à rendre vendredi', receivedAt: ago(60 * 5), keywords: { $seen: true },
-    html: '<p>Bonjour,</p><p>Les documents suivants sont à rendre <b>vendredi</b> :</p><ul><li>Le guide du jardinier nordique</li><li>Menuiserie pour tous</li></ul>' });
-  addEmail({ from: P('Léa Fortin', 'lea@exemple.test'), subject: 'Compte rendu de la réunion du comité', receivedAt: ago(60 * 30), keywords: { $seen: true, $answered: true },
-    html: '<p>Bonjour à tous,</p><p>Vous trouverez ci-dessous les décisions prises hier soir.</p><ol><li>Budget adopté</li><li>Corvée de nettoyage le 6 décembre</li><li>Prochaine rencontre en janvier</li></ol><blockquote>Merci à Camille pour le café !</blockquote>' });
-  const names = [['Marc Pelletier', 'marc'], ['Sophie Lavoie', 'sophie'], ['Garage Bélanger', 'service'], ['Julie Côté', 'julie'], ['Club de vélo', 'info'], ['Antoine Bouchard', 'antoine']];
-  const subjects = ['Photos de la randonnée', 'Votre rendez-vous est confirmé', 'Question rapide sur le devis', 'Souper jeudi ?', 'Infolettre de novembre', 'Reçu de votre don',
-    'Mise à jour du calendrier', 'Documents signés', 'Idées pour le cadeau', 'Changement d’horaire', 'Suivi de votre commande', 'Merci pour hier'];
+  addEmail({ from: P('Olivier Roy', 'olivier@exemple.test'), subject: L('Plan de la terrasse — version 3', 'Deck plan — version 3'), receivedAt: ago(95),
+    text: L('Bonjour,\n\nVoici la version 3 du plan. Les changements :\n  - poutres de 2x10 au lieu de 2x8\n  - escalier déplacé côté jardin\n\nDétails : https://exemple.test/plans/terrasse-v3\n\nOlivier',
+      'Hello,\n\nHere is version 3 of the plan. What changed:\n  - 2x10 beams instead of 2x8\n  - stairs moved to the garden side\n\nDetails: https://exemple.test/plans/deck-v3\n\nOlivier') });
+  addEmail({ from: P(L('Bibliothèque municipale', 'Public Library'), 'avis@biblio.exemple.test'), subject: L('Rappel : 2 documents à rendre vendredi', 'Reminder: 2 items due Friday'), receivedAt: ago(60 * 5), keywords: { $seen: true },
+    html: L('<p>Bonjour,</p><p>Les documents suivants sont à rendre <b>vendredi</b> :</p><ul><li>Le guide du jardinier nordique</li><li>Menuiserie pour tous</li></ul>',
+      '<p>Hello,</p><p>The following items are due <b>Friday</b>:</p><ul><li>The Northern Gardener’s Guide</li><li>Woodworking for Everyone</li></ul>') });
+  addEmail({ from: P('Léa Fortin', 'lea@exemple.test'), subject: L('Compte rendu de la réunion du comité', 'Minutes of the committee meeting'), receivedAt: ago(60 * 30), keywords: { $seen: true, $answered: true },
+    html: L('<p>Bonjour à tous,</p><p>Vous trouverez ci-dessous les décisions prises hier soir.</p><ol><li>Budget adopté</li><li>Corvée de nettoyage le 6 décembre</li><li>Prochaine rencontre en janvier</li></ol><blockquote>Merci à Camille pour le café !</blockquote>',
+      '<p>Hello everyone,</p><p>Below are the decisions made last night.</p><ol><li>Budget approved</li><li>Clean-up day on December 6</li><li>Next meeting in January</li></ol><blockquote>Thanks to Camille for the coffee!</blockquote>') });
+  const names = [['Marc Pelletier', 'marc'], ['Sophie Lavoie', 'sophie'], [L('Garage Bélanger', 'Bélanger Auto'), 'service'], ['Julie Côté', 'julie'], [L('Club de vélo', 'Cycling Club'), 'info'], ['Antoine Bouchard', 'antoine']];
+  const subjects = L(['Photos de la randonnée', 'Votre rendez-vous est confirmé', 'Question rapide sur le devis', 'Souper jeudi ?', 'Infolettre de novembre', 'Reçu de votre don',
+    'Mise à jour du calendrier', 'Documents signés', 'Idées pour le cadeau', 'Changement d’horaire', 'Suivi de votre commande', 'Merci pour hier'],
+  ['Photos from the hike', 'Your appointment is confirmed', 'Quick question about the quote', 'Dinner on Thursday?', 'November newsletter', 'Receipt for your donation',
+    'Calendar update', 'Signed documents', 'Gift ideas', 'Schedule change', 'Your order status', 'Thanks for yesterday']);
   for (let i = 0; i < 64; i++) {
     const [n, u] = names[i % names.length];
-    const s = subjects[i % subjects.length];
-    addEmail({ from: P(n, `${u}@exemple.test`), subject: i >= subjects.length ? `${s} (${Math.floor(i / subjects.length) + 1})` : s,
+    const sub = subjects[i % subjects.length];
+    addEmail({ from: P(n, `${u}@exemple.test`), subject: i >= subjects.length ? `${sub} (${Math.floor(i / subjects.length) + 1})` : sub,
       receivedAt: ago(60 * 24 * (2 + i * 1.7)), keywords: i % 5 === 0 ? {} : { $seen: true },
       mailboxIds: i % 9 === 4 ? { 'm-proj': true } : i % 11 === 7 ? { 'm-archive': true } : { 'm-inbox': true },
-      html: `<p>Bonjour Camille,</p><p>${s}. Voici quelques détails supplémentaires pour le message numéro ${i + 1}, afin de donner un aperçu réaliste dans la liste.</p><p>${n}</p>` });
+      newsletter: i % subjects.length === 4,
+      html: L(`<p>Bonjour Camille,</p><p>${sub}. Voici quelques détails supplémentaires pour le message numéro ${i + 1}, afin de donner un aperçu réaliste dans la liste.</p><p>${n}</p>`,
+        `<p>Hello Camille,</p><p>${sub}. Here are a few more details for message number ${i + 1}, to give a realistic preview in the list.</p><p>${n}</p>`) });
   }
-  addEmail({ mailboxIds: { 'm-junk': true }, from: P('Grand Prix', 'gagnant@loterie.exemple.test'), subject: 'Vous avez gagné !!!', receivedAt: ago(60 * 50),
-    html: '<p>Cliquez <a href="https://exemple.test/piege">ici</a> pour réclamer votre prix.</p>' });
+  addEmail({ mailboxIds: { 'm-junk': true }, from: P(L('Grand Prix', 'Grand Prize'), 'gagnant@loterie.exemple.test'), subject: L('Vous avez gagné !!!', 'You have won!!!'), receivedAt: ago(60 * 50),
+    html: L('<p>Cliquez <a href="https://exemple.test/piege">ici</a> pour réclamer votre prix.</p>', '<p>Click <a href="https://exemple.test/piege">here</a> to claim your prize.</p>') });
   addEmail({ mailboxIds: { 'm-drafts': true }, keywords: { $draft: true, $seen: true }, from: [ME], to: P('Olivier Roy', 'olivier@exemple.test'),
-    subject: 'Commande de bois', receivedAt: ago(60 * 3), html: '<p>Salut Olivier, pour la commande de bois je pensais à…</p>' });
-  addEmail({ mailboxIds: { 'm-fact': true }, keywords: { $seen: true }, from: P('Télécom Nord', 'facturation@telecom.exemple.test'), subject: 'Facture d’octobre', receivedAt: ago(60 * 24 * 31),
-    html: '<p>Votre facture d’octobre est jointe.</p>', attachments: [{ blobId: pdfBlob, name: 'facture-2026-10.pdf', type: 'application/pdf', size: PDF.length, cid: null, disposition: 'attachment' }] });
+    subject: L('Commande de bois', 'Lumber order'), receivedAt: ago(60 * 3), html: L('<p>Salut Olivier, pour la commande de bois je pensais à…</p>', '<p>Hi Olivier, for the lumber order I was thinking of…</p>') });
+  addEmail({ mailboxIds: { 'm-fact': true }, keywords: { $seen: true }, from: P(L('Télécom Nord', 'North Telecom'), 'facturation@telecom.exemple.test'), subject: L('Facture d’octobre', 'October bill'), receivedAt: ago(60 * 24 * 31),
+    html: L('<p>Votre facture d’octobre est jointe.</p>', '<p>Your October bill is attached.</p>'), attachments: [{ blobId: pdfBlob, name: L('facture-2026-10.pdf', 'bill-2026-10.pdf'), type: 'application/pdf', size: PDF.length, cid: null, disposition: 'attachment' }] });
 }
 seed();
 
@@ -150,12 +163,13 @@ const durMs = (d) => { const m = /P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/.exec
 (() => {
   const card = (full, email, phone, org) => { const id = nid('c'); cards.set(id, { id, '@type': 'Card', version: '1.0', kind: 'individual', addressBookIds: { ab1: true },
     name: { full }, emails: { e1: { address: email } }, ...(phone ? { phones: { p1: { number: phone } } } : {}), ...(org ? { organizations: { o1: { name: org } } } : {}) }); };
-  card('Maude Gagnon', 'maude@exemple.test', '418 555-0142'); card('Olivier Roy', 'olivier@exemple.test', '514 555-0188', 'Menuiserie Roy'); card('Léa Fortin', 'lea@exemple.test');
+  const en = process.env.MOCK_LANG === 'en';
+  card('Maude Gagnon', 'maude@exemple.test', '418 555-0142'); card('Olivier Roy', 'olivier@exemple.test', '514 555-0188', en ? 'Roy Woodworking' : 'Menuiserie Roy'); card('Léa Fortin', 'lea@exemple.test');
   const pad = (n) => String(n).padStart(2, '0');
   const at = (days, h, m = 0) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(h)}:${pad(m)}:00`; };
   const ev = (o) => { const id = nid('ev'); events.set(id, { id, '@type': 'Event', calendarIds: { cal1: true }, timeZone: 'America/Toronto', duration: 'PT1H', ...o }); };
-  ev({ title: 'Dentiste', start: at(1, 9, 30) }); ev({ title: 'Souper chez Maude', start: at(2, 18), duration: 'PT3H', locations: { l1: { '@type': 'Location', name: 'Chez Maude' } }, calendarIds: { cal2: true } });
-  ev({ title: 'Fin de semaine au chalet', start: at(6, 0), duration: 'P2D', showWithoutTime: true, calendarIds: { cal2: true } }); ev({ title: 'Réunion du comité', start: at(-3, 19), description: 'Budget et corvée.' });
+  ev({ title: en ? 'Dentist' : 'Dentiste', start: at(1, 9, 30) }); ev({ title: en ? 'Dinner at Maude’s' : 'Souper chez Maude', start: at(2, 18), duration: 'PT3H', locations: { l1: { '@type': 'Location', name: en ? 'Maude’s place' : 'Chez Maude' } }, calendarIds: { cal2: true } });
+  ev({ title: en ? 'Weekend at the cottage' : 'Fin de semaine au chalet', start: at(6, 0), duration: 'P2D', showWithoutTime: true, calendarIds: { cal2: true } }); ev({ title: en ? 'Committee meeting' : 'Réunion du comité', start: at(-3, 19), description: en ? 'Budget and clean-up day.' : 'Budget et corvée.' });
 })();
 
 // ---------- méthodes JMAP ----------
@@ -172,7 +186,8 @@ function emailOut(e, props) {
     textBody: [{ partId: 't', type: 'text/plain' }],
     htmlBody: [e.html ? { partId: 'h', type: 'text/html' } : { partId: 't', type: 'text/plain' }] };
   delete full.html; delete full.text;
-  if (/Infolettre/.test(e.subject)) full['header:List-Unsubscribe:asURLs'] = ['https://exemple.test/desabonnement', 'mailto:stop@exemple.test?subject=unsubscribe'];
+  delete full.newsletter;
+  if (e.newsletter) full['header:List-Unsubscribe:asURLs'] = ['https://exemple.test/desabonnement', 'mailto:stop@exemple.test?subject=unsubscribe'];
   if (!props) return full;
   const out = { id: e.id };
   for (const p of props) if (p in full) out[p] = full[p];
@@ -303,7 +318,7 @@ const methods = {
     return { accountId: ACC, created, updated, destroyed };
   },
   // ----- agenda -----
-  'Calendar/get': () => ({ accountId: ACC, state: '1', notFound: [], list: [{ id: 'cal1', name: 'Personnel', color: '#4353d6', isDefault: true }, { id: 'cal2', name: 'Famille', color: '#0F6E56' }] }),
+  'Calendar/get': () => ({ accountId: ACC, state: '1', notFound: [], list: [{ id: 'cal1', name: process.env.MOCK_LANG === 'en' ? 'Personal' : 'Personnel', color: '#2f5a9e', isDefault: true }, { id: 'cal2', name: process.env.MOCK_LANG === 'en' ? 'Family' : 'Famille', color: '#2f9e5b' }] }),
   'CalendarEvent/query': (a) => {
     const end = (e) => new Date(new Date(e.start).getTime() + durMs(e.duration)).toISOString();
     const f = a.filter || {};

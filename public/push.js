@@ -1,6 +1,7 @@
 // Notifications poussées : l'appareil s'abonne auprès de son navigateur, puis confie cet
 // abonnement au serveur de courriel (JMAP PushSubscription), qui prévient à chaque livraison.
 import { jmap, diag } from './jmap.js';
+import { t } from './ui.js';
 
 const DEVICE = 'harfang.appareil';
 export const pushSupported = (vapidKey) => !!vapidKey && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -67,7 +68,7 @@ export async function pushStatus(vapidKey) {
 export async function testNotification() {
   const reg = await navigator.serviceWorker.getRegistration('/');
   if (!reg) throw new Error('Notifications non activées');
-  await reg.showNotification('Harfang', { body: 'Notification d’essai : cet appareil sait les afficher.', icon: '/harfang-180.png', tag: 'harfang-essai' });
+  await reg.showNotification('Harfang', { body: t('Notification d’essai : cet appareil sait les afficher.'), icon: '/harfang-180.png', tag: 'harfang-essai' });
 }
 export async function disablePush() {
   try { const old = await mine(); if (old.length) await jmap([['PushSubscription/set', { destroy: old.map((x) => x.id) }, 's']]); } catch {}

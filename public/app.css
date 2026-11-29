@@ -574,7 +574,7 @@ body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   --selected: light-dark(#ffe9a6, #3f4d8c);
   --border: light-dark(#d9cfb4, #3d497f);
   --text: light-dark(#16181d, #f1f3fa);
-  --muted: light-dark(#5b5f6b, #aab2cc);
+  --muted: light-dark(#565a66, #bcc4dc);
   --accent: light-dark(#2f5a9e, #EDB84A);
   --accent-strong: light-dark(#244a85, #f6cc6a);
   --on-accent: light-dark(#ffffff, #16181d);
@@ -685,3 +685,6 @@ body { font-family: var(--font); }
 .pull .spin { width: 22px; height: 22px; border-width: 3px; border-color: var(--border); border-top-color: var(--border); animation: none; transition: border-top-color .1s; }
 .pull.is-ready .spin { border-top-color: var(--accent); }
 .pull.is-loading .spin { border-top-color: var(--accent); animation: spin .7s linear infinite; }
+
+.noscript { padding: 2rem; font-family: system-ui, sans-serif; }
+@media (forced-colors: active) { .btn, .chipbtn, .field, .folder.is-active, .row.is-open { border: 2px solid CanvasText; } }

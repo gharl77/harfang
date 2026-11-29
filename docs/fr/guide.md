@@ -1,0 +1,225 @@
+# Guide d'utilisation
+
+*[English](../en/guide.md)*
+
+Harfang se lit comme la plupart des logiciels de courriel : les dossiers à gauche, la liste des messages au
+centre, le message ouvert à droite.
+
+![La boîte de réception](../images/fr/boite-de-reception.jpg)
+
+## Sommaire
+
+- [Lire](#lire)
+- [Trier et organiser](#trier-et-organiser)
+- [Rechercher](#rechercher)
+- [Écrire](#écrire)
+- [Indésirables et expéditeurs](#indésirables-et-expéditeurs)
+- [Règles](#règles)
+- [Contacts et agenda](#contacts-et-agenda)
+- [Sur téléphone](#sur-téléphone)
+- [Notifications](#notifications)
+- [Réglages](#réglages)
+- [Raccourcis clavier](#raccourcis-clavier)
+
+## Lire
+
+Cliquez sur un message pour l'ouvrir. Les messages d'une même conversation sont regroupés : le plus récent
+est déplié, les autres se déplient d'un clic sur leur en-tête.
+
+![Un message ouvert](../images/fr/message.jpg)
+
+- **Images externes** : elles sont bloquées par défaut, car elles peuvent indiquer à l'expéditeur que vous
+  avez ouvert son message. « Afficher les images » les charge pour ce message.
+- **Pièces jointes** : un clic ouvre un aperçu pour les images, les PDF et le texte ; la flèche télécharge
+  le fichier. « Tout télécharger » apparaît quand il y en a plusieurs.
+- **Se désabonner** : le lien apparaît à côté des destinataires quand l'infolettre le permet.
+- **Invitations** : une carte résume l'événement, avec « Ajouter à l'agenda ».
+
+![Une invitation reçue](../images/fr/invitation.jpg)
+
+Le contenu d'un courriel est toujours affiché tel qu'il a été envoyé : l'habillage de Harfang ne le modifie
+pas.
+
+Le bouton « ⋯ » d'un message donne les autres actions : marquer comme non lu, déplacer, catégoriser,
+bloquer ou approuver l'expéditeur, créer une règle, imprimer, télécharger le message.
+
+![Le menu d'un message](../images/fr/menu-message.jpg)
+
+## Trier et organiser
+
+La barre du haut agit sur le message ouvert, ou sur tous les messages cochés.
+
+| Action | Effet |
+|---|---|
+| Supprimer | Envoie aux éléments supprimés ; depuis ce dossier, supprime pour de bon après confirmation |
+| Archiver | Range dans Archives |
+| Déplacer | Vers le dossier de votre choix ; on peut aussi glisser un message sur un dossier |
+| Indésirable / Non indésirable | Voir [Indésirables](#indésirables-et-expéditeurs) |
+| Lu / Non lu, Indicateur | Marquent le message |
+| Épingler | Garde le message en tête de la liste |
+| Catégoriser | Applique une ou plusieurs couleurs |
+
+Un bandeau « Annuler » apparaît après un déplacement ou une suppression.
+
+- **Sélection multiple** : cochez la case qui remplace l'avatar au survol, ou utilisez Ctrl/Cmd-clic et
+  Maj-clic.
+- **Filtres** : Tous, Non lus, Avec indicateur, Pièces jointes, au-dessus de la liste.
+- **Tri** : le bouton à droite du nom du dossier trie par date, expéditeur, objet ou taille, active ou non
+  le regroupement par conversation, et filtre par catégorie.
+- **Dossiers** : clic droit sur un dossier (ou son bouton « ⋯ ») pour créer un sous-dossier, renommer,
+  supprimer, tout marquer comme lu, vider, ou l'ajouter aux **favoris** affichés en haut.
+
+## Rechercher
+
+Tapez dans la barre de recherche et validez. La recherche porte sur le dossier courant ; « Tous les
+dossiers » l'étend à toute la boîte.
+
+Vous pouvez préciser avec des opérateurs, ou passer par le bouton de recherche avancée :
+
+![La recherche avancée](../images/fr/recherche-avancee.jpg)
+
+| Opérateur | Exemple |
+|---|---|
+| `de:` | `de:maude` |
+| `à:` | `à:olivier@exemple.test` |
+| `objet:` | `objet:"plan de la terrasse"` |
+| `avant:` `après:` | `après:2026-11-01 avant:2026-12-01` |
+| `pj` | `facture pj` (avec pièce jointe) |
+
+## Écrire
+
+« Nouveau message » ouvre la rédaction ; Répondre, Répondre à tous et Transférer reprennent le message
+d'origine sous votre texte.
+
+![La rédaction d'une réponse](../images/fr/redaction.jpg)
+
+- **Destinataires** : tapez une adresse puis Entrée, une virgule ou un point-virgule. Les adresses connues
+  sont suggérées, y compris celles de votre carnet.
+- **Mise en forme** : gras, italique, souligné, couleur, taille, listes, lien.
+- **Pièces jointes** : bouton « Joindre », ou glissez des fichiers dans la fenêtre. Une image collée ou
+  déposée dans le texte y reste, à l'endroit du curseur.
+- **Brouillon** : enregistré tout seul pendant que vous écrivez. Fermer la rédaction le garde dans
+  Brouillons.
+- **Modèles** : enregistrez un texte que vous réutilisez souvent, puis insérez-le d'un clic.
+- **Annuler l'envoi** : si vous activez ce délai dans les réglages, un bandeau permet de rattraper le
+  message pendant quelques secondes. Gardez la page ouverte jusqu'à l'envoi.
+
+Ctrl + Entrée envoie le message.
+
+## Indésirables et expéditeurs
+
+- **Indésirable** déplace le message dans Courrier indésirable.
+- **Non indésirable**, dans ce dossier ou dans le bandeau au-dessus du message, le remet dans la boîte de
+  réception.
+- **Bloquer un expéditeur** (menu « ⋯ ») : ses prochains messages iront directement aux indésirables.
+- **Approuver un expéditeur** : ses images s'affichent toujours et ses messages restent dans la boîte de
+  réception.
+- **Signaler un hameçonnage** : marque le message et l'écarte.
+
+Les deux listes se gèrent dans **Réglages → Indésirables**, par adresse ou par domaine (`@exemple.com`).
+
+## Règles
+
+Les règles classent automatiquement les nouveaux messages. Elles se trouvent dans **Réglages → Règles**.
+
+![L'éditeur de règle](../images/fr/regle.jpg)
+
+- **Conditions** : De, À ou Cc, Objet, Corps du message ; « contient », « ne contient pas » ou « est
+  exactement ». Vous pouvez en combiner plusieurs.
+- **Actions**, cumulables : déplacer, catégoriser, marquer comme lu, ajouter un indicateur, supprimer.
+- **Ordre** : les règles s'appliquent de haut en bas ; les flèches changent l'ordre, l'interrupteur
+  désactive une règle sans la supprimer.
+
+![La liste des règles](../images/fr/regles.jpg)
+
+Depuis un message, « ⋯ → Créer une règle… » ouvre l'éditeur avec l'expéditeur déjà rempli. Les règles
+s'appliquent aux messages qui arrivent ; elles ne reclassent pas ceux déjà reçus.
+
+## Contacts et agenda
+
+Les boutons sous « Nouveau message » passent du courriel aux contacts et à l'agenda, si votre serveur les
+offre.
+
+![Les contacts](../images/fr/contacts.jpg)
+
+**Contacts** : créer, modifier, supprimer, écrire à un contact, et importer un carnet existant au format
+vCard (`.vcf`).
+
+![L'agenda](../images/fr/agenda.jpg)
+
+**Agenda** : vue par mois ou par semaine. Un clic sur un jour crée un événement ; un clic sur un événement
+le modifie. Les événements récurrents s'affichent mais se modifient dans votre application d'agenda.
+
+## Sur téléphone
+
+Harfang s'adapte à l'écran : la liste occupe toute la largeur, et un message s'ouvre en plein écran avec la
+barre d'actions en bas.
+
+<img src="../images/fr/telephone-liste.jpg" alt="La liste sur téléphone" width="300"> <img src="../images/fr/telephone-message.jpg" alt="Un message sur téléphone" width="300">
+
+| Geste | Effet |
+|---|---|
+| Toucher un message | L'ouvre |
+| Toucher l'avatar | Le sélectionne |
+| Appui long | Ouvre le menu du message |
+| Balayer vers la droite | Archive |
+| Balayer vers la gauche | Supprime |
+| Tirer la liste vers le bas | Actualise |
+
+**L'installer comme une application** : sur iPhone, dans Safari, bouton Partager → *Sur l'écran d'accueil*.
+Sur Android, menu du navigateur → *Installer l'application*.
+
+## Notifications
+
+Dans **Réglages → Lecture**, activez « Notifications de nouveaux courriels ». Vous êtes alors averti même
+quand Harfang est fermé, si l'appareil le permet.
+
+Sur iPhone et iPad, il faut d'abord installer Harfang sur l'écran d'accueil, puis activer le réglage depuis
+cette icône. La ligne d'état sous l'interrupteur indique où en est l'abonnement, et « Afficher un essai »
+vérifie que l'appareil sait afficher une notification.
+
+## Réglages
+
+Le bouton de réglages est en haut à droite (sur téléphone : dans le menu du compte).
+
+![Les réglages](../images/fr/reglages.jpg)
+
+| Section | Contenu |
+|---|---|
+| Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
+| Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol |
+| Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes, texte cité, notifications |
+| Rédaction | Police, annulation de l'envoi, réponse par défaut, signature, modèles |
+| Indésirables | Expéditeurs bloqués et approuvés |
+| Règles | Classement automatique |
+| Catégories | Nom de chaque couleur |
+| Compte | Espace utilisé, réponse automatique d'absence |
+
+![La signature et sa barre de mise en forme](../images/fr/reglages-redaction.jpg)
+
+Vos signatures, modèles, favoris, catégories et préférences de lecture vous suivent d'un appareil à
+l'autre. La largeur des volets, le style et les notifications restent propres à chaque appareil.
+
+Le style « Ligne claire » est le pendant clair du style par défaut :
+
+![Le style Ligne claire](../images/fr/ligne-claire.jpg)
+
+## Raccourcis clavier
+
+| Touche | Action |
+|---|---|
+| `J` ou `↓`, `K` ou `↑` | Message suivant, précédent |
+| `N` | Nouveau message |
+| `R`, `A`, `F` | Répondre, répondre à tous, transférer |
+| `E` | Archiver |
+| `Suppr` | Supprimer |
+| `V` | Déplacer |
+| `U` | Lu / non lu |
+| `S` | Indicateur |
+| `X` | Sélectionner |
+| `/` | Rechercher |
+| `Ctrl` + `Entrée` | Envoyer |
+| `Échap` | Fermer ou annuler |
+| `?` | Afficher cette liste |
+
+Les raccourcis à une seule touche se désactivent dans **Réglages → Apparence**.

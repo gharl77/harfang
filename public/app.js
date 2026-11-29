@@ -1,7 +1,7 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
 import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs,
-  shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale, pullPrefs } from './ui.js';
-import { api, jmap, ref, blobUrl, blobText, onUnauthorized, setCaps, has, CAP, diag } from './jmap.js';
+  shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale, pullPrefs, undoLabel } from './ui.js';
+import { api, jmap, ref, blobUrl, blobText, onUnauthorized, setCaps, has, CAP, diag, trace } from './jmap.js';
 import { initRules, loadRules, rulesAvailable, addSender, isSafe, isBlocked, newId } from './rules.js';
 import { openSettings as openSettingsDialog, editRule } from './settings.js';
 import { mountContacts } from './contacts.js';
@@ -42,7 +42,7 @@ const canHover = matchMedia('(hover: hover)');
 const onePane = () => mobile.matches || prefs.pane === 'off';
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
 const isDark = () => prefs.theme === 'dark' || (prefs.theme === 'auto' && darkMq.matches);
-const fail = (e) => { if (!e?.auth) toast(t(e?.message || 'Erreur'), { error: true }); };
+const fail = (e) => { trace.warn('action impossible :', e?.message || e); if (!e?.auth) toast(t(e?.message || 'Erreur'), { error: true }); };
 
 // ---------- carnet d'adresses appris au fil des messages ----------
 const contacts = (() => { try { return new Map(JSON.parse(localStorage.getItem('harfang.contacts') || '[]')); } catch { return new Map(); } })();
@@ -246,7 +246,7 @@ function buildFilter(pinnedOnly = false) {
   if (S.filter === 'attach') c.push({ hasAttachment: true });
   if (S.cat) c.push({ hasKeyword: catKw(S.cat) });
   if (pinnedOnly) c.push({ hasKeyword: PIN });
-  return c.length === 1 ? c[0] : { operator: 'AND', conditions: c };
+  return c.length === 0 ? null : c.length === 1 ? c[0] : { operator: 'AND', conditions: c };
 }
 const SORTS = {
   date: [{ property: 'receivedAt', isAscending: false }],
@@ -404,7 +404,7 @@ function rowEl(row) {
     junk: () => (isJunk(row) ? quick('inbox', t('Non indésirable'), () => notJunk([row])) : quick('junk', t('Indésirable'), () => role('junk') && moveRows([row], role('junk').id))),
   };
   const el = h('div.row', {
-    role: 'option', tabIndex: open || (!S.openId && row === S.rows[0]) ? 0 : -1, 'aria-selected': String(checked || open), 'data-id': row.id, draggable: canHover.matches,
+    role: 'listitem', tabIndex: open || (!S.openId && row === S.rows[0]) ? 0 : -1, 'aria-current': open ? 'true' : null, 'data-id': row.id, draggable: canHover.matches,
     class: [unread && 'is-unread', checked && 'is-checked', open && 'is-open', pinned && 'is-pinned'].filter(Boolean).join(' '),
     onclick: (ev) => { if (el.dataset.held) { delete el.dataset.held; return; } onRowClick(ev, row); },
     onkeydown: (ev) => { if (ev.target === el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.key === ' ' ? toggleSel(row) : openRow(row); } },
@@ -613,7 +613,7 @@ async function moveRows(rows, destId) {
     await jmap([['Email/set', { accountId: S.acc, update: Object.fromEntries(emails.map((m) => [m.id, { mailboxIds: { [destId]: true }, ...junkPatch(m, destId) }])) }, 's']]);
     refreshBoxes();
     const label = rows.length > 1 ? t('{0} conversations déplacées vers « {1} »', rows.length, boxName(S.boxes.get(destId))) : t('Déplacé vers « {0} »', boxName(S.boxes.get(destId)));
-    toast(label, { action: { label: t('Annuler'), fn: async () => {
+    toast(label, { action: { label: undoLabel(), fn: async () => {
       try { await jmap([['Email/set', { accountId: S.acc, update: before }, 's']]); } catch (e) { fail(e); }
       sync();
     } } });
@@ -960,8 +960,9 @@ function connectEvents() {
   const open = () => {
     if (!S.session.push || !S.started) return;
     es = new EventSource('/api/events');
-    es.addEventListener('state', syncSoon);
-    es.onerror = () => { if (es.readyState === EventSource.CLOSED) setTimeout(open, 30000); };
+    es.onopen = () => trace.debug('flux en direct : connecté');
+    es.addEventListener('state', () => { trace.debug('flux en direct : changement signalé'); syncSoon(); });
+    es.onerror = () => { trace.debug('flux en direct : coupé, nouvelle tentative'); if (es.readyState === EventSource.CLOSED) setTimeout(open, 30000); };
   };
   open();
   setInterval(() => { if (!document.hidden) { sync(); checkUpdate(); } }, S.session.push ? 5 * 60e3 : 60e3);
@@ -1032,6 +1033,8 @@ function onKey(e) {
   if (e.defaultPrevented || !S.started || e.ctrlKey || e.metaKey || e.altKey) return;
   const el = e.target;
   if (document.querySelector('dialog[open], .menu') || S.view !== 'mail') return;
+  // Les raccourcis à une seule touche peuvent être désactivés (ils gênent certaines aides techniques).
+  if (prefs.keys === 'off' && e.key.length === 1) return;
   if (el.closest?.('input, textarea, select, [contenteditable]')) {
     if (e.key === 'Escape' && el === els.search) { el.blur(); if (S.search) runSearch(''); }
     return;
@@ -1094,7 +1097,7 @@ function buildShell() {
   els.nav = h('nav.nav', { 'aria-label': t('Dossiers') });
   els.cmd = h('div.cmdbar', { role: 'toolbar', 'aria-label': t('Actions sur les messages') });
   els.listHead = h('div.list-head');
-  els.rows = h('div.rows', { role: 'listbox', 'aria-label': t('Messages'), 'aria-multiselectable': 'true' });
+  els.rows = h('div.rows', { role: 'list', 'aria-label': t('Messages') });
   els.more = h('div.more', { 'aria-hidden': 'true' }, h('span.spin'));
   els.reader = h('section.reader', { 'aria-label': t('Volet de lecture') });
   els.alt = h('main.alt');
@@ -1183,6 +1186,8 @@ async function start() {
     },
   });
   await pullPrefs();
+  trace.info(`version ${S.session.version} (${S.session.build}), compte ${S.session.username}`);
+  trace.debug('capacités du serveur :', S.session.caps.map((c) => c.split(':').pop()).join(', '));
   buildShell();
   S.started = true;
   await loadBoxes();
@@ -1239,6 +1244,9 @@ async function boot() {
   try { await start(); } catch (e) { renderLogin(about, t(e.message)); }
 }
 onUnauthorized(() => { if (S.started) location.reload(); });
+// Une erreur de programme imprévue est écrite dans la console et signalée au journal du serveur.
+addEventListener('error', (e) => { if (/ResizeObserver loop/.test(e.message || '')) return; trace.error('erreur imprévue :', e.message, `${(e.filename || '').split('/').pop()}:${e.lineno}`); if (S.started) diag('erreur-js', `${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`, 'error'); });
+addEventListener('unhandledrejection', (e) => { const m = e.reason?.message || String(e.reason); if (e.reason?.auth) return; trace.error('promesse rejetée :', m); if (S.started) diag('erreur-js', 'promesse : ' + m, 'error'); });
 document.addEventListener('keydown', onKey);
 darkMq.addEventListener('change', () => { if (S.thread && prefs.theme === 'auto') renderReader(); });
 addEventListener('beforeunload', (e) => { if (composer?.isDirty()) { e.preventDefault(); e.returnValue = ''; } });

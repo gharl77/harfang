@@ -1,5 +1,5 @@
 // Briques d'interface : préférences, traduction, éléments, icônes, menus, dialogues, formats.
-import { EN } from './i18n.js';
+import { EN, EN_PREFIX } from './i18n.js';
 import { api } from './jmap.js';
 
 // ---------- préférences (par appareil) ----------
@@ -7,7 +7,7 @@ const DEFAULTS = {
   theme: 'dark', density: 'cozy', pane: 'right', lang: '', images: 'ask', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [],
   preview: '1', avatars: 'on', threads: 'on', sort: 'date', convOrder: 'newest', markRead: 'now', afterDelete: 'next',
   signatures: {}, font: 'system', fontSize: '11', undoSend: '0', replyAll: 'off', quick: ['archive', 'trash', 'read', 'flag'],
-  favs: [], catNames: {}, templates: [], quotes: 'off',
+  favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on',
 };
 export const prefs = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}') }; } catch { return { ...DEFAULTS }; }
@@ -39,7 +39,12 @@ export const lang = () => prefs.lang || ((navigator.language || 'fr').toLowerCas
 export const locale = () => (lang() === 'fr' ? 'fr-CA' : 'en-CA');
 // Les chaînes françaises servent de clés ; i18n.js contient l'anglais.
 export function t(s, ...args) {
-  const out = lang() === 'fr' ? s : (EN[s] ?? s);
+  let out = s;
+  if (lang() !== 'fr') {
+    out = EN[s];
+    // Messages du serveur qui se terminent par un détail variable : on traduit le début.
+    if (out === undefined) { const p = EN_PREFIX.find(([fr]) => String(s).startsWith(fr)); out = p ? p[1] + String(s).slice(p[0].length) : s; }
+  }
   return args.length ? out.replace(/\{(\d)\}/g, (_, i) => args[i]) : out;
 }
 // Signature (HTML) d'une identité ; reprend l'ancienne signature en texte simple si elle existe.
@@ -50,6 +55,8 @@ export function signatureFor(identityId) {
 }
 const FONTS = { system: 'system-ui,-apple-system,Segoe UI,Roboto,sans-serif', arial: 'Arial,Helvetica,sans-serif', georgia: 'Georgia,serif', verdana: 'Verdana,Geneva,sans-serif', times: '"Times New Roman",Times,serif', courier: '"Courier New",Courier,monospace' };
 export const fontCss = () => `font-family:${FONTS[prefs.font] || FONTS.system};font-size:${Number(prefs.fontSize) || 11}pt`;
+// « Annuler » a deux sens : renoncer (Cancel) et défaire une action (Undo).
+export const undoLabel = () => (lang() === 'fr' ? 'Annuler' : 'Undo');
 export function applyPrefs() {
   const r = document.documentElement;
   r.lang = lang();
@@ -57,6 +64,8 @@ export function applyPrefs() {
   r.dataset.density = prefs.density;
   r.dataset.preview = prefs.preview;
   r.dataset.avatars = prefs.avatars;
+  const skip = document.querySelector('.skip');
+  if (skip) skip.textContent = t('Aller à la liste des messages');
 }
 
 // ---------- éléments ----------
@@ -145,7 +154,7 @@ let toastHost;
 export function toast(msg, { action, timeout = 6000, error = false } = {}) {
   toastHost ||= document.body.appendChild(h('div.toasts', { role: 'status', 'aria-live': 'polite' }));
   const close = () => el.remove();
-  const el = h('div.toast', { class: error ? 'is-error' : '' }, h('span', msg),
+  const el = h('div.toast', { class: error ? 'is-error' : '', role: error ? 'alert' : null }, h('span', msg),
     action && h('button.linkbtn', { type: 'button', onclick: () => { close(); action.fn(); } }, action.label),
     ibtn('x', t('Fermer'), close));
   toastHost.append(el);
@@ -207,7 +216,7 @@ export function dialog({ title, body, ok = t('OK'), cancel = t('Annuler'), dange
       h('div.dlg-actions',
         cancel && h('button.btn', { type: 'button', onclick: () => dlg.close() }, cancel),
         ok && h('button.btn.primary', { type: 'submit', class: danger ? 'danger' : '' }, ok)));
-    const dlg = h('dialog.dlg', { class: wide ? 'wide' : '', onclose: () => { dlg.remove(); resolve(result); } }, form);
+    const dlg = h('dialog.dlg', { class: wide ? 'wide' : '', 'aria-label': typeof title === 'string' ? title : null, onclose: () => { dlg.remove(); resolve(result); } }, form);
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
     document.body.append(dlg);
     dlg.showModal();
@@ -246,10 +255,11 @@ export function dateGroup(iso) {
   return m.charAt(0).toUpperCase() + m.slice(1);
 }
 export function fmtSize(n) {
-  if (n < 1024) return n + ' o';
-  if (n < 1048576) return Math.round(n / 1024) + ' ko';
+  const [b, kb, mb, gb] = lang() === 'fr' ? ['o', 'ko', 'Mo', 'Go'] : ['B', 'KB', 'MB', 'GB'];
+  if (n < 1024) return n + ' ' + b;
+  if (n < 1048576) return Math.round(n / 1024) + ' ' + kb;
   const dec = (v) => v.toFixed(1).replace('.', lang() === 'fr' ? ',' : '.');
-  return n < 1073741824 ? dec(n / 1048576) + ' Mo' : dec(n / 1073741824) + ' Go';
+  return n < 1073741824 ? dec(n / 1048576) + ' ' + mb : dec(n / 1073741824) + ' ' + gb;
 }
 export const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const who = (a) => a?.name?.trim() || a?.email || '';
