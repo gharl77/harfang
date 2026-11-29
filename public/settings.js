@@ -1,8 +1,8 @@
 // Panneau des réglages, organisé par sections comme dans Outlook et Gmail.
 import { h, icon, ibtn, t, toast, dialog, confirmDialog, prefs, savePrefs, fmtSize, signatureFor } from './ui.js';
 import { richTools } from './richtext.js';
-import { pushSupported, enablePush, disablePush, pushStatus, testNotification } from './push.js';
-import { jmap, has, CAP } from './jmap.js';
+import { pushSupported, enablePush, disablePush, pushStatus, testNotification, reportPush } from './push.js';
+import { jmap, has, CAP, diag } from './jmap.js';
 import { sanitize } from './mailview.js';
 import { rulesAvailable, loadRules, rules, addSender, removeSender, saveRule, deleteRule, shiftRule, newId, isDomain } from './rules.js';
 
@@ -40,8 +40,8 @@ export function openSettings(ctx) {
           if (!pushSupported(ctx.session.vapidKey)) return;
           try {
             if (notify.checked) { await enablePush(ctx.session.vapidKey); prefs.pushOn = true; } else { await disablePush(); prefs.pushOn = false; }
-          } catch (e) { prefs.pushOn = false; toast(t('Notifications en arrière-plan indisponibles : {0}', t(e.message)), { error: true }); }
-          savePrefs(); paintPush();
+          } catch (e) { prefs.pushOn = false; diag('push-erreur', e.message); toast(t('Notifications en arrière-plan indisponibles : {0}', t(e.message)), { error: true }); }
+          savePrefs(); paintPush(); setTimeout(() => reportPush(ctx.session.vapidKey, prefs.notify), 4000);
         } });
       // Où en est l'abonnement : utile quand rien n'arrive.
       const pushLine = h('p.muted.push-state');

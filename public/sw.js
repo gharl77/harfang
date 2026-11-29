@@ -7,14 +7,17 @@ const call = (methodCalls) => fetch('/api/jmap', {
   method: 'POST', credentials: 'same-origin', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' },
   body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'], methodCalls }),
 }).then((r) => (r.ok ? r.json() : null));
+const diag = (event, detail = '') => fetch('/api/log', { method: 'POST', credentials: 'same-origin', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ event, detail: String(detail) }) }).catch(() => {});
 const show = (title, body, tag) => self.registration.showNotification(title, { body, tag, icon: '/harfang-180.png', badge: '/harfang-180.png' });
 
 async function onPush(event) {
   let data = null;
   try { data = event.data ? event.data.json() : null; } catch {}
+  diag('sw-push', data ? `${data['@type'] || 'type inconnu'} ${data.changed ? Object.values(data.changed).map((c) => Object.keys(c).join('+')).join(' ') : ''}` : 'sans donnees lisibles');
   // Le serveur vérifie d'abord que l'abonnement nous appartient : on lui renvoie son code.
   if (data && data['@type'] === 'PushVerification') {
-    await call([['PushSubscription/set', { update: { [data.pushSubscriptionId]: { verificationCode: data.verificationCode } } }, 'v']]).catch(() => {});
+    const v = await call([['PushSubscription/set', { update: { [data.pushSubscriptionId]: { verificationCode: data.verificationCode } } }, 'v']]).catch((e) => ({ erreur: e.message }));
+    diag('sw-verification', v && v.methodResponses ? JSON.stringify(v.methodResponses[0][1].notUpdated || 'ok').slice(0, 200) : `echec ${v ? v.erreur : 'session'}`);
     return show('Harfang', 'Les notifications sont activées sur cet appareil.', 'harfang-reglage');
   }
   try {

@@ -217,6 +217,16 @@ async function handleApi(req, res, url) {
 
   if (p === '/api/session') return json(res, 200, publicSession(s, auth.u));
 
+  // Journal de diagnostic : l'interface y note l'état des notifications (jamais de contenu de courriel),
+  // pour qu'on puisse comprendre un problème en lisant les journaux du conteneur.
+  if (p === '/api/log' && req.method === 'POST') {
+    const b = JSON.parse((await readBody(req, 4000)).toString('utf8') || '{}');
+    const clean = (v, n) => String(v ?? '').replace(/[^\p{L}\p{N} .,:;()\/=+_-]/gu, '?').slice(0, n);
+    const who = crypto.createHash('sha256').update(auth.u).digest('hex').slice(0, 6);
+    console.log(`[diag] ${new Date().toISOString()} ${who} ${clean(b.event, 40)} | ${clean(b.detail, 400)}`);
+    return json(res, 200, { ok: true });
+  }
+
   // Réglages qui suivent l'utilisateur d'un appareil à l'autre (signatures, modèles, favoris…).
   if (p === '/api/prefs') {
     const file = path.join(DATA_DIR, 'prefs', crypto.createHash('sha256').update(auth.u.trim().toLowerCase()).digest('hex') + '.json');
@@ -334,6 +344,12 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+    // Le travailleur de service est servi sans extension : certains proxys gardent les « .js » en cache
+    // pendant des heures, ce qui empêcherait ses mises à jour d'arriver.
+    if (url.pathname === '/sw') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'Service-Worker-Allowed': '/', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(fs.readFileSync(path.join(PUBLIC, 'sw.js')));
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Méthode refusée');
     return serveStatic(req, res, url);
   } catch (e) {

@@ -1,11 +1,11 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
 import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs,
   shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale, pullPrefs } from './ui.js';
-import { api, jmap, ref, blobUrl, blobText, onUnauthorized, setCaps, has, CAP } from './jmap.js';
+import { api, jmap, ref, blobUrl, blobText, onUnauthorized, setCaps, has, CAP, diag } from './jmap.js';
 import { initRules, loadRules, rulesAvailable, addSender, isSafe, isBlocked, newId } from './rules.js';
 import { openSettings as openSettingsDialog, editRule } from './settings.js';
 import { mountContacts } from './contacts.js';
-import { pushSupported, enablePush } from './push.js';
+import { pushSupported, enablePush, reportPush } from './push.js';
 import { mountCalendar, parseIcs } from './calendar.js';
 import { bodyOf, mailFrame } from './mailview.js';
 import { createComposer, parseAddrs } from './compose.js';
@@ -1156,8 +1156,10 @@ async function start() {
     .catch(() => {});
   // Si les notifications sont voulues et autorisées, on s'assure que l'abonnement existe et reste valable.
   if (prefs.notify && globalThis.Notification?.permission === 'granted' && pushSupported(S.session.vapidKey)) {
-    enablePush(S.session.vapidKey).then(() => { if (!prefs.pushOn) { prefs.pushOn = true; savePrefs(); } }).catch(() => { if (prefs.pushOn) { prefs.pushOn = false; savePrefs(); } });
-  }
+    enablePush(S.session.vapidKey).then(() => { if (!prefs.pushOn) { prefs.pushOn = true; savePrefs(); } })
+      .catch((e) => { diag('push-erreur', e.message); if (prefs.pushOn) { prefs.pushOn = false; savePrefs(); } })
+      .finally(() => setTimeout(() => reportPush(S.session.vapidKey, prefs.notify), 4000));
+  } else reportPush(S.session.vapidKey, prefs.notify);
   loadRules().then(() => { if (S.thread && !composer.isOpen()) renderReader(); }).catch(() => {});
 }
 function renderLogin(about, message = '') {

@@ -1,6 +1,6 @@
 // Notifications poussées : l'appareil s'abonne auprès de son navigateur, puis confie cet
 // abonnement au serveur de courriel (JMAP PushSubscription), qui prévient à chaque livraison.
-import { jmap } from './jmap.js';
+import { jmap, diag } from './jmap.js';
 
 const DEVICE = 'harfang.appareil';
 export const pushSupported = (vapidKey) => !!vapidKey && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -18,7 +18,7 @@ async function mine() {
 // Crée l'abonnement, ou le garde s'il est encore bon. Appelé quand on active le réglage,
 // puis à chaque ouverture : un abonnement expire après quelques jours s'il n'est pas prolongé.
 export async function enablePush(vapidKey) {
-  const reg = await navigator.serviceWorker.register('/sw.js');
+  const reg = await navigator.serviceWorker.register('/sw', { scope: '/' });
   await navigator.serviceWorker.ready;
   const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(vapidKey) }));
   const j = sub.toJSON();
@@ -28,17 +28,29 @@ export async function enablePush(vapidKey) {
   if (good) {
     // Toujours valable pour ce navigateur : on repousse seulement l'échéance.
     if (!good.expires || new Date(good.expires) - Date.now() < 5 * 86400e3) await jmap([['PushSubscription/set', { update: { [good.id]: { expires: later } } }, 's']]).catch(() => {});
+    diag('push-abonnement', `garde, expire ${good.expires || '?'}`);
     return 'kept';
   }
   // « EmailDelivery » : le serveur ne prévient que pour un courriel livré, pas pour chaque lecture ou classement.
   if (old.length) await jmap([['PushSubscription/set', { destroy: old.map((x) => x.id) }, 's']]).catch(() => {});
   const create = (types) => jmap([['PushSubscription/set', { create: { p: { deviceClientId: deviceId(), url: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth }, types } } }, 's']]);
   // Si le serveur ne connaît pas ce type, on se rabat sur « Email » ; le travailleur de service fera le tri.
-  try { await create(['EmailDelivery']); } catch (e) { if (e.auth) throw e; await create(['Email']); }
+  let types = 'EmailDelivery';
+  try { await create(['EmailDelivery']); } catch (e) { if (e.auth) throw e; diag('push-refus', e.message); types = 'Email'; await create(['Email']); }
+  diag('push-abonnement', `cree, types ${types}, service ${new URL(j.endpoint).host}`);
   localStorage.setItem(URL_KEY, j.endpoint);
   return 'created';
 }
 // État lisible, pour savoir où ça bloque : autorisation, abonnement du navigateur, abonnement du serveur.
+// Une ligne d'état dans le journal du serveur à chaque ouverture, pour le diagnostic.
+export async function reportPush(vapidKey, wanted) {
+  const st = await pushStatus(vapidKey).catch((e) => ({ state: 'erreur ' + e.message }));
+  const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const ua = /iPhone|iPad/.test(navigator.userAgent) ? 'iOS' : /Android/.test(navigator.userAgent) ? 'Android' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'autre';
+  const br = /OPR\//.test(navigator.userAgent) ? 'Opera' : /Edg\//.test(navigator.userAgent) ? 'Edge' : /Firefox\//.test(navigator.userAgent) ? 'Firefox' : /Chrome\//.test(navigator.userAgent) ? 'Chrome' : /Safari\//.test(navigator.userAgent) ? 'Safari' : 'autre';
+  diag('push-etat', `voulu=${wanted} etat=${st.state} permission=${globalThis.Notification?.permission || 'absente'} cle=${vapidKey ? 'oui' : 'non'} sw=${'serviceWorker' in navigator} pushmanager=${'PushManager' in window} installe=${installed} ${ua} ${br}${st.expires ? ' expire=' + st.expires : ''}`);
+  return st;
+}
 export async function pushStatus(vapidKey) {
   if (!pushSupported(vapidKey)) return { state: 'unsupported' };
   if (Notification.permission !== 'granted') return { state: 'denied' };

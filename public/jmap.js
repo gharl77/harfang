@@ -17,6 +17,8 @@ export async function api(path, opts = {}) {
   return data;
 }
 
+// Note de diagnostic envoyée au journal du serveur (état technique seulement).
+export const diag = (event, detail = '') => { fetch('/api/log', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ event, detail: String(detail) }) }).catch(() => {}); };
 const P = 'urn:ietf:params:jmap:';
 export const CAP = { sieve: P + 'sieve', vacation: P + 'vacationresponse', quota: P + 'quota', contacts: P + 'contacts', calendars: P + 'calendars' };
 let serverCaps = new Set();
