@@ -301,3 +301,6 @@ Object.assign(EN, {
   'Envois programmés': 'Scheduled sends', 'Partira {0}': 'Will be sent {0}', 'Annuler l’envoi': 'Cancel sending', 'Aucun envoi programmé.': 'No scheduled send.', 'Envoi annulé : le message est dans les brouillons': 'Sending cancelled: the message is in Drafts',
   'Rappel': 'Reminder',
 });
+Object.assign(EN, {
+  'La validation en deux étapes est déjà active : retirez-la d’abord': 'Two-step verification is already on: remove it first',
+});

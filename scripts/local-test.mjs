@@ -139,6 +139,14 @@ try {
       ok(msg.harfang === 1 && msg.title === 'Maude' && msg.body === 'Arrive pendant votre absence' && msg.account === im.id && msg.label === 'Perso', 'contenu déchiffré par l’appareil : expéditeur, objet, compte', JSON.stringify(msg));
     }
     ok((await admin('POST', '/api/push/status', { endpoint: sub.endpoint }))[1].watched === 1, 'état : un compte à l’écoute');
+    received.length = 0;
+    [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Mailbox/get', {}, 'm']] });
+    const inb = r.methodResponses[0][1].list.find((b) => b.role === 'inbox').id;
+    [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Email/query', { filter: { operator: 'AND', conditions: [{ inMailbox: inb }, { notKeyword: '$seen' }] }, sort: [{ property: 'receivedAt', isAscending: false }] }, 'q']] });
+    const unseen = r.methodResponses[0][1].ids;
+    await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Email/set', { update: { [unseen[0]]: { 'keywords/$seen': true } } }, 's']] });
+    await new Promise((res) => setTimeout(res, 3500));
+    ok(unseen.length > 1 && received.length === 0, 'lire le dernier message n’annonce pas le précédent comme nouveau', `non lus=${unseen.length} envois=${received.length}`);
     [st, r] = await admin('PATCH', `/api/accounts/${im.id}`, { watch: false });
     ok(st === 200 && r.account.watch === false, 'écoute retirée');
     // Message reporté dont l'heure est passée : un compte à l'écoute le ramène dans la boîte de réception
@@ -190,7 +198,7 @@ try {
   ok((await anna('POST', '/api/accounts', { kind: 'jmap', title: 'Autre', url: `http://127.0.0.1:${MOCK}`, username: 'demo@exemple.test', password: 'demo' }))[0] === 403, 'serveur hors liste refusé aux autres personnes');
   ok((await anna('PUT', '/api/admin/settings', { servers: 'any' }))[0] === 403, 'ce réglage est réservé à l’administrateur');
   await admin('PUT', '/api/admin/settings', { servers: 'any', allowed: [] });
-  // Réglages propres à chaque compte de courriel
+  // Réglages propres à chaque compte de courriel (sans avoir à joindre le serveur de courriel)
   await anna('PUT', `/api/a/${hers.id}/prefs`, { signatures: { x: 'Anna' } });
   ok((await anna('GET', `/api/a/${hers.id}/prefs`))[1].prefs.signatures.x === 'Anna' && (await anna('GET', '/api/prefs'))[1].prefs === null, 'signatures gardées par compte de courriel');
 
@@ -214,6 +222,8 @@ try {
   [st, r] = await anna('POST', '/api/me/totp', { action: 'confirm', code: codeFor(secret) });
   const recovery = r.recovery;
   ok(st === 200 && recovery.length === 8, 'deux étapes : activée, codes de secours remis');
+  ok((await anna('POST', '/api/me/totp', { action: 'start' }))[0] === 409, 'deux étapes : une protection active ne se remplace pas sans la retirer');
+  ok((await anna('POST', '/api/me/totp', { action: 'disable', password: 'mauvais-mot-de-passe' }))[0] === 403, 'deux étapes : le retrait redemande le mot de passe');
   const again = client();
   [st, r] = await again('POST', '/api/login', { username: 'anna', password: 'reinitialise-par-admin' });
   ok(st === 401 && r.totp === true, 'deux étapes : le mot de passe seul ne suffit plus', JSON.stringify(r));

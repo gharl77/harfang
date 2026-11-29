@@ -598,7 +598,7 @@ const watchers = new Map(); // compte → { ac, sig }
 async function runWatch(row, ac) {
   const secret = unsealWatch(row.watch), who = mask(row.config.username);
   if (!secret) return log('warn', 'ecoute.illisible', { compte: who });
-  let last = null, started = false, timer = null, wait = 5000;
+  let lastAt = '', started = false, timer = null, wait = 5000, refusals = 0;
   const sleep = (ms) => new Promise((r) => { const t = setTimeout(r, ms); ac.signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
   // Le plus récent message non lu de la boîte de réception : s'il a changé, on prévient les appareils.
   const check = async (ctx) => {
@@ -610,9 +610,13 @@ async function runWatch(row, ac) {
       ['Email/query', { accountId: id, filter: { operator: 'AND', conditions: [{ inMailbox: inbox.id }, { notKeyword: '$seen' }] }, sort: [{ property: 'receivedAt', isAscending: false }], limit: 1 }, 'q'],
       ['Email/get', { accountId: id, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['from', 'subject', 'receivedAt'] }, 'e']]);
     const e = r[1]?.[1]?.list?.[0];
-    const fresh = started && e && e.id !== last;
-    started = true; if (e) last = e.id;
+    // Nouveau seulement s'il est arrivé après le dernier vu : quand on lit le plus récent, celui d'avant
+    // redevient « le plus récent non lu » sans être nouveau pour autant.
+    const fresh = started && e && e.receivedAt > lastAt;
+    if (!started) lastAt = e?.receivedAt || new Date().toISOString();
+    started = true;
     if (!fresh) return;
+    lastAt = e.receivedAt;
     const data = { harfang: 1, title: e.from?.[0]?.name || e.from?.[0]?.email || '', body: e.subject || '', tag: 'harfang-' + row.id, account: row.id, label: row.title };
     let sent = 0;
     for (const sub of store.subsOf(row.user_id)) { const out = await pusher.send(sub, data); if (out === 'gone') store.delSub(sub.endpoint); else if (out === 'ok') sent++; }
@@ -624,6 +628,8 @@ async function runWatch(row, ac) {
     const id = ctx.s.accountId;
     const boxes = (await mailCall(ctx, [['Mailbox/get', { accountId: id, properties: ['name', 'role', 'parentId', 'totalEmails'] }, 'm']]))[0][1].list;
     const inbox = boxes.find((b) => b.role === 'inbox'), box = boxes.find((b) => !b.role && !b.parentId && /^(reportés|snoozed)$/i.test(b.name));
+    // Rien à surveiller : on espace les vérifications (dix minutes) jusqu'à ce qu'un message soit reporté.
+    idleTicks = box && box.totalEmails ? 0 : 9;
     if (!inbox || !box || !box.totalEmails) return;
     const r = await mailCall(ctx, [['Email/query', { accountId: id, filter: { inMailbox: box.id }, limit: 200 }, 'q'],
       ['Email/get', { accountId: id, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['keywords', 'subject', 'from'] }, 'e']]);
@@ -636,7 +642,7 @@ async function runWatch(row, ac) {
     }
     log('info', 'ecoute.rappel', { compte: who, messages: due.length });
   };
-  let waker = null;
+  let waker = null, idleTicks = 0;
   while (!ac.signal.aborted) {
     try {
       const ctx = await openAccount({ kind: row.kind, config: row.config }, secret, !started, (next) => store.setWatch(row.user_id, row.id, sealWatch(next)));
@@ -646,9 +652,9 @@ async function runWatch(row, ac) {
       const changed = () => { clearTimeout(timer); timer = setTimeout(async () => { try { await check(await reopen()); } catch {} }, 1500); };
       wake(ctx).catch(() => {});
       clearInterval(waker);
-      waker = setInterval(async () => { try { await wake(await reopen()); } catch {} }, 60000);
+      waker = setInterval(async () => { if (idleTicks > 0) { idleTicks--; return; } try { await wake(await reopen()); } catch {} }, 60000);
       log('debug', 'ecoute.ouverte', { compte: who });
-      wait = 5000;
+      wait = 5000; refusals = 0;
       if (ctx.imap) await ctx.imap.events(...ctx.creds, { writableEnded: false, write: (x) => { if (String(x).includes('event: state')) changed(); } }, ac.signal);
       else {
         const r = await fetch(ctx.s.eventSourceUrl.replace('{types}', '*').replace('{closeafter}', 'no').replace('{ping}', '60'), { headers: { Authorization: ctx.auth.a, Accept: 'text/event-stream' }, signal: ac.signal });
@@ -657,8 +663,8 @@ async function runWatch(row, ac) {
       }
     } catch (e) {
       if (ac.signal.aborted) break;
-      // Mot de passe refusé : inutile d'insister, la personne devra le corriger et réactiver l'écoute.
-      if (e.status === 401) { log('warn', 'ecoute.refusee', { compte: who }); store.setWatch(row.user_id, row.id, null); break; }
+      // Certains serveurs refusent passagèrement (trop de connexions) : on ne renonce qu'au troisième refus de suite.
+      if (e.status === 401 && ++refusals >= 3) { log('warn', 'ecoute.refusee', { compte: who }); store.setWatch(row.user_id, row.id, null); watchers.delete(row.id); break; }
       log('debug', 'ecoute.coupee', { compte: who, raison: e.message });
     }
     await sleep(wait); wait = Math.min(wait * 2, 5 * 60e3);
@@ -673,6 +679,15 @@ function syncWatchers() {
 }
 if (LOCAL) setTimeout(syncWatchers, 2000);
 
+// Redemander son mot de passe à une personne déjà connectée : mêmes garde-fous que la connexion.
+async function confirmPassword(user, password) {
+  const who = 'pw:' + user.id;
+  checkRate(who);
+  const hit = password ? await store.verify(user.name, String(password).slice(0, 256)) : null;
+  if (!hit) { noteFail(who); throw new HttpError(403, 'Mot de passe actuel incorrect'); }
+  fails.delete(who);
+  return hit;
+}
 async function handleLocal(req, res, url) {
   const p = url.pathname, ip = clientIp(req);
   const fromStore = async (fn) => { try { return await fn(); } catch (e) { if (e.status && e.name !== 'HttpError' && !(e instanceof HttpError)) throw new HttpError(e.status, e.message); throw e; } };
@@ -796,6 +811,7 @@ async function handleLocal(req, res, url) {
   }
   if (p === '/api/me/password' && req.method === 'POST') {
     const b = await readJson(req, 1e4);
+    await confirmPassword(user, b.current);
     const r = await fromStore(() => store.changePassword(me.uid, String(b.current || ''), b.next));
     log('info', 'mot-de-passe.change', { utilisateur: req.user });
     return json(res, 200, { ok: true }, { 'Set-Cookie': localCookie(req, me.uid, r.dk, r.epoch, me.remember) });
@@ -805,6 +821,7 @@ async function handleLocal(req, res, url) {
   if (p === '/api/me/totp' && req.method === 'POST') {
     const b = await readJson(req, 1e4);
     if (b.action === 'start') {
+      if (user.totp) throw new HttpError(409, 'La validation en deux étapes est déjà active : retirez-la d’abord');
       const secret = base32(store.totpStart(me.uid, me.dk));
       return json(res, 200, { secret, uri: `otpauth://totp/Harfang:${encodeURIComponent(user.name)}?secret=${secret}&issuer=Harfang` });
     }
@@ -815,7 +832,7 @@ async function handleLocal(req, res, url) {
       return json(res, 200, { ok: true, recovery: store.totpEnable(me.uid) });
     }
     if (b.action === 'disable') {
-      if (!(await store.verify(user.name, String(b.password || '')))) throw new HttpError(403, 'Mot de passe actuel incorrect');
+      await confirmPassword(user, b.password);
       store.totpDisable(me.uid);
       log('info', 'deux-etapes.retiree', { utilisateur: req.user });
       return json(res, 200, { ok: true });
@@ -870,6 +887,8 @@ async function handleLocal(req, res, url) {
       if (acc.kind === 'imap' && !acc.config.oauth && ('cardUrl' in b || 'calUrl' in b)) {
         const fresh = accountConfig({ kind: 'imap', imapHost: acc.config.imapHost, username: acc.config.username, cardUrl: b.cardUrl ?? acc.config.cardUrl, calUrl: b.calUrl ?? acc.config.calUrl }).config;
         cfg.cardUrl = fresh.cardUrl; cfg.calUrl = fresh.calUrl;
+        const policy = store.getSetting('servers', { servers: 'any', allowed: [] });
+        if (user.role !== 'admin' && policy.servers === 'list' && ![cfg.cardUrl, cfg.calUrl].filter(Boolean).every((u) => policy.allowed.includes(new URL(u).hostname.toLowerCase()))) throw new HttpError(403, 'Ce serveur de courriel n’est pas autorisé par l’administrateur');
       }
       let secret = store.secretOf(acc, me.dk);
       if (typeof b.password === 'string' && b.password) {
@@ -907,7 +926,7 @@ async function handleLocal(req, res, url) {
     if (p === '/api/admin/restore' && req.method === 'POST') {
       // L'action la plus lourde de toutes : elle exige de redonner son mot de passe.
       const again = Buffer.from(String(req.headers['x-harfang-password'] || ''), 'base64url').toString('utf8');
-      if (!again || !(await store.verify(user.name, again))) throw new HttpError(403, 'Mot de passe actuel incorrect');
+      await confirmPassword(user, again);
       const data = await readBody(req, 200e6);
       await fromStore(() => store.restore(data));
       for (const w of watchers.values()) w.ac.abort();
@@ -927,7 +946,7 @@ async function handleLocal(req, res, url) {
     if (iv && req.method === 'DELETE') { store.deleteInvite(iv[1]); return json(res, 200, { ok: true }); }
     // Sauvegarde : une copie cohérente de la base. Les mots de passe y restent chiffrés.
     if (p === '/api/admin/backup' && req.method === 'GET') {
-      const tmp = path.join(DATA_DIR, 'sauvegarde.tmp');
+      const tmp = path.join(DATA_DIR, `sauvegarde-${crypto.randomBytes(6).toString('hex')}.tmp`);
       store.backupTo(tmp);
       const data = fs.readFileSync(tmp);
       fs.unlinkSync(tmp);
@@ -976,6 +995,7 @@ async function handleLocal(req, res, url) {
   if (mail) {
     const acc = store.getAccount(me.uid, mail[1]);
     if (!acc) throw new HttpError(404, 'Compte de courriel introuvable');
+    if (mail[2] === '/prefs' || mail[2] === '/log') return handleMail(req, res, url, '/api' + mail[2], { auth: { u: user.name, a: '' }, userKey: userKey + ':' + acc.id });
     const secret = store.secretOf(acc, me.dk);
     if (!secret) throw new HttpError(409, 'Le mot de passe de ce compte de courriel doit être saisi de nouveau.');
     try {
