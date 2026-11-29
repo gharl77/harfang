@@ -218,6 +218,7 @@ export function openSettings(ctx) {
     return out;
   }
 
+  Object.assign(sections, ctx.extraSections || {});
   let current = ctx.section && sections[ctx.section] ? ctx.section : 'look';
   const nav = h('div.set-nav', { role: 'tablist', 'aria-orientation': 'vertical' });
   const show = (key) => {

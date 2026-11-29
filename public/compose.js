@@ -1,6 +1,6 @@
 // Rédaction : nouveau message, réponse, transfert, reprise d'un brouillon.
 import { h, icon, ibtn, t, toast, menu, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss, undoLabel } from './ui.js';
-import { jmap, upload, blobUrl } from './jmap.js';
+import { jmap, upload, blobUrl, BLOB_PATH } from './jmap.js';
 import { bodyOf, sanitize } from './mailview.js';
 import { richTools } from './richtext.js';
 
@@ -205,9 +205,9 @@ export function createComposer(ctx) {
   function inlineImages(html) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const parts = [];
-    doc.querySelectorAll('img[src^="/api/blob/"]').forEach((img, i) => {
+    [...doc.querySelectorAll('img[src^="/api/"]')].filter((img) => BLOB_PATH.test(img.getAttribute('src'))).forEach((img, i) => {
       const u = new URL(img.getAttribute('src'), location.origin);
-      const [blobId, name = 'image'] = u.pathname.slice('/api/blob/'.length).split('/').map(decodeURIComponent);
+      const [blobId, name = 'image'] = u.pathname.replace(BLOB_PATH, '').split('/').map(decodeURIComponent);
       const cid = `img${i + 1}.${Date.now().toString(36)}@harfang`;
       parts.push({ blobId, name, type: u.searchParams.get('type') || 'image/png', cid, disposition: 'inline' });
       img.setAttribute('src', 'cid:' + cid);

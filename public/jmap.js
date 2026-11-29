@@ -36,6 +36,11 @@ export const diag = (event, detail = '', level = 'info') => {
   trace.debug(`journal du serveur : ${event}`, detail);
   fetch('/api/log', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ event, detail: String(detail), level }) }).catch(() => {});
 };
+// En mode comptes locaux, les appels de courriel visent le compte ouvert : /api/a/<compte>/…
+let mailBase = '/api';
+export const setAccount = (id) => { mailBase = id ? `/api/a/${encodeURIComponent(id)}` : '/api'; };
+export const mailPath = (sub) => mailBase + sub;
+export const BLOB_PATH = /^\/api\/(?:a\/[\w-]+\/)?blob\//;
 const P = 'urn:ietf:params:jmap:';
 export const CAP = { sieve: P + 'sieve', vacation: P + 'vacationresponse', quota: P + 'quota', contacts: P + 'contacts', calendars: P + 'calendars' };
 let serverCaps = new Set();
@@ -46,7 +51,7 @@ export const has = (cap) => serverCaps.has(cap);
 export async function jmap(calls, extra = []) {
   const using = [P + 'core', P + 'mail', ...(serverCaps.size === 0 || serverCaps.has(P + 'submission') ? [P + 'submission'] : []), ...extra];
   trace.debug('JMAP →', calls.map((c) => c[0]).join(', '));
-  const out = await api('/api/jmap', { method: 'POST', body: JSON.stringify({ using, methodCalls: calls }) });
+  const out = await api(mailBase + '/jmap', { method: 'POST', body: JSON.stringify({ using, methodCalls: calls }) });
   const map = {};
   for (const [name, args, id] of out.methodResponses || []) {
     if (name === 'error') { trace.warn('JMAP : erreur', args.type, args.description || ''); throw new Error(args.description || args.type || 'Erreur JMAP'); }
@@ -67,10 +72,10 @@ export async function jmap(calls, extra = []) {
 export const ref = (resultOf, name, path) => ({ resultOf, name, path });
 
 export function blobUrl(blobId, name = 'fichier', type = '', download = false) {
-  return `/api/blob/${encodeURIComponent(blobId)}/${encodeURIComponent(name || 'fichier')}?type=${encodeURIComponent(type || '')}${download ? '&dl=1' : ''}`;
+  return `${mailBase}/blob/${encodeURIComponent(blobId)}/${encodeURIComponent(name || 'fichier')}?type=${encodeURIComponent(type || '')}${download ? '&dl=1' : ''}`;
 }
 export async function upload(file) {
-  return api('/api/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
+  return api(mailBase + '/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
 }
 export async function blobText(blobId) {
   const r = await fetch(blobUrl(blobId, 'texte.txt', 'text/plain'));

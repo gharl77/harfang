@@ -10,6 +10,7 @@
     "demo": "node scripts/demo.mjs",
     "test": "node scripts/smoke-test.mjs",
     "test:imap": "node scripts/imap-test.mjs",
+    "test:local": "node scripts/local-test.mjs",
     "demo:imap": "node scripts/demo-imap.mjs"
   },
   "license": "MIT",

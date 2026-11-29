@@ -3,7 +3,7 @@
 // script, avec une politique qui bloque tout chargement externe tant que l'utilisateur
 // n'a pas accepté les images.
 import { h, t, escapeHtml } from './ui.js';
-import { blobUrl } from './jmap.js';
+import { blobUrl, BLOB_PATH } from './jmap.js';
 
 export function plainToHtml(text) {
   const html = escapeHtml(text).replace(/\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g, (u) => `<a href="${u}">${u}</a>`)
@@ -114,7 +114,7 @@ export function sanitize(html) {
     }
     if (el.tagName === 'IMG') {
       const src = el.getAttribute('src') || '';
-      if (!src.startsWith('/api/blob/') && !/^data:image\/(png|jpeg|gif|webp);/i.test(src)) el.replaceWith(doc.createTextNode(el.alt ? `[${el.alt}]` : ''));
+      if (!BLOB_PATH.test(src) && !/^data:image\/(png|jpeg|gif|webp);/i.test(src)) el.replaceWith(doc.createTextNode(el.alt ? `[${el.alt}]` : ''));
     }
     if (el.tagName === 'A') { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer'); }
   }

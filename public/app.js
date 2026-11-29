@@ -1,7 +1,8 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
 import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs,
   shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale, pullPrefs, undoLabel } from './ui.js';
-import { api, jmap, ref, blobUrl, blobText, onUnauthorized, setCaps, has, CAP, diag, trace } from './jmap.js';
+import { api, jmap, ref, blobUrl, blobText, onUnauthorized, setCaps, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
+import { L, setLocal, accountBar, navHead, refreshUnread, renderWelcome, setupFields, localSections, pastille } from './local.js';
 import { initRules, loadRules, rulesAvailable, addSender, isSafe, isBlocked, newId } from './rules.js';
 import { openSettings as openSettingsDialog, editRule } from './settings.js';
 import { mountContacts } from './contacts.js';
@@ -89,6 +90,7 @@ function boxPath(idOrRole) {
 const refreshBoxes = debounce(() => loadBoxes().catch(() => {}), 400);
 function setTitle() {
   const n = role('inbox')?.unreadEmails || 0;
+  if (L.on) refreshUnreadSoon(n);
   document.title = `${n ? `(${n}) ` : ''}${boxName(S.boxes.get(S.boxId)) || 'Harfang'} — Harfang`;
 }
 
@@ -105,6 +107,7 @@ function renderNav() {
   walk(null, 0);
   const favs = prefs.favs.map((id) => S.boxes.get(id)).filter(Boolean);
   els.nav.replaceChildren(...[
+    L.on && accountBar('strip'), L.on && navHead(openSettings),
     h('button.btn.primary.compose-btn', { type: 'button', onclick: () => compose('new') }, icon('compose'), h('span', t('Nouveau message'))),
     h('div.modules', { role: 'group', 'aria-label': t('Modules') }, moduleButtons()),
     favs.length > 0 && h('div.tree', { role: 'tree', 'aria-label': t('Favoris') }, h('div.nav-title', t('Favoris')), favs.map((b) => folderEl(b, 0, false, false))),
@@ -961,7 +964,7 @@ function connectEvents() {
   let es;
   const open = () => {
     if (!S.session.push || !S.started) return;
-    es = new EventSource('/api/events');
+    es = new EventSource(mailPath('/events'));
     es.onopen = () => trace.debug('flux en direct : connecté');
     es.addEventListener('state', () => { trace.debug('flux en direct : changement signalé'); syncSoon(); });
     es.onerror = () => { trace.debug('flux en direct : coupé, nouvelle tentative'); if (es.readyState === EventSource.CLOSED) setTimeout(open, 30000); };
@@ -982,7 +985,7 @@ function applyLayout() {
 }
 function settingsCtx(section) {
   return {
-    section, session: S.session, identities: S.identities, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
+    section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
     reload: () => { closeReader(); loadList(); },
   };
@@ -1121,7 +1124,8 @@ function buildShell() {
   const me = S.identities[0] || { name: S.session.accountName, email: S.session.username };
   const account = h('button.account', { type: 'button', 'aria-label': t('Compte : {0}', me.email), title: me.email, 'aria-haspopup': 'menu',
     onclick: (e) => menu(e.currentTarget, [
-      { label: me.name ? `${me.name} — ${me.email}` : me.email, disabled: true },
+      { label: L.on ? t('Harfang : {0}', L.user.display || L.user.name) : me.name ? `${me.name} — ${me.email}` : me.email, disabled: true },
+      ...(L.on ? [{ label: t('Comptes de courriel'), icon: 'mail', fn: () => openSettings('accounts') }] : []),
       '-',
       { label: t('Actualiser'), icon: 'refresh', fn: () => { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); } },
       { label: t('Paramètres'), icon: 'settings', fn: () => openSettings() },
@@ -1141,7 +1145,8 @@ function buildShell() {
         ibtn('refresh', t('Actualiser'), () => { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); }),
         ibtn('settings', t('Paramètres'), () => openSettings()),
         account)),
-    h('div.body',
+    h('div.body', { class: L.on ? 'has-rail' : '' },
+      L.on && accountBar('rail'),
       els.nav,
       h('div.scrim', { onclick: () => document.body.classList.remove('nav-open') }),
       h('main.main', els.cmd,
@@ -1213,17 +1218,33 @@ async function start() {
     toast(t('Indiquez votre nom pour qu’il accompagne vos messages.'), { timeout: 12000, action: { label: t('Paramètres'), fn: () => openSettings('account') } });
   }
 }
+// Les non-lus des autres comptes : au plus une fois par minute, et quand le compte ouvert change de compte.
+let unreadAt = 0;
+function refreshUnreadSoon(n) {
+  L.unread.set(L.active.id, n);
+  if (Date.now() - unreadAt < 60000) return;
+  unreadAt = Date.now();
+  refreshUnread(n).catch(() => {});
+}
 function renderLogin(about, message = '') {
   document.title = 'Harfang';
   const err = h('p.form-error', { role: 'alert' }, message);
   const user = h('input.field', { type: 'text', name: 'username', autocomplete: 'username', required: true, autocapitalize: 'none', spellcheck: 'false', inputmode: 'email' });
   const pass = h('input.field', { type: 'password', name: 'password', autocomplete: 'current-password', required: true });
   const remember30 = h('input.check', { type: 'checkbox', checked: true });
-  const btn = h('button.btn.primary.block', { type: 'submit' }, t('Se connecter'));
+  const local = about.mode === 'local', setup = local && about.setup;
+  const first = setup ? setupFields() : null;
+  const btn = h('button.btn.primary.block', { type: 'submit' }, setup ? t('Créer le compte administrateur') : t('Se connecter'));
   const form = h('form.login-card', { onsubmit: async (e) => {
     e.preventDefault();
     btn.disabled = true; err.textContent = '';
     try {
+      if (setup) {
+        if (first.pass.value !== first.again.value) throw new Error('Les deux mots de passe ne sont pas identiques');
+        await api('/api/setup', { method: 'POST', body: JSON.stringify({ username: first.user.value, display: first.display.value, password: first.pass.value, remember: remember30.checked }) });
+        return location.reload();
+      }
+      if (local) { await api('/api/login', { method: 'POST', body: JSON.stringify({ username: user.value, password: pass.value, remember: remember30.checked }) }); return location.reload(); }
       S.session = await api('/api/login', { method: 'POST', body: JSON.stringify({ username: user.value, password: pass.value, remember: remember30.checked }) });
       await start();
     } catch (ex) {
@@ -1232,21 +1253,40 @@ function renderLogin(about, message = '') {
     }
   } },
   h('img', { src: LOGO, alt: '', width: '96', height: '96' }),
-  h('h1', 'Harfang'), h('p.muted', t('Connectez-vous à votre boîte de courriel')),
+  h('h1', 'Harfang'), h('p.muted', setup ? t('Premier lancement : créez le compte administrateur de Harfang. Il pourra ensuite créer d’autres personnes.') : local ? t('Connectez-vous à Harfang') : t('Connectez-vous à votre boîte de courriel')),
   about.configured ? [
-    h('label.stack', h('span', t('Adresse courriel ou nom d’utilisateur')), user),
-    h('label.stack', h('span', t('Mot de passe')), pass),
+    setup ? first.els : [h('label.stack', h('span', local ? t('Nom d’utilisateur') : t('Adresse courriel ou nom d’utilisateur')), user),
+      h('label.stack', h('span', t('Mot de passe')), pass)],
     h('label.inline', remember30, h('span', t('Rester connecté sur cet appareil'))),
     err, btn,
   ] : h('p.form-error', { role: 'alert' }, t('Le serveur n’est pas configuré : définissez JMAP_URL (serveur JMAP) ou IMAP_HOST (serveur IMAP) avec l’adresse de votre serveur de courriel.')));
   app.replaceChildren(h('main.login', form));
   app.removeAttribute('aria-busy');
-  if (about.configured) user.focus();
+  if (about.configured) (setup ? first.user : user).focus();
+}
+// Mode comptes locaux : la personne est connectée à Harfang ; on ouvre son compte de courriel choisi.
+async function bootLocal(about) {
+  if (about.setup) return renderLogin(about);
+  let sess;
+  try { sess = await api('/api/session'); } catch (e) { return renderLogin(about, e.auth ? '' : t(e.message)); }
+  const acc = setLocal(sess);
+  const bye = async () => { try { await api('/api/logout', { method: 'POST' }); } catch {} location.reload(); };
+  if (!acc) return renderWelcome(app, LOGO, bye);
+  setAccount(acc.id);
+  try {
+    // Les notifications application fermée ne sont pas encore offertes avec plusieurs comptes.
+    S.session = { ...(await api(mailPath('/session'))), vapidKey: '' };
+    await start();
+  } catch (e) {
+    if (e.auth) return renderLogin(about);
+    renderWelcome(app, LOGO, bye, { account: acc, message: t(e.message) });
+  }
 }
 async function boot() {
   applyPrefs();
   let about = { configured: true };
   try { about = await fetch('/api/about').then((r) => r.json()); } catch {}
+  if (about.mode === 'local') return bootLocal(about);
   try { S.session = await api('/api/session'); } catch (e) { return renderLogin(about, e.auth ? '' : t(e.message)); }
   try { await start(); } catch (e) { renderLogin(about, t(e.message)); }
 }

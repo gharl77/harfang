@@ -33,6 +33,11 @@ jobs:
           node-version: 24
       - name: Tests de bout en bout
         run: npm test
+      # Comptes locaux : base de données, chiffrement des mots de passe, droits, comptes de courriel.
+      - name: Tests du mode comptes locaux
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run test:local
 
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
