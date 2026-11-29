@@ -2,6 +2,20 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+Version de consolidation : aucune nouvelle fonction.
+
+- **Revue du code** : un message plus ancien n'est plus annoncé comme nouveau quand on lit le plus récent ; une validation en deux étapes active ne peut plus être remplacée sans mot de passe ; les demandes répétées du mot de passe sont limitées ; un refus passager du serveur ne coupe plus l'écoute d'un compte ; les réglages d'un compte restent accessibles quand son serveur ne répond pas ; la liste des serveurs permis vaut aussi pour les adresses de contacts et d'agenda.
+- **Essais de l'interface** dans un vrai navigateur (33 parcours), en plus des essais du serveur ; analyse statique de tout le code.
+- **Code réorganisé** en modules plus petits, sans changement de comportement.
+
+Consolidation release: no new feature.
+
+- **Code review**: an older message is no longer announced as new when the latest one is read; an active two-step verification can no longer be replaced without the password; repeated password prompts are rate-limited; a passing refusal from the server no longer stops an account from listening; an account's settings stay reachable when its server does not answer; the allowed-servers list also covers contacts and calendar addresses.
+- **Interface tests** in a real browser (33 flows), on top of the server tests; static analysis of all the code.
+- **Code reorganized** into smaller modules, with no change in behaviour.
+
 ## 2026.11.4 — 29 novembre 2026
 
 - **Reporter un message** : il quitte la boîte de réception et y revient, non lu, à l'heure choisie.

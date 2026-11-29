@@ -137,8 +137,6 @@ export function createComposer(ctx) {
         savePrefs(); toast(t('Modèle « {0} » enregistré', name));
       } },
     ]);
-    const cmd = (name, val) => () => { editor.focus(); document.execCommand(name, false, val); touch(); };
-    const tool = (label, title, fn, cls = '') => h('button.tool', { type: 'button', title, 'aria-label': title, class: cls, onmousedown: (e) => e.preventDefault(), onclick: fn }, label);
     const fileInput = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { addFiles([...fileInput.files]); fileInput.value = ''; } });
     const row = (label, f, key, extra) => h('div.comp-row', { hidden: key !== 'to' && !c[key].length, 'data-row': key }, h('span.comp-label', label), f.box, extra);
     const reveal = (key) => h('button.linkbtn', { type: 'button', onclick: (e) => { el.querySelector(`[data-row=${key}]`).hidden = false; fields[key].input.focus(); e.currentTarget.remove(); } }, key === 'cc' ? t('Cc') : t('Cci'));
@@ -175,18 +173,6 @@ export function createComposer(ctx) {
     if (c.mode === 'reply' || c.mode === 'replyAll') { const sel = getSelection(); sel.collapse(editor, 0); }
   }
 
-  async function insertLink() {
-    const sel = getSelection();
-    const range = sel.rangeCount && c.editor.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
-    const url = await promptDialog(t('Insérer un lien'), t('Adresse du lien'), 'https://');
-    if (!url || !c) return;
-    c.editor.focus();
-    if (range) { sel.removeAllRanges(); sel.addRange(range); }
-    const safe = /^(https?:|mailto:)/i.test(url) ? url : 'https://' + url;
-    if (sel.isCollapsed) document.execCommand('insertHTML', false, `<a href="${escapeHtml(safe)}">${escapeHtml(url)}</a>`);
-    else document.execCommand('createLink', false, safe);
-    touch();
-  }
 
   // Une image collée ou déposée dans le texte y reste (image « en ligne ») ; le reste devient pièce jointe.
   const isImage = (f) => /^image\/(png|jpe?g|gif|webp)$/.test(f.type);

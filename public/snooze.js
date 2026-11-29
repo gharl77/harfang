@@ -1,0 +1,59 @@
+// Report d'un message : il quitte la boîte de réception et y revient à l'heure choisie.
+import { S, dropRows, fail, loadBoxes, refreshBoxes, role, scope, sync, syncSoon } from './app.js';
+import { jmap, ref } from './jmap.js';
+import { dialog, fullDate, h, lang, menu, t, toast } from './ui.js';
+
+// ---------- report d'un message ----------
+// Le message quitte la boîte de réception pour un dossier « Reportés », avec l'heure de son retour notée
+// dans un mot-clé. Il revient à l'heure dite si Harfang est ouvert ou si le compte est « à l'écoute » ;
+// sinon, à la prochaine ouverture.
+const SNOOZE = 'harfang-snooze-';
+const snoozeBox = () => [...S.boxes.values()].find((b) => !b.role && !b.parentId && /^(reportés|snoozed)$/i.test(b.name));
+export const snoozedUntil = (e) => { const k = Object.keys(e.keywords || {}).find((x) => x.startsWith(SNOOZE)); return k ? Number(k.slice(SNOOZE.length)) * 1000 : 0; };
+async function snoozeRows(rows, date) {
+  if (!rows.length || !(date > Date.now())) return;
+  try {
+    let box = snoozeBox();
+    if (!box) {
+      await jmap([['Mailbox/set', { accountId: S.acc, create: { n: { name: lang() === 'fr' ? 'Reportés' : 'Snoozed', parentId: null } } }, 's']]);
+      await loadBoxes(); box = snoozeBox();
+    }
+    const kw = SNOOZE + Math.floor(date.getTime() / 1000);
+    const emails = rows.flatMap(scope);
+    dropRows(rows);
+    await jmap([['Email/set', { accountId: S.acc, update: Object.fromEntries(emails.map((m) => [m.id, { mailboxIds: { [box.id]: true }, ['keywords/' + kw]: true }])) }, 's']]);
+    refreshBoxes();
+    toast(t('Reporté : de retour {0}', fullDate(date.toISOString())));
+  } catch (e) { fail(e); sync(); }
+}
+export function snoozeMenu(anchor, rows) {
+  const at = (d, hh) => { const x = new Date(); x.setDate(x.getDate() + d); x.setHours(hh, 0, 0, 0); return x; };
+  const monday = ((8 - new Date().getDay()) % 7) || 7, evening = at(0, 18);
+  menu(anchor, [
+    { label: t('Dans trois heures'), fn: () => snoozeRows(rows, new Date(Date.now() + 3 * 3600e3)) },
+    evening > Date.now() + 3600e3 && { label: t('Ce soir, 18 h'), fn: () => snoozeRows(rows, evening) },
+    { label: t('Demain matin, 8 h'), fn: () => snoozeRows(rows, at(1, 8)) },
+    monday > 1 && { label: t('Lundi matin, 8 h'), fn: () => snoozeRows(rows, at(monday, 8)) },
+    '-',
+    { label: t('Choisir la date et l’heure…'), fn: async () => {
+      const input = h('input.field', { type: 'datetime-local', required: true });
+      if (await dialog({ title: t('Reporter'), ok: t('Reporter'), body: h('label.stack', h('span', t('Date et heure du retour')), input) }) && input.value) snoozeRows(rows, new Date(input.value));
+    } },
+  ].filter(Boolean));
+}
+// Remet dans la boîte de réception, non lus, les messages dont l'heure est arrivée.
+let wokeAt = 0;
+export async function wakeSnoozed() {
+  const box = snoozeBox(), inbox = role('inbox');
+  if (!box || !inbox || !box.totalEmails || Date.now() - wokeAt < 45000) return;
+  wokeAt = Date.now();
+  try {
+    const r = await jmap([['Email/query', { accountId: S.acc, filter: { inMailbox: box.id }, limit: 200 }, 'q'], ['Email/get', { accountId: S.acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['keywords', 'subject'] }, 'e']]);
+    const due = r.e.list.filter((e) => { const u = snoozedUntil(e); return u && u <= Date.now(); });
+    if (!due.length) return;
+    await jmap([['Email/set', { accountId: S.acc, update: Object.fromEntries(due.map((e) => [e.id, { mailboxIds: { [inbox.id]: true }, 'keywords/$seen': null, ['keywords/' + Object.keys(e.keywords).find((k) => k.startsWith(SNOOZE))]: null }])) }, 's']]);
+    toast(due.length > 1 ? t('{0} messages reportés sont de retour dans la boîte de réception', due.length) : t('De retour : {0}', due[0].subject || t('(sans objet)')), { timeout: 10000 });
+    syncSoon();
+  } catch { /* on réessaiera à la prochaine actualisation */ }
+}
+

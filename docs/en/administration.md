@@ -567,3 +567,25 @@ npm run test:imap
 ```
 
 `npm run demo:imap` starts Harfang on that same server, with sample messages.
+
+Two more suites complete the picture:
+
+```bash
+npm run test:local
+```
+
+checks local accounts — the database, password encryption, rights, notifications, OAuth with a simulated
+provider — and
+
+```bash
+npm run test:ui
+```
+
+plays the interface in a real browser (Chrome, without a window): signing in, reading, writing and sending,
+undoing, searching, switching accounts, the settings, the phone layout. Set `CHROME` to the browser's path if
+it is not found.
+
+The code is organized so that each file has one subject: `server.js` serves the pages and relays mail;
+`lib/` holds the IMAP/SMTP translation (`imap.js`, `threads.js`, `mime.js`, `sieve.js`, `dav.js`), local
+accounts (`local.js`, `store.js`, `oauth.js`, `watch.js`, `totp.js`, `webpush.js`); `public/` holds the
+interface, one module per screen or feature.

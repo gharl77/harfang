@@ -1,0 +1,288 @@
+// Volet de lecture : ouverture d'une conversation, affichage des messages, actions sur un message.
+import { CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, moveMenu, moveRows, remember, renderRows, role, rowById, setKeyword, settingsCtx, sync, targets, toggleRead } from './app.js';
+import { parseIcs } from './calendar.js';
+import { parseAddrs } from './compose.js';
+import { CAP, blobText, blobUrl, has, jmap, ref } from './jmap.js';
+import { bodyOf, mailFrame } from './mailview.js';
+import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
+import { editRule } from './settings.js';
+import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, locale, menu, prefs, shortDate, t, toast, who } from './ui.js';
+
+// ---------- lecture ----------
+export async function openRow(row) {
+  if (composer.isOpen()) await composer.close();
+  S.openId = row.id; S.sel.clear();
+  const token = ++S.readToken;
+  renderRows();
+  document.body.classList.add('reading');
+  if (!S.thread || S.thread.row.id !== row.id) {
+    S.thread = null;
+    els.reader.replaceChildren(h('div.rd-skel', { 'aria-busy': 'true' }, h('i'), h('i'), h('i'), h('i')));
+  }
+  try {
+    if (row.email.keywords.$draft) {
+      const r = await jmap([['Email/get', { accountId: S.acc, ids: [row.id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']]);
+      if (token !== S.readToken) return;
+      if (!r.e.list[0]) throw new Error('Message introuvable');
+      return composer.open({ mode: 'draft', email: r.e.list[0] });
+    }
+    const emails = await fetchThread(row);
+    if (token !== S.readToken) return;
+    const keep = S.thread?.row.id === row.id ? S.thread.expanded : null;
+    const last = newest(emails);
+    S.thread = { row, emails, key: memberKey(row), expanded: keep || new Set(emails.filter((e) => e === last || !e.keywords.$seen).map((e) => e.id)) };
+    renderReader();
+    const unseen = emails.filter((e) => !e.keywords.$seen);
+    const mark = () => { if (token === S.readToken && unseen.length) setKeyword(unseen, '$seen', true, { quiet: true }); };
+    if (prefs.markRead === 'now') mark(); else if (prefs.markRead === 'delay') setTimeout(mark, 3000);
+  } catch (e) {
+    if (token !== S.readToken) return;
+    fail(e);
+    S.openId = null; S.thread = null; renderRows(); renderReader();
+  }
+}
+export const newest = (emails) => (prefs.convOrder === 'oldest' ? emails[emails.length - 1] : emails[0]);
+async function fetchThread(row) {
+  const run = (properties) => {
+    const body = { properties, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 };
+    return prefs.threads === 'on' ? jmap([
+      ['Thread/get', { accountId: S.acc, ids: [row.email.threadId] }, 't'],
+      ['Email/get', { accountId: S.acc, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), ...body }, 'e'],
+    ]) : jmap([['Email/get', { accountId: S.acc, ids: [row.id], ...body }, 'e']]);
+  };
+  // L'en-tête de désabonnement est un plus : si le serveur le refuse, on lit le message sans lui.
+  let r;
+  try { r = await run(S.headersOk ? [...FULL_PROPS, UNSUB] : FULL_PROPS); }
+  catch (err) { if (!S.headersOk || err.auth) throw err; S.headersOk = false; r = await run(FULL_PROPS); }
+  const trash = role('trash');
+  const inTrash = trash && row.email.mailboxIds[trash.id];
+  // Si la conversation n'est plus connue du serveur (index reconstruit), on lit au moins le message demandé.
+  if (!r.e.list.length && prefs.threads === 'on') r = await jmap([['Email/get', { accountId: S.acc, ids: [row.id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 }, 'e']]);
+  let emails = r.e.list.filter((e) => !e.keywords.$draft && (inTrash || !trash || !e.mailboxIds[trash.id] || e.id === row.id));
+  if (!emails.length) emails = r.e.list;
+  if (!emails.length) throw new Error('Message introuvable');
+  emails.sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1) * (prefs.convOrder === 'oldest' ? -1 : 1));
+  for (const e of emails) { remember(e.from); remember(e.to); remember(e.cc); }
+  return emails;
+}
+const memberKey = (row) => row.members.map((m) => m.id).sort().join();
+export function refreshOpenThread() {
+  const row = rowById(S.openId);
+  if (!row || !S.thread || S.thread.row.id !== row.id) return;
+  S.thread.row = row;
+  if (memberKey(row) !== S.thread.key) openRow(row);
+}
+export function closeReader() {
+  S.openId = null; S.thread = null; S.readToken++;
+  renderRows(); renderReader();
+}
+export function renderReader() {
+  document.body.classList.toggle('reading', composer.isOpen() || !!S.thread || (!!S.openId && !S.sel.size));
+  if (composer.isOpen()) return;
+  if (S.sel.size) {
+    const n = S.sel.size;
+    return els.reader.replaceChildren(h('div.empty',
+      icon('mail', 52), h('p.big', n > 1 ? t('{0} conversations sélectionnées', n) : t('1 conversation sélectionnée')),
+      h('div.empty-actions',
+        h('button.btn', { type: 'button', onclick: () => deleteRows(targets()) }, icon('trash', 16), t('Supprimer')),
+        h('button.btn', { type: 'button', onclick: (e) => moveMenu(e.currentTarget) }, icon('move', 16), t('Déplacer')),
+        h('button.btn', { type: 'button', onclick: () => toggleRead() }, icon('mailOpen', 16), t('Lu / non lu')),
+        h('button.btn', { type: 'button', onclick: () => { S.sel.clear(); afterSelect(); } }, t('Annuler la sélection')))));
+  }
+  if (S.thread) return renderThread();
+  if (S.openId) return;
+  els.reader.replaceChildren(h('div.empty', h('img.logo', { src: LOGO, alt: '' }), h('p.big', t('Sélectionnez un élément à lire')), h('p', t('Rien n’est sélectionné'))));
+}
+export function renderThread() {
+  const { emails, row } = S.thread;
+  const flagged = emails.some((e) => e.keywords.$flagged);
+  const scroller = els.reader.querySelector('.rd-scroll');
+  const top = scroller?.dataset.row === row.id ? scroller.scrollTop : 0;
+  const next = h('div.rd-scroll', { 'data-row': row.id }, emails.map(msgCard));
+  els.reader.replaceChildren(
+    h('div.rd-head',
+      ibtn('back', t('Retour à la liste'), closeReader, { class: 'only-mobile' }),
+      h('h2', newest(emails).subject || t('(sans objet)')),
+      CATS.filter(([key]) => emails.some((m) => m.keywords[catKw(key)])).map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
+      emails.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', emails.length) }, String(emails.length)),
+      ibtn('flag', flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), () => setKeyword(flagged ? emails : [emails[0]], '$flagged', !flagged), { class: flagged ? 'flagged' : '', 'aria-pressed': String(flagged) })),
+    next);
+  next.scrollTop = top;
+}
+function recipients(e) {
+  const part = (label, l) => (l?.length ? `${label} ${l.map(who).join(', ')}` : '');
+  return [part(t('À :'), e.to), part(t('Cc :'), e.cc), part(t('Cci :'), e.bcc)].filter(Boolean).join(' · ');
+}
+function msgCard(e) {
+  const multi = S.thread.emails.length > 1;
+  const open = S.thread.expanded.has(e.id);
+  const from = e.from?.[0];
+  const toggle = (ev) => {
+    if (!multi || ev.target.closest('button, a')) return;
+    if (open) S.thread.expanded.delete(e.id); else S.thread.expanded.add(e.id);
+    renderThread();
+  };
+  const head = h('header.msg-head', { onclick: toggle, class: multi ? 'is-toggle' : '' },
+    avatar(from, 'lg'),
+    h('div.msg-who',
+      h('div.msg-from', h('strong', who(from) || t('(expéditeur inconnu)')), open && from?.name && h('span.muted', `<${from.email}>`)),
+      open ? h('div.msg-to', recipients(e), e[UNSUB]?.length > 0 && h('button.linkbtn.unsub', { type: 'button', onclick: () => unsubscribe(e) }, t('Se désabonner')))
+        : h('div.msg-prev', e.preview || '')),
+    h('div.msg-meta',
+      h('time', { datetime: e.receivedAt, title: fullDate(e.receivedAt) }, open ? fullDate(e.receivedAt) : shortDate(e.receivedAt)),
+      open && h('div.msg-actions',
+        ibtn('reply', t('Répondre'), () => compose('reply', e)),
+        ibtn('replyAll', t('Répondre à tous'), () => compose('replyAll', e)),
+        ibtn('forward', t('Transférer'), () => compose('forward', e)),
+        ibtn('more', t('Autres actions'), (ev) => msgMenu(e, ev.currentTarget, card)))));
+  const card = h('article.msg', { class: open ? 'is-open' : '', 'data-id': e.id }, head);
+  if (!open) return card;
+  const body = bodyOf(e);
+  const showImages = prefs.images === 'always' || S.imagesOk.has(e.id) || isSafe(from?.email);
+  if (body.hasRemote && !showImages) {
+    card.append(h('div.banner', icon('image', 16), h('span', t('Les images externes sont bloquées pour protéger votre vie privée.')),
+      h('button.linkbtn', { type: 'button', onclick: () => { S.imagesOk.add(e.id); renderThread(); } }, t('Afficher les images'))));
+  }
+  if (isJunk(e) && role('inbox')) {
+    card.append(h('div.banner.is-junk', icon('junk', 16), h('span', t('Ce message est dans le courrier indésirable.')),
+      h('button.linkbtn', { type: 'button', onclick: () => moveOne(e, role('inbox').id) }, t('Ce n’est pas un indésirable'))));
+  }
+  const ics = (e.attachments || []).find((a) => a.type === 'text/calendar' || /\.ics$/i.test(a.name || ''));
+  if (ics) card.append(inviteCard(ics));
+  card.append(mailFrame(body, { showImages, dark: isDark(), foldQuotes: prefs.quotes === 'fold', onMailto: (href) => {
+    const { ok } = parseAddrs(decodeURIComponent(href.replace(/^mailto:/i, '').split('?')[0]));
+    composer.open({ mode: 'new', to: ok });
+  } }));
+  const atts = (e.attachments || []).filter((a) => !body.used.has(a.blobId));
+  if (atts.length) {
+    card.append(h('div.atts', { 'aria-label': t('Pièces jointes') }, atts.map((a) => {
+      const name = a.name || t('pièce jointe');
+      return h('div.att',
+        h('a.att-open', { href: blobUrl(a.blobId, name, a.type), target: '_blank', rel: 'noopener', title: t('Ouvrir « {0} »', name),
+          onclick: (ev) => { if (canPreview(a) && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); viewAttachment(a); } } },
+          icon(a.type?.startsWith('image/') ? 'image' : 'draft', 18), h('span.att-name', name), h('span.muted', fmtSize(a.size || 0))),
+        h('a.ibtn', { href: blobUrl(a.blobId, name, a.type, true), download: name, title: t('Télécharger « {0} »', name), 'aria-label': t('Télécharger « {0} »', name) }, icon('download', 16)));
+    }), atts.length > 1 && h('button.linkbtn', { type: 'button', onclick: () => downloadAll(atts) }, t('Tout télécharger ({0})', atts.length))));
+  }
+  return card;
+}
+function msgMenu(e, anchor, card) {
+  const unread = !e.keywords.$seen, flagged = !!e.keywords.$flagged;
+  const sender = e.from?.[0]?.email;
+  menu(anchor, [
+    { label: t('Marquer comme non lu'), icon: 'mail', disabled: unread, fn: async () => { await setKeyword([e], '$seen', false, { quiet: true }); closeReader(); } },
+    { label: flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), icon: 'flag', fn: () => setKeyword([e], '$flagged', !flagged) },
+    '-',
+    { label: t('Déplacer vers…'), icon: 'move', fn: () => moveMenu(anchor, (id) => moveOne(e, id)) },
+    isJunk(e) ? role('inbox') && { label: t('Non indésirable'), icon: 'inbox', fn: () => moveOne(e, role('inbox').id) }
+      : role('junk') && { label: t('Indésirable'), icon: 'junk', fn: () => moveOne(e, role('junk').id) },
+    { label: t('Supprimer ce message'), icon: 'trash', danger: true, fn: () => deleteOne(e) },
+    role('junk') && !isJunk(e) && { label: t('Signaler un hameçonnage'), icon: 'hook', danger: true, fn: () => reportPhishing(e) },
+    '-',
+    { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, [e]) },
+    sender && rulesAvailable() && (isBlocked(sender) ? null : { label: t('Bloquer {0}', sender), icon: 'junk', fn: () => blockSender(e) }),
+    sender && rulesAvailable() && !isSafe(sender) && { label: t('Approuver {0}', sender), icon: 'shield', fn: () => senderRule('safe', sender) },
+    sender && rulesAvailable() && { label: t('Créer une règle…'), icon: 'move', fn: () => editRule(settingsCtx(), { id: newId(), name: who(e.from[0]), enabled: true, match: 'all', conds: [{ field: 'from', op: 'is', value: sender }], stop: true }, true) },
+    '-',
+    { label: t('Imprimer'), icon: 'print', fn: () => card.querySelector('iframe')?.contentWindow?.print() },
+    e.blobId && { label: t('Télécharger le message (.eml)'), icon: 'download', fn: () => { h('a', { href: blobUrl(e.blobId, (e.subject || 'message').slice(0, 80) + '.eml', 'message/rfc822', true), download: '' }).click(); } },
+  ]);
+}
+async function senderRule(kind, addr) {
+  try {
+    if (await addSender(kind, addr)) { toast(kind === 'safe' ? t('{0} est maintenant un expéditeur approuvé', addr) : t('{0} est bloqué', addr)); if (S.thread) renderThread(); return true; }
+  } catch (err) { fail(err); }
+  return false;
+}
+async function blockSender(e) {
+  const addr = e.from?.[0]?.email;
+  if (await senderRule('blocked', addr) && role('junk') && !isJunk(e)) moveOne(e, role('junk').id);
+}
+async function reportPhishing(e) {
+  await setKeyword([e], '$phishing', true, { quiet: true });
+  moveOne(e, role('junk').id);
+}
+// ----- pièces jointes : aperçu sur place, téléchargement groupé -----
+const canPreview = (a) => /^(image\/(png|jpe?g|gif|webp|avif|bmp)|application\/pdf|text\/plain)$/.test(a.type || '');
+function viewAttachment(a) {
+  const name = a.name || t('pièce jointe');
+  const url = blobUrl(a.blobId, name, a.type);
+  dialog({ title: name, ok: null, cancel: t('Fermer'), wide: true, body: h('div.viewer',
+    a.type.startsWith('image/') ? h('img.viewer-img', { src: url, alt: name }) : h('iframe.viewer-frame', { src: url, title: name }),
+    h('div', h('a.btn', { href: blobUrl(a.blobId, name, a.type, true), download: name }, icon('download', 16), t('Télécharger')))) });
+}
+async function downloadAll(atts) {
+  for (const a of atts) {
+    const name = a.name || 'fichier';
+    const link = h('a', { href: blobUrl(a.blobId, name, a.type, true), download: name, hidden: true });
+    document.body.append(link); link.click(); link.remove();
+    await new Promise((r) => setTimeout(r, 450));
+  }
+}
+// ----- invitation de calendrier reçue par courriel -----
+function inviteCard(att) {
+  const box = h('div.invite', icon('calendar', 20), h('span.muted', t('Lecture de l’invitation…')));
+  blobText(att.blobId).then((text) => {
+    const ev = parseIcs(text);
+    if (!ev) return box.remove();
+    const day = new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const time = new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit' });
+    const lastDay = new Date(ev.endDate.getTime() - (ev.allDay ? 86400e3 : 0));
+    const sameDay = day.format(ev.startDate) === day.format(lastDay);
+    const when = ev.allDay ? (sameDay ? day.format(ev.startDate) : `${day.format(ev.startDate)} – ${day.format(lastDay)}`)
+      : `${day.format(ev.startDate)}, ${time.format(ev.startDate)} – ${sameDay ? time.format(ev.endDate) : `${day.format(ev.endDate)}, ${time.format(ev.endDate)}`}`;
+    const cancelled = ev.method === 'CANCEL';
+    const add = has(CAP.calendars) && !cancelled && h('button.btn.primary', { type: 'button', onclick: async () => {
+      add.disabled = true;
+      try {
+        const c = await jmap([['Calendar/get', { accountId: S.acc, ids: null }, 'c']], [CAP.calendars]);
+        const cal = c.c.list.find((x) => x.isDefault) || c.c.list[0];
+        if (!cal) throw new Error('Aucun calendrier sur le serveur');
+        await jmap([['CalendarEvent/set', { accountId: S.acc, create: { n: { '@type': 'Event', calendarIds: { [cal.id]: true }, ...(ev.uid ? { uid: ev.uid } : {}), title: ev.title || t('(sans titre)'),
+          start: ev.start, timeZone: ev.timeZone, showWithoutTime: ev.allDay, duration: ev.duration, description: ev.description,
+          ...(ev.location ? { locations: { l1: { '@type': 'Location', name: ev.location } } } : {}) } } }, 's']], [CAP.calendars]);
+        add.replaceWith(h('span.muted', t('Ajouté à votre agenda')));
+        toast(t('Événement enregistré'));
+      } catch (err) { add.disabled = false; fail(err); }
+    } }, icon('plus', 16), h('span', t('Ajouter à l’agenda')));
+    box.replaceChildren(icon('calendar', 22), h('div.invite-main',
+      h('strong', cancelled ? t('Annulé : {0}', ev.title) : ev.title || t('(sans titre)')), h('span', when),
+      ev.location && h('span.muted', ev.location), ev.organizer && h('span.muted', t('Organisé par {0}', ev.organizer.name || ev.organizer.email))), add);
+  }).catch(() => box.remove());
+  return box;
+}
+// ----- désabonnement d'une liste de diffusion -----
+async function unsubscribe(e) {
+  const urls = e[UNSUB] || [];
+  const web = urls.find((u) => /^https:/i.test(u)), mail = urls.find((u) => /^mailto:/i.test(u));
+  const name = who(e.from?.[0]);
+  if (web) {
+    if (await confirmDialog(t('Se désabonner de {0} ?', name), t('La page de désabonnement de l’expéditeur s’ouvrira dans un nouvel onglet.'), t('Ouvrir la page'), false)) window.open(web, '_blank', 'noopener,noreferrer');
+  } else if (mail) {
+    const [addr, query = ''] = mail.replace(/^mailto:/i, '').split('?');
+    const subject = new URLSearchParams(query).get('subject') || 'unsubscribe';
+    if (await confirmDialog(t('Se désabonner de {0} ?', name), t('Un message de désabonnement sera préparé ; il vous restera à l’envoyer.'), t('Préparer le message'), false))
+      composer.open({ mode: 'new', to: [{ name: '', email: decodeURIComponent(addr) }], subject });
+  }
+}
+// Action sur un seul message d'une conversation ouverte.
+async function moveOne(e, destId) {
+  if (S.thread.emails.length <= 1 && rowById(S.thread.row.id)) return moveRows([S.thread.row], destId);
+  try {
+    await jmap([['Email/set', { accountId: S.acc, update: { [e.id]: { mailboxIds: { [destId]: true }, ...junkPatch(e, destId) } } }, 's']]);
+    afterOne(e);
+    toast(t('Déplacé vers « {0} »', boxName(S.boxes.get(destId))));
+  } catch (err) { fail(err); }
+}
+async function deleteOne(e) {
+  const trash = role('trash');
+  if (S.thread.emails.length <= 1 && rowById(S.thread.row.id)) return deleteRows([S.thread.row]);
+  if (trash && !e.mailboxIds[trash.id]) return moveOne(e, trash.id);
+  if (!(await confirmDialog(t('Supprimer définitivement ?'), t('Cette action est irréversible.'), t('Supprimer')))) return;
+  try { await jmap([['Email/set', { accountId: S.acc, destroy: [e.id] }, 's']]); afterOne(e); } catch (err) { fail(err); }
+}
+function afterOne(e) {
+  S.thread.emails = S.thread.emails.filter((x) => x.id !== e.id);
+  if (S.thread.emails.length) { S.thread.expanded.add(newest(S.thread.emails).id); renderThread(); } else closeReader();
+  sync();
+}
