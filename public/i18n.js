@@ -254,7 +254,7 @@ Object.assign(EN, {
 });
 Object.assign(EN, {
   'Me prévenir des nouveaux courriels de ce compte quand Harfang est fermé': 'Notify me of new mail on this account while Harfang is closed', 'À l’écoute quand Harfang est fermé': 'Listening while Harfang is closed',
-  'Harfang reste alors à l’écoute de ce compte en votre absence. Il doit pour cela garder une seconde copie de son mot de passe, chiffrée avec une clé du serveur : quelqu’un qui copierait tout le volume de données pourrait la lire. Activez aussi les notifications sur chaque appareil, dans Réglages → Lecture.': 'Harfang then keeps listening to this account while you are away. To do so it must keep a second copy of its password, encrypted with a server key: someone who copied the whole data volume could read it. Also turn notifications on for each device, in Settings → Reading.',
+  'Harfang reste alors à l’écoute de ce compte en votre absence. Il doit pour cela garder une seconde copie de son mot de passe, chiffrée avec une clé du serveur : quelqu’un qui copierait tout le volume de données pourrait la lire. Activez aussi les notifications sur chaque appareil, dans Réglages → Notifications.': 'Harfang then keeps listening to this account while you are away. To do so it must keep a second copy of its password, encrypted with a server key: someone who copied the whole data volume could read it. Also turn notifications on for each device, in Settings → Notifications.',
   'Cet appareil est abonné, mais aucun de vos comptes n’est à l’écoute. Activez « Me prévenir quand Harfang est fermé » pour un compte, dans Comptes de courriel.': 'This device is subscribed, but none of your accounts is listening. Turn on “Notify me while Harfang is closed” for an account, in Mail accounts.',
   'Abonnement invalide': 'Invalid subscription',
 });
@@ -274,4 +274,10 @@ Object.assign(EN, {
   'Une occurrence d’un événement récurrent se modifie dans votre application d’agenda': 'An occurrence of a recurring event is edited in your calendar application',
   'Une occurrence d’un événement récurrent se supprime dans votre application d’agenda': 'An occurrence of a recurring event is deleted in your calendar application',
   'Script introuvable': 'Script not found',
+});
+Object.assign(EN, {
+  'Notifications': 'Notifications', 'Affichage': 'Display', 'Courriel': 'Mail', 'Ce compte de courriel': 'This mail account', 'Sections des paramètres': 'Settings sections',
+  'Profil et sécurité': 'Profile and security', 'Sessions ouvertes': 'Open sessions', 'Déconnecter mes autres appareils': 'Sign out my other devices', 'Vos autres appareils sont déconnectés': 'Your other devices are signed out',
+  'Ferme Harfang sur tous vos autres appareils et navigateurs ; celui-ci reste connecté. Utile après la perte d’un téléphone.': 'Closes Harfang on all your other devices and browsers; this one stays signed in. Useful after losing a phone.',
+  'Le serveur de contacts et d’agenda renvoie vers un autre domaine : indiquez son adresse définitive': 'The contacts and calendar server redirects to another domain: enter its final address',
 });

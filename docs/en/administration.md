@@ -85,7 +85,7 @@ Harfang now answers on `http://<server>:8780`.
 | Tag | Content |
 |---|---|
 | `latest` | The latest published version |
-| `2026.11.1` | A specific version (`year.month.number` format) |
+| `2026.11.2` | A specific version (`year.month.number` format) |
 | `test` | The development branch, to try things before a release |
 
 ## Configuration
@@ -249,7 +249,7 @@ and switches between them from a bar of colored badges.
 - **Invitations**: instead of choosing someone's password yourself, create an invitation link in
   **Settings → Administration**. The person picks their own user name and password; the link works once and
   expires after seven days.
-- **Two-step verification**: each person can turn it on in **Settings → Harfang profile** (a 6-digit code
+- **Two-step verification**: each person can turn it on in **Settings → Profile and security** (a 6-digit code
   from an authenticator app, plus eight recovery codes). If someone loses their phone, the administrator can
   remove it from their account.
 - **Sign-in log**: the last sign-ins, accepted and refused, with their address, are listed at the bottom of
@@ -265,7 +265,7 @@ and switches between them from a bar of colored badges.
 - **Notifications while Harfang is closed**: with local accounts, Harfang sends them itself, for every kind
   of account — Gmail and other IMAP servers included. Each person chooses, account by account, **“Notify me
   of new mail on this account while Harfang is closed”** (Settings → Mail accounts → Set up), then turns
-  notifications on for each device (Settings → Reading). One device is notified for all the listening
+  notifications on for each device (Settings → Notifications). One device is notified for all the listening
   accounts; a click on a notification opens the right account.
 
   This has a cost, which is why it is a choice: to listen while the person is away, Harfang keeps a second
@@ -314,8 +314,9 @@ provider or the mail server refuses.
 
 Everything lives in a SQLite database, `/data/harfang.db`.
 
-- A person's Harfang password is not stored: only a slow, salted fingerprint of it is (scrypt). It must be
-  at least 10 characters long.
+- A person's Harfang password is not stored: only a slow, salted fingerprint of it is (scrypt, at the cost
+  OWASP recommends). It must be at least 10 characters long. Each computation takes about 130 MB of memory
+  for a fraction of a second; they run one at a time, so a burst of sign-in attempts cannot exhaust memory.
 - Mail account passwords are encrypted (AES-256-GCM) with a key that belongs to the person, and that key is
   itself locked by a key derived from their Harfang password. A copy of the database is therefore not enough
   to read a mail password.
@@ -395,7 +396,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.1 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.2 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
@@ -472,7 +473,7 @@ To report a vulnerability, see [SECURITY.md](../../SECURITY.md).
 1. Harfang must be served over **HTTPS**.
 2. On **iPhone or iPad**, first add it to the Home Screen (Share button → *Add to Home Screen*), then open
    it from that icon.
-3. In **Settings → Reading**, turn notifications on. The status line shows where the subscription stands,
+3. In **Settings → Notifications**, turn notifications on. The status line shows where the subscription stands,
    and “Show a test” checks that the device can display a notification.
 4. The container log shows the status of each device (`client.push-etat`) and each notification received
    (`client.sw-push`):

@@ -243,7 +243,8 @@ async function handleApi(req, res, url) {
   // Protection contre les requêtes forgées depuis un autre site : en-tête maison obligatoire pour toute
   // écriture, et refus de tout appel que le navigateur signale comme venant d'ailleurs.
   if (req.method !== 'GET' && req.headers['x-harfang'] !== '1') throw new HttpError(403, 'Requête refusée');
-  if (req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'Requête refusée');
+  // Seule exception : le retour d'un fournisseur OAuth, une simple redirection qui ne lit ni n'écrit rien.
+  if (req.headers['sec-fetch-site'] === 'cross-site' && !(p === '/api/oauth/callback' && req.method === 'GET')) throw new HttpError(403, 'Requête refusée');
   if (LOCAL) return handleLocal(req, res, url);
 
   if (p === '/api/login' && req.method === 'POST') {
@@ -652,7 +653,7 @@ async function handleLocal(req, res, url) {
   if (p === '/api/setup' && req.method === 'POST') {
     if (store.userCount() > 0) throw new HttpError(409, 'Harfang est déjà configuré');
     const b = await readJson(req, 1e4);
-    const { user, dk } = await fromStore(() => store.createUser({ name: b.username, display: b.display, password: b.password, role: 'admin' }));
+    const { user, dk } = await fromStore(() => store.createUser({ name: b.username, display: b.display, password: b.password, role: 'admin', onlyIfEmpty: true }));
     log('info', 'installation', { administrateur: mask(user.name), ip });
     return json(res, 200, { ok: true }, { 'Set-Cookie': localCookie(req, user.id, dk, 1, !!b.remember) });
   }
@@ -759,6 +760,12 @@ async function handleLocal(req, res, url) {
     const b = await readJson(req, 1e4);
     return json(res, 200, { user: store.updateUser(me.uid, { display: b.display }) });
   }
+  // Fermer les sessions de tous ses appareils (téléphone perdu, ordinateur prêté) ; celle-ci reste ouverte.
+  if (p === '/api/me/signout-all' && req.method === 'POST') {
+    const epoch = store.signOutAll(me.uid);
+    log('info', 'sessions.fermees', { utilisateur: req.user });
+    return json(res, 200, { ok: true }, { 'Set-Cookie': localCookie(req, me.uid, me.dk, epoch, me.remember) });
+  }
   if (p === '/api/me/password' && req.method === 'POST') {
     const b = await readJson(req, 1e4);
     const r = await fromStore(() => store.changePassword(me.uid, String(b.current || ''), b.next));
@@ -797,7 +804,7 @@ async function handleLocal(req, res, url) {
     // L'administrateur peut limiter les serveurs que les autres personnes ont le droit d'ajouter.
     const policy = store.getSetting('servers', { servers: 'any', allowed: [] });
     if (user.role !== 'admin' && policy.servers === 'list') {
-      const wanted = kind === 'jmap' ? [new URL(config.url).hostname] : [config.imapHost, config.smtpHost];
+      const wanted = kind === 'jmap' ? [new URL(config.url).hostname] : [config.imapHost, config.smtpHost, ...[config.cardUrl, config.calUrl].filter(Boolean).map((u) => new URL(u).hostname)];
       if (!wanted.every((x) => policy.allowed.includes(x.toLowerCase()))) throw new HttpError(403, 'Ce serveur de courriel n’est pas autorisé par l’administrateur');
     }
     const draft = { kind, config };
@@ -898,7 +905,7 @@ async function handleLocal(req, res, url) {
       const out = await fromStore(() => store.updateUser(m[1], b));
       setTimeout(syncWatchers, 50);
       if (b.totp === false) { store.totpDisable(m[1]); log('info', 'admin.deux-etapes-retiree', { par: req.user, personne: mask(out.name) }); }
-      if (typeof b.password === 'string' && b.password) { await fromStore(() => store.resetPassword(m[1], b.password)); log('info', 'admin.mot-de-passe-reinitialise', { par: req.user, personne: mask(out.name) }); }
+      if (typeof b.password === 'string' && b.password) { await fromStore(() => store.resetPassword(m[1], b.password)); syncWatchers(); log('info', 'admin.mot-de-passe-reinitialise', { par: req.user, personne: mask(out.name) }); }
       log('info', 'admin.personne-modifiee', { par: req.user, personne: mask(out.name), role: out.role, desactivee: out.disabled });
       return json(res, 200, { user: store.getUser(m[1]) });
     }

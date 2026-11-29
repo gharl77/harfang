@@ -87,7 +87,7 @@ Harfang répond alors sur `http://<serveur>:8780`.
 | Étiquette | Contenu |
 |---|---|
 | `latest` | La dernière version publiée |
-| `2026.11.1` | Une version précise (format `année.mois.numéro`) |
+| `2026.11.2` | Une version précise (format `année.mois.numéro`) |
 | `test` | La branche de développement, pour essayer avant une version |
 
 ## Configuration
@@ -256,7 +256,7 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
 - **Invitations** : plutôt que de choisir vous-même le mot de passe de quelqu'un, créez un lien d'invitation
   dans **Réglages → Administration**. La personne choisit son nom d'utilisateur et son mot de passe ; le lien
   sert une fois et expire après sept jours.
-- **Validation en deux étapes** : chaque personne peut l'activer dans **Réglages → Profil Harfang** (un code
+- **Validation en deux étapes** : chaque personne peut l'activer dans **Réglages → Profil et sécurité** (un code
   à 6 chiffres donné par une application d'authentification, plus huit codes de secours). Si quelqu'un perd
   son téléphone, l'administrateur peut la retirer de son compte.
 - **Journal des connexions** : les dernières connexions, acceptées et refusées, avec leur adresse, sont
@@ -273,7 +273,7 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
 - **Les notifications quand Harfang est fermé** : avec les comptes locaux, Harfang les envoie lui-même, pour
   tous les types de comptes — Gmail et les autres serveurs IMAP compris. Chaque personne choisit, compte par
   compte, **« Me prévenir des nouveaux courriels de ce compte quand Harfang est fermé »** (Réglages → Comptes
-  de courriel → Régler), puis active les notifications sur chaque appareil (Réglages → Lecture). Un appareil
+  de courriel → Régler), puis active les notifications sur chaque appareil (Réglages → Notifications). Un appareil
   est prévenu pour tous les comptes à l'écoute ; un clic sur une notification ouvre le bon compte.
 
   Cela a un prix, et c'est pourquoi c'est un choix : pour écouter en l'absence de la personne, Harfang garde
@@ -324,8 +324,10 @@ ou de Google : attendez-vous à ajuster un réglage au premier essai, et regarde
 
 Tout se trouve dans une base SQLite, `/data/harfang.db`.
 
-- Le mot de passe Harfang d'une personne n'est pas gardé : seulement son empreinte, lente et salée (scrypt).
-  Il doit compter au moins 10 caractères.
+- Le mot de passe Harfang d'une personne n'est pas gardé : seulement son empreinte, lente et salée (scrypt,
+  au coût que recommande l'OWASP). Il doit compter au moins 10 caractères. Chaque calcul demande environ
+  130 Mo de mémoire pendant une fraction de seconde ; ils passent un par un, pour qu'une rafale de
+  tentatives de connexion ne puisse pas épuiser la mémoire.
 - Les mots de passe des comptes de courriel sont chiffrés (AES-256-GCM) avec une clé propre à la personne,
   elle-même verrouillée par une clé dérivée de son mot de passe Harfang. Une copie de la base ne suffit donc
   pas à lire un mot de passe de courriel.
@@ -409,7 +411,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.1 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.2 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
@@ -487,7 +489,7 @@ Pour signaler une faille, voir [SECURITY.md](../../SECURITY.md).
 1. Harfang doit être servi en **HTTPS**.
 2. Sur **iPhone ou iPad**, il faut d'abord l'ajouter à l'écran d'accueil (bouton Partager → *Sur l'écran
    d'accueil*), puis l'ouvrir depuis cette icône.
-3. Dans **Réglages → Lecture**, activez les notifications. La ligne d'état indique où en est l'abonnement,
+3. Dans **Réglages → Notifications**, activez les notifications. La ligne d'état indique où en est l'abonnement,
    et « Afficher un essai » vérifie que l'appareil sait afficher une notification.
 4. Le journal du conteneur montre l'état de chaque appareil (`client.push-etat`) et chaque notification
    reçue (`client.sw-push`) :

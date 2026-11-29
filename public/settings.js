@@ -35,7 +35,7 @@ export function openSettings(ctx) {
             onchange: (e) => { prefs.quick = QUICK.map((q) => q[0]).filter((k) => (k === key ? e.target.checked : prefs.quick.includes(k))); savePrefs(); ctx.refresh(); } }), h('span', label))))),
       ];
     }],
-    read: [t('Lecture'), 'mailOpen', () => {
+    notif: [t('Notifications'), 'bell', () => {
       const notify = h('input.switch', { type: 'checkbox', role: 'switch', checked: prefs.notify && globalThis.Notification?.permission === 'granted', disabled: !globalThis.Notification,
         onchange: async () => {
           if (notify.checked && Notification.permission !== 'granted') notify.checked = (await Notification.requestPermission()) === 'granted';
@@ -65,6 +65,13 @@ export function openSettings(ctx) {
       };
       paintPush();
       return [
+        field(t('Notifications de nouveaux courriels'), notify, t('Même quand Harfang est fermé, si l’appareil le permet. Sur iPhone, ajoutez d’abord Harfang à l’écran d’accueil.')),
+        pushLine,
+        ...(ctx.notifExtra?.() || []),
+      ];
+    }],
+    read: [t('Lecture'), 'mailOpen', () => {
+      return [
         field(t('Volet de lecture'), select('pane', [['right', t('À droite')], ['bottom', t('En bas')], ['off', t('Masqué (plein écran à l’ouverture)')]])),
         field(t('Ordre dans une conversation'), select('convOrder', [['newest', t('Le plus récent en haut')], ['oldest', t('Le plus récent en bas')]], ctx.reload)),
         field(t('Marquer comme lu'), select('markRead', [['now', t('Dès l’ouverture')], ['delay', t('Après 3 secondes')], ['never', t('Jamais automatiquement')]])),
@@ -73,8 +80,6 @@ export function openSettings(ctx) {
           t('Les images externes peuvent indiquer à l’expéditeur que vous avez ouvert son message.')),
         field(t('Texte cité dans les réponses'), select('quotes', [['off', t('Toujours afficher')], ['fold', t('Replier derrière « ••• »')]]),
           t('L’historique repris sous une réponse. Rien n’est retiré du message.')),
-        field(t('Notifications de nouveaux courriels'), notify, t('Même quand Harfang est fermé, si l’appareil le permet. Sur iPhone, ajoutez d’abord Harfang à l’écran d’accueil.')),
-        pushLine,
       ];
     }],
     write: [t('Rédaction'), 'compose', () => {
@@ -109,7 +114,7 @@ export function openSettings(ctx) {
         h('input.field', { type: 'text', value: prefs.catNames[key] || '', placeholder: t(def), maxlength: '30',
           oninput: (e) => { const v = e.target.value.trim(); if (v) prefs.catNames[key] = v; else delete prefs.catNames[key]; savePrefs(); ctx.refresh(); } }))),
     ]],
-    account: [t('Compte'), 'users', () => account()],
+    account: [ctx.extraSections ? t('Ce compte de courriel') : t('Compte'), 'users', () => account()],
   };
 
   // ----- expéditeurs bloqués et approuvés -----
@@ -221,11 +226,27 @@ export function openSettings(ctx) {
   }
 
   Object.assign(sections, ctx.extraSections || {});
+  // Sans service de règles sur le serveur, ces deux sections n'auraient rien à montrer.
+  if (!rulesAvailable()) { delete sections.junk; delete sections.rules; }
+  // Regroupées par sujet, pour s'y retrouver quand la liste s'allonge.
+  const GROUPS = [
+    [t('Affichage'), ['look', 'list', 'read']],
+    [t('Courriel'), ['write', 'notif', 'cats', 'junk', 'rules', 'account']],
+    ['Harfang', ['accounts', 'profile', 'admin']],
+  ].map(([label, keys]) => [label, keys.filter((k) => sections[k])]).filter(([, keys]) => keys.length);
   let current = ctx.section && sections[ctx.section] ? ctx.section : 'look';
-  const nav = h('div.set-nav', { role: 'tablist', 'aria-orientation': 'vertical' });
+  const nav = h('div.set-nav', { role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': t('Sections des paramètres') });
+  // Flèches haut et bas pour passer d'une section à l'autre, comme dans tout jeu d'onglets.
+  nav.addEventListener('keydown', (e) => {
+    if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
+    const tabs = [...nav.querySelectorAll('.set-tab')], i = tabs.indexOf(document.activeElement);
+    const j = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    e.preventDefault(); tabs[j].click(); nav.querySelectorAll('.set-tab')[j].focus();
+  });
   const show = (key) => {
     current = key;
-    nav.replaceChildren(...Object.entries(sections).map(([k, [label, ic]]) => h('button.set-tab', { type: 'button', role: 'tab', 'aria-selected': String(k === key), onclick: () => show(k) }, icon(ic, 16), h('span', label))));
+    nav.replaceChildren(...GROUPS.flatMap(([label, keys]) => [GROUPS.length > 1 && h('div.set-group', { role: 'presentation' }, label),
+      ...keys.map((k) => h('button.set-tab', { type: 'button', role: 'tab', 'data-key': k, 'aria-selected': String(k === key), tabIndex: k === key ? 0 : -1, onclick: () => show(k) }, icon(sections[k][1], 16), h('span', sections[k][0])))]).filter(Boolean));
     pane.replaceChildren(h('h3', sections[key][0]), ...sections[key][2]());
     pane.scrollTop = 0;
   };

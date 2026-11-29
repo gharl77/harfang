@@ -168,7 +168,14 @@ const PRESETS = [
 function swatches(value) {
   const box = h('div.swatches', { role: 'radiogroup', 'aria-label': t('Couleur de la pastille') });
   let cur = value;
-  const paint = () => box.replaceChildren(...Object.entries(COLORS).map(([k, c]) => h('button.swatch-btn', { type: 'button', role: 'radio', 'aria-checked': String(k === cur), 'aria-label': t(k), style: `--pc:${c}`, onclick: () => { cur = k; paint(); } })));
+  const keys = Object.keys(COLORS);
+  const paint = () => box.replaceChildren(...Object.entries(COLORS).map(([k, c]) => h('button.swatch-btn', { type: 'button', role: 'radio', 'aria-checked': String(k === cur), tabIndex: k === cur ? 0 : -1, 'aria-label': t(k), title: t(k), style: `--pc:${c}`, onclick: () => { cur = k; paint(); } })));
+  // Un groupe de boutons radio se parcourt aux flèches ; Tab en sort.
+  box.addEventListener('keydown', (e) => {
+    const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!d) return;
+    e.preventDefault(); cur = keys[(keys.indexOf(cur) + d + keys.length) % keys.length]; paint(); box.querySelector('[aria-checked="true"]').focus();
+  });
   paint();
   return { el: box, get value() { return cur; } };
 }
@@ -236,7 +243,7 @@ export function accountDialog(existing = null, after = () => location.reload()) 
     (!existing || existing.kind === 'imap') && h('div.two', h('label.stack', h('span', t('Nom affiché')), name), h('label.stack', h('span', t('Adresse d’envoi')), email)),
     h('p.muted', t('Le mot de passe est enregistré chiffré ; seul votre mot de passe Harfang permet de le relire.')),
     h('label.inline', watch, h('span', t('Me prévenir des nouveaux courriels de ce compte quand Harfang est fermé'))),
-    h('p.muted', t('Harfang reste alors à l’écoute de ce compte en votre absence. Il doit pour cela garder une seconde copie de son mot de passe, chiffrée avec une clé du serveur : quelqu’un qui copierait tout le volume de données pourrait la lire. Activez aussi les notifications sur chaque appareil, dans Réglages → Lecture.')),
+    h('p.muted', t('Harfang reste alors à l’écoute de ce compte en votre absence. Il doit pour cela garder une seconde copie de son mot de passe, chiffrée avec une clé du serveur : quelqu’un qui copierait tout le volume de données pourrait la lire. Activez aussi les notifications sur chaque appareil, dans Réglages → Notifications.')),
   ];
   const remove = existing && h('button.btn.danger.left', { type: 'button', onclick: async () => {
     if (!(await confirmDialog(t('Retirer « {0} » de Harfang ?', existing.title), t('Les courriels restent sur le serveur de courriel ; seul le lien avec Harfang est retiré.'), t('Retirer')))) return;
@@ -329,7 +336,7 @@ export function localSections() {
       accountList(),
       h('div', h('button.btn.primary', { type: 'button', onclick: () => accountDialog() }, icon('plus', 16), t('Ajouter un compte de courriel'))),
     ]],
-    profile: [t('Profil Harfang'), 'users', () => {
+    profile: [t('Profil et sécurité'), 'shield', () => {
       const display = h('input.field', { type: 'text', maxlength: '120', value: L.user.display || '' });
       const cur = h('input.field', { type: 'password', autocomplete: 'current-password' }), next = h('input.field', { type: 'password', autocomplete: 'new-password', minlength: '10' });
       return [
@@ -343,10 +350,12 @@ export function localSections() {
             try { await api('/api/me/password', { method: 'POST', body: JSON.stringify({ current: cur.value, next: next.value }) }); cur.value = next.value = ''; toast(t('Mot de passe changé')); } catch (e) { fail(e); }
           } }, t('Changer le mot de passe')))),
         totpSetting(),
+        h('div.setting.col', h('span.setting-label', t('Sessions ouvertes'), h('small', t('Ferme Harfang sur tous vos autres appareils et navigateurs ; celui-ci reste connecté. Utile après la perte d’un téléphone.'))),
+          h('div', h('button.btn', { type: 'button', onclick: async () => { try { await api('/api/me/signout-all', { method: 'POST' }); toast(t('Vos autres appareils sont déconnectés')); } catch (e) { fail(e); } } }, t('Déconnecter mes autres appareils')))),
       ];
     }],
   };
-  if (L.user.role === 'admin') out.admin = [t('Administration'), 'shield', adminSection];
+  if (L.user.role === 'admin') out.admin = [t('Administration'), 'settings', adminSection];
   return out;
 }
 // Liste des comptes de courriel, avec flèches pour changer leur ordre dans la barre.

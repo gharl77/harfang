@@ -178,11 +178,11 @@ accounts — as many as you like.
   ![All inboxes](../images/en/toutes-les-boites.jpg)
 - **Notifications while Harfang is closed**: in **Settings → Mail accounts → Set up**, tick “Notify me of
   new mail on this account while Harfang is closed” for the accounts you want, then turn notifications on in
-  **Settings → Reading** on each device. This works for Gmail too.
-- **Two-step verification**: in **Settings → Harfang profile**, you can require a 6-digit code from an
+  **Settings → Notifications** on each device. This works for Gmail too.
+- **Two-step verification**: in **Settings → Profile and security**, you can require a 6-digit code from an
   authenticator app at each sign-in. Keep the recovery codes Harfang gives you.
 - **Changing a title, a color or a password**: **Settings → Mail accounts → Set up**.
-- **Your Harfang password** is changed in **Settings → Harfang profile**. It also protects the passwords of
+- **Your Harfang password** is changed in **Settings → Profile and security**. It also protects the passwords of
   your mail accounts: if it is ever reset by the administrator, you will have to enter those again.
 
 Signatures and favorite folders belong to each account. On a phone, the badges are at the top of the folder
@@ -211,7 +211,7 @@ browser menu → *Install app*.
 
 ## Notifications
 
-In **Settings → Reading**, turn on “New email notifications”. You are then notified even when Harfang is
+In **Settings → Notifications**, turn on “New email notifications”. You are then notified even when Harfang is
 closed, if the device allows it.
 
 On iPhone and iPad, first install Harfang on the Home Screen, then turn the setting on from that icon. The
@@ -224,16 +224,22 @@ The settings button is at the top right (on a phone: in the account menu).
 
 ![Settings](../images/en/reglages.jpg)
 
-| Section | Content |
-|---|---|
-| Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
-| Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover |
-| Reading | Reading pane, order within a conversation, mark as read, external images, quoted text, notifications |
-| Composing | Font, undo send, default reply, signature, templates |
-| Junk | Blocked and safe senders |
-| Rules | Automatic filing |
-| Categories | Name of each color |
-| Account | Storage used, automatic out-of-office reply; with an IMAP server, your display name and sending address |
+The sections are grouped by subject. Those your mail server cannot serve are not shown.
+
+| Group | Section | Content |
+|---|---|---|
+| Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
+| | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover |
+| | Reading | Reading pane, order within a conversation, mark as read, external images, quoted text |
+| Mail | Composing | Font, undo send, default reply, signature, templates |
+| | Notifications | New email notifications on this device, and where the subscription stands |
+| | Categories | Name of each color |
+| | Junk | Blocked and safe senders |
+| | Rules | Automatic filing |
+| | Account | Storage used, automatic out-of-office reply; with an IMAP server, your display name and sending address |
+| Harfang | Mail accounts | With local accounts: your mail accounts, their title, color and order |
+| | Profile and security | Your name, your Harfang password, two-step verification, signing out your other devices |
+| | Administration | Administrators only: people, invitations, allowed servers, backup, sign-in log |
 
 ![The signature and its formatting bar](../images/en/reglages-redaction.jpg)
 

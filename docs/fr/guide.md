@@ -186,12 +186,12 @@ y rattachez vos comptes de courriel — autant que vous voulez.
   ![Toutes les boîtes](../images/fr/toutes-les-boites.jpg)
 - **Notifications quand Harfang est fermé** : dans **Réglages → Comptes de courriel → Régler**, cochez « Me
   prévenir des nouveaux courriels de ce compte quand Harfang est fermé » pour les comptes voulus, puis
-  activez les notifications dans **Réglages → Lecture** sur chaque appareil. Cela vaut aussi pour Gmail.
-- **Validation en deux étapes** : dans **Réglages → Profil Harfang**, vous pouvez exiger à chaque connexion
+  activez les notifications dans **Réglages → Notifications** sur chaque appareil. Cela vaut aussi pour Gmail.
+- **Validation en deux étapes** : dans **Réglages → Profil et sécurité**, vous pouvez exiger à chaque connexion
   un code à 6 chiffres donné par une application d'authentification. Conservez les codes de secours que
   Harfang vous remet.
 - **Changer un titre, une couleur ou un mot de passe** : **Réglages → Comptes de courriel → Régler**.
-- **Votre mot de passe Harfang** se change dans **Réglages → Profil Harfang**. Il protège aussi les mots de
+- **Votre mot de passe Harfang** se change dans **Réglages → Profil et sécurité**. Il protège aussi les mots de
   passe de vos comptes de courriel : s'il est un jour réinitialisé par l'administrateur, vous devrez les
   saisir de nouveau.
 
@@ -221,7 +221,7 @@ Sur Android, menu du navigateur → *Installer l'application*.
 
 ## Notifications
 
-Dans **Réglages → Lecture**, activez « Notifications de nouveaux courriels ». Vous êtes alors averti même
+Dans **Réglages → Notifications**, activez « Notifications de nouveaux courriels ». Vous êtes alors averti même
 quand Harfang est fermé, si l'appareil le permet.
 
 Sur iPhone et iPad, il faut d'abord installer Harfang sur l'écran d'accueil, puis activer le réglage depuis
@@ -234,16 +234,23 @@ Le bouton de réglages est en haut à droite (sur téléphone : dans le menu du 
 
 ![Les réglages](../images/fr/reglages.jpg)
 
-| Section | Contenu |
-|---|---|
-| Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
-| Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol |
-| Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes, texte cité, notifications |
-| Rédaction | Police, annulation de l'envoi, réponse par défaut, signature, modèles |
-| Indésirables | Expéditeurs bloqués et approuvés |
-| Règles | Classement automatique |
-| Catégories | Nom de chaque couleur |
-| Compte | Espace utilisé, réponse automatique d'absence ; avec un serveur IMAP, votre nom affiché et votre adresse d'envoi |
+Les sections sont regroupées par sujet. Celles que votre serveur de courriel ne peut pas servir ne sont pas
+affichées.
+
+| Groupe | Section | Contenu |
+|---|---|---|
+| Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
+| | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol |
+| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes, texte cité |
+| Courriel | Rédaction | Police, annulation de l'envoi, réponse par défaut, signature, modèles |
+| | Notifications | Notifications de nouveaux courriels sur cet appareil, et état de l'abonnement |
+| | Catégories | Nom de chaque couleur |
+| | Indésirables | Expéditeurs bloqués et approuvés |
+| | Règles | Classement automatique |
+| | Compte | Espace utilisé, réponse automatique d'absence ; avec un serveur IMAP, votre nom affiché et votre adresse d'envoi |
+| Harfang | Comptes de courriel | Avec les comptes locaux : vos comptes de courriel, leur titre, leur couleur et leur ordre |
+| | Profil et sécurité | Votre nom, votre mot de passe Harfang, la validation en deux étapes, la déconnexion de vos autres appareils |
+| | Administration | Administrateurs seulement : personnes, invitations, serveurs permis, sauvegarde, journal des connexions |
 
 ![La signature et sa barre de mise en forme](../images/fr/reglages-redaction.jpg)
 

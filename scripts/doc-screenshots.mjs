@@ -63,7 +63,7 @@ async function launchChrome() {
 const WAIT = (ms) => `await new Promise((r) => setTimeout(r, ${ms}));`;
 const ROW = (text) => `[...document.querySelectorAll('.row')].find((r) => r.textContent.includes(${JSON.stringify(text)}))?.click(); ${WAIT(1300)}`;
 const CLOSE = `document.querySelectorAll('dialog[open]').forEach((d) => d.close()); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); ${WAIT(300)}`;
-const TAB = (i) => `document.querySelectorAll('.set-tab')[${i}].click(); ${WAIT(900)}`;
+const TAB = (key) => `document.querySelector('.set-tab[data-key="${key}"]').click(); ${WAIT(900)}`;
 const PREFS = (lang, theme) => `localStorage.setItem('harfang.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}'), lang: ${JSON.stringify(lang)}, theme: ${JSON.stringify(theme)}, look: 'bd' }));`;
 
 // Mode comptes locaux : compte administrateur, deux comptes de courriel, barre de pastilles.
@@ -110,11 +110,11 @@ async function captureLocal(lang, browser) {
     await browser.run(CLOSE);
 
     browser.at(`${lang} administration`);
-    await browser.run(`document.querySelector('.top-actions .ibtn:nth-child(2)').click(); ${WAIT(600)} [...document.querySelectorAll('.set-tab')].at(-3).click(); ${WAIT(700)}`);
+    await browser.run(`document.querySelector('.top-actions .ibtn:nth-child(2)').click(); ${WAIT(600)} document.querySelector('.set-tab[data-key="accounts"]').click(); ${WAIT(700)}`);
     await browser.shot(file('comptes-de-courriel'));
-    await browser.run(`[...document.querySelectorAll('.set-tab')].at(-2).click(); ${WAIT(700)}`);
+    await browser.run(TAB('profile'));
     await browser.shot(file('profil'));
-    await browser.run(`[...document.querySelectorAll('.set-tab')].at(-1).click(); ${WAIT(1200)}`);
+    await browser.run(TAB('admin'));
     await browser.shot(file('administration'));
     await browser.run(CLOSE);
 
@@ -187,17 +187,17 @@ async function capture(lang, browser) {
     browser.at(`${lang} réglages`);
     await browser.run(`document.querySelector('.top-actions .ibtn:nth-child(2)').click(); ${WAIT(600)}`);
     await browser.shot(file('reglages'));
-    for (const i of [1, 2]) await browser.run(TAB(i));
-    await browser.run(TAB(3));
+    for (const k of ['list', 'read', 'notif']) await browser.run(TAB(k));
+    await browser.run(TAB('write'));
     await browser.run(`const e = document.querySelector('.sig-edit'); e.focus(); document.execCommand('insertHTML', false, '<b>Camille Tremblay</b><br><span style="color:#2f5a9e">418 555-0100</span>'); ${WAIT(300)} e.scrollIntoView({ block: 'center' }); ${WAIT(300)}`);
     await browser.shot(file('reglages-redaction'));
-    await browser.run(TAB(4));
-    await browser.run(TAB(5));
+    await browser.run(TAB('junk'));
+    await browser.run(TAB('rules'));
     await browser.run(`document.querySelector('.rules-head .btn').click(); ${WAIT(500)} const d = [...document.querySelectorAll('dialog[open]')].pop(); const i = d.querySelectorAll('input.field'); i[0].value = ${JSON.stringify(en ? 'Bills' : 'Factures')}; i[0].dispatchEvent(new Event('input')); i[1].value = 'hydro.exemple.test'; i[1].dispatchEvent(new Event('input')); const s = d.querySelectorAll('select'); s[3].value = 'm-fact'; s[3].dispatchEvent(new Event('change')); ${WAIT(200)}`);
     await browser.shot(file('regle'));
     await browser.run(`[...document.querySelectorAll('dialog[open]')].pop().querySelector('.btn.primary').click(); ${WAIT(1500)}`);
     await browser.shot(file('regles'));
-    for (const i of [6, 7]) await browser.run(TAB(i));
+    for (const k of ['cats', 'account']) await browser.run(TAB(k));
     await browser.shot(file('reglages-compte'));
     await browser.run(CLOSE);
 
