@@ -455,7 +455,9 @@ function accountConfig(b) {
   const name = String(b.name || '').trim().slice(0, 200), email = String(b.email || (username.includes('@') ? username : '')).trim().slice(0, 320);
   if (b.kind === 'jmap') {
     let u;
-    try { u = new URL(String(b.url || '').trim()); } catch { throw new HttpError(400, 'Adresse du serveur JMAP invalide'); }
+    // Un simple nom de serveur suffit : on suppose une adresse sécurisée.
+    const typed = String(b.url || '').trim();
+    try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : 'https://' + typed); } catch { throw new HttpError(400, 'Adresse du serveur JMAP invalide'); }
     if (!/^https?:$/.test(u.protocol) || u.username || u.password) throw new HttpError(400, 'Adresse du serveur JMAP invalide');
     return { kind: 'jmap', config: { url: u.href.replace(/[?#].*$/, '').replace(/\/+$/, ''), username, name, email } };
   }
@@ -476,9 +478,19 @@ async function openAccount(acc, secret, probe = false) {
   }
   const basic = 'Basic ' + b64(c.username + ':' + secret);
   let authz = c.scheme === 'bearer' ? 'Bearer ' + secret : basic, s;
-  try { s = await jmapSession(authz, probe, c.url); } catch (e) {
-    if (!probe || e.status !== 401 || c.scheme === 'bearer' || !/^[\x21-\x7e]+$/.test(secret)) throw e;
-    authz = 'Bearer ' + secret; s = await jmapSession(authz, true, c.url); c.scheme = 'bearer';
+  const attempt = async () => {
+    try { return await jmapSession(authz, probe, c.url); } catch (e) {
+      if (!probe || e.status !== 401 || c.scheme === 'bearer' || !/^[\x21-\x7e]+$/.test(secret)) throw e;
+      authz = 'Bearer ' + secret; const out = await jmapSession(authz, true, c.url); c.scheme = 'bearer'; return out;
+    }
+  };
+  try { s = await attempt(); } catch (e) {
+    // Adresse saisie en « http:// » alors que le serveur n'écoute qu'en HTTPS : il redirige, et le mot de
+    // passe n'est pas retransmis lors d'une redirection. On réessaie directement en HTTPS.
+    if (!probe || !/^http:/i.test(c.url) || e.status === 401) throw e;
+    const plain = c.url;
+    c.url = c.url.replace(/^http:/i, 'https:'); authz = basic;
+    try { s = await attempt(); } catch { c.url = plain; throw e; }
   }
   return { auth: { a: authz, u: c.email || s.username || c.username }, creds: null, s, imap: null };
 }
