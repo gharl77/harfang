@@ -17,10 +17,16 @@ export async function api(path, opts = {}) {
   return data;
 }
 
-const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail', 'urn:ietf:params:jmap:submission'];
+const P = 'urn:ietf:params:jmap:';
+export const CAP = { sieve: P + 'sieve', vacation: P + 'vacationresponse', quota: P + 'quota', contacts: P + 'contacts', calendars: P + 'calendars' };
+let serverCaps = new Set();
+export const setCaps = (list) => { serverCaps = new Set(list || []); };
+export const has = (cap) => serverCaps.has(cap);
 // Renvoie les réponses indexées par identifiant d'appel ; lève une erreur au premier échec.
-export async function jmap(calls) {
-  const out = await api('/api/jmap', { method: 'POST', body: JSON.stringify({ using: USING, methodCalls: calls }) });
+// « extra » : capacités supplémentaires à déclarer pour cet appel (carnet, agenda, règles…).
+export async function jmap(calls, extra = []) {
+  const using = [P + 'core', P + 'mail', ...(serverCaps.size === 0 || serverCaps.has(P + 'submission') ? [P + 'submission'] : []), ...extra];
+  const out = await api('/api/jmap', { method: 'POST', body: JSON.stringify({ using, methodCalls: calls }) });
   const map = {};
   for (const [name, args, id] of out.methodResponses || []) {
     if (name === 'error') throw new Error(args.description || args.type || 'Erreur JMAP');
@@ -39,4 +45,9 @@ export function blobUrl(blobId, name = 'fichier', type = '', download = false) {
 }
 export async function upload(file) {
   return api('/api/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
+}
+export async function blobText(blobId) {
+  const r = await fetch(blobUrl(blobId, 'texte.txt', 'text/plain'));
+  if (!r.ok) throw new Error('Pièce introuvable');
+  return r.text();
 }

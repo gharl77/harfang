@@ -144,6 +144,7 @@ async function jmapSession(authz, fresh = false) {
     eventSourceUrl: raw.eventSourceUrl ? rebase(raw.eventSourceUrl) : '',
     maxSizeUpload: raw.capabilities?.['urn:ietf:params:jmap:core']?.maxSizeUpload || 25e6,
     canSubmit: !!raw.capabilities?.['urn:ietf:params:jmap:submission'],
+    caps: Object.keys(raw.capabilities || {}),
   };
   sessions.set(k, { at: Date.now(), s });
   if (sessions.size > 500) sessions.delete(sessions.keys().next().value);
@@ -151,7 +152,7 @@ async function jmapSession(authz, fresh = false) {
 }
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName,
-  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
+  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, caps: s.caps, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
 });
 
 // ---------- limitation des tentatives ----------

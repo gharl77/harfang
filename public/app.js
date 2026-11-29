@@ -1,7 +1,11 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
 import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs,
   shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale } from './ui.js';
-import { api, jmap, ref, blobUrl, onUnauthorized } from './jmap.js';
+import { api, jmap, ref, blobUrl, onUnauthorized, setCaps, has, CAP } from './jmap.js';
+import { initRules, loadRules, rulesAvailable, addSender, addMove, isSafe, isBlocked } from './rules.js';
+import { openSettings as openSettingsDialog } from './settings.js';
+import { mountContacts } from './contacts.js';
+import { mountCalendar } from './calendar.js';
 import { bodyOf, mailFrame } from './mailview.js';
 import { createComposer, parseAddrs } from './compose.js';
 
@@ -16,7 +20,14 @@ const LIST_PROPS = ['threadId', 'mailboxIds', 'keywords', 'from', 'to', 'subject
 const FULL_PROPS = ['threadId', 'mailboxIds', 'keywords', 'from', 'to', 'cc', 'bcc', 'replyTo', 'subject', 'receivedAt', 'sentAt', 'preview', 'hasAttachment',
   'messageId', 'inReplyTo', 'references', 'blobId', 'bodyValues', 'htmlBody', 'textBody', 'attachments'];
 
+const PIN = '$pinned';
+// Catégories de couleur : des mots-clés sur le serveur ; les noms se changent dans les réglages.
+export const CATS = [['red', 'Rouge', '#d8453f'], ['orange', 'Orange', '#d9822b'], ['yellow', 'Jaune', '#c9a400'], ['green', 'Vert', '#2f9e5b'], ['blue', 'Bleu', '#3b7ddd'], ['purple', 'Violet', '#8a5bd6']];
+const catKw = (key) => 'harfang-cat-' + key;
+export const catName = (key) => prefs.catNames[key] || t(CATS.find((c) => c[0] === key)?.[1] || key);
+const catColor = (key) => CATS.find((c) => c[0] === key)?.[2] || '#888';
 const S = {
+  pos: 0, cat: null, view: 'mail',
   session: null, acc: '', identities: [], boxes: new Map(), boxId: null,
   filter: 'all', search: '', searchAll: false,
   rows: [], total: 0, loading: false, sel: new Set(), openId: null, anchor: null, thread: null,
@@ -25,6 +36,7 @@ const S = {
 const els = {};
 let composer;
 const mobile = matchMedia('(max-width: 860px)');
+const onePane = () => mobile.matches || prefs.pane === 'off';
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
 const isDark = () => prefs.theme === 'dark' || (prefs.theme === 'auto' && darkMq.matches);
 const fail = (e) => { if (!e?.auth) toast(t(e?.message || 'Erreur'), { error: true }); };
@@ -62,6 +74,15 @@ async function loadBoxes() {
   renderNav();
   setTitle();
 }
+// Chemin d'un dossier tel que le serveur le nomme (pour les règles Sieve) ; accepte un rôle ou un identifiant.
+function boxPath(idOrRole) {
+  let b = S.boxes.get(idOrRole) || role(idOrRole);
+  if (!b) return null;
+  if (b.role === 'inbox') return 'INBOX';
+  const parts = [];
+  for (; b; b = S.boxes.get(b.parentId)) parts.unshift(b.name);
+  return parts.join('/');
+}
 const refreshBoxes = debounce(() => loadBoxes().catch(() => {}), 400);
 function setTitle() {
   const n = role('inbox')?.unreadEmails || 0;
@@ -79,10 +100,14 @@ function renderNav() {
     }
   };
   walk(null, 0);
-  els.nav.replaceChildren(
+  const favs = prefs.favs.map((id) => S.boxes.get(id)).filter(Boolean);
+  els.nav.replaceChildren(...[
     h('button.btn.primary.compose-btn', { type: 'button', onclick: () => compose('new') }, icon('compose'), h('span', t('Nouveau message'))),
+    h('div.modules', { role: 'group', 'aria-label': t('Modules') }, moduleButtons()),
+    favs.length > 0 && h('div.tree', { role: 'tree', 'aria-label': t('Favoris') }, h('div.nav-title', t('Favoris')), favs.map((b) => folderEl(b, 0, false, false))),
+    favs.length > 0 && h('div.nav-title', t('Dossiers')),
     h('div.tree', { role: 'tree', 'aria-label': t('Dossiers') }, items),
-    h('button.navlink', { type: 'button', onclick: () => newFolder(null) }, icon('folderPlus', 16), h('span', t('Nouveau dossier'))));
+    h('button.navlink', { type: 'button', onclick: () => newFolder(null) }, icon('folderPlus', 16), h('span', t('Nouveau dossier')))].filter(Boolean));
 }
 function folderEl(b, depth, hasKids, closed) {
   const active = b.id === S.boxId && !S.searchAll;
@@ -119,6 +144,8 @@ function folderMenu(b, anchor) {
   menu(anchor, [
     { label: t('Marquer tout comme lu'), icon: 'mailOpen', disabled: !b.unreadEmails, fn: () => markAllRead(b) },
     emptyable && { label: t('Vider le dossier'), icon: 'trash', danger: true, disabled: !b.totalEmails, fn: () => emptyBox(b) },
+    { label: prefs.favs.includes(b.id) ? t('Retirer des favoris') : t('Ajouter aux favoris'), icon: 'star',
+      fn: () => { prefs.favs = prefs.favs.includes(b.id) ? prefs.favs.filter((x) => x !== b.id) : [...prefs.favs, b.id]; savePrefs(); renderNav(); } },
     '-',
     { label: t('Nouveau sous-dossier'), icon: 'folderPlus', fn: () => newFolder(b.id) },
     !b.role && { label: t('Renommer'), icon: 'compose', fn: () => renameFolder(b) },
@@ -171,7 +198,8 @@ async function emptyBox(b) {
   sync();
 }
 function selectBox(id) {
-  S.boxId = id; S.search = ''; S.searchAll = false; S.filter = 'all'; S.sel.clear(); S.openId = null; S.thread = null; S.anchor = null;
+  S.boxId = id; S.search = ''; S.searchAll = false; S.filter = 'all'; S.cat = null;
+  if (S.view !== 'mail') setView('mail'); S.sel.clear(); S.openId = null; S.thread = null; S.anchor = null;
   els.search.value = '';
   document.body.classList.remove('nav-open');
   renderNav(); setTitle(); renderReader();
@@ -180,53 +208,102 @@ function selectBox(id) {
 }
 
 // ---------- liste ----------
-function buildFilter() {
+// Recherche : mots libres + opérateurs (de: à: objet: avant: après: pj), en français ou en anglais.
+export function parseSearch(q) {
+  const out = { text: '' };
+  const keys = { de: 'from', from: 'from', 'à': 'to', a: 'to', to: 'to', objet: 'subject', subject: 'subject', sujet: 'subject', avant: 'before', before: 'before', 'après': 'after', apres: 'after', after: 'after' };
+  const rest = [];
+  for (const m of q.matchAll(/(?:([\p{L}]+):)?("[^"]*"|\S+)/gu)) {
+    const key = m[1]?.toLowerCase(), val = m[2].replace(/^"|"$/g, '');
+    if (!key && /^(pj|avec:pj)$/i.test(val)) out.attach = true;
+    else if ((key === 'has' || key === 'avec') && /^(attachment|pj|pièce)/i.test(val)) out.attach = true;
+    else if (key && keys[key] && val) out[keys[key]] = val;
+    else rest.push(m[0]);
+  }
+  out.text = rest.join(' ').trim();
+  for (const k of ['before', 'after']) if (out[k] && !/^\d{4}-\d{2}-\d{2}$/.test(out[k])) delete out[k];
+  return out;
+}
+function buildFilter(pinnedOnly = false) {
   const c = [];
   if (S.search && S.searchAll) {
     const skip = [role('trash'), role('junk')].filter(Boolean).map((b) => b.id);
     if (skip.length) c.push({ inMailboxOtherThan: skip });
   } else c.push({ inMailbox: S.boxId });
-  if (S.search) c.push({ text: S.search });
+  if (S.search) {
+    const q = parseSearch(S.search);
+    if (q.text) c.push({ text: q.text });
+    for (const k of ['from', 'to', 'subject']) if (q[k]) c.push({ [k]: q[k] });
+    if (q.before) c.push({ before: q.before + 'T00:00:00Z' });
+    if (q.after) c.push({ after: q.after + 'T00:00:00Z' });
+    if (q.attach) c.push({ hasAttachment: true });
+  }
   if (S.filter === 'unread') c.push({ notKeyword: '$seen' });
   if (S.filter === 'flagged') c.push({ hasKeyword: '$flagged' });
   if (S.filter === 'attach') c.push({ hasAttachment: true });
+  if (S.cat) c.push({ hasKeyword: catKw(S.cat) });
+  if (pinnedOnly) c.push({ hasKeyword: PIN });
   return c.length === 1 ? c[0] : { operator: 'AND', conditions: c };
+}
+const SORTS = {
+  date: [{ property: 'receivedAt', isAscending: false }],
+  from: [{ property: 'from', isAscending: true }, { property: 'receivedAt', isAscending: false }],
+  subject: [{ property: 'subject', isAscending: true }, { property: 'receivedAt', isAscending: false }],
+  size: [{ property: 'size', isAscending: false }],
+};
+async function queryRows(filter, position, limit) {
+  const threads = prefs.threads === 'on';
+  const calls = [
+    ['Email/query', { accountId: S.acc, filter, sort: SORTS[prefs.sort] || SORTS.date, collapseThreads: threads, position, limit, calculateTotal: true }, 'q'],
+    ['Email/get', { accountId: S.acc, '#ids': ref('q', 'Email/query', '/ids'), properties: LIST_PROPS }, 'e'],
+  ];
+  if (threads) calls.push(
+    ['Thread/get', { accountId: S.acc, '#ids': ref('e', 'Email/get', '/list/*/threadId') }, 't'],
+    ['Email/get', { accountId: S.acc, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), properties: ['threadId', 'mailboxIds', 'keywords'] }, 'm']);
+  const r = await jmap(calls);
+  const byId = new Map(r.e.list.map((e) => [e.id, e]));
+  const members = new Map();
+  for (const m of r.m?.list || []) { if (!members.has(m.threadId)) members.set(m.threadId, []); members.get(m.threadId).push(m); }
+  const rows = r.q.ids.map((id) => byId.get(id)).filter(Boolean).map((email) => {
+    const ms = members.get(email.threadId) || [];
+    const self = ms.find((m) => m.id === email.id);
+    if (self) { email.keywords = self.keywords; email.mailboxIds = self.mailboxIds; }
+    remember(email.from);
+    return { id: email.id, email, members: ms.length ? ms : [email] };
+  });
+  return { rows, total: r.q.total, n: r.q.ids.length };
 }
 async function loadList({ append = false, silent = false } = {}) {
   if (!S.boxId) return;
   const token = ++S.listToken;
   if (!silent) {
     S.loading = true;
-    if (!append) { S.rows = []; S.total = 0; }
+    if (!append) { S.rows = []; S.total = 0; S.pos = 0; }
     renderRows();
   }
-  const position = append ? S.rows.length : 0;
-  const limit = silent ? Math.min(300, Math.max(PAGE, S.rows.length)) : PAGE;
+  const position = append ? S.pos : 0;
+  const limit = silent ? Math.min(300, Math.max(PAGE, S.pos)) : PAGE;
   try {
-    const r = await jmap([
-      ['Email/query', { accountId: S.acc, filter: buildFilter(), sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: true, position, limit, calculateTotal: true }, 'q'],
-      ['Email/get', { accountId: S.acc, '#ids': ref('q', 'Email/query', '/ids'), properties: LIST_PROPS }, 'e'],
-      ['Thread/get', { accountId: S.acc, '#ids': ref('e', 'Email/get', '/list/*/threadId') }, 't'],
-      ['Email/get', { accountId: S.acc, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), properties: ['threadId', 'mailboxIds', 'keywords'] }, 'm'],
-    ]);
+    // Les messages épinglés restent en tête, comme dans Outlook (seulement quand on trie par date).
+    const wantPins = !append && prefs.sort === 'date';
+    const [main, pins] = await Promise.all([queryRows(buildFilter(), position, limit), wantPins ? queryRows(buildFilter(true), 0, 30) : null]);
     if (token !== S.listToken) return;
-    const byId = new Map(r.e.list.map((e) => [e.id, e]));
-    const members = new Map();
-    for (const m of r.m.list) { if (!members.has(m.threadId)) members.set(m.threadId, []); members.get(m.threadId).push(m); }
-    const rows = r.q.ids.map((id) => byId.get(id)).filter(Boolean).map((email) => {
-      const ms = members.get(email.threadId) || [];
-      const self = ms.find((m) => m.id === email.id);
-      if (self) { email.keywords = self.keywords; email.mailboxIds = self.mailboxIds; }
-      remember(email.from);
-      return { id: email.id, email, members: ms.length ? ms : [email] };
-    });
-    if (append) { const have = new Set(S.rows.map((x) => x.id)); S.rows = S.rows.concat(rows.filter((x) => !have.has(x.id))); }
-    else S.rows = rows;
-    S.total = r.q.total ?? (r.q.ids.length >= limit ? S.rows.length + 1 : S.rows.length);
-    if (append && !rows.length) S.total = S.rows.length;
+    if (append) {
+      const have = new Set(S.rows.map((x) => x.id));
+      S.rows = S.rows.concat(main.rows.filter((x) => !have.has(x.id)));
+      S.pos += main.n;
+    } else {
+      const pinned = pins?.rows || [];
+      const ids = new Set(pinned.map((x) => x.id));
+      for (const x of pinned) x.pinned = true;
+      S.rows = [...pinned, ...main.rows.filter((x) => !ids.has(x.id))];
+      S.pos = main.n;
+    }
+    S.total = main.total ?? (main.n >= limit ? S.pos + 1 : S.pos);
+    if (append && !main.n) S.total = S.pos;
   } catch (e) {
     if (!silent) fail(e);
-    if (token === S.listToken && append) S.total = S.rows.length;
+    if (token === S.listToken && append) S.total = S.pos;
   } finally {
     if (token === S.listToken) {
       S.loading = false;
@@ -239,7 +316,7 @@ async function loadList({ append = false, silent = false } = {}) {
   }
 }
 function maybeMore() {
-  if (S.loading || S.rows.length >= S.total || !els.more.isConnected) return;
+  if (S.loading || S.pos >= S.total || !els.more.isConnected) return;
   const a = els.more.getBoundingClientRect(), b = els.rows.getBoundingClientRect();
   if (a.top < b.bottom + 400) loadList({ append: true });
 }
@@ -252,6 +329,8 @@ function scope(row) {
 }
 const rowUnread = (row) => scope(row).some((m) => !m.keywords.$seen);
 const rowFlagged = (row) => scope(row).some((m) => m.keywords.$flagged);
+const rowPinned = (row) => scope(row).some((m) => m.keywords[PIN]);
+const rowCats = (row) => CATS.filter(([key]) => scope(row).some((m) => m.keywords[catKw(key)]));
 const rowById = (id) => S.rows.find((r) => r.id === id);
 const targets = () => (S.sel.size ? S.rows.filter((r) => S.sel.has(r.id)) : (rowById(S.openId) ? [rowById(S.openId)] : (S.thread ? [S.thread.row] : [])));
 const outgoing = () => ['sent', 'drafts'].includes(S.boxes.get(S.boxId)?.role) && !S.searchAll;
@@ -265,22 +344,40 @@ function renderListHead() {
       h('input.check', { type: 'checkbox', checked: all, indeterminate: S.sel.size > 0 && !all, 'aria-label': t('Tout sélectionner'), title: t('Tout sélectionner'),
         onchange: (e) => { S.sel = new Set(e.target.checked ? S.rows.map((r) => r.id) : []); afterSelect(); } }),
       h('h1', { id: 'liste', tabIndex: -1 }, title),
-      S.total > 0 && h('span.lh-count', String(S.total))),
+      S.total > 0 && h('span.lh-count', String(S.total)),
+      ibtn('sort', t('Trier et filtrer'), (e) => sortMenu(e.currentTarget), { class: 'lh-sort' })),
     h('div.chips', { role: 'group', 'aria-label': t('Filtrer') },
       chip('all', t('Tous')), chip('unread', t('Non lus')), chip('flagged', t('Avec indicateur')), chip('attach', t('Pièces jointes')),
+      S.cat && h('button.chipbtn', { type: 'button', 'aria-pressed': 'true', title: t('Retirer ce filtre'), onclick: () => { S.cat = null; loadList(); } },
+        h('i.dot', { style: `--c:${catColor(S.cat)}` }), catName(S.cat), ' ×'),
       S.search && h('button.chipbtn.scope', { type: 'button', 'aria-pressed': String(S.searchAll), onclick: () => { S.searchAll = !S.searchAll; renderNav(); loadList(); } }, t('Tous les dossiers'))));
+}
+function sortMenu(anchor) {
+  const pick = (key) => () => { prefs.sort = key; savePrefs(); els.rows.scrollTop = 0; loadList(); };
+  menu(anchor, [
+    { label: t('Trier par'), disabled: true },
+    { label: t('Date'), checked: prefs.sort === 'date', fn: pick('date') },
+    { label: t('Expéditeur'), checked: prefs.sort === 'from', fn: pick('from') },
+    { label: t('Objet'), checked: prefs.sort === 'subject', fn: pick('subject') },
+    { label: t('Taille'), checked: prefs.sort === 'size', fn: pick('size') },
+    '-',
+    { label: t('Regrouper par conversation'), checked: prefs.threads === 'on', fn: () => { prefs.threads = prefs.threads === 'on' ? 'off' : 'on'; savePrefs(); closeReader(); loadList(); } },
+    '-',
+    { label: t('Filtrer par catégorie'), disabled: true },
+    ...CATS.map(([key]) => ({ label: catName(key), checked: S.cat === key, fn: () => { S.cat = S.cat === key ? null : key; loadList(); } })),
+  ]);
 }
 function renderRows() {
   const kids = [];
   let group = null;
   for (const row of S.rows) {
-    const g = dateGroup(row.email.receivedAt);
-    if (g !== group) { group = g; kids.push(h('div.group', { role: 'presentation' }, g)); }
+    const g = row.pinned ? t('Épinglés') : prefs.sort === 'date' ? dateGroup(row.email.receivedAt) : '';
+    if (g && g !== group) { group = g; kids.push(h('div.group', { role: 'presentation' }, g)); }
     kids.push(rowEl(row));
   }
   if (S.loading && !S.rows.length) for (let i = 0; i < 8; i++) kids.push(h('div.row.skel', { 'aria-hidden': 'true' }, h('span.avatar'), h('div.row-main', h('i'), h('i'), h('i'))));
-  else if (!S.rows.length) kids.push(h('div.empty', icon(S.search ? 'search' : 'mailOpen', 44), h('p', S.search ? t('Aucun résultat') : S.filter !== 'all' ? t('Rien ne correspond à ce filtre') : t('Ce dossier est vide'))));
-  if (S.rows.length < S.total) kids.push(els.more);
+  else if (!S.rows.length) kids.push(h('div.empty', icon(S.search ? 'search' : 'mailOpen', 44), h('p', S.search ? t('Aucun résultat') : S.filter !== 'all' || S.cat ? t('Rien ne correspond à ce filtre') : t('Ce dossier est vide'))));
+  if (S.pos < S.total) kids.push(els.more);
   els.rows.replaceChildren(...kids);
   els.rows.setAttribute('aria-busy', String(S.loading));
   renderListHead();
@@ -293,10 +390,19 @@ function rowEl(row) {
   const person = outgoing() ? (e.to || []) : (e.from || []);
   const name = person.map(who).join(', ') || (outgoing() ? t('(aucun destinataire)') : t('(expéditeur inconnu)'));
   const draft = !!e.keywords.$draft;
+  const pinned = rowPinned(row), cats = rowCats(row);
   const quick = (ic, label, fn) => ibtn(ic, label, (ev) => { ev.stopPropagation(); fn(); }, { tabIndex: -1 });
+  const QUICK = {
+    archive: () => quick('archive', t('Archiver'), () => archiveRows([row])),
+    trash: () => quick('trash', t('Supprimer'), () => deleteRows([row])),
+    read: () => quick(unread ? 'mailOpen' : 'mail', unread ? t('Marquer comme lu') : t('Marquer comme non lu'), () => setKeyword(scope(row), '$seen', unread)),
+    flag: () => quick('flag', flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), () => setKeyword(flagged ? scope(row) : [row.email], '$flagged', !flagged)),
+    pin: () => quick('pin', pinned ? t('Désépingler') : t('Épingler'), () => togglePin([row])),
+    junk: () => (isJunk(row) ? quick('inbox', t('Non indésirable'), () => notJunk([row])) : quick('junk', t('Indésirable'), () => role('junk') && moveRows([row], role('junk').id))),
+  };
   const el = h('div.row', {
     role: 'option', tabIndex: open || (!S.openId && row === S.rows[0]) ? 0 : -1, 'aria-selected': String(checked || open), 'data-id': row.id, draggable: true,
-    class: [unread && 'is-unread', checked && 'is-checked', open && 'is-open'].filter(Boolean).join(' '),
+    class: [unread && 'is-unread', checked && 'is-checked', open && 'is-open', pinned && 'is-pinned'].filter(Boolean).join(' '),
     onclick: (ev) => onRowClick(ev, row),
     onkeydown: (ev) => { if (ev.target === el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.key === ' ' ? toggleSel(row) : openRow(row); } },
     oncontextmenu: (ev) => { ev.preventDefault(); rowMenu({ x: ev.clientX, y: ev.clientY }, S.sel.has(row.id) ? targets() : [row]); },
@@ -318,15 +424,13 @@ function rowEl(row) {
       h('span.row-icons',
         e.keywords.$answered && h('span', { title: t('Vous avez répondu') }, icon('reply', 14)),
         e.hasAttachment && h('span', { title: t('Pièce jointe') }, icon('clip', 14)),
+        pinned && h('span.pinned', { title: t('Épinglé') }, icon('pin', 14)),
         flagged && h('span.flagged', { title: t('Avec indicateur') }, icon('flag', 14))),
       h('time.row-date', { datetime: e.receivedAt, title: fullDate(e.receivedAt) }, shortDate(e.receivedAt))),
-    h('div.row-subj', e.subject || t('(sans objet)')),
+    h('div.row-subj', h('span', e.subject || t('(sans objet)')), cats.map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key)))),
     h('div.row-prev', e.preview || ' ')),
-  h('div.row-actions',
-    quick('archive', t('Archiver'), () => archiveRows([row])),
-    quick('trash', t('Supprimer'), () => deleteRows([row])),
-    quick(unread ? 'mailOpen' : 'mail', unread ? t('Marquer comme lu') : t('Marquer comme non lu'), () => setKeyword(scope(row), '$seen', unread)),
-    quick('flag', flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), () => setKeyword(flagged ? scope(row) : [row.email], '$flagged', !flagged))));
+  h('div.row-actions', prefs.quick.filter((k) => QUICK[k]).map((k) => QUICK[k]())));
+  attachSwipe(el, row);
   return el;
 }
 function onRowClick(ev, row) {
@@ -379,6 +483,8 @@ function renderCmd() {
     h('span.cmd-sep'),
     cmdBtn(unread ? 'mailOpen' : 'mail', unread ? t('Lu') : t('Non lu'), () => toggleRead(), { disabled: none, hint: 'U', title: unread ? t('Marquer comme lu') : t('Marquer comme non lu') }),
     cmdBtn('flag', t('Indicateur'), () => toggleFlag(), { disabled: none, hint: 'S', pressed: flagged, title: flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur') }),
+    cmdBtn('pin', t('Épingler'), () => togglePin(targets()), { disabled: none, pressed: tg.length > 0 && tg.every(rowPinned), title: tg.length && tg.every(rowPinned) ? t('Désépingler') : t('Épingler') }),
+    cmdBtn('tag', t('Catégoriser'), (e) => catMenu(e.currentTarget, targets().flatMap(scope)), { disabled: none }),
     h('span.cmd-sep'),
     cmdBtn('reply', t('Répondre'), () => compose('reply'), { disabled: !single, hint: 'R' }),
     cmdBtn('replyAll', t('Répondre à tous'), () => compose('replyAll'), { disabled: !single, hint: 'A' }),
@@ -393,6 +499,42 @@ function moveMenu(anchor, onPick = (id) => moveRows(targets(), id)) {
   menu(anchor, flatBoxes().filter(({ box }) => box.role !== 'drafts').map(({ box, depth }) => ({
     label: boxName(box), icon: ROLE_ICON[box.role] || 'folder', depth, disabled: box.id === S.boxId && !S.searchAll, fn: () => onPick(box.id) })));
 }
+function togglePin(rows) {
+  if (!rows.length) return;
+  const on = !rows.every(rowPinned);
+  setKeyword(on ? rows.map((r) => r.email) : rows.flatMap(scope), PIN, on).then(() => sync());
+}
+function catMenu(anchor, emails) {
+  if (!emails.length) return;
+  menu(anchor, CATS.map(([key]) => {
+    const on = emails.some((m) => m.keywords[catKw(key)]);
+    return { label: catName(key), checked: on, fn: () => setKeyword(emails, catKw(key), !on) };
+  }));
+}
+// Balayage sur écran tactile : vers la droite on archive, vers la gauche on supprime.
+function attachSwipe(el, row) {
+  let x0 = null, y0 = 0, dx = 0, active = false;
+  el.addEventListener('touchstart', (e) => { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; active = false; } }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    if (x0 == null) return;
+    dx = e.touches[0].clientX - x0;
+    const dy = e.touches[0].clientY - y0;
+    if (!active && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5) active = true;
+    if (!active) return;
+    el.style.transform = `translateX(${dx}px)`;
+    el.classList.toggle('swipe-right', dx > 0);
+    el.classList.toggle('swipe-left', dx < 0);
+  }, { passive: true });
+  const end = () => {
+    if (x0 == null) return;
+    const go = active && Math.abs(dx) > Math.min(140, el.offsetWidth * 0.35);
+    el.style.transform = ''; el.classList.remove('swipe-right', 'swipe-left');
+    x0 = null;
+    if (go) { if (dx > 0 && role('archive')) archiveRows([row]); else if (dx < 0) deleteRows([row]); }
+  };
+  el.addEventListener('touchend', end);
+  el.addEventListener('touchcancel', end);
+}
 function rowMenu(anchor, tg) {
   if (!tg.length) return;
   const unread = tg.some(rowUnread), flagged = tg.every(rowFlagged);
@@ -402,6 +544,8 @@ function rowMenu(anchor, tg) {
     tg.length === 1 && '-',
     { label: unread ? t('Marquer comme lu') : t('Marquer comme non lu'), icon: unread ? 'mailOpen' : 'mail', fn: () => toggleRead(tg) },
     { label: flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), icon: 'flag', fn: () => toggleFlag(tg) },
+    { label: tg.every(rowPinned) ? t('Désépingler') : t('Épingler'), icon: 'pin', fn: () => togglePin(tg) },
+    { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, tg.flatMap(scope)) },
     '-',
     role('archive') && { label: t('Archiver'), icon: 'archive', fn: () => archiveRows(tg) },
     { label: t('Déplacer vers…'), icon: 'move', fn: () => moveMenu(anchor, (id) => moveRows(tg, id)) },
@@ -434,10 +578,12 @@ function dropRows(rows) {
   const wasOpen = ids.has(S.openId);
   const idx = S.rows.findIndex((r) => r.id === S.openId);
   S.rows = S.rows.filter((r) => !ids.has(r.id));
-  S.total = Math.max(S.rows.length, S.total - ids.size);
+  S.pos = Math.max(0, S.pos - ids.size);
+  S.total = Math.max(S.pos, S.total - ids.size);
   S.sel.clear();
   if (wasOpen || !rowById(S.openId)) {
-    const next = wasOpen && !mobile.matches ? S.rows[Math.min(idx, S.rows.length - 1)] : null;
+    const at = prefs.afterDelete === 'prev' ? Math.max(0, idx - 1) : Math.min(idx, S.rows.length - 1);
+    const next = wasOpen && !onePane() && prefs.afterDelete !== 'list' ? S.rows[at] : null;
     if (!composer.isOpen()) { S.openId = null; S.thread = null; }
     renderRows();
     if (next && !composer.isOpen()) openRow(next); else renderReader();
@@ -503,27 +649,31 @@ async function openRow(row) {
     const emails = await fetchThread(row);
     if (token !== S.readToken) return;
     const keep = S.thread?.row.id === row.id ? S.thread.expanded : null;
-    S.thread = { row, emails, key: memberKey(row), expanded: keep || new Set(emails.filter((e, i) => i === 0 || !e.keywords.$seen).map((e) => e.id)) };
+    const last = newest(emails);
+    S.thread = { row, emails, key: memberKey(row), expanded: keep || new Set(emails.filter((e) => e === last || !e.keywords.$seen).map((e) => e.id)) };
     renderReader();
     const unseen = emails.filter((e) => !e.keywords.$seen);
-    if (unseen.length) setKeyword(unseen, '$seen', true, { quiet: true });
+    const mark = () => { if (token === S.readToken && unseen.length) setKeyword(unseen, '$seen', true, { quiet: true }); };
+    if (prefs.markRead === 'now') mark(); else if (prefs.markRead === 'delay') setTimeout(mark, 3000);
   } catch (e) {
     if (token !== S.readToken) return;
     fail(e);
     S.openId = null; S.thread = null; renderRows(); renderReader();
   }
 }
+const newest = (emails) => (prefs.convOrder === 'oldest' ? emails[emails.length - 1] : emails[0]);
 async function fetchThread(row) {
-  const r = await jmap([
+  const body = { properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 };
+  const r = prefs.threads === 'on' ? await jmap([
     ['Thread/get', { accountId: S.acc, ids: [row.email.threadId] }, 't'],
-    ['Email/get', { accountId: S.acc, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 }, 'e'],
-  ]);
+    ['Email/get', { accountId: S.acc, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), ...body }, 'e'],
+  ]) : await jmap([['Email/get', { accountId: S.acc, ids: [row.id], ...body }, 'e']]);
   const trash = role('trash');
   const inTrash = trash && row.email.mailboxIds[trash.id];
   let emails = r.e.list.filter((e) => !e.keywords.$draft && (inTrash || !trash || !e.mailboxIds[trash.id] || e.id === row.id));
   if (!emails.length) emails = r.e.list;
   if (!emails.length) throw new Error('Message introuvable');
-  emails.sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1));
+  emails.sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1) * (prefs.convOrder === 'oldest' ? -1 : 1));
   for (const e of emails) { remember(e.from); remember(e.to); remember(e.cc); }
   return emails;
 }
@@ -564,7 +714,8 @@ function renderThread() {
   els.reader.replaceChildren(
     h('div.rd-head',
       ibtn('back', t('Retour à la liste'), closeReader, { class: 'only-mobile' }),
-      h('h2', emails[0].subject || t('(sans objet)')),
+      h('h2', newest(emails).subject || t('(sans objet)')),
+      CATS.filter(([key]) => emails.some((m) => m.keywords[catKw(key)])).map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
       emails.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', emails.length) }, String(emails.length)),
       ibtn('flag', flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), () => setKeyword(flagged ? emails : [emails[0]], '$flagged', !flagged), { class: flagged ? 'flagged' : '', 'aria-pressed': String(flagged) })),
     next);
@@ -598,7 +749,7 @@ function msgCard(e) {
   const card = h('article.msg', { class: open ? 'is-open' : '', 'data-id': e.id }, head);
   if (!open) return card;
   const body = bodyOf(e);
-  const showImages = prefs.images === 'always' || S.imagesOk.has(e.id);
+  const showImages = prefs.images === 'always' || S.imagesOk.has(e.id) || isSafe(from?.email);
   if (body.hasRemote && !showImages) {
     card.append(h('div.banner', icon('image', 16), h('span', t('Les images externes sont bloquées pour protéger votre vie privée.')),
       h('button.linkbtn', { type: 'button', onclick: () => { S.imagesOk.add(e.id); renderThread(); } }, t('Afficher les images'))));
@@ -625,6 +776,7 @@ function msgCard(e) {
 }
 function msgMenu(e, anchor, card) {
   const unread = !e.keywords.$seen, flagged = !!e.keywords.$flagged;
+  const sender = e.from?.[0]?.email;
   menu(anchor, [
     { label: t('Marquer comme non lu'), icon: 'mail', disabled: unread, fn: async () => { await setKeyword([e], '$seen', false, { quiet: true }); closeReader(); } },
     { label: flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), icon: 'flag', fn: () => setKeyword([e], '$flagged', !flagged) },
@@ -633,10 +785,38 @@ function msgMenu(e, anchor, card) {
     isJunk(e) ? role('inbox') && { label: t('Non indésirable'), icon: 'inbox', fn: () => moveOne(e, role('inbox').id) }
       : role('junk') && { label: t('Indésirable'), icon: 'junk', fn: () => moveOne(e, role('junk').id) },
     { label: t('Supprimer ce message'), icon: 'trash', danger: true, fn: () => deleteOne(e) },
+    role('junk') && !isJunk(e) && { label: t('Signaler un hameçonnage'), icon: 'hook', danger: true, fn: () => reportPhishing(e) },
+    '-',
+    { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, [e]) },
+    sender && rulesAvailable() && (isBlocked(sender) ? null : { label: t('Bloquer {0}', sender), icon: 'junk', fn: () => blockSender(e) }),
+    sender && rulesAvailable() && !isSafe(sender) && { label: t('Approuver {0}', sender), icon: 'shield', fn: () => senderRule('safe', sender) },
+    sender && rulesAvailable() && { label: t('Toujours déplacer les messages de {0}…', sender), icon: 'move', fn: () => moveMenu(anchor, (id) => moveRule(e, id)) },
     '-',
     { label: t('Imprimer'), icon: 'print', fn: () => card.querySelector('iframe')?.contentWindow?.print() },
     e.blobId && { label: t('Télécharger le message (.eml)'), icon: 'download', fn: () => { h('a', { href: blobUrl(e.blobId, (e.subject || 'message').slice(0, 80) + '.eml', 'message/rfc822', true), download: '' }).click(); } },
   ]);
+}
+async function senderRule(kind, addr) {
+  try {
+    if (await addSender(kind, addr)) { toast(kind === 'safe' ? t('{0} est maintenant un expéditeur approuvé', addr) : t('{0} est bloqué', addr)); if (S.thread) renderThread(); return true; }
+  } catch (err) { fail(err); }
+  return false;
+}
+async function blockSender(e) {
+  const addr = e.from?.[0]?.email;
+  if (await senderRule('blocked', addr) && role('junk') && !isJunk(e)) moveOne(e, role('junk').id);
+}
+async function moveRule(e, boxId) {
+  const addr = e.from?.[0]?.email;
+  try {
+    if (!(await addMove(addr, boxId))) return;
+    toast(t('Les messages de {0} iront dans « {1} »', addr, boxName(S.boxes.get(boxId))));
+    moveOne(e, boxId);
+  } catch (err) { fail(err); }
+}
+async function reportPhishing(e) {
+  await setKeyword([e], '$phishing', true, { quiet: true });
+  moveOne(e, role('junk').id);
 }
 // Action sur un seul message d'une conversation ouverte.
 async function moveOne(e, destId) {
@@ -656,12 +836,14 @@ async function deleteOne(e) {
 }
 function afterOne(e) {
   S.thread.emails = S.thread.emails.filter((x) => x.id !== e.id);
-  if (S.thread.emails.length) { S.thread.expanded.add(S.thread.emails[0].id); renderThread(); } else closeReader();
+  if (S.thread.emails.length) { S.thread.expanded.add(newest(S.thread.emails).id); renderThread(); } else closeReader();
   sync();
 }
 function compose(mode, email) {
+  if (S.view !== 'mail') setView('mail');
   if (mode === 'new') return composer.open({ mode });
-  const target = email || S.thread?.emails[0];
+  if (mode === 'replyDefault') mode = prefs.replyAll === 'on' ? 'replyAll' : 'reply';
+  const target = email || (S.thread && newest(S.thread.emails));
   if (target) composer.open({ mode, email: target });
 }
 
@@ -701,31 +883,47 @@ function applyLayout() {
   applyPrefs();
   const main = app.querySelector('.main');
   if (main) { main.dataset.pane = prefs.pane; main.style.setProperty('--list-w', prefs.listWidth + 'px'); }
+  document.body.dataset.view = S.view;
   document.body.classList.toggle('nav-closed', !prefs.navOpen);
 }
-function openSettings() {
-  const field = (label, control, help) => h('label.setting', h('span.setting-label', label, help && h('small', help)), control);
-  const select = (key, options, after) => h('select.field', { onchange: (e) => { prefs[key] = e.target.value; savePrefs(); applyLayout(); after?.(); } },
-    options.map(([v, l]) => h('option', { value: v, selected: prefs[key] === v }, l)));
-  const notify = h('input.switch', { type: 'checkbox', role: 'switch', checked: prefs.notify && globalThis.Notification?.permission === 'granted', disabled: !globalThis.Notification,
-    onchange: async () => {
-      if (notify.checked && Notification.permission !== 'granted') notify.checked = (await Notification.requestPermission()) === 'granted';
-      prefs.notify = notify.checked; savePrefs();
-    } });
-  const sig = h('textarea.field', { rows: 4, placeholder: t('Ajoutée à la fin de vos nouveaux messages'), oninput: () => { prefs.signature = sig.value; savePrefs(); } }, prefs.signature);
-  dialog({ title: t('Paramètres'), ok: t('Fermer'), cancel: null, wide: true, body: h('div.settings',
-    h('h3', t('Apparence')),
-    field(t('Thème'), select('theme', [['auto', t('Selon le système')], ['light', t('Clair')], ['dark', t('Sombre')]], () => S.thread && renderReader())),
-    field(t('Densité de la liste'), select('density', [['roomy', t('Aérée')], ['cozy', t('Confortable')], ['compact', t('Compacte')]])),
-    field(t('Volet de lecture'), select('pane', [['right', t('À droite')], ['bottom', t('En bas')]])),
-    field(t('Langue'), select('lang', [['', t('Selon le navigateur')], ['fr', 'Français'], ['en', 'English']], () => location.reload())),
-    h('h3', t('Lecture')),
-    field(t('Images externes'), select('images', [['ask', t('Demander avant d’afficher')], ['always', t('Toujours afficher')]], () => S.thread && renderReader()),
-      t('Les images externes peuvent indiquer à l’expéditeur que vous avez ouvert son message.')),
-    field(t('Notifications de nouveaux courriels'), notify, t('Quand la fenêtre est en arrière-plan.')),
-    h('h3', t('Rédaction')),
-    h('label.setting.col', h('span.setting-label', t('Signature')), sig),
-    h('p.muted.about', `Harfang ${S.session.version} · ${S.session.username}`)) });
+function openSettings(section) {
+  openSettingsDialog({
+    section, session: S.session, identities: S.identities, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
+    refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
+    reload: () => { closeReader(); loadList(); },
+  });
+}
+// ---------- modules : courriel, contacts, agenda ----------
+function moduleButtons() {
+  const btn = (view, ic, label) => h('button.module', { type: 'button', 'aria-pressed': String(S.view === view), title: label, 'aria-label': label, onclick: () => setView(view) }, icon(ic), h('span', label));
+  return [btn('mail', 'mail', t('Courriel')), has(CAP.contacts) && btn('contacts', 'users', t('Contacts')), has(CAP.calendars) && btn('calendar', 'calendar', t('Agenda'))];
+}
+async function setView(view) {
+  if (view === S.view) return;
+  if (composer.isOpen()) await composer.close();
+  S.view = view;
+  document.body.classList.remove('nav-open');
+  applyLayout(); renderNav();
+  const ctx = { accountId: () => S.acc, compose: (to) => { setView('mail').then(() => composer.open({ mode: 'new', to })); }, remember, fail };
+  if (view === 'contacts') mountContacts(els.alt, ctx);
+  else if (view === 'calendar') mountCalendar(els.alt, ctx);
+  else { els.alt.replaceChildren(); setTitle(); }
+}
+async function advancedSearch() {
+  const q = parseSearch(els.search.value || S.search);
+  const f = (type, value = '') => h('input.field', { type, value });
+  const from = f('text', q.from), to = f('text', q.to), subject = f('text', q.subject), words = f('text', q.text), after = f('date', q.after), before = f('date', q.before);
+  const attach = h('input.check', { type: 'checkbox', checked: !!q.attach }), everywhere = h('input.check', { type: 'checkbox', checked: S.searchAll });
+  const row = (label, el) => h('label.stack', h('span', label), el);
+  const ok = await dialog({ title: t('Recherche avancée'), ok: t('Rechercher'), body: h('div.form-grid',
+    row(t('De'), from), row(t('À'), to), row(t('Objet'), subject), row(t('Contient les mots'), words), row(t('Reçu après le'), after), row(t('Reçu avant le'), before),
+    h('label.inline', attach, h('span', t('Avec pièce jointe'))), h('label.inline', everywhere, h('span', t('Chercher dans tous les dossiers')))) });
+  if (!ok) return;
+  const quote = (v) => (/\s/.test(v) ? `"${v}"` : v);
+  const parts = [words.value.trim(), from.value.trim() && 'de:' + quote(from.value.trim()), to.value.trim() && 'à:' + quote(to.value.trim()), subject.value.trim() && 'objet:' + quote(subject.value.trim()),
+    after.value && 'après:' + after.value, before.value && 'avant:' + before.value, attach.checked && 'pj'].filter(Boolean);
+  S.searchAll = everywhere.checked && parts.length > 0;
+  runSearch(parts.join(' '));
 }
 function showShortcuts() {
   const rows = [['J / ↓', t('Message suivant')], ['K / ↑', t('Message précédent')], ['N', t('Nouveau message')], ['R', t('Répondre')], ['A', t('Répondre à tous')], ['F', t('Transférer')],
@@ -741,7 +939,7 @@ async function logout() {
 function onKey(e) {
   if (e.defaultPrevented || !S.started || e.ctrlKey || e.metaKey || e.altKey) return;
   const el = e.target;
-  if (document.querySelector('dialog[open], .menu')) return;
+  if (document.querySelector('dialog[open], .menu') || S.view !== 'mail') return;
   if (el.closest?.('input, textarea, select, [contenteditable]')) {
     if (e.key === 'Escape' && el === els.search) { el.blur(); if (S.search) runSearch(''); }
     return;
@@ -753,7 +951,7 @@ function onKey(e) {
     j: () => step(1), k: () => step(-1),
     ArrowDown: () => inList && step(1), ArrowUp: () => inList && step(-1),
     n: () => compose('new'), c: () => compose('new'),
-    r: () => !composer.isOpen() && compose('reply'), a: () => !composer.isOpen() && compose('replyAll'), f: () => !composer.isOpen() && compose('forward'),
+    r: () => !composer.isOpen() && compose('replyDefault'), a: () => !composer.isOpen() && compose('replyAll'), f: () => !composer.isOpen() && compose('forward'),
     e: () => archiveRows(tg), Delete: () => deleteRows(tg), Backspace: () => deleteRows(tg), '#': () => deleteRows(tg),
     v: () => tg.length && moveMenu(els.cmd.children[2]),
     u: () => tg.length && toggleRead(), s: () => tg.length && toggleFlag(),
@@ -783,6 +981,7 @@ function buildShell() {
   els.rows = h('div.rows', { role: 'listbox', 'aria-label': t('Messages'), 'aria-multiselectable': 'true' });
   els.more = h('div.more', { 'aria-hidden': 'true' }, h('span.spin'));
   els.reader = h('section.reader', { 'aria-label': t('Volet de lecture') });
+  els.alt = h('main.alt');
   els.rows.addEventListener('scroll', () => maybeMore(), { passive: true });
   const split = h('div.split', { role: 'separator', 'aria-orientation': 'vertical', 'aria-label': t('Redimensionner la liste'), tabIndex: 0,
     onpointerdown: (e) => {
@@ -801,7 +1000,7 @@ function buildShell() {
     onclick: (e) => menu(e.currentTarget, [
       { label: me.name ? `${me.name} — ${me.email}` : me.email, disabled: true },
       '-',
-      { label: t('Paramètres'), icon: 'settings', fn: openSettings },
+      { label: t('Paramètres'), icon: 'settings', fn: () => openSettings() },
       { label: t('Raccourcis clavier'), icon: 'keyboard', fn: showShortcuts, hint: '?' },
       { label: t('Se déconnecter'), icon: 'logout', fn: logout },
     ]) }, avatar(me));
@@ -812,16 +1011,18 @@ function buildShell() {
         else { prefs.navOpen = !prefs.navOpen; savePrefs(); applyLayout(); }
       }),
       h('a.brand', { href: '/', 'aria-label': 'Harfang' }, h('img', { src: ICON, alt: '', width: '28', height: '28' }), h('span', 'Harfang')),
-      h('form.search', { role: 'search', onsubmit: (e) => { e.preventDefault(); runSearch(els.search.value); els.search.blur(); } }, icon('search'), els.search),
+      h('form.search', { role: 'search', onsubmit: (e) => { e.preventDefault(); if (S.view !== 'mail') setView('mail'); runSearch(els.search.value); els.search.blur(); } }, icon('search'), els.search,
+        ibtn('sort', t('Recherche avancée'), advancedSearch, { class: 'search-adv' })),
       h('div.top-actions',
         ibtn('refresh', t('Actualiser'), () => { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); }),
-        ibtn('settings', t('Paramètres'), openSettings),
+        ibtn('settings', t('Paramètres'), () => openSettings()),
         account)),
     h('div.body',
       els.nav,
       h('div.scrim', { onclick: () => document.body.classList.remove('nav-open') }),
       h('main.main', els.cmd,
         h('div.panes', h('section.list', { 'aria-label': t('Liste des messages') }, els.listHead, els.rows), split, els.reader)),
+      els.alt,
       h('button.fab', { type: 'button', 'aria-label': t('Nouveau message'), onclick: () => compose('new') }, icon('compose', 22))));
   app.removeAttribute('aria-busy');
   applyLayout();
@@ -830,6 +1031,8 @@ function buildShell() {
 // ---------- démarrage ----------
 async function start() {
   S.acc = S.session.accountId;
+  setCaps(S.session.caps);
+  initRules({ accountId: () => S.acc, boxPath });
   const me = { id: null, name: '', email: S.session.username };
   try {
     const r = await jmap([['Identity/get', { accountId: S.acc }, 'i']]);
@@ -843,6 +1046,10 @@ async function start() {
     opened: () => { document.body.classList.add('reading'); renderCmd(); },
     closed: () => { if (rowById(S.openId)?.email.keywords.$draft) S.openId = null; els.reader.replaceChildren(); renderRows(); renderReader(); },
     sent: () => sync(),
+    reopenDraft: async (id) => {
+      const r = await jmap([['Email/get', { accountId: S.acc, ids: [id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']]);
+      if (r.e.list[0]) composer.open({ mode: 'draft', email: r.e.list[0] });
+    },
   });
   buildShell();
   S.started = true;
@@ -850,6 +1057,7 @@ async function start() {
   renderReader();
   await loadList();
   connectEvents();
+  loadRules().then(() => { if (S.thread && !composer.isOpen()) renderReader(); }).catch(() => {});
 }
 function renderLogin(about, message = '') {
   document.title = 'Harfang';

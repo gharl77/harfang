@@ -136,6 +136,22 @@ function seed() {
 }
 seed();
 
+const sieve = [];
+const vacation = { id: 'singleton', isEnabled: false, fromDate: null, toDate: null, subject: null, textBody: null, htmlBody: null };
+const cards = new Map();
+const events = new Map();
+const durMs = (d) => { const m = /P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/.exec(d || 'PT1H'); return ((+m[1] || 0) * 1440 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 60e3; };
+(() => {
+  const card = (full, email, phone, org) => { const id = nid('c'); cards.set(id, { id, '@type': 'Card', version: '1.0', kind: 'individual', addressBookIds: { ab1: true },
+    name: { full }, emails: { e1: { address: email } }, ...(phone ? { phones: { p1: { number: phone } } } : {}), ...(org ? { organizations: { o1: { name: org } } } : {}) }); };
+  card('Maude Gagnon', 'maude@exemple.test', '418 555-0142'); card('Olivier Roy', 'olivier@exemple.test', '514 555-0188', 'Menuiserie Roy'); card('Léa Fortin', 'lea@exemple.test');
+  const pad = (n) => String(n).padStart(2, '0');
+  const at = (days, h, m = 0) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(h)}:${pad(m)}:00`; };
+  const ev = (o) => { const id = nid('ev'); events.set(id, { id, '@type': 'Event', calendarIds: { cal1: true }, timeZone: 'America/Toronto', duration: 'PT1H', ...o }); };
+  ev({ title: 'Dentiste', start: at(1, 9, 30) }); ev({ title: 'Souper chez Maude', start: at(2, 18), duration: 'PT3H', locations: { l1: { '@type': 'Location', name: 'Chez Maude' } }, calendarIds: { cal2: true } });
+  ev({ title: 'Fin de semaine au chalet', start: at(6, 0), duration: 'P2D', showWithoutTime: true, calendarIds: { cal2: true } }); ev({ title: 'Réunion du comité', start: at(-3, 19), description: 'Budget et corvée.' });
+})();
+
 // ---------- méthodes JMAP ----------
 function mailboxOut(m) {
   const mine = [...emails.values()].filter((e) => e.mailboxIds[m.id]);
@@ -166,6 +182,12 @@ function matches(e, f) {
   if (f.hasKeyword && !e.keywords[f.hasKeyword]) return false;
   if (f.notKeyword && e.keywords[f.notKeyword]) return false;
   if (f.hasAttachment != null && e.hasAttachment !== f.hasAttachment) return false;
+  const inc = (list, q) => (list || []).some((x) => `${x.name || ''} ${x.email}`.toLowerCase().includes(q.toLowerCase()));
+  if (f.from && !inc(e.from, f.from)) return false;
+  if (f.to && !inc(e.to, f.to)) return false;
+  if (f.subject && !e.subject.toLowerCase().includes(f.subject.toLowerCase())) return false;
+  if (f.before && !(e.receivedAt < f.before)) return false;
+  if (f.after && !(e.receivedAt >= f.after)) return false;
   if (f.text) {
     const hay = [e.subject, e.text, ...[...e.from, ...(e.to || [])].flatMap((x) => [x.name, x.email])].join(' ').toLowerCase();
     if (!hay.includes(f.text.toLowerCase())) return false;
@@ -221,7 +243,10 @@ const methods = {
   },
   'Identity/get': () => ({ accountId: ACC, state: '1', list: [{ id: 'i1', name: ME.name, email: ME.email, replyTo: null, bcc: null, textSignature: '', htmlSignature: '', mayDelete: false }] }),
   'Email/query': (a) => {
-    let list = [...emails.values()].filter((e) => matches(e, a.filter)).sort((x, y) => (x.receivedAt < y.receivedAt ? 1 : -1));
+    const key = a.sort?.[0]?.property || 'receivedAt', asc = !!a.sort?.[0]?.isAscending;
+    const val = (e) => (key === 'from' ? (e.from?.[0]?.name || e.from?.[0]?.email || '').toLowerCase() : key === 'subject' ? e.subject.toLowerCase() : e[key]);
+    let list = [...emails.values()].filter((e) => matches(e, a.filter))
+      .sort((x, y) => (val(x) === val(y) ? (x.receivedAt < y.receivedAt ? 1 : -1) : (val(x) < val(y) ? -1 : 1) * (asc ? 1 : -1)));
     if (a.collapseThreads) { const seen = new Set(); list = list.filter((e) => !seen.has(e.threadId) && seen.add(e.threadId)); }
     const pos = a.position || 0;
     return { accountId: ACC, queryState: String(state), canCalculateChanges: false, position: pos, total: list.length,
@@ -244,6 +269,47 @@ const methods = {
     for (const id of a.destroy || []) { emails.delete(id); destroyed.push(id); }
     bump();
     return { accountId: ACC, created, updated, destroyed, ...(Object.keys(notUpdated).length ? { notUpdated } : {}) };
+  },
+  // ----- règles Sieve, absence, quota -----
+  'SieveScript/get': () => ({ accountId: ACC, state: '1', list: sieve.map((x) => ({ ...x })), notFound: [] }),
+  'SieveScript/set': (a) => {
+    const created = {}, updated = {};
+    const check = (blobId) => { if (!blobs.has(blobId)) throw new Error('blob introuvable'); if (blobs.get(blobId).data.toString().includes('ERREUR')) throw new Error('invalidScript'); };
+    for (const [k, o] of Object.entries(a.create || {})) { check(o.blobId); const x = { id: nid('sv'), name: o.name, blobId: o.blobId, isActive: false }; sieve.push(x); created[k] = { id: x.id, isActive: false }; }
+    for (const [id, u] of Object.entries(a.update || {})) { if (u.blobId) check(u.blobId); Object.assign(sieve.find((x) => x.id === id), u); updated[id] = null; }
+    let act = a.onSuccessActivateScript;
+    if (act) { if (act.startsWith('#')) act = created[act.slice(1)].id; for (const x of sieve) x.isActive = x.id === act; }
+    return { accountId: ACC, created, updated, destroyed: [] };
+  },
+  'VacationResponse/get': () => ({ accountId: ACC, state: '1', list: [{ ...vacation }], notFound: [] }),
+  'VacationResponse/set': (a) => { Object.assign(vacation, a.update?.singleton || {}); return { accountId: ACC, updated: { singleton: null } }; },
+  'Quota/get': () => ({ accountId: ACC, state: '1', notFound: [], list: [{ id: 'q1', resourceType: 'octets', scope: 'account', name: 'Stockage', used: 318000000, hardLimit: 2000000000, types: ['Email'] }] }),
+  // ----- carnet d'adresses -----
+  'AddressBook/get': () => ({ accountId: ACC, state: '1', notFound: [], list: [{ id: 'ab1', name: 'Contacts', isDefault: true }] }),
+  'ContactCard/query': () => ({ accountId: ACC, queryState: '1', position: 0, ids: [...cards.keys()] }),
+  'ContactCard/get': (a) => ({ accountId: ACC, state: '1', notFound: [], list: (a.ids || [...cards.keys()]).map((id) => cards.get(id)).filter(Boolean) }),
+  'ContactCard/set': (a) => {
+    const created = {}, updated = {}, destroyed = [];
+    for (const [k, o] of Object.entries(a.create || {})) { const id = nid('c'); cards.set(id, { ...o, id }); created[k] = { id }; }
+    for (const [id, u] of Object.entries(a.update || {})) { patch(cards.get(id), u); updated[id] = null; }
+    for (const id of a.destroy || []) { cards.delete(id); destroyed.push(id); }
+    return { accountId: ACC, created, updated, destroyed };
+  },
+  // ----- agenda -----
+  'Calendar/get': () => ({ accountId: ACC, state: '1', notFound: [], list: [{ id: 'cal1', name: 'Personnel', color: '#4353d6', isDefault: true }, { id: 'cal2', name: 'Famille', color: '#0F6E56' }] }),
+  'CalendarEvent/query': (a) => {
+    const end = (e) => new Date(new Date(e.start).getTime() + durMs(e.duration)).toISOString();
+    const f = a.filter || {};
+    return { accountId: ACC, queryState: '1', position: 0,
+      ids: [...events.values()].filter((e) => (!f.before || new Date(e.start).toISOString() < f.before) && (!f.after || end(e) > f.after)).map((e) => e.id) };
+  },
+  'CalendarEvent/get': (a) => ({ accountId: ACC, state: '1', notFound: [], list: (a.ids || [...events.keys()]).map((id) => events.get(id)).filter(Boolean) }),
+  'CalendarEvent/set': (a) => {
+    const created = {}, updated = {}, destroyed = [];
+    for (const [k, o] of Object.entries(a.create || {})) { const id = nid('ev'); events.set(id, { ...o, id }); created[k] = { id }; }
+    for (const [id, u] of Object.entries(a.update || {})) { patch(events.get(id), u); updated[id] = null; }
+    for (const id of a.destroy || []) { events.delete(id); destroyed.push(id); }
+    return { accountId: ACC, created, updated, destroyed };
   },
   'EmailSubmission/set': (a, ctx) => {
     const created = {};
@@ -273,7 +339,7 @@ const server = http.createServer(async (req, res) => {
       uploadUrl: base + '/jmap/upload/{accountId}/', eventSourceUrl: base + '/jmap/eventsource/?types={types}&closeafter={closeafter}&ping={ping}',
       state: '1', primaryAccounts: { 'urn:ietf:params:jmap:mail': ACC, 'urn:ietf:params:jmap:submission': ACC },
       accounts: { [ACC]: { name: ME.email, isPersonal: true, isReadOnly: false, accountCapabilities: {} } },
-      capabilities: { 'urn:ietf:params:jmap:core': { maxSizeUpload: 5e6 }, 'urn:ietf:params:jmap:mail': {}, 'urn:ietf:params:jmap:submission': {} } });
+      capabilities: Object.fromEntries(['core', 'mail', 'submission', 'sieve', 'vacationresponse', 'quota', 'contacts', 'calendars'].map((c) => ['urn:ietf:params:jmap:' + c, c === 'core' ? { maxSizeUpload: 5e6 } : {}])) });
   }
   if (url.pathname === '/jmap/' && req.method === 'POST') {
     const reqBody = JSON.parse((await body(req)).toString('utf8'));

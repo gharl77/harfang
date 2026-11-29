@@ -12,6 +12,9 @@ Webmail auto-hébergé pour un serveur [Stalwart](https://stalw.art), dans l'esp
 - **Dossiers** : arborescence, compteurs, création, renommage, suppression, « tout marquer comme lu », vider la corbeille.
 - **Recherche** dans le dossier courant ou partout ; filtres Non lus / Avec indicateur / Pièces jointes.
 - **En direct** : les nouveaux courriels arrivent sans recharger (flux d'événements JMAP), notifications facultatives.
+- **Organisation** : épingler, catégories de couleur, dossiers favoris, expéditeurs bloqués ou approuvés, règles de classement, recherche avancée (`de:` `à:` `objet:` `avant:` `après:` `pj`).
+- **Contacts et agenda** : carnet d'adresses du serveur, vue mensuelle et événements simples.
+- **Réglages** : liste, lecture, rédaction (signature par adresse, modèles, annulation de l'envoi), réponse d'absence.
 - **Confort** : thème clair / sombre, densité, raccourcis clavier (`?` pour la liste), mise en page adaptée au téléphone, installable comme application.
 
 ## Mise en route
@@ -68,4 +71,4 @@ Format `année.mois.numéro` (voir [CHANGELOG.md](CHANGELOG.md)). La branche `ma
 
 ## Limites connues
 
-Courriel seulement (pas de calendrier ni de contacts), une seule boîte par session, pas de règles ni de catégories de couleur.
+Une seule boîte par session. Les événements récurrents de l'agenda s'affichent mais ne se modifient pas. Les noms des catégories, les favoris, les modèles et les signatures sont gardés par navigateur, pas sur le serveur. Les règles passent par un script Sieve nommé `harfang` ; s'il en existe un autre actif, Harfang demande avant de le remplacer.

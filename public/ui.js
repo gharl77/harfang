@@ -2,7 +2,12 @@
 import { EN } from './i18n.js';
 
 // ---------- préférences (par appareil) ----------
-const DEFAULTS = { theme: 'auto', density: 'cozy', pane: 'right', lang: '', images: 'ask', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [] };
+const DEFAULTS = {
+  theme: 'auto', density: 'cozy', pane: 'right', lang: '', images: 'ask', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [],
+  preview: '1', avatars: 'on', threads: 'on', sort: 'date', convOrder: 'newest', markRead: 'now', afterDelete: 'next',
+  signatures: {}, font: 'system', fontSize: '11', undoSend: '0', replyAll: 'off', quick: ['archive', 'trash', 'read', 'flag'],
+  favs: [], catNames: {}, templates: [],
+};
 export const prefs = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}') }; } catch { return { ...DEFAULTS }; }
 })();
@@ -16,11 +21,21 @@ export function t(s, ...args) {
   const out = lang() === 'fr' ? s : (EN[s] ?? s);
   return args.length ? out.replace(/\{(\d)\}/g, (_, i) => args[i]) : out;
 }
+// Signature (HTML) d'une identité ; reprend l'ancienne signature en texte simple si elle existe.
+export function signatureFor(identityId) {
+  const s = prefs.signatures[identityId || '*'] ?? prefs.signatures['*'];
+  if (s != null) return s;
+  return prefs.signature.trim() ? String(prefs.signature).trim().replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(/\n/g, '<br>') : '';
+}
+const FONTS = { system: 'system-ui,-apple-system,Segoe UI,Roboto,sans-serif', arial: 'Arial,Helvetica,sans-serif', georgia: 'Georgia,serif', verdana: 'Verdana,Geneva,sans-serif', times: '"Times New Roman",Times,serif', courier: '"Courier New",Courier,monospace' };
+export const fontCss = () => `font-family:${FONTS[prefs.font] || FONTS.system};font-size:${Number(prefs.fontSize) || 11}pt`;
 export function applyPrefs() {
   const r = document.documentElement;
   r.lang = lang();
   r.dataset.theme = prefs.theme;
   r.dataset.density = prefs.density;
+  r.dataset.preview = prefs.preview;
+  r.dataset.avatars = prefs.avatars;
 }
 
 // ---------- éléments ----------
@@ -76,6 +91,20 @@ const ICONS = {
   link: P('M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1') + P('M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'),
   logout: P('M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4') + P('m15 8 4 4-4 4M19 12H9'),
   info: '<circle cx="12" cy="12" r="9"/>' + P('M12 11v5M12 8v.01'),
+  pin: P('M9 4h6l-1 6 3 3v2H7v-2l3-3z') + P('M12 15v6'),
+  tag: P('M3 12V4h8l10 10-8 8z') + '<circle cx="7.5" cy="8.5" r="1.3" fill="currentColor"/>',
+  star: P('m12 3 2.7 5.6 6.1.8-4.5 4.300 1.100 6.100L12 16.900 6.600 19.800l1.100-6.100L3.200 9.400l6.100-.800z'),
+  sort: P('M4 7h12M4 12h9M4 17h6') + P('m17 14 3 3 3-3M20 7v10'),
+  users: '<circle cx="9" cy="8" r="3.500"/>' + P('M2.500 20c.500-4 3-6 6.500-6s6 2 6.500 6') + P('M16 4.700a3.500 3.500 0 0 1 0 6.600M18.500 14.500c1.800.900 2.800 2.700 3 5.500'),
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/>' + P('M3 10h18M8 3v4M16 3v4'),
+  plus: P('M12 5v14M5 12h14'),
+  shield: P('M12 3 5 6v5c0 4.500 3 8 7 10 4-2 7-5.500 7-10V6z'),
+  hook: P('M12 3v10a4 4 0 0 1-8 0v-1') + P('m2 14 2-2 2 2') + '<circle cx="12" cy="3" r="1" fill="currentColor"/>',
+  template: '<rect x="4" y="3" width="16" height="18" rx="2"/>' + P('M8 8h8M8 12h8M8 16h5'),
+  phone: P('M6 3h3l1.500 5-2 1.500a12 12 0 0 0 6 6l1.500-2 5 1.500v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z'),
+  clock: '<circle cx="12" cy="12" r="9"/>' + P('M12 7v5l3 2'),
+  pin2: P('M12 21s-6-5.500-6-10a6 6 0 0 1 12 0c0 4.500-6 10-6 10z') + '<circle cx="12" cy="11" r="2"/>',
+  chevLeft: P('m15 6-6 6 6 6'),
   keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/>' + P('M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10'),
   print: P('M7 9V4h10v5') + '<rect x="4" y="9" width="16" height="8" rx="2"/>' + P('M7 15h10v5H7z'),
 };
@@ -197,7 +226,8 @@ export function dateGroup(iso) {
 export function fmtSize(n) {
   if (n < 1024) return n + ' o';
   if (n < 1048576) return Math.round(n / 1024) + ' ko';
-  return (n / 1048576).toFixed(1).replace('.', lang() === 'fr' ? ',' : '.') + ' Mo';
+  const dec = (v) => v.toFixed(1).replace('.', lang() === 'fr' ? ',' : '.');
+  return n < 1073741824 ? dec(n / 1048576) + ' Mo' : dec(n / 1073741824) + ' Go';
 }
 export const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const who = (a) => a?.name?.trim() || a?.email || '';

@@ -1,9 +1,8 @@
 // Rédaction : nouveau message, réponse, transfert, reprise d'un brouillon.
-import { h, icon, ibtn, t, toast, confirmDialog, promptDialog, prefs, who, fullDate, fmtSize, escapeHtml, debounce, lang } from './ui.js';
+import { h, icon, ibtn, t, toast, menu, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss } from './ui.js';
 import { jmap, upload } from './jmap.js';
 import { bodyOf, sanitize } from './mailview.js';
 
-const FONT = 'font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:11pt';
 
 export function parseAddrs(str) {
   const ok = [], bad = [];
@@ -31,13 +30,13 @@ export function createComposer(ctx) {
     const re = kind === 'fw' ? /^(tr|fw|fwd)\s*:/i : /^re\s*:/i;
     return re.test(s) ? s : `${p}: ${s}`;
   };
-  function signatureHtml() {
-    const s = prefs.signature.trim();
-    return s ? `<div><br></div><div>-- <br>${escapeHtml(s).replace(/\n/g, '<br>')}</div>` : '';
+  function signatureHtml(identityId) {
+    const s = signatureFor(identityId);
+    return s ? `<div><br></div><div>-- <br>${s}</div>` : '';
   }
-  function quoteHtml(e) {
+  function quoteHtml(e, identityId) {
     const line = (label, v) => (v ? `<b>${escapeHtml(label)}</b> ${escapeHtml(v)}<br>` : '');
-    return `<div><br></div>${signatureHtml()}<div><br></div><hr style="border:none;border-top:1px solid #c8ccd6">`
+    return `<div><br></div>${signatureHtml(identityId)}<div><br></div><hr style="border:none;border-top:1px solid #c8ccd6">`
       + `<div>${line(t('De :'), fmtList(e.from))}${line(t('Envoyé :'), fullDate(e.receivedAt))}${line(t('À :'), fmtList(e.to))}${line(t('Cc :'), fmtList(e.cc))}${line(t('Objet :'), e.subject)}</div><div><br></div>`
       + `<div>${sanitize(bodyOf(e).html)}</div>`;
   }
@@ -54,11 +53,10 @@ export function createComposer(ctx) {
       const from = email.from?.[0]?.email?.toLowerCase();
       c.identityId = ids.find((i) => i.email.toLowerCase() === from)?.id || c.identityId;
     } else if (mode === 'new') {
-      c.html = signatureHtml();
+      c.html = signatureHtml(c.identityId);
     } else {
       const fw = mode === 'forward';
       c.subject = prefix(fw ? 'fw' : 're', email.subject);
-      c.html = quoteHtml(email);
       if (fw) {
         c.atts = (email.attachments || []).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size }));
       } else {
@@ -76,6 +74,7 @@ export function createComposer(ctx) {
         const mine = [...(email.to || []), ...(email.cc || [])].find((a) => me.has(a.email.toLowerCase()));
         c.identityId = ids.find((i) => i.email.toLowerCase() === mine?.email.toLowerCase())?.id || c.identityId;
       }
+      c.html = quoteHtml(email, c.identityId);
     }
     render();
     ctx.opened();
@@ -123,6 +122,17 @@ export function createComposer(ctx) {
       onkeydown: (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(); } },
       onpaste: (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); addFiles(f); } } });
     c.editor = editor;
+    editor.style.cssText = fontCss();
+    const tplMenu = (e) => menu(e.currentTarget, [
+      ...prefs.templates.map((tp) => ({ label: tp.name, icon: 'template', fn: () => { editor.focus(); document.execCommand('insertHTML', false, tp.html); touch(); } })),
+      prefs.templates.length ? '-' : null,
+      { label: t('Enregistrer comme modèle…'), icon: 'plus', fn: async () => {
+        const name = await promptDialog(t('Nouveau modèle'), t('Nom du modèle'));
+        if (!name) return;
+        prefs.templates = [...prefs.templates.filter((x) => x.name !== name), { name, html: sanitize(editor.innerHTML) }];
+        savePrefs(); toast(t('Modèle « {0} » enregistré', name));
+      } },
+    ]);
     const cmd = (name, val) => () => { editor.focus(); document.execCommand(name, false, val); touch(); };
     const tool = (label, title, fn, cls = '') => h('button.tool', { type: 'button', title, 'aria-label': title, class: cls, onmousedown: (e) => e.preventDefault(), onclick: fn }, label);
     const fileInput = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { addFiles([...fileInput.files]); fileInput.value = ''; } });
@@ -154,7 +164,9 @@ export function createComposer(ctx) {
         h('span.tool-sep'),
         tool(icon('list', 16), t('Liste à puces'), cmd('insertUnorderedList')), tool('1.', t('Liste numérotée'), cmd('insertOrderedList')),
         tool(icon('link', 16), t('Insérer un lien'), insertLink),
-        tool('Tx', t('Effacer la mise en forme'), cmd('removeFormat'))),
+        tool('Tx', t('Effacer la mise en forme'), cmd('removeFormat')),
+        h('span.tool-sep'),
+        h('button.tool.tool-wide', { type: 'button', onclick: tplMenu }, icon('template', 16), h('span', t('Modèles')))),
       editor, c.attsEl,
       h('datalist', { id: 'harfang-contacts' }, ctx.contacts().slice(0, 400).map((a) => h('option', { value: fmtAddr(a) }))));
     ctx.host.replaceChildren(el);
@@ -209,7 +221,7 @@ export function createComposer(ctx) {
       from: [{ name: ident.name || null, email: ident.email }],
       to: cur.to, cc: cur.cc.length ? cur.cc : null, bcc: cur.bcc.length ? cur.bcc : null,
       subject: cur.subject, ...(cur.refs || {}),
-      bodyValues: { t: { value: cur.editor.innerText }, h: { value: `<div style="${FONT}">${html}</div>` } },
+      bodyValues: { t: { value: cur.editor.innerText }, h: { value: `<div style='${fontCss()}'>${html}</div>` } },
       textBody: [{ partId: 't', type: 'text/plain' }], htmlBody: [{ partId: 'h', type: 'text/html' }],
       attachments: cur.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, disposition: 'attachment' })),
     };
@@ -251,11 +263,26 @@ export function createComposer(ctx) {
       else args.onSuccessDestroyEmail = ['#sub'];
       const calls = [['EmailSubmission/set', args, 'x']];
       if (cur.orig && cur.mode !== 'draft') calls.push(['Email/set', { accountId: ctx.accountId(), update: { [cur.orig.id]: { [cur.mode === 'forward' ? 'keywords/$forwarded' : 'keywords/$answered']: true } } }, 'k']);
-      await jmap(calls);
-      ctx.remember([...cur.to, ...cur.cc, ...cur.bcc]);
-      if (c === cur) { c = null; ctx.closed(); }
-      toast(t('Message envoyé'));
-      ctx.sent();
+      const delay = Number(prefs.undoSend) || 0;
+      if (!delay) {
+        await jmap(calls);
+        ctx.remember([...cur.to, ...cur.cc, ...cur.bcc]);
+        if (c === cur) { c = null; ctx.closed(); }
+        toast(t('Message envoyé'));
+        ctx.sent();
+      } else {
+        // Annuler l'envoi : le message attend dans les brouillons ; il part à la fin du délai.
+        if (c === cur) { c = null; ctx.closed(); }
+        ctx.sent();
+        let cancelled = false;
+        const timer = setTimeout(async () => {
+          if (cancelled) return;
+          try { await jmap(calls); ctx.remember([...cur.to, ...cur.cc, ...cur.bcc]); toast(t('Message envoyé')); }
+          catch (e) { toast(t('Envoi impossible : {0}', t(e.message)) + ' ' + t('Le message est resté dans les brouillons.'), { error: true }); }
+          ctx.sent();
+        }, delay * 1000);
+        toast(t('Envoi dans {0} secondes…', delay), { timeout: delay * 1000, action: { label: t('Annuler'), fn: () => { cancelled = true; clearTimeout(timer); ctx.reopenDraft(cur.draftId); } } });
+      }
     } catch (e) {
       cur.sending = false; cur.sendBtn.disabled = false;
       if (c === cur) setStatus('');
