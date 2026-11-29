@@ -235,8 +235,22 @@ and switches between them from a bar of colored badges.
   administrator can restrict the others to a list of server names. Remember that Harfang connects to the
   servers people enter: on a shared installation, a list keeps it from being pointed at machines of your
   internal network.
+- **Invitations**: instead of choosing someone's password yourself, create an invitation link in
+  **Settings → Administration**. The person picks their own user name and password; the link works once and
+  expires after seven days.
+- **Two-step verification**: each person can turn it on in **Settings → Harfang profile** (a 6-digit code
+  from an authenticator app, plus eight recovery codes). If someone loses their phone, the administrator can
+  remove it from their account.
+- **Sign-in log**: the last sign-ins, accepted and refused, with their address, are listed at the bottom of
+  **Settings → Administration**.
+- **Backup**: the same page downloads a consistent copy of the database. To restore it, stop the container
+  and replace `harfang.db` in the volume (remove `harfang.db-wal` and `harfang.db-shm` if present).
+- **Coming from a fixed-server installation**: keep the same `/data` volume and remove `JMAP_URL` (or
+  `IMAP_HOST`). When a person adds the mail account they used before, their signatures, templates, favorites
+  and preferences are picked up again.
 - **All inboxes**: with two accounts or more, a first badge shows the recent arrivals of every inbox
-  together; a click opens the message in its own account.
+  together, with a search across all accounts; a message can be read, archived or deleted from there, and a
+  click opens it in its own account.
 - **Notifications while Harfang is closed** come from one account per device: the one where they were turned
   on, provided its server offers them (see [Mail servers](#mail-servers)). The others still notify while a
   page is open.

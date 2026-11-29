@@ -230,3 +230,19 @@ Object.assign(EN, {
   'Ce serveur de courriel n’est pas autorisé par l’administrateur': 'This mail server is not allowed by the administrator',
   'Sur cet appareil, les notifications application fermée sont rattachées à un autre de vos comptes. « Réabonner » les rattache à celui-ci.': 'On this device, closed-app notifications are tied to another of your accounts. “Resubscribe” ties them to this one.',
 });
+Object.assign(EN, {
+  'Rechercher dans tous les comptes': 'Search all accounts', 'Monter': 'Move up', 'Descendre': 'Move down', 'Compte d’envoi': 'Sending account',
+  'Validation en deux étapes': 'Two-step verification', 'En plus du mot de passe, Harfang demande un code à 6 chiffres donné par une application d’authentification sur votre téléphone.': 'On top of the password, Harfang asks for a 6-digit code from an authenticator app on your phone.',
+  'Activée sur ce compte.': 'Turned on for this account.', 'Validation en deux étapes retirée': 'Two-step verification removed', 'Activer la validation en deux étapes': 'Turn on two-step verification', 'Activer': 'Turn on',
+  '1. Dans votre application d’authentification, ajoutez un compte avec cette clé :': '1. In your authenticator app, add an account with this key:', 'Ou ouvrez ce lien sur l’appareil où se trouve l’application.': 'Or open this link on the device where the app is installed.',
+  '2. Saisissez le code à 6 chiffres qu’elle affiche :': '2. Enter the 6-digit code it shows:', 'C’est noté': 'Noted',
+  'Activée. Notez ces codes de secours : chacun remplace une fois le code de l’application, si vous perdez votre téléphone.': 'Turned on. Write down these recovery codes: each one replaces the app code once, if you lose your phone.',
+  'Code de validation (ou code de secours)': 'Verification code (or recovery code)', 'Code de validation requis': 'Verification code required', 'Code de validation refusé': 'Verification code refused',
+  'Invitation': 'Invitation', 'valable jusqu’au {0}': 'valid until {0}', 'Annuler l’invitation': 'Cancel invitation', 'Pour qui ? (facultatif)': 'For whom? (optional)', 'Inviter par lien': 'Invite by link',
+  'La personne invitée choisit elle-même son nom d’utilisateur et son mot de passe. Le lien sert une fois et expire après sept jours.': 'The invited person chooses their own user name and password. The link works once and expires after seven days.',
+  'Lien copié': 'Link copied', 'Créer un lien d’invitation': 'Create an invitation link', 'Cette invitation n’est plus valable': 'This invitation is no longer valid', 'Aller à la connexion': 'Go to sign-in',
+  'Vous êtes invité à utiliser Harfang. Choisissez votre nom d’utilisateur et votre mot de passe.': 'You are invited to use Harfang. Choose your user name and password.', 'Créer mon compte': 'Create my account',
+  'Journal des connexions': 'Sign-in log', 'connexion réussie': 'signed in', 'connexion refusée': 'sign-in refused', 'Aucune connexion enregistrée.': 'No sign-in recorded.',
+  'Sauvegarde': 'Backup', 'Télécharger la sauvegarde': 'Download the backup', 'Une copie de la base de Harfang : personnes, comptes de courriel et réglages de sécurité. Les mots de passe y restent chiffrés. Pour la restaurer, remplacez le fichier harfang.db du volume, conteneur arrêté.': 'A copy of the Harfang database: people, mail accounts and security settings. Passwords stay encrypted in it. To restore it, replace the harfang.db file of the volume while the container is stopped.',
+  'Retirer sa validation en deux étapes (téléphone perdu)': 'Remove their two-step verification (lost phone)',
+});

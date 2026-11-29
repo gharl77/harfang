@@ -169,9 +169,16 @@ y rattachez vos comptes de courriel — autant que vous voulez.
   donnez au compte un **titre** et une **couleur de pastille**, puis saisissez son adresse et son mot de
   passe. Gmail et iCloud demandent un mot de passe d'application plutôt que votre mot de passe habituel.
 - **Passer de l'un à l'autre** : la barre de gauche montre une pastille par compte, avec son titre et son
-  nombre de non-lus. Un clic ouvre ce compte ; celui qui est ouvert est rappelé au-dessus des dossiers.
-- **Toutes les boîtes** : la première pastille rassemble les arrivées récentes de tous les comptes. Un clic
-  sur un message l'ouvre dans son compte.
+  nombre de non-lus. Un clic ouvre ce compte ; celui qui est ouvert est rappelé au-dessus des dossiers. Leur
+  ordre se change avec les flèches de **Réglages → Comptes de courriel**.
+- **Écrire depuis un autre compte** : dans un nouveau message, la ligne « De » liste vos comptes ; ce que
+  vous avez déjà saisi suit.
+- **Toutes les boîtes** : la première pastille rassemble les arrivées récentes de tous les comptes, et
+  recherche dans tous à la fois. Au survol d'un message : lu / non lu, archiver, supprimer ; un clic l'ouvre
+  dans son compte.
+- **Validation en deux étapes** : dans **Réglages → Profil Harfang**, vous pouvez exiger à chaque connexion
+  un code à 6 chiffres donné par une application d'authentification. Conservez les codes de secours que
+  Harfang vous remet.
 - **Changer un titre, une couleur ou un mot de passe** : **Réglages → Comptes de courriel → Régler**.
 - **Votre mot de passe Harfang** se change dans **Réglages → Profil Harfang**. Il protège aussi les mots de
   passe de vos comptes de courriel : s'il est un jour réinitialisé par l'administrateur, vous devrez les

@@ -82,36 +82,73 @@ export function takePendingOpen() {
     return o && o.a === L.active?.id ? o.id : null;
   } catch { return null; }
 }
-async function inboxOf(a) {
+const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'];
+// Ce qu'il faut pour interroger un compte sans l'ouvrir : son adresse d'API, son identifiant, ses dossiers.
+async function reach(a) {
   const base = `/api/a/${a.id}`;
   const s = await api(base + '/session');
-  const call = (methodCalls) => api(base + '/jmap', { method: 'POST', body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'], methodCalls }) });
-  const boxes = await call([['Mailbox/get', { accountId: s.accountId, properties: ['role', 'unreadEmails'] }, 'm']]);
-  const inbox = boxes.methodResponses[0][1].list.find((b) => b.role === 'inbox');
+  const call = async (methodCalls) => {
+    const r = await api(base + '/jmap', { method: 'POST', body: JSON.stringify({ using: USING, methodCalls }) });
+    const bad = r.methodResponses.find((x) => x[0] === 'error');
+    if (bad) throw new Error(bad[1].description || bad[1].type);
+    return r.methodResponses;
+  };
+  const boxes = (await call([['Mailbox/get', { accountId: s.accountId, properties: ['role', 'unreadEmails'] }, 'm']]))[0][1].list;
+  const role = (r) => boxes.find((b) => b.role === r);
+  if (role('inbox')) L.unread.set(a.id, role('inbox').unreadEmails || 0);
+  return { a, accountId: s.accountId, call, role };
+}
+async function listOf(a, query) {
+  const c = await reach(a);
+  const inbox = c.role('inbox');
   if (!inbox) return [];
-  L.unread.set(a.id, inbox.unreadEmails || 0);
-  const r = await call([
-    ['Email/query', { accountId: s.accountId, filter: { inMailbox: inbox.id }, sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: true, limit: 40 }, 'q'],
-    ['Email/get', { accountId: s.accountId, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['from', 'subject', 'receivedAt', 'preview', 'keywords', 'hasAttachment'] }, 'e']]);
-  return (r.methodResponses[1][1].list || []).map((e) => ({ a, e }));
+  const skip = ['trash', 'junk'].map((r) => c.role(r)?.id).filter(Boolean);
+  const filter = query ? { operator: 'AND', conditions: [...(skip.length ? [{ inMailboxOtherThan: skip }] : []), { text: query }] } : { inMailbox: inbox.id };
+  const r = await c.call([
+    ['Email/query', { accountId: c.accountId, filter, sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: true, limit: 40 }, 'q'],
+    ['Email/get', { accountId: c.accountId, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['from', 'subject', 'receivedAt', 'preview', 'keywords', 'hasAttachment', 'mailboxIds'] }, 'e']]);
+  return (r[1][1].list || []).map((e) => ({ a, c, e }));
 }
 export function mountUnified(host, openHere) {
   const list = h('div.all-rows', { role: 'list', 'aria-label': t('Toutes les boîtes') }, h('p.muted.pad', t('Chargement…')));
-  const refresh = ibtn2('refresh', t('Actualiser'), () => load());
-  host.replaceChildren(h('div.all', h('div.all-head', h('h2', t('Toutes les boîtes')), refresh), list));
+  const search = h('input.field.all-search', { type: 'search', placeholder: t('Rechercher dans tous les comptes'), 'aria-label': t('Rechercher dans tous les comptes'), enterkeyhint: 'search' });
+  let query = '';
+  const title = h('h2', t('Toutes les boîtes'));
+  host.replaceChildren(h('div.all', h('div.all-head', title,
+    h('form.all-form', { role: 'search', onsubmit: (e) => { e.preventDefault(); query = search.value.trim(); load(); } }, search),
+    ibtn2('refresh', t('Actualiser'), () => load())), list));
+  search.addEventListener('search', () => { if (!search.value && query) { query = ''; load(); } });
+  // Une action sur une ligne s'adresse au compte du message, sans l'ouvrir.
+  const act = async (x, el, patch, gone) => {
+    try {
+      await x.c.call([['Email/set', { accountId: x.c.accountId, update: { [x.e.id]: patch } }, 's']]);
+      if (gone) el.remove(); else { x.e.keywords = { ...x.e.keywords, $seen: !x.e.keywords?.$seen || undefined }; el.classList.toggle('is-unread'); }
+      if (!x.e.keywords?.$seen || gone) refreshUnread().catch(() => {});
+    } catch (e) { fail(e); }
+  };
+  const row = (x) => {
+    const { a, c, e } = x;
+    const open = () => { if (a.id === L.active?.id) return openHere(e.id); try { sessionStorage.setItem(OPEN, JSON.stringify({ a: a.id, id: e.id })); } catch {} switchTo(a.id); };
+    const archive = c.role('archive'), trash = c.role('trash');
+    const el = h('div.all-row', { role: 'listitem', class: e.keywords?.$seen ? '' : 'is-unread' },
+      h('button.all-open', { type: 'button', onclick: open }, pastille(a, { count: false }),
+        h('span.all-text', h('span.all-top', h('b', who(e.from?.[0]) || t('(expéditeur inconnu)')), h('small', a.title), h('time', shortDate(e.receivedAt))),
+          h('span.all-subject', e.subject || t('(sans objet)')), h('span.all-preview', e.preview || ''))),
+      h('span.all-actions',
+        ibtn2('mailOpen', t('Lu / non lu'), () => act(x, el, { 'keywords/$seen': e.keywords?.$seen ? null : true }, false)),
+        archive && ibtn2('archive', t('Archiver'), () => act(x, el, { mailboxIds: { [archive.id]: true } }, true)),
+        trash && ibtn2('trash', t('Supprimer'), () => act(x, el, { mailboxIds: { [trash.id]: true } }, true))));
+    return el;
+  };
   async function load() {
-    const out = await Promise.all(L.accounts.filter((a) => !a.needsPassword).map((a) => inboxOf(a).catch((e) => [{ a, error: t(e.message) }])));
+    title.textContent = query ? t('Résultats pour « {0} »', query) : t('Toutes les boîtes');
+    list.replaceChildren(h('p.muted.pad', t('Chargement…')));
+    const out = await Promise.all(L.accounts.filter((a) => !a.needsPassword).map((a) => listOf(a, query).catch((e) => [{ a, error: t(e.message) }])));
     const items = out.flat();
     const rows = items.filter((x) => x.e).sort((x, y) => (x.e.receivedAt < y.e.receivedAt ? 1 : -1));
-    const errors = items.filter((x) => x.error);
     repaintBars();
-    list.replaceChildren(
-      ...errors.map((x) => h('p.form-error.pad', `${x.a.title} : ${x.error}`)),
-      ...(rows.length ? rows.map(({ a, e }) => h('button.all-row', { type: 'button', role: 'listitem', class: e.keywords?.$seen ? '' : 'is-unread',
-        onclick: () => { if (a.id === L.active?.id) return openHere(e.id); try { sessionStorage.setItem(OPEN, JSON.stringify({ a: a.id, id: e.id })); } catch {} switchTo(a.id); } },
-      pastille(a, { count: false }),
-      h('span.all-text', h('span.all-top', h('b', who(e.from?.[0]) || t('(expéditeur inconnu)')), h('small', a.title), h('time', shortDate(e.receivedAt))),
-        h('span.all-subject', e.subject || t('(sans objet)')), h('span.all-preview', e.preview || '')))) : [h('p.muted.pad', t('Aucun message dans vos boîtes de réception.'))]));
+    list.replaceChildren(...items.filter((x) => x.error).map((x) => h('p.form-error.pad', `${x.a.title} : ${x.error}`)),
+      ...(rows.length ? rows.map(row) : [h('p.muted.pad', query ? t('Aucun résultat') : t('Aucun message dans vos boîtes de réception.'))]));
   }
   load();
 }
@@ -212,6 +249,24 @@ export function setupFields() {
     h('label.stack', h('span', t('Nom d’utilisateur')), user), h('label.stack', h('span', t('Votre nom')), display),
     h('label.stack', h('span', t('Mot de passe (10 caractères ou plus)')), pass), h('label.stack', h('span', t('Confirmez le mot de passe')), again)] };
 }
+export async function renderInvite(app, logo, token) {
+  try { await api(`/api/invite/${encodeURIComponent(token)}`); } catch (e) {
+    app.replaceChildren(h('main.login', h('div.login-card', h('img', { src: logo, alt: '', width: '96', height: '96' }), h('h1', 'Harfang'), h('p.form-error', { role: 'alert' }, t(e.message)), h('a.btn', { href: '/' }, t('Aller à la connexion')))));
+    return app.removeAttribute('aria-busy');
+  }
+  const f = setupFields(), err = h('p.form-error', { role: 'alert' });
+  app.replaceChildren(h('main.login', h('form.login-card', { onsubmit: async (e) => {
+    e.preventDefault(); err.textContent = '';
+    try {
+      if (f.pass.value !== f.again.value) throw new Error('Les deux mots de passe ne sont pas identiques');
+      await api(`/api/invite/${encodeURIComponent(token)}`, { method: 'POST', body: JSON.stringify({ username: f.user.value, display: f.display.value, password: f.pass.value }) });
+      location.href = '/';
+    } catch (ex) { err.textContent = t(ex.message); }
+  } }, h('img', { src: logo, alt: '', width: '96', height: '96' }), h('h1', 'Harfang'), h('p.muted', t('Vous êtes invité à utiliser Harfang. Choisissez votre nom d’utilisateur et votre mot de passe.')),
+  f.els, err, h('button.btn.primary.block', { type: 'submit' }, t('Créer mon compte')))));
+  app.removeAttribute('aria-busy');
+  f.user.focus();
+}
 export function renderWelcome(app, logo, logout, problem = null) {
   const a = problem?.account;
   const pass = h('input.field', { type: 'password', autocomplete: 'off', required: true });
@@ -235,10 +290,7 @@ export function localSections() {
   const out = {
     accounts: [t('Comptes de courriel'), 'mail', () => [
       h('p.muted', t('Chaque compte a un titre et une pastille de couleur, que vous choisissez.')),
-      h('div.acct-list', L.accounts.map((a) => h('div.acct-row', pastille(a, { count: false }),
-        h('span.acct-row-text', h('b', a.title), h('small', `${a.email || a.username} · ${a.kind === 'imap' ? 'IMAP' : 'JMAP'} · ${a.server || ''}`),
-          a.needsPassword && h('small.warn', t('Mot de passe à saisir de nouveau'))),
-        h('button.btn', { type: 'button', onclick: () => accountDialog(a) }, t('Régler'))))),
+      accountList(),
       h('div', h('button.btn.primary', { type: 'button', onclick: () => accountDialog() }, icon('plus', 16), t('Ajouter un compte de courriel'))),
     ]],
     profile: [t('Profil Harfang'), 'users', () => {
@@ -254,11 +306,65 @@ export function localSections() {
           h('div', h('button.btn', { type: 'button', onclick: async () => {
             try { await api('/api/me/password', { method: 'POST', body: JSON.stringify({ current: cur.value, next: next.value }) }); cur.value = next.value = ''; toast(t('Mot de passe changé')); } catch (e) { fail(e); }
           } }, t('Changer le mot de passe')))),
+        totpSetting(),
       ];
     }],
   };
   if (L.user.role === 'admin') out.admin = [t('Administration'), 'shield', adminSection];
   return out;
+}
+// Liste des comptes de courriel, avec flèches pour changer leur ordre dans la barre.
+function accountList() {
+  const box = h('div.acct-list');
+  const move = async (i, d) => {
+    const j = i + d;
+    if (j < 0 || j >= L.accounts.length) return;
+    [L.accounts[i], L.accounts[j]] = [L.accounts[j], L.accounts[i]];
+    paint(); repaintBars();
+    try { await Promise.all(L.accounts.map((a, k) => api(`/api/accounts/${a.id}`, { method: 'PATCH', body: JSON.stringify({ position: k }) }))); } catch (e) { fail(e); }
+  };
+  const paint = () => box.replaceChildren(...L.accounts.map((a, i) => h('div.acct-row', pastille(a, { count: false }),
+    h('span.acct-row-text', h('b', a.title), h('small', `${a.email || a.username} · ${a.kind === 'imap' ? 'IMAP' : 'JMAP'} · ${a.server || ''}`),
+      a.needsPassword && h('small.warn', t('Mot de passe à saisir de nouveau'))),
+    L.accounts.length > 1 && h('span.acct-order', ibtn2('up', t('Monter'), () => move(i, -1)), ibtn2('down', t('Descendre'), () => move(i, 1))),
+    h('button.btn', { type: 'button', onclick: () => accountDialog(a) }, t('Régler')))));
+  paint();
+  return box;
+}
+// Validation en deux étapes : activation en trois temps (secret, code, codes de secours), ou retrait.
+function totpSetting() {
+  const box = h('div.setting.col');
+  const paint = () => {
+    const head = h('span.setting-label', t('Validation en deux étapes'), h('small', t('En plus du mot de passe, Harfang demande un code à 6 chiffres donné par une application d’authentification sur votre téléphone.')));
+    if (L.user.totp) {
+      const pw = h('input.field', { type: 'password', autocomplete: 'current-password', placeholder: t('Mot de passe actuel') });
+      return box.replaceChildren(head, h('p', t('Activée sur ce compte.')), h('div.two', pw, h('button.btn', { type: 'button', onclick: async () => {
+        try { await api('/api/me/totp', { method: 'POST', body: JSON.stringify({ action: 'disable', password: pw.value }) }); L.user.totp = false; paint(); toast(t('Validation en deux étapes retirée')); } catch (e) { fail(e); }
+      } }, t('Retirer'))));
+    }
+    box.replaceChildren(head, h('div', h('button.btn', { type: 'button', onclick: async () => {
+      try {
+        const r = await api('/api/me/totp', { method: 'POST', body: JSON.stringify({ action: 'start' }) });
+        const code = h('input.field', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: '000000' });
+        box.replaceChildren(head,
+          h('p', t('1. Dans votre application d’authentification, ajoutez un compte avec cette clé :')),
+          h('p.totp-key', r.secret.match(/.{4}/g).join(' ')),
+          h('p', h('a', { href: r.uri }, t('Ou ouvrez ce lien sur l’appareil où se trouve l’application.'))),
+          h('p', t('2. Saisissez le code à 6 chiffres qu’elle affiche :')),
+          h('div.two', code, h('button.btn.primary', { type: 'button', onclick: async () => {
+            try {
+              const done = await api('/api/me/totp', { method: 'POST', body: JSON.stringify({ action: 'confirm', code: code.value }) });
+              L.user.totp = true;
+              box.replaceChildren(head, h('p', t('Activée. Notez ces codes de secours : chacun remplace une fois le code de l’application, si vous perdez votre téléphone.')),
+                h('p.totp-key', done.recovery.join('  ')), h('div', h('button.btn', { type: 'button', onclick: paint }, t('C’est noté'))));
+            } catch (e) { fail(e); }
+          } }, t('Activer'))));
+        code.focus();
+      } catch (e) { fail(e); }
+    } }, t('Activer la validation en deux étapes'))));
+  };
+  paint();
+  return box;
 }
 function adminSection() {
   const list = h('div.acct-list', h('p.muted', t('Chargement…')));
@@ -286,9 +392,47 @@ function adminSection() {
     h('p.muted', t('Vous créez les personnes qui peuvent se connecter à Harfang. Chacune ajoute ensuite ses propres comptes de courriel, que vous ne pouvez pas lire.')),
     list,
     h('div', h('button.btn.primary', { type: 'button', onclick: () => userDialog(null, load) }, icon('plus', 16), t('Créer une personne'))),
+    inviteSetting(load),
     h('div.setting.col', h('span.setting-label', t('Serveurs de courriel permis'), h('small', t('S’applique aux personnes qui ne sont pas administrateurs. Un nom de serveur par ligne ; pour Gmail ou iCloud, indiquez le serveur de réception et celui d’envoi.'))),
       mode, hosts, h('div', save)),
+    h('div.setting.col', h('span.setting-label', t('Sauvegarde'), h('small', t('Une copie de la base de Harfang : personnes, comptes de courriel et réglages de sécurité. Les mots de passe y restent chiffrés. Pour la restaurer, remplacez le fichier harfang.db du volume, conteneur arrêté.'))),
+      h('div', h('a.btn', { href: '/api/admin/backup', download: '' }, icon('download', 16), t('Télécharger la sauvegarde')))),
+    loginLog(),
   ];
+}
+function inviteSetting() {
+  const list = h('div.acct-list');
+  const load = async () => {
+    try {
+      const { invites } = await api('/api/admin/invites');
+      list.replaceChildren(...invites.map((i) => h('div.acct-row', h('span.acct-row-text', h('b', i.note || t('Invitation')), h('small', t('valable jusqu’au {0}', fullDate(new Date(i.expires).toISOString())))),
+        h('button.btn', { type: 'button', onclick: async () => { try { await api(`/api/admin/invites/${i.id}`, { method: 'DELETE' }); load(); } catch (e) { fail(e); } } }, t('Annuler l’invitation')))));
+    } catch {}
+  };
+  load();
+  const note = h('input.field', { type: 'text', maxlength: '120', placeholder: t('Pour qui ? (facultatif)') });
+  const out = h('p.totp-key', { hidden: true });
+  return h('div.setting.col', h('span.setting-label', t('Inviter par lien'), h('small', t('La personne invitée choisit elle-même son nom d’utilisateur et son mot de passe. Le lien sert une fois et expire après sept jours.'))),
+    h('div.two', note, h('button.btn', { type: 'button', onclick: async () => {
+      try {
+        const r = await api('/api/admin/invites', { method: 'POST', body: JSON.stringify({ role: 'user', note: note.value }) });
+        const link = location.origin + r.path;
+        out.hidden = false; out.textContent = link; note.value = '';
+        try { await navigator.clipboard.writeText(link); toast(t('Lien copié')); } catch {}
+        load();
+      } catch (e) { fail(e); }
+    } }, t('Créer un lien d’invitation'))), out, list);
+}
+function loginLog() {
+  const body = h('div.log-list', h('p.muted', t('Chargement…')));
+  const box = h('details.setting.col', { ontoggle: async () => {
+    if (!box.open) return;
+    try {
+      const { logins } = await api('/api/admin/logins');
+      body.replaceChildren(...(logins.length ? logins.map((l) => h('div.log-row', { class: l.ok ? '' : 'is-bad' }, h('time', fullDate(new Date(l.at).toISOString())), h('b', l.name), h('span', l.ok ? t('connexion réussie') : t('connexion refusée')), h('small', l.ip))) : [h('p.muted', t('Aucune connexion enregistrée.'))]));
+    } catch (e) { body.replaceChildren(h('p.form-error', t(e.message))); }
+  } }, h('summary.setting-label', t('Journal des connexions')), body);
+  return box;
 }
 function userDialog(u, done) {
   const self = u?.id === L.user.id;
@@ -298,6 +442,7 @@ function userDialog(u, done) {
   const role = h('select.field', { disabled: self }, h('option', { value: 'user' }, t('Personne')), h('option', { value: 'admin' }, t('Administrateur')));
   role.value = u?.role || 'user';
   const off = h('input.check', { type: 'checkbox', checked: !!u?.disabled, disabled: self });
+  const noTotp = h('input.check', { type: 'checkbox' });
   const remove = u && !self && h('button.btn.danger.left', { type: 'button', onclick: async () => {
     if (!(await confirmDialog(t('Supprimer {0} ?', u.name), t('Son accès à Harfang et ses comptes de courriel enregistrés ici sont supprimés. Ses courriels restent sur leurs serveurs.'), t('Supprimer')))) return;
     try { await api(`/api/admin/users/${u.id}`, { method: 'DELETE' }); dlg.close(); done(); } catch (e) { fail(e); }
@@ -307,8 +452,9 @@ function userDialog(u, done) {
     h('label.stack', h('span', u ? t('Nouveau mot de passe (réinitialisation)') : t('Mot de passe (10 caractères ou plus)')), pass),
     u && !self && h('p.muted', t('Réinitialiser le mot de passe efface les mots de passe de courriel de cette personne : elle devra les saisir de nouveau.')),
     h('div.two', h('label.stack', h('span', t('Rôle')), role), u && h('label.inline', off, h('span', t('Compte désactivé')))),
+    u?.totp && !self && h('label.inline', noTotp, h('span', t('Retirer sa validation en deux étapes (téléphone perdu)'))),
   ], u ? t('Enregistrer') : t('Créer'), async () => {
-    if (u) await api(`/api/admin/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ display: display.value, ...(self ? {} : { role: role.value, disabled: off.checked }), ...(pass.value && !self ? { password: pass.value } : {}) }) });
+    if (u) await api(`/api/admin/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ display: display.value, ...(noTotp.checked ? { totp: false } : {}), ...(self ? {} : { role: role.value, disabled: off.checked }), ...(pass.value && !self ? { password: pass.value } : {}) }) });
     else await api('/api/admin/users', { method: 'POST', body: JSON.stringify({ username: name.value, display: display.value, password: pass.value, role: role.value }) });
     done();
   }, remove ? [remove] : []);

@@ -163,9 +163,14 @@ accounts — as many as you like.
   **title** and a **badge color**, then enter its address and password. Gmail and iCloud ask for an app
   password rather than your usual one.
 - **Switching**: the bar on the left shows one badge per account, with its title and its unread count. A
-  click opens that account; the open one is recalled above the folders.
-- **All inboxes**: the first badge gathers the recent arrivals of every account. A click on a message opens
-  it in its own account.
+  click opens that account; the open one is recalled above the folders. Their order is changed with the
+  arrows in **Settings → Mail accounts**.
+- **Writing from another account**: in a new message, the “From” line lists your accounts; what you already
+  typed follows.
+- **All inboxes**: the first badge gathers the recent arrivals of every account, and searches all of them at
+  once. Hovering a message offers read/unread, archive and delete; a click opens it in its own account.
+- **Two-step verification**: in **Settings → Harfang profile**, you can require a 6-digit code from an
+  authenticator app at each sign-in. Keep the recovery codes Harfang gives you.
 - **Changing a title, a color or a password**: **Settings → Mail accounts → Set up**.
 - **Your Harfang password** is changed in **Settings → Harfang profile**. It also protects the passwords of
   your mail accounts: if it is ever reset by the administrator, you will have to enter those again.

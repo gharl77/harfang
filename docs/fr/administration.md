@@ -241,8 +241,23 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
   Administration**, l'administrateur peut limiter les autres à une liste de noms de serveurs. Rappelez-vous
   que Harfang se connecte aux serveurs que les gens saisissent : sur une installation partagée, une liste
   évite qu'on le dirige vers des machines de votre réseau interne.
+- **Invitations** : plutôt que de choisir vous-même le mot de passe de quelqu'un, créez un lien d'invitation
+  dans **Réglages → Administration**. La personne choisit son nom d'utilisateur et son mot de passe ; le lien
+  sert une fois et expire après sept jours.
+- **Validation en deux étapes** : chaque personne peut l'activer dans **Réglages → Profil Harfang** (un code
+  à 6 chiffres donné par une application d'authentification, plus huit codes de secours). Si quelqu'un perd
+  son téléphone, l'administrateur peut la retirer de son compte.
+- **Journal des connexions** : les dernières connexions, acceptées et refusées, avec leur adresse, sont
+  listées au bas de **Réglages → Administration**.
+- **Sauvegarde** : la même page télécharge une copie cohérente de la base. Pour la restaurer, arrêtez le
+  conteneur et remplacez `harfang.db` dans le volume (retirez `harfang.db-wal` et `harfang.db-shm` s'ils
+  existent).
+- **En venant d'une installation à serveur fixé** : gardez le même volume `/data` et retirez `JMAP_URL` (ou
+  `IMAP_HOST`). Quand une personne ajoute le compte de courriel qu'elle utilisait, ses signatures, modèles,
+  favoris et préférences sont repris.
 - **Toutes les boîtes** : à partir de deux comptes, une première pastille montre ensemble les arrivées
-  récentes de toutes les boîtes de réception ; un clic ouvre le message dans son compte.
+  récentes de toutes les boîtes de réception, avec une recherche dans tous les comptes ; on peut y marquer
+  lu, archiver ou supprimer un message, et un clic l'ouvre dans son compte.
 - **Les notifications quand Harfang est fermé** viennent d'un seul compte par appareil : celui où on les a
   activées, si son serveur les offre (voir [Serveurs de courriel](#serveurs-de-courriel)). Les autres
   préviennent quand même tant qu'une page est ouverte.

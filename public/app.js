@@ -2,7 +2,7 @@
 import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs,
   shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale, pullPrefs, undoLabel, scopePrefs } from './ui.js';
 import { api, jmap, ref, blobUrl, blobText, onUnauthorized, setCaps, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
-import { L, setLocal, accountBar, navHead, refreshUnread, renderWelcome, setupFields, localSections, mountUnified, takePendingOpen, repaintBars } from './local.js';
+import { L, setLocal, accountBar, navHead, refreshUnread, renderWelcome, setupFields, localSections, mountUnified, takePendingOpen, repaintBars, renderInvite } from './local.js';
 import { initRules, loadRules, rulesAvailable, addSender, isSafe, isBlocked, newId } from './rules.js';
 import { openSettings as openSettingsDialog, editRule } from './settings.js';
 import { mountContacts } from './contacts.js';
@@ -1297,6 +1297,8 @@ function renderLogin(about, message = '') {
   const user = h('input.field', { type: 'text', name: 'username', autocomplete: 'username', required: true, autocapitalize: 'none', spellcheck: 'false', inputmode: 'email' });
   const pass = h('input.field', { type: 'password', name: 'password', autocomplete: 'current-password', required: true });
   const remember30 = h('input.check', { type: 'checkbox', checked: true });
+  const code = h('input.field', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '12' });
+  const codeRow = h('label.stack', { hidden: true }, h('span', t('Code de validation (ou code de secours)')), code);
   const local = about.mode === 'local', setup = local && about.setup;
   const first = setup ? setupFields() : null;
   const btn = h('button.btn.primary.block', { type: 'submit' }, setup ? t('Créer le compte administrateur') : t('Se connecter'));
@@ -1309,10 +1311,12 @@ function renderLogin(about, message = '') {
         await api('/api/setup', { method: 'POST', body: JSON.stringify({ username: first.user.value, display: first.display.value, password: first.pass.value, remember: remember30.checked }) });
         return location.reload();
       }
-      if (local) { await api('/api/login', { method: 'POST', body: JSON.stringify({ username: user.value, password: pass.value, remember: remember30.checked }) }); return location.reload(); }
+      if (local) { await api('/api/login', { method: 'POST', body: JSON.stringify({ username: user.value, password: pass.value, remember: remember30.checked, ...(code.value ? { code: code.value.trim() } : {}) }) }); return location.reload(); }
       S.session = await api('/api/login', { method: 'POST', body: JSON.stringify({ username: user.value, password: pass.value, remember: remember30.checked }) });
       await start();
     } catch (ex) {
+      // Validation en deux étapes : le serveur demande le code ; le champ apparaît alors.
+      if (ex.data?.totp) { const first2 = codeRow.hidden; codeRow.hidden = false; err.textContent = first2 ? '' : t(ex.message); btn.disabled = false; code.focus(); code.select(); return; }
       err.textContent = t(ex.message);
       btn.disabled = false; pass.select();
     }
@@ -1321,7 +1325,7 @@ function renderLogin(about, message = '') {
   h('h1', 'Harfang'), h('p.muted', setup ? t('Premier lancement : créez le compte administrateur de Harfang. Il pourra ensuite créer d’autres personnes.') : local ? t('Connectez-vous à Harfang') : t('Connectez-vous à votre boîte de courriel')),
   about.configured ? [
     setup ? first.els : [h('label.stack', h('span', local ? t('Nom d’utilisateur') : t('Adresse courriel ou nom d’utilisateur')), user),
-      h('label.stack', h('span', t('Mot de passe')), pass)],
+      h('label.stack', h('span', t('Mot de passe')), pass), codeRow],
     h('label.inline', remember30, h('span', t('Rester connecté sur cet appareil'))),
     err, btn,
   ] : h('p.form-error', { role: 'alert' }, t('Le serveur n’est pas configuré : définissez JMAP_URL (serveur JMAP) ou IMAP_HOST (serveur IMAP) avec l’adresse de votre serveur de courriel.')));
@@ -1331,6 +1335,8 @@ function renderLogin(about, message = '') {
 }
 // Mode comptes locaux : la personne est connectée à Harfang ; on ouvre son compte de courriel choisi.
 async function bootLocal(about) {
+  const invitation = new URLSearchParams(location.search).get('invitation');
+  if (invitation) return renderInvite(app, LOGO, invitation);
   if (about.setup) return renderLogin(about);
   let sess;
   try { sess = await api('/api/session'); } catch (e) { return renderLogin(about, e.auth ? '' : t(e.message)); }

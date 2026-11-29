@@ -24,7 +24,7 @@ export async function api(path, opts = {}) {
   if (r.status === 401) {
     hooks.unauthorized?.();
     const e = new Error(data?.error || 'Session expirée');
-    e.auth = true;
+    e.auth = true; e.data = data;
     throw e;
   }
   if (!r.ok) { trace.warn(`${opts.method || 'GET'} ${path} → ${r.status}`, data?.error || ''); throw new Error(data?.error || data?.detail || 'Erreur ' + r.status); }
