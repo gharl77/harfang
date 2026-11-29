@@ -38,6 +38,9 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run test:local
+      # L'interface, jouée dans un vrai navigateur : clics, saisie, ce qui s'affiche.
+      - name: Tests de l'interface
+        run: npm run test:ui
 
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
