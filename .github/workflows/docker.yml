@@ -47,10 +47,14 @@ jobs:
       - name: Vérifier le contenu de l'image
         run: |
           docker run --rm --entrypoint sh harfang:test -c 'find /app /data -type f | sort' | tee files.txt
-          if grep -E '/data/.|\.env$|/scripts/|\.git' files.txt; then
+          # Les bibliothèques du mode IMAP ont leurs propres dossiers « scripts » : on ne juge que nos fichiers.
+          if grep -v '^/app/node_modules/' files.txt | grep -E '/data/.|\.env$|/scripts/|\.git'; then
             echo "::error::L'image contient des fichiers qui ne devraient pas y être."
             exit 1
           fi
+
+      - name: Les bibliothèques du mode IMAP se chargent dans l'image
+        run: docker run --rm --read-only --entrypoint node harfang:test -e "await import('/app/lib/imap.js'); console.log('mode IMAP : chargé')" --input-type=module
 
       # Le conteneur réel, en lecture seule, branché sur le faux serveur JMAP de l'hôte.
       - name: Conteneur renforcé (lecture seule) contre le faux JMAP
