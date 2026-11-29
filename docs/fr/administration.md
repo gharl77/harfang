@@ -167,6 +167,7 @@ chaque personne se connecte à Harfang et y rattache plusieurs comptes de courri
 | `SMTP_AUTH` | `login` pour se présenter au serveur d'envoi avec les identifiants de la personne, `none` pour un relais local qui n'en demande pas. | `login` |
 | `SIEVE_HOST`, `SIEVE_PORT`, `SIEVE_SECURITY` | Service de règles (ManageSieve). Par défaut : le serveur IMAP, port `4190`, `starttls`. `SIEVE_HOST=off` ne propose jamais les règles. | 
 | `CARDDAV_URL`, `CALDAV_URL` | Adresses du service de contacts et d'agenda du même fournisseur, avec les mêmes identifiants. Sans elles, les modules Contacts et Agenda sont masqués. | —
+| `MAIL_INDEX_LIMIT` | Plafond, en messages, de l'index en mémoire d'un compte. Au-delà, les dossiers visités il y a le plus longtemps sont oubliés, puis relus au besoin. | `600000`
 | `MAIL_DOMAIN` | Domaine ajouté pour former l'adresse d'envoi quand on se connecte avec un simple nom d'utilisateur (`alex` → `alex@example.com`). | — |
 
 Si `JMAP_URL` et `IMAP_HOST` sont définies toutes les deux, JMAP est utilisé. Si aucune ne l'est, Harfang
@@ -247,6 +248,9 @@ du conteneur (`LOG_LEVEL=debug`) montre quelle opération a été refusée.
 
 ### Bon à savoir en mode IMAP
 
+- **Les messages reportés** attendent dans un dossier nommé « Reportés » (« Snoozed » en anglais) sur le
+  serveur de courriel et reviennent dans la boîte de réception à l'heure choisie quand une page Harfang est
+  ouverte ou quand le compte est à l'écoute Harfang fermé ; sinon, à la prochaine ouverture.
 - **Mémoire** : Harfang garde en mémoire un index de chaque dossier ouvert (dates, indicateurs, et en-têtes
   des messages les plus récents) pour trier, paginer et regrouper les conversations rapidement. Rien de cet
   index n'est écrit sur disque ; il se reconstruit après un redémarrage. Comptez quelques centaines de
@@ -363,6 +367,8 @@ l'écran de consentement OAuth avec la portée `https://mail.google.com/`, puis 
 type *Application Web* avec l'URI de redirection `<PUBLIC_URL>/api/oauth/callback`. Tant que l'application
 est « en test », seuls les utilisateurs de test que vous listez peuvent se connecter, et Google leur
 redemande de s'identifier tous les sept jours.
+
+Un [guide pas à pas](oauth.md) détaille les deux inscriptions et les pièges habituels.
 
 Ce parcours n'a été vérifié qu'avec un fournisseur simulé, pas encore avec les vrais services de Microsoft
 ou de Google : attendez-vous à ajuster un réglage au premier essai, et regardez le journal du conteneur

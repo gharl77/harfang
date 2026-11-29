@@ -65,6 +65,7 @@ La barre du haut agit sur le message ouvert, ou sur tous les messages cochés.
 | Lu / Non lu, Indicateur | Marquent le message |
 | Épingler | Garde le message en tête de la liste |
 | Catégoriser | Applique une ou plusieurs couleurs |
+| Reporter | Depuis le menu « ⋯ » ou le clic droit : le message quitte la boîte de réception et y revient, non lu, à l'heure choisie |
 
 Un bandeau « Annuler » apparaît après un déplacement ou une suppression.
 
@@ -115,7 +116,9 @@ Ctrl + Entrée envoie le message.
 
 - **Envoyer plus tard** : quand votre serveur de courriel sait retenir un message, un bouton en forme
   d'horloge, à côté de « Envoyer », propose « Dans une heure », « Demain matin » ou une date et une heure de
-  votre choix. Le serveur l'envoie à ce moment-là, que Harfang soit ouvert ou non.
+  votre choix. Le serveur l'envoie à ce moment-là, que Harfang soit ouvert ou non. D'ici là, **Envois
+  programmés**, dans le menu en haut à droite, liste ce qui attend et permet de l'annuler : le message
+  retourne dans les brouillons.
 
 Avec un serveur IMAP, le nom qui accompagne vos messages est celui que vous indiquez dans **Réglages →
 Compte** : Harfang vous le rappelle une fois s'il manque.
@@ -185,7 +188,8 @@ y rattachez vos comptes de courriel — autant que vous voulez.
 - **Écrire depuis un autre compte** : dans un nouveau message, la ligne « De » liste vos comptes ; ce que
   vous avez déjà saisi suit, pièces jointes comprises.
 - **Toutes les boîtes** : la première pastille rassemble les arrivées récentes de tous les comptes, et
-  recherche dans tous à la fois. Au survol d'un message : lu / non lu, archiver, supprimer, avec
+  recherche dans tous à la fois, avec les mêmes opérateurs que dans une boîte (`de:`, `objet:`, `avant:`…).
+  Au survol d'un message : lu / non lu, archiver, supprimer, avec
   « Annuler » ; un clic l'ouvre dans son compte. La vue se tient à jour seule.
 
   ![Toutes les boîtes](../images/fr/toutes-les-boites.jpg)
@@ -200,7 +204,9 @@ y rattachez vos comptes de courriel — autant que vous voulez.
   passe de vos comptes de courriel : s'il est un jour réinitialisé par l'administrateur, vous devrez les
   saisir de nouveau.
 
-Les signatures et les dossiers favoris sont propres à chaque compte. Sur téléphone, les pastilles sont en
+Un filet à la couleur du compte court sous la barre du haut : on sait toujours dans quel compte on est. Les
+signatures et les dossiers favoris sont propres à chaque compte : un nouveau message prend la signature du
+compte d'où il part. Sur téléphone, les pastilles sont en
 haut du tiroir des dossiers.
 
 <img src="../images/fr/telephone-comptes.jpg" alt="Les comptes sur téléphone" width="300">

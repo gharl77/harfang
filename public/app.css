@@ -784,3 +784,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; gap: 6
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .acct-row[draggable="true"] { cursor: grab; }
 .acct-row.is-over { outline: 2px dashed var(--accent); outline-offset: 2px; }
+
+/* ---------- couleur du compte ouvert, messages reportés ---------- */
+.top { box-shadow: inset 0 -3px 0 var(--acct, transparent); }
+.cat.snooze { --c: var(--muted); display: inline-flex; align-items: center; gap: 4px; }

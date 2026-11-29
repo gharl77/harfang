@@ -55,7 +55,8 @@ export function createComposer(ctx) {
       const from = email.from?.[0]?.email?.toLowerCase();
       c.identityId = ids.find((i) => i.email.toLowerCase() === from)?.id || c.identityId;
     } else if (mode === 'new') {
-      c.html = body ? sanitize(body) : signatureHtml(c.identityId);
+      // Texte repris d'un autre compte : il arrive sans son ancienne signature, on met celle de ce compte.
+      c.html = body ? sanitize(body) + signatureHtml(c.identityId) : signatureHtml(c.identityId);
     } else {
       const fw = mode === 'forward';
       c.subject = prefix(fw ? 'fw' : 're', email.subject);
@@ -374,6 +375,14 @@ export function createComposer(ctx) {
   }
 
   // Ce qui est déjà saisi, pour reprendre la rédaction depuis un autre compte de courriel.
-  const peek = () => (c ? { to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, body: c.editor?.innerHTML || '', atts: c.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type })) } : null);
+  // Le texte sans la signature de ce compte (le bloc qui commence par « -- ») ni la ligne vide qui la précède.
+  const bodyWithoutSignature = () => {
+    if (!c.editor) return '';
+    const copy = c.editor.cloneNode(true);
+    const sig = [...copy.children].reverse().find((d) => d.textContent.startsWith('-- ') || d.textContent.trim() === '--' || d.innerHTML.startsWith('-- <br>'));
+    if (sig) { const prev = sig.previousElementSibling; if (prev && !prev.textContent.trim()) prev.remove(); sig.remove(); }
+    return copy.textContent.trim() || copy.querySelector('img') ? copy.innerHTML : '';
+  };
+  const peek = () => (c ? { to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, body: bodyWithoutSignature(), atts: c.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type })) } : null);
   return { open, close, peek, attach: (files) => addFiles(files), abandon: () => discard(true), isOpen: () => !!c, isDirty: () => !!c?.dirty };
 }

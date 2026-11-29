@@ -2,6 +2,22 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+- **Reporter un message** : il quitte la boîte de réception et y revient, non lu, à l'heure choisie.
+- **Envois programmés** : la liste de ce qui attend, avec annulation.
+- **Toutes les boîtes** : recherche avec les mêmes opérateurs que dans une boîte.
+- **Plusieurs comptes** : un filet à la couleur du compte ouvert ; la signature suit le compte d'envoi.
+- **Mémoire** : plafond de l'index d'un compte (`MAIL_INDEX_LIMIT`).
+- **Documentation** : guide pas à pas pour la connexion par Microsoft ou Google.
+
+- **Snoozing a message**: it leaves the inbox and comes back, unread, at the chosen time.
+- **Scheduled sends**: the list of what is waiting, with cancellation.
+- **All inboxes**: search with the same operators as in a mailbox.
+- **Several accounts**: a line in the open account's color; the signature follows the sending account.
+- **Memory**: a limit on one account's index (`MAIL_INDEX_LIMIT`).
+- **Documentation**: a step-by-step guide to signing in through Microsoft or Google.
+
 ## 2026.11.3 — 29 novembre 2026
 
 - **Téléphone** : la rangée des comptes ne se fait plus écraser par une longue liste de dossiers ; elle reste en haut du tiroir, et les comptes sont aussi offerts dans le menu en haut à droite.

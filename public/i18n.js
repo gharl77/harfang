@@ -294,3 +294,10 @@ Object.assign(EN, {
   'Envoyer plus tard': 'Send later', 'Programmer l’envoi': 'Schedule', 'Date et heure de l’envoi': 'Date and time to send', 'Dans une heure': 'In one hour', 'Demain matin — {0}': 'Tomorrow morning — {0}', 'Lundi matin — {0}': 'Monday morning — {0}',
   'Choisir la date et l’heure…': 'Choose date and time…', 'Envoi programmé : {0}': 'Scheduled to send: {0}', 'Cette date est trop proche ou trop lointaine pour un envoi différé.': 'This date is too close or too far away for a scheduled send.',
 });
+Object.assign(EN, {
+  'Reviendra dans la boîte de réception': 'Will come back to the inbox', 'Reporter…': 'Snooze…', 'Reporter': 'Snooze', 'Reporté : de retour {0}': 'Snoozed: back {0}',
+  'Dans trois heures': 'In three hours', 'Ce soir, 18 h': 'This evening, 6 pm', 'Demain matin, 8 h': 'Tomorrow morning, 8 am', 'Lundi matin, 8 h': 'Monday morning, 8 am', 'Date et heure du retour': 'Date and time to come back',
+  '{0} messages reportés sont de retour dans la boîte de réception': '{0} snoozed messages are back in the inbox', 'De retour : {0}': 'Back: {0}',
+  'Envois programmés': 'Scheduled sends', 'Partira {0}': 'Will be sent {0}', 'Annuler l’envoi': 'Cancel sending', 'Aucun envoi programmé.': 'No scheduled send.', 'Envoi annulé : le message est dans les brouillons': 'Sending cancelled: the message is in Drafts',
+  'Rappel': 'Reminder',
+});

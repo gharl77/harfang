@@ -47,6 +47,18 @@ try {
   assert.match(html.headers.get('content-security-policy'), /sandbox/);
 
   assert.ok((await (await call('/api/session')).json()).maxDelayedSend > 0, 'envoi différé annoncé par le serveur');
+  // Envoi différé : il reste en attente, se voit dans la liste, puis s'annule
+  const later = await jmap([
+    ['Email/set', { accountId: 'a1', create: { d: { mailboxIds: { 'm-drafts': true }, keywords: { $draft: true }, to: [{ email: 'x@exemple.test' }], subject: 'Plus tard', bodyValues: { t: { value: 'Allo' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's'],
+    ['EmailSubmission/set', { accountId: 'a1', create: { sub: { identityId: 'i1', emailId: '#d', envelope: { mailFrom: { email: 'demo@exemple.test', parameters: { HOLDUNTIL: '2027-01-01T08:00:00Z' } }, rcptTo: [{ email: 'x@exemple.test', parameters: null }] } } } }, 'x'],
+    ['EmailSubmission/query', { accountId: 'a1', filter: { undoStatus: 'pending' } }, 'q'],
+    ['EmailSubmission/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'EmailSubmission/query', path: '/ids' } }, 'g'],
+  ]);
+  const pending = later[3][1].list[0];
+  assert.equal(pending?.sendAt, '2027-01-01T08:00:00Z', 'envoi programmé visible');
+  const cancel = await jmap([['EmailSubmission/set', { accountId: 'a1', update: { [pending.id]: { undoStatus: 'canceled' } } }, 'c'], ['EmailSubmission/query', { accountId: 'a1', filter: { undoStatus: 'pending' } }, 'q']]);
+  assert.equal(cancel[1][1].ids.length, 0, 'envoi programmé annulé');
+
   // Connexion par jeton d'accès : le nom retenu est celui que le serveur annonce, pas celui qui est saisi.
   const tok = await fetch(base + '/api/login', { method: 'POST', headers: H, body: JSON.stringify({ username: 'quelqu-un-d-autre@exemple.test', password: 'jeton-demo' }) });
   assert.equal(tok.status, 200, 'connexion par jeton');

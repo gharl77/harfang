@@ -64,6 +64,7 @@ The top bar acts on the open message, or on every checked message.
 | Read / Unread, Flag | Mark the message |
 | Pin | Keeps the message at the top of the list |
 | Categorize | Applies one or more colors |
+| Snooze | From the “⋯” or right-click menu: the message leaves the inbox and comes back, unread, at the time you choose |
 
 An “Undo” banner appears after a move or a deletion.
 
@@ -112,7 +113,8 @@ Ctrl + Enter sends the message.
 
 - **Send later**: when your mail server can hold a message, a clock button next to “Send” offers “In one
   hour”, “Tomorrow morning” or a date and time of your choice. The server sends it at that time, whether
-  Harfang is open or not.
+  Harfang is open or not. Until then, **Scheduled sends**, in the top-right menu, lists what is waiting and
+  lets you cancel it: the message goes back to Drafts.
 
 With an IMAP server, the name that goes with your messages is the one you enter in **Settings → Account**:
 Harfang reminds you once if it is missing.
@@ -178,7 +180,7 @@ accounts — as many as you like.
 - **Writing from another account**: in a new message, the “From” line lists your accounts; what you already
   typed follows, attachments included.
 - **All inboxes**: the first badge gathers the recent arrivals of every account, and searches all of them at
-  once. Hovering a message offers read/unread, archive and delete, with “Undo”; a click opens it in its own
+  once, with the same operators as in a mailbox (`from:`, `subject:`, `before:`…). Hovering a message offers read/unread, archive and delete, with “Undo”; a click opens it in its own
   account. The view refreshes on its own.
 
   ![All inboxes](../images/en/toutes-les-boites.jpg)
@@ -192,7 +194,9 @@ accounts — as many as you like.
 - **Your Harfang password** is changed in **Settings → Profile and security**. It also protects the passwords of
   your mail accounts: if it is ever reset by the administrator, you will have to enter those again.
 
-Signatures and favorite folders belong to each account. On a phone, the badges are at the top of the folder
+A thin line in the account's color runs under the top bar, so you always know which account you are in.
+Signatures and favorite folders belong to each account: a new message takes the signature of the account it
+leaves from. On a phone, the badges are at the top of the folder
 drawer.
 
 <img src="../images/en/telephone-comptes.jpg" alt="The accounts on a phone" width="300">

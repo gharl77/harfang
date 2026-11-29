@@ -141,6 +141,24 @@ try {
     ok((await admin('POST', '/api/push/status', { endpoint: sub.endpoint }))[1].watched === 1, 'état : un compte à l’écoute');
     [st, r] = await admin('PATCH', `/api/accounts/${im.id}`, { watch: false });
     ok(st === 200 && r.account.watch === false, 'écoute retirée');
+    // Message reporté dont l'heure est passée : un compte à l'écoute le ramène dans la boîte de réception
+    const c2 = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false });
+    await c2.connect(); await c2.mailboxCreate('Reportés').catch(() => {});
+    await c2.append('Reportés', 'From: Banque <banque@exemple.test>\r\nSubject: Payer la facture\r\nMessage-ID: <report1@exemple.test>\r\n\r\nRappel\r\n', ['\\Seen', 'harfang-snooze-' + (Math.floor(Date.now() / 1000) - 60)]);
+    await c2.logout();
+    received.length = 0;
+    await admin('PATCH', `/api/accounts/${im.id}`, { watch: true });
+    let back = null;
+    for (let i = 0; i < 60 && !back; i++) {
+      await new Promise((res) => setTimeout(res, 250));
+      [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Mailbox/get', {}, 'm']] });
+      const inboxId = r.methodResponses[0][1].list.find((b) => b.role === 'inbox').id;
+      [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Email/query', { filter: { operator: 'AND', conditions: [{ inMailbox: inboxId }, { subject: 'Payer la facture' }] } }, 'q'], ['Email/get', { '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['keywords', 'subject'] }, 'e']] });
+      back = r.methodResponses[1][1].list[0] || null;
+    }
+    ok(back && !back.keywords.$seen && !Object.keys(back.keywords).some((k) => k.startsWith('harfang-snooze-')), 'message reporté revenu dans la boîte de réception, non lu', JSON.stringify(back));
+    ok(received.length >= 1, 'rappel envoyé à l’appareil');
+    await admin('PATCH', `/api/accounts/${im.id}`, { watch: false });
   }
   [st, r] = await admin('PATCH', `/api/accounts/${jm.id}`, { title: 'Stalwart maison', color: 'teal' });
   ok(st === 200 && r.account.title === 'Stalwart maison' && r.account.color === 'teal', 'titre et pastille modifiés');

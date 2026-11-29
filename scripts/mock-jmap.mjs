@@ -338,14 +338,22 @@ const methods = {
     for (const [k, o] of Object.entries(a.create || {})) {
       const emailId = o.emailId.startsWith('#') ? ctx.created[o.emailId.slice(1)] : o.emailId;
       created[k] = { id: nid('s'), emailId };
+      // Envoi différé : gardé « en attente » jusqu'à l'heure demandée, annulable d'ici là.
+      const hold = o.envelope?.mailFrom?.parameters?.HOLDUNTIL;
+      if (hold) submissions.set(created[k].id, { id: created[k].id, emailId, sendAt: hold, undoStatus: 'pending' });
       const upd = a.onSuccessUpdateEmail?.['#' + k];
       if (upd && emails.get(emailId)) patch(emails.get(emailId), upd);
       console.log('[mock] envoi de', emailId, '→', (emails.get(emailId)?.to || []).map((x) => x.email).join(', '));
     }
+    const updated = {};
+    for (const [id, p] of Object.entries(a.update || {})) { const s = submissions.get(id); if (s && p.undoStatus === 'canceled') { s.undoStatus = 'canceled'; updated[id] = null; } }
     bump();
-    return { accountId: ACC, created };
+    return { accountId: ACC, created, updated };
   },
+  'EmailSubmission/query': (a) => ({ accountId: ACC, ids: [...submissions.values()].filter((s) => !a.filter?.undoStatus || s.undoStatus === a.filter.undoStatus).map((s) => s.id) }),
+  'EmailSubmission/get': (a) => ({ accountId: ACC, list: (a.ids || [...submissions.keys()]).map((id) => submissions.get(id)).filter(Boolean), notFound: [] }),
 };
+const submissions = new Map();
 
 function body(req) {
   return new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });

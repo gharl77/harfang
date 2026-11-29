@@ -618,6 +618,25 @@ async function runWatch(row, ac) {
     for (const sub of store.subsOf(row.user_id)) { const out = await pusher.send(sub, data); if (out === 'gone') store.delSub(sub.endpoint); else if (out === 'ok') sent++; }
     log('info', 'ecoute.notification', { compte: who, appareils: sent });
   };
+  // Messages reportés : ceux dont l'heure est arrivée reviennent dans la boîte de réception, non lus, et
+  // l'appareil en est prévenu. Même convention que l'interface (dossier « Reportés », mot-clé daté).
+  const wake = async (ctx) => {
+    const id = ctx.s.accountId;
+    const boxes = (await mailCall(ctx, [['Mailbox/get', { accountId: id, properties: ['name', 'role', 'parentId', 'totalEmails'] }, 'm']]))[0][1].list;
+    const inbox = boxes.find((b) => b.role === 'inbox'), box = boxes.find((b) => !b.role && !b.parentId && /^(reportés|snoozed)$/i.test(b.name));
+    if (!inbox || !box || !box.totalEmails) return;
+    const r = await mailCall(ctx, [['Email/query', { accountId: id, filter: { inMailbox: box.id }, limit: 200 }, 'q'],
+      ['Email/get', { accountId: id, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['keywords', 'subject', 'from'] }, 'e']]);
+    const due = (r[1]?.[1]?.list || []).map((e) => ({ e, kw: Object.keys(e.keywords || {}).find((k) => k.startsWith('harfang-snooze-')) })).filter((x) => x.kw && Number(x.kw.slice(15)) * 1000 <= Date.now());
+    if (!due.length) return;
+    await mailCall(ctx, [['Email/set', { accountId: id, update: Object.fromEntries(due.map(({ e, kw }) => [e.id, { mailboxIds: { [inbox.id]: true }, 'keywords/$seen': null, ['keywords/' + kw]: null }])) }, 's']]);
+    for (const { e } of due.slice(0, 3)) {
+      const data = { harfang: 1, title: 'Rappel · Reminder', body: e.subject || '', tag: 'harfang-rappel-' + row.id, account: row.id, label: row.title };
+      for (const sub of store.subsOf(row.user_id)) { const out = await pusher.send(sub, data); if (out === 'gone') store.delSub(sub.endpoint); }
+    }
+    log('info', 'ecoute.rappel', { compte: who, messages: due.length });
+  };
+  let waker = null;
   while (!ac.signal.aborted) {
     try {
       const ctx = await openAccount({ kind: row.kind, config: row.config }, secret, !started, (next) => store.setWatch(row.user_id, row.id, sealWatch(next)));
@@ -625,6 +644,9 @@ async function runWatch(row, ac) {
       // On rouvre le compte à chaque vérification : un jeton OAuth a pu être renouvelé entre-temps.
       const reopen = () => openAccount({ kind: row.kind, config: row.config }, unsealWatch(store.watched().find((x) => x.id === row.id)?.watch || row.watch) || secret);
       const changed = () => { clearTimeout(timer); timer = setTimeout(async () => { try { await check(await reopen()); } catch {} }, 1500); };
+      wake(ctx).catch(() => {});
+      clearInterval(waker);
+      waker = setInterval(async () => { try { await wake(await reopen()); } catch {} }, 60000);
       log('debug', 'ecoute.ouverte', { compte: who });
       wait = 5000;
       if (ctx.imap) await ctx.imap.events(...ctx.creds, { writableEnded: false, write: (x) => { if (String(x).includes('event: state')) changed(); } }, ac.signal);
@@ -641,7 +663,7 @@ async function runWatch(row, ac) {
     }
     await sleep(wait); wait = Math.min(wait * 2, 5 * 60e3);
   }
-  clearTimeout(timer);
+  clearTimeout(timer); clearInterval(waker);
 }
 function syncWatchers() {
   if (!LOCAL) return;

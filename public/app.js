@@ -1,8 +1,8 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
 import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs,
-  shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale, pullPrefs, undoLabel, scopePrefs } from './ui.js';
+  shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale, pullPrefs, undoLabel, scopePrefs, lang } from './ui.js';
 import { api, jmap, ref, blobUrl, blobText, onUnauthorized, setCaps, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
-import { L, setLocal, accountBar, navHead, refreshUnread, renderWelcome, setupFields, localSections, mountUnified, takePendingOpen, repaintBars, renderInvite, finishOauth, accountDialog } from './local.js';
+import { L, setLocal, accountBar, navHead, refreshUnread, renderWelcome, setupFields, localSections, mountUnified, takePendingOpen, repaintBars, renderInvite, finishOauth, accountDialog, COLORS } from './local.js';
 import { initRules, loadRules, rulesAvailable, addSender, isSafe, isBlocked, newId } from './rules.js';
 import { openSettings as openSettingsDialog, editRule } from './settings.js';
 import { mountContacts } from './contacts.js';
@@ -434,7 +434,8 @@ function rowEl(row) {
         pinned && h('span.pinned', { title: t('Épinglé') }, icon('pin', 14)),
         flagged && h('span.flagged', { title: t('Avec indicateur') }, icon('flag', 14))),
       h('time.row-date', { datetime: e.receivedAt, title: fullDate(e.receivedAt) }, shortDate(e.receivedAt))),
-    h('div.row-subj', h('span', e.subject || t('(sans objet)')), cats.map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key)))),
+    h('div.row-subj', h('span', e.subject || t('(sans objet)')), cats.map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
+      snoozedUntil(e) && h('span.cat.snooze', { title: t('Reviendra dans la boîte de réception') }, icon('clock', 12), new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(snoozedUntil(e))))),
     h('div.row-prev', e.preview || ' ')),
   h('div.row-actions', prefs.quick.filter((k) => QUICK[k]).map((k) => QUICK[k]())));
   attachSwipe(el, row);
@@ -563,6 +564,7 @@ function rowMenu(anchor, tg) {
     { label: flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), icon: 'flag', fn: () => toggleFlag(tg) },
     { label: tg.every(rowPinned) ? t('Désépingler') : t('Épingler'), icon: 'pin', fn: () => togglePin(tg) },
     { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, tg.flatMap(scope)) },
+    role('inbox') && { label: t('Reporter…'), icon: 'clock', fn: () => snoozeMenu(anchor, tg) },
     '-',
     role('archive') && { label: t('Archiver'), icon: 'archive', fn: () => archiveRows(tg) },
     { label: t('Déplacer vers…'), icon: 'move', fn: () => moveMenu(anchor, (id) => moveRows(tg, id)) },
@@ -643,6 +645,87 @@ async function deleteRows(rows) {
   if (!(await confirmDialog(n > 1 ? t('Supprimer définitivement {0} conversations ?', n) : t('Supprimer définitivement ?'), t('Cette action est irréversible.'), t('Supprimer')))) return;
   dropRows(rows);
   try { await jmap([['Email/set', { accountId: S.acc, destroy: emails.map((m) => m.id) }, 's']]); refreshBoxes(); } catch (e) { fail(e); sync(); }
+}
+
+// ---------- report d'un message ----------
+// Le message quitte la boîte de réception pour un dossier « Reportés », avec l'heure de son retour notée
+// dans un mot-clé. Il revient à l'heure dite si Harfang est ouvert ou si le compte est « à l'écoute » ;
+// sinon, à la prochaine ouverture.
+const SNOOZE = 'harfang-snooze-';
+const snoozeBox = () => [...S.boxes.values()].find((b) => !b.role && !b.parentId && /^(reportés|snoozed)$/i.test(b.name));
+const snoozedUntil = (e) => { const k = Object.keys(e.keywords || {}).find((x) => x.startsWith(SNOOZE)); return k ? Number(k.slice(SNOOZE.length)) * 1000 : 0; };
+async function snoozeRows(rows, date) {
+  if (!rows.length || !(date > Date.now())) return;
+  try {
+    let box = snoozeBox();
+    if (!box) {
+      await jmap([['Mailbox/set', { accountId: S.acc, create: { n: { name: lang() === 'fr' ? 'Reportés' : 'Snoozed', parentId: null } } }, 's']]);
+      await loadBoxes(); box = snoozeBox();
+    }
+    const kw = SNOOZE + Math.floor(date.getTime() / 1000);
+    const emails = rows.flatMap(scope);
+    dropRows(rows);
+    await jmap([['Email/set', { accountId: S.acc, update: Object.fromEntries(emails.map((m) => [m.id, { mailboxIds: { [box.id]: true }, ['keywords/' + kw]: true }])) }, 's']]);
+    refreshBoxes();
+    toast(t('Reporté : de retour {0}', fullDate(date.toISOString())));
+  } catch (e) { fail(e); sync(); }
+}
+function snoozeMenu(anchor, rows) {
+  const at = (d, hh) => { const x = new Date(); x.setDate(x.getDate() + d); x.setHours(hh, 0, 0, 0); return x; };
+  const monday = ((8 - new Date().getDay()) % 7) || 7, evening = at(0, 18);
+  menu(anchor, [
+    { label: t('Dans trois heures'), fn: () => snoozeRows(rows, new Date(Date.now() + 3 * 3600e3)) },
+    evening > Date.now() + 3600e3 && { label: t('Ce soir, 18 h'), fn: () => snoozeRows(rows, evening) },
+    { label: t('Demain matin, 8 h'), fn: () => snoozeRows(rows, at(1, 8)) },
+    monday > 1 && { label: t('Lundi matin, 8 h'), fn: () => snoozeRows(rows, at(monday, 8)) },
+    '-',
+    { label: t('Choisir la date et l’heure…'), fn: async () => {
+      const input = h('input.field', { type: 'datetime-local', required: true });
+      if (await dialog({ title: t('Reporter'), ok: t('Reporter'), body: h('label.stack', h('span', t('Date et heure du retour')), input) }) && input.value) snoozeRows(rows, new Date(input.value));
+    } },
+  ].filter(Boolean));
+}
+// Remet dans la boîte de réception, non lus, les messages dont l'heure est arrivée.
+let wokeAt = 0;
+async function wakeSnoozed() {
+  const box = snoozeBox(), inbox = role('inbox');
+  if (!box || !inbox || !box.totalEmails || Date.now() - wokeAt < 45000) return;
+  wokeAt = Date.now();
+  try {
+    const r = await jmap([['Email/query', { accountId: S.acc, filter: { inMailbox: box.id }, limit: 200 }, 'q'], ['Email/get', { accountId: S.acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['keywords', 'subject'] }, 'e']]);
+    const due = r.e.list.filter((e) => { const u = snoozedUntil(e); return u && u <= Date.now(); });
+    if (!due.length) return;
+    await jmap([['Email/set', { accountId: S.acc, update: Object.fromEntries(due.map((e) => [e.id, { mailboxIds: { [inbox.id]: true }, 'keywords/$seen': null, ['keywords/' + Object.keys(e.keywords).find((k) => k.startsWith(SNOOZE))]: null }])) }, 's']]);
+    toast(due.length > 1 ? t('{0} messages reportés sont de retour dans la boîte de réception', due.length) : t('De retour : {0}', due[0].subject || t('(sans objet)')), { timeout: 10000 });
+    syncSoon();
+  } catch { /* on réessaiera à la prochaine actualisation */ }
+}
+
+// ---------- envois programmés ----------
+async function scheduledDialog() {
+  const box = h('div.acct-list', h('p.muted', t('Chargement…')));
+  const load = async () => {
+    try {
+      const r = await jmap([['EmailSubmission/query', { accountId: S.acc, filter: { undoStatus: 'pending' } }, 'q'],
+        ['EmailSubmission/get', { accountId: S.acc, '#ids': ref('q', 'EmailSubmission/query', '/ids'), properties: ['emailId', 'sendAt', 'undoStatus'] }, 's'],
+        ['Email/get', { accountId: S.acc, '#ids': ref('s', 'EmailSubmission/get', '/list/*/emailId'), properties: ['subject', 'to'] }, 'e']]);
+      const mail = new Map(r.e.list.map((e) => [e.id, e]));
+      const rows = r.s.list.filter((x) => x.undoStatus === 'pending').sort((a, b) => (a.sendAt < b.sendAt ? -1 : 1));
+      box.replaceChildren(...(rows.length ? rows.map((x) => h('div.acct-row', h('span.acct-row-text', h('b', mail.get(x.emailId)?.subject || t('(sans objet)')),
+        h('small', `${t('Partira {0}', fullDate(x.sendAt))} · ${(mail.get(x.emailId)?.to || []).map(who).join(', ')}`)),
+        h('button.btn', { type: 'button', onclick: async () => {
+          try {
+            await jmap([['EmailSubmission/set', { accountId: S.acc, update: { [x.id]: { undoStatus: 'canceled' } } }, 'c']]);
+            // Le message redevient un brouillon, pour être corrigé ou renvoyé.
+            const drafts = role('drafts');
+            if (drafts && mail.get(x.emailId)) await jmap([['Email/set', { accountId: S.acc, update: { [x.emailId]: { mailboxIds: { [drafts.id]: true }, 'keywords/$draft': true } } }, 'd']]).catch(() => {});
+            toast(t('Envoi annulé : le message est dans les brouillons')); load(); syncSoon();
+          } catch (e) { fail(e); }
+        } }, t('Annuler l’envoi')))) : [h('p.muted', t('Aucun envoi programmé.'))]));
+    } catch (e) { box.replaceChildren(h('p.form-error', t(e.message))); }
+  };
+  load();
+  await dialog({ title: t('Envois programmés'), ok: t('Fermer'), cancel: null, body: box });
 }
 
 // ---------- lecture ----------
@@ -939,6 +1022,7 @@ async function sync() {
   const before = role('inbox')?.unreadEmails || 0;
   try {
     await Promise.all([loadBoxes(), loadList({ silent: true })]);
+    wakeSnoozed();
     const inbox = role('inbox');
     if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted') {
       const first = S.boxId === inbox.id ? S.rows.find(rowUnread) : null;
@@ -985,6 +1069,8 @@ function connectEvents() {
 // ---------- paramètres, aide, compte ----------
 function applyLayout() {
   applyPrefs();
+  // Un filet à la couleur du compte ouvert, pour savoir d'un coup d'œil où l'on est.
+  document.documentElement.style.setProperty('--acct', L.on && L.active ? COLORS[L.active.color] || 'transparent' : 'transparent');
   const main = app.querySelector('.main');
   if (main) { main.dataset.pane = prefs.pane; main.style.setProperty('--list-w', prefs.listWidth + 'px'); }
   document.body.dataset.view = S.view;
@@ -1068,7 +1154,7 @@ async function setView(view) {
   const ctx = { accountId: () => S.acc, compose: (to) => { setView('mail').then(() => composer.open({ mode: 'new', to })); }, remember, fail };
   L.allOn = view === 'all';
   if (L.on) repaintBars();
-  if (view === 'all') mountUnified(els.alt, async (id) => { await setView('mail'); openById(id); });
+  if (view === 'all') mountUnified(els.alt, async (id) => { await setView('mail'); openById(id); }, parseSearch);
   else if (view === 'contacts') mountContacts(els.alt, ctx);
   else if (view === 'calendar') mountCalendar(els.alt, ctx);
   else { els.alt.replaceChildren(); setTitle(); }
@@ -1196,6 +1282,7 @@ function buildShell() {
         { label: t('Comptes de courriel'), icon: 'mail', fn: () => openSettings('accounts') }] : []),
       '-',
       { label: t('Actualiser'), icon: 'refresh', fn: () => { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); } },
+      S.session.maxDelayedSend > 0 && { label: t('Envois programmés'), icon: 'clock', fn: scheduledDialog },
       { label: t('Paramètres'), icon: 'settings', fn: () => openSettings() },
       { label: t('Raccourcis clavier'), icon: 'keyboard', fn: showShortcuts, hint: '?' },
       { label: t('Se déconnecter'), icon: 'logout', fn: logout },

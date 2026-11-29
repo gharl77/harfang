@@ -102,18 +102,28 @@ async function reach(a) {
   if (role('inbox')) L.unread.set(a.id, role('inbox').unreadEmails || 0);
   return { a, accountId: s.accountId, call, role };
 }
-async function listOf(a, query) {
+async function listOf(a, query, parse) {
   const c = await reach(a);
   const inbox = c.role('inbox');
   if (!inbox) return [];
   const skip = ['trash', 'junk'].map((r) => c.role(r)?.id).filter(Boolean);
-  const filter = query ? { operator: 'AND', conditions: [...(skip.length ? [{ inMailboxOtherThan: skip }] : []), { text: query }] } : { inMailbox: inbox.id };
+  // Mêmes opérateurs que dans une boîte : de:, à:, objet:, avant:, après:, pj.
+  const conds = [];
+  if (query) {
+    const q = parse(query);
+    if (q.text) conds.push({ text: q.text });
+    for (const k of ['from', 'to', 'subject']) if (q[k]) conds.push({ [k]: q[k] });
+    if (q.before) conds.push({ before: q.before + 'T00:00:00Z' });
+    if (q.after) conds.push({ after: q.after + 'T00:00:00Z' });
+    if (q.attach) conds.push({ hasAttachment: true });
+  }
+  const filter = query ? { operator: 'AND', conditions: [...(skip.length ? [{ inMailboxOtherThan: skip }] : []), ...conds] } : { inMailbox: inbox.id };
   const r = await c.call([
     ['Email/query', { accountId: c.accountId, filter, sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: true, limit: 40 }, 'q'],
     ['Email/get', { accountId: c.accountId, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['from', 'subject', 'receivedAt', 'preview', 'keywords', 'hasAttachment', 'mailboxIds'] }, 'e']]);
   return (r[1][1].list || []).map((e) => ({ a, c, e }));
 }
-export function mountUnified(host, openHere) {
+export function mountUnified(host, openHere, parse = (q) => ({ text: q })) {
   const list = h('div.all-rows', { role: 'list', 'aria-label': t('Toutes les boîtes') }, h('p.muted.pad', t('Chargement…')));
   const search = h('input.field.all-search', { type: 'search', placeholder: t('Rechercher dans tous les comptes'), 'aria-label': t('Rechercher dans tous les comptes'), enterkeyhint: 'search' });
   let query = '';
@@ -154,7 +164,7 @@ export function mountUnified(host, openHere) {
   async function load(quiet = false) {
     title.textContent = query ? t('Résultats pour « {0} »', query) : t('Toutes les boîtes');
     if (!quiet) list.replaceChildren(h('p.muted.pad', t('Chargement…')));
-    const out = await Promise.all(L.accounts.filter((a) => !a.needsPassword).map((a) => listOf(a, query).catch((e) => [{ a, error: t(e.message) }])));
+    const out = await Promise.all(L.accounts.filter((a) => !a.needsPassword).map((a) => listOf(a, query, parse).catch((e) => [{ a, error: t(e.message) }])));
     const items = out.flat();
     const rows = items.filter((x) => x.e).sort((x, y) => (x.e.receivedAt < y.e.receivedAt ? 1 : -1));
     repaintBars();

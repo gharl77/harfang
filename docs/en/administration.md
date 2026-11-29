@@ -163,6 +163,7 @@ sign in to Harfang and attach several mail accounts (see
 | `SMTP_AUTH` | `login` to sign in to the sending server with the person's own credentials, `none` for a local relay that asks for none. | `login` |
 | `SIEVE_HOST`, `SIEVE_PORT`, `SIEVE_SECURITY` | Rules service (ManageSieve). Defaults: the IMAP server, port `4190`, `starttls`. `SIEVE_HOST=off` never offers rules. | 
 | `CARDDAV_URL`, `CALDAV_URL` | Addresses of the contacts and calendar service of the same provider, signed in with the same credentials. Without them, the Contacts and Calendar modules are hidden. | —
+| `MAIL_INDEX_LIMIT` | Upper limit, in messages, of the in-memory index of one account. Beyond it, the folders visited longest ago are forgotten and read again when needed. | `600000`
 | `MAIL_DOMAIN` | Domain added to build the sending address when people sign in with a bare user name (`alex` → `alex@example.com`). | — |
 
 If both `JMAP_URL` and `IMAP_HOST` are set, JMAP is used. If neither is set, Harfang runs with local
@@ -242,6 +243,9 @@ operation was refused.
 
 ### Good to know in IMAP mode
 
+- **Snoozed messages** wait in a folder named “Snoozed” (“Reportés” in French) on the mail server and come
+  back to the inbox at the chosen time when a Harfang page is open or when the account is set to listen
+  while Harfang is closed; otherwise at the next opening.
 - **Memory**: Harfang keeps an index of each opened folder in memory (dates, flags, and the headers of the
   most recent messages) to sort, page and group conversations quickly. Nothing of it is written to disk; it
   is rebuilt after a restart. Count a few hundred megabytes for very large mailboxes.
@@ -352,6 +356,8 @@ a client secret in *Certificates & secrets*.
 the OAuth consent screen with the scope `https://mail.google.com/`, then create an *OAuth client ID* of type
 *Web application* with the redirect URI `<PUBLIC_URL>/api/oauth/callback`. While the application is in
 “testing”, only the test users you list can sign in, and Google makes them sign in again every seven days.
+
+A [step-by-step guide](oauth.md) walks through both registrations and the usual pitfalls.
 
 This path has been checked with a simulated provider only, not yet against Microsoft's or Google's real
 services: expect to adjust a setting on first use, and look at the container log (`compte.refus`) if the
