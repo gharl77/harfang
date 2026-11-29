@@ -6,7 +6,7 @@ import { L, setLocal, accountBar, navHead, refreshUnread, renderWelcome, setupFi
 import { initRules, loadRules, rulesAvailable, addSender, isSafe, isBlocked, newId } from './rules.js';
 import { openSettings as openSettingsDialog, editRule } from './settings.js';
 import { mountContacts } from './contacts.js';
-import { pushSupported, enablePush, reportPush, setPushAccount, pushAccount } from './push.js';
+import { pushSupported, enablePush, reportPush, setPushLocal } from './push.js';
 import { mountCalendar, parseIcs } from './calendar.js';
 import { bodyOf, mailFrame } from './mailview.js';
 import { createComposer, parseAddrs } from './compose.js';
@@ -999,13 +999,13 @@ async function switchAccount(id, then) {
   try { localStorage.setItem('harfang.account', id); } catch {}
   liveEs?.close();
   L.active = acc; L.allOn = false;
-  setAccount(id); scopePrefs(mailPath('/prefs')); setPushAccount(id);
+  setAccount(id); scopePrefs(mailPath('/prefs'));
   Object.assign(S, { pos: 0, cat: null, view: 'mail', headersOk: true, identities: [], boxes: new Map(), boxId: null, filter: 'all', search: '', searchAll: false,
     rows: [], total: 0, loading: false, sel: new Set(), openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false });
   S.listToken++; S.readToken++;
   if (els.search) els.search.value = '';
   try {
-    S.session = await api(mailPath('/session'));
+    S.session = { ...(await api(mailPath('/session'))), vapidKey: L.pushKey };
     await start();
     await then?.();
   } catch (e) {
@@ -1038,7 +1038,7 @@ async function openById(id) {
 function settingsCtx(section) {
   return {
     section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null,
-    pushElsewhere: L.on && !!pushAccount() && pushAccount() !== L.active.id, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
+    pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
     reload: () => { closeReader(); loadList(); },
   };
@@ -1264,7 +1264,7 @@ async function start() {
     .catch(() => {});
   // Si les notifications sont voulues et autorisées, on s'assure que l'abonnement existe et reste valable.
   // Avec plusieurs comptes, un seul prévient l'appareil quand Harfang est fermé : celui où on l'a demandé.
-  const pushHere = !L.on || !pushAccount() || pushAccount() === L.active.id;
+  const pushHere = true;
   if (prefs.notify && pushHere && globalThis.Notification?.permission === 'granted' && pushSupported(S.session.vapidKey)) {
     enablePush(S.session.vapidKey).then(() => { if (!prefs.pushOn) { prefs.pushOn = true; savePrefs(); } })
       .catch((e) => { diag('push-erreur', e.message); if (prefs.pushOn) { prefs.pushOn = false; savePrefs(); } })
@@ -1345,8 +1345,10 @@ async function bootLocal(about) {
   if (!acc) return renderWelcome(app, LOGO, bye);
   setAccount(acc.id);
   try {
-    scopePrefs(mailPath('/prefs')); setPushAccount(acc.id);
-    S.session = await api(mailPath('/session'));
+    scopePrefs(mailPath('/prefs')); setPushLocal(true);
+    S.session = { ...(await api(mailPath('/session'))), vapidKey: sess.pushKey };
+    // Une notification cliquée demande d'ouvrir un compte précis.
+    navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.compte && e.data.compte !== L.active?.id) switchAccount(e.data.compte); });
     await start();
   } catch (e) {
     if (e.auth) return renderLogin(about);

@@ -20,6 +20,8 @@ async function onPush(event) {
   let data = null;
   try { data = event.data ? event.data.json() : null; } catch {}
   diag('sw-push', data ? `${data['@type'] || 'type inconnu'} ${data.changed ? Object.values(data.changed).map((c) => Object.keys(c).join('+')).join(' ') : ''}` : 'sans donnees lisibles');
+  // Notification préparée par Harfang lui-même (comptes locaux) : tout y est, rien à aller chercher.
+  if (data && data.harfang) return self.registration.showNotification(data.title || say('Nouveau courriel', 'New email'), { body: data.label ? `${data.body}\n${data.label}` : data.body, tag: data.tag, icon: '/harfang-180.png', badge: '/harfang-180.png', data: { account: data.account } });
   // Le serveur vérifie d'abord que l'abonnement nous appartient : on lui renvoie son code.
   if (data && data['@type'] === 'PushVerification') {
     const v = await call([['PushSubscription/set', { update: { [data.pushSubscriptionId]: { verificationCode: data.verificationCode } } }, 'v']]).catch((e) => ({ erreur: e.message }));
@@ -52,7 +54,9 @@ self.addEventListener('push', (event) => event.waitUntil(onPush(event)));
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-    for (const c of list) if ('focus' in c) return c.focus();
-    return self.clients.openWindow('/');
+    // Un clic ouvre Harfang sur le compte qui a reçu le message.
+    const acc = event.notification.data && event.notification.data.account;
+    for (const c of list) if ('focus' in c) { if (acc) c.postMessage({ compte: acc }); return c.focus(); }
+    return self.clients.openWindow(acc ? '/?compte=' + encodeURIComponent(acc) : '/');
   }));
 });

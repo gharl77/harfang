@@ -251,9 +251,21 @@ and switches between them from a bar of colored badges.
 - **All inboxes**: with two accounts or more, a first badge shows the recent arrivals of every inbox
   together, with a search across all accounts; a message can be read, archived or deleted from there, and a
   click opens it in its own account.
-- **Notifications while Harfang is closed** come from one account per device: the one where they were turned
-  on, provided its server offers them (see [Mail servers](#mail-servers)). The others still notify while a
-  page is open.
+- **Notifications while Harfang is closed**: with local accounts, Harfang sends them itself, for every kind
+  of account — Gmail and other IMAP servers included. Each person chooses, account by account, **“Notify me
+  of new mail on this account while Harfang is closed”** (Settings → Mail accounts → Set up), then turns
+  notifications on for each device (Settings → Reading). One device is notified for all the listening
+  accounts; a click on a notification opens the right account.
+
+  This has a cost, which is why it is a choice: to listen while the person is away, Harfang keeps a second
+  copy of that account's password, encrypted with a key of the server rather than with the person's own key.
+  Someone who copied the whole `/data` volume could read it. Accounts where the option is off keep the full
+  protection described below. The option is removed when the mail server refuses the password, and when an
+  administrator resets the person's password.
+
+  Harfang needs outbound HTTPS access to the browsers' notification services (Apple, Google, Mozilla). The
+  content of a notification — sender and subject — is encrypted for the device and cannot be read by those
+  services. `PUSH_CONTACT` (a `mailto:` or `https:` address) names who runs this installation to them.
 
 ### How passwords are kept
 
@@ -323,6 +335,7 @@ The `/data` volume holds two things:
 | `session.key` | The key that encrypts sessions. If it disappears, everyone must sign in again. |
 | `prefs/` | One file per person: signatures, templates, favorite folders, category names, reading preferences. |
 | `identities/` | IMAP accounts only. One file per person: display name and sending address. |
+| `vapid.json` | Local accounts only. The key pair that identifies this Harfang to the browsers' notification services. If it is lost, devices must turn notifications on again. |
 | `harfang.db` | Local accounts only. People, their mail accounts and the encrypted mail passwords. Back up its companion files `harfang.db-wal` and `harfang.db-shm` with it. |
 
 No email is written there, and no password in a readable form. To back up, copy the volume; to start over, delete it.

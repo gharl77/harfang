@@ -523,6 +523,84 @@ function importLegacyPrefs(uid, acc) {
   } catch {}
 }
 
+// ---------- notifications application fermée (comptes locaux) ----------
+// Harfang prévient lui-même les appareils : pour chaque compte où la personne l'a demandé, il reste à
+// l'écoute du serveur de courriel. Il lui faut pour cela une copie du mot de passe du compte, chiffrée
+// avec une clé du serveur (et non celle de la personne) : c'est un choix fait compte par compte.
+const pusher = LOCAL ? (await import('./lib/webpush.js')).createPusher({ dataDir: DATA_DIR, contact: process.env.PUSH_CONTACT || 'https://github.com/gharl77/harfang' }) : null;
+const WATCH_KEY = crypto.createHmac('sha256', KEY).update('harfang/ecoute').digest();
+function sealWatch(secret) {
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', WATCH_KEY, iv);
+  const ct = Buffer.concat([c.update(secret, 'utf8'), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), ct]);
+}
+function unsealWatch(blob) {
+  try { const b = Buffer.from(blob), d = crypto.createDecipheriv('aes-256-gcm', WATCH_KEY, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); } catch { return null; }
+}
+// Seuls les services de notifications des navigateurs sont acceptés comme destination.
+const PUSH_HOSTS = /(^|\.)(push\.apple\.com|googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/i;
+const pushEndpointOk = (u) => { try { const x = new URL(u); return (x.protocol === 'https:' && PUSH_HOSTS.test(x.hostname)) || (!!process.env.PUSH_TEST_ENDPOINT && u.startsWith(process.env.PUSH_TEST_ENDPOINT)); } catch { return false; } };
+const mailCall = async (ctx, methodCalls) => {
+  if (ctx.imap) return (await ctx.imap.jmap(...ctx.creds, { methodCalls })).methodResponses;
+  const r = await fetch(ctx.s.apiUrl, { method: 'POST', signal: AbortSignal.timeout(30000), headers: { Authorization: ctx.auth.a, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'], methodCalls }) });
+  if (r.status === 401) throw new HttpError(401, 'Identifiants refusés');
+  return (await r.json()).methodResponses;
+};
+const watchers = new Map(); // compte → { ac, sig }
+async function runWatch(row, ac) {
+  const secret = unsealWatch(row.watch), who = mask(row.config.username);
+  if (!secret) return log('warn', 'ecoute.illisible', { compte: who });
+  let last = null, started = false, timer = null, wait = 5000;
+  const sleep = (ms) => new Promise((r) => { const t = setTimeout(r, ms); ac.signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
+  // Le plus récent message non lu de la boîte de réception : s'il a changé, on prévient les appareils.
+  const check = async (ctx) => {
+    const id = ctx.s.accountId;
+    const boxes = await mailCall(ctx, [['Mailbox/get', { accountId: id, properties: ['role'] }, 'm']]);
+    const inbox = boxes[0][1].list.find((b) => b.role === 'inbox');
+    if (!inbox) return;
+    const r = await mailCall(ctx, [
+      ['Email/query', { accountId: id, filter: { operator: 'AND', conditions: [{ inMailbox: inbox.id }, { notKeyword: '$seen' }] }, sort: [{ property: 'receivedAt', isAscending: false }], limit: 1 }, 'q'],
+      ['Email/get', { accountId: id, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['from', 'subject', 'receivedAt'] }, 'e']]);
+    const e = r[1]?.[1]?.list?.[0];
+    const fresh = started && e && e.id !== last;
+    started = true; if (e) last = e.id;
+    if (!fresh) return;
+    const data = { harfang: 1, title: e.from?.[0]?.name || e.from?.[0]?.email || '', body: e.subject || '', tag: 'harfang-' + row.id, account: row.id, label: row.title };
+    let sent = 0;
+    for (const sub of store.subsOf(row.user_id)) { const out = await pusher.send(sub, data); if (out === 'gone') store.delSub(sub.endpoint); else if (out === 'ok') sent++; }
+    log('info', 'ecoute.notification', { compte: who, appareils: sent });
+  };
+  while (!ac.signal.aborted) {
+    try {
+      const ctx = await openAccount({ kind: row.kind, config: row.config }, secret, !started);
+      await check(ctx);
+      const changed = () => { clearTimeout(timer); timer = setTimeout(() => check(ctx).catch(() => {}), 1500); };
+      log('debug', 'ecoute.ouverte', { compte: who });
+      wait = 5000;
+      if (ctx.imap) await ctx.imap.events(...ctx.creds, { writableEnded: false, write: (x) => { if (String(x).includes('event: state')) changed(); } }, ac.signal);
+      else {
+        const r = await fetch(ctx.s.eventSourceUrl.replace('{types}', '*').replace('{closeafter}', 'no').replace('{ping}', '60'), { headers: { Authorization: ctx.auth.a, Accept: 'text/event-stream' }, signal: ac.signal });
+        if (!r.ok || !r.body) throw new Error('flux refusé (' + r.status + ')');
+        for await (const chunk of r.body) if (Buffer.from(chunk).toString().includes('event: state')) changed();
+      }
+    } catch (e) {
+      if (ac.signal.aborted) break;
+      // Mot de passe refusé : inutile d'insister, la personne devra le corriger et réactiver l'écoute.
+      if (e.status === 401) { log('warn', 'ecoute.refusee', { compte: who }); store.setWatch(row.user_id, row.id, null); break; }
+      log('debug', 'ecoute.coupee', { compte: who, raison: e.message });
+    }
+    await sleep(wait); wait = Math.min(wait * 2, 5 * 60e3);
+  }
+  clearTimeout(timer);
+}
+function syncWatchers() {
+  if (!LOCAL) return;
+  const rows = new Map(store.watched().map((r) => [r.id, r]));
+  for (const [id, w] of watchers) { const r = rows.get(id); if (!r || Buffer.from(r.watch).toString('hex') !== w.sig) { w.ac.abort(); watchers.delete(id); } }
+  for (const [id, r] of rows) if (!watchers.has(id)) { const ac = new AbortController(); watchers.set(id, { ac, sig: Buffer.from(r.watch).toString('hex') }); runWatch(r, ac).catch((e) => log('warn', 'ecoute.erreur', { raison: e.message })); }
+}
+if (LOCAL) setTimeout(syncWatchers, 2000);
+
 async function handleLocal(req, res, url) {
   const p = url.pathname, ip = clientIp(req);
   const fromStore = async (fn) => { try { return await fn(); } catch (e) { if (e.status && e.name !== 'HttpError' && !(e instanceof HttpError)) throw new HttpError(e.status, e.message); throw e; } };
@@ -581,7 +659,17 @@ async function handleLocal(req, res, url) {
   req.user = mask(user.name);
   const userKey = 'local:' + me.uid;
 
-  if (p === '/api/session') return json(res, 200, { mode: 'local', user, accounts: store.listAccounts(me.uid).map(pubAccount), version: VERSION, build: BUILD });
+  if (p === '/api/session') return json(res, 200, { mode: 'local', user, accounts: store.listAccounts(me.uid).map(pubAccount), pushKey: pusher.publicKey, version: VERSION, build: BUILD });
+  // L'appareil confie son abonnement aux notifications ; Harfang s'en servira pour les comptes à l'écoute.
+  if (p === '/api/push/subscribe' && req.method === 'POST') {
+    const b = await readJson(req, 4000);
+    const sub = { endpoint: String(b.endpoint || ''), p256dh: String(b.keys?.p256dh || ''), auth: String(b.keys?.auth || '') };
+    if (!pushEndpointOk(sub.endpoint) || !/^[\w-]{80,100}$/.test(sub.p256dh) || !/^[\w-]{16,32}$/.test(sub.auth)) throw new HttpError(400, 'Abonnement invalide');
+    store.addSub(me.uid, sub);
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/push/unsubscribe' && req.method === 'POST') { const b = await readJson(req, 4000); if (store.hasSub(me.uid, String(b.endpoint || ''))) store.delSub(String(b.endpoint)); return json(res, 200, { ok: true }); }
+  if (p === '/api/push/status' && req.method === 'POST') { const b = await readJson(req, 4000); return json(res, 200, { known: store.hasSub(me.uid, String(b.endpoint || '')), watched: store.listAccounts(me.uid).filter((a) => a.watch).length }); }
   if (p === '/api/log' || p === '/api/prefs') return handleMail(req, res, url, p, { auth: { u: user.name, a: '' }, userKey });
 
   if (p === '/api/me' && req.method === 'PATCH') {
@@ -650,6 +738,7 @@ async function handleLocal(req, res, url) {
       const secret = store.secretOf(acc, me.dk);
       if (acc.kind === 'imap' && secret) { try { imapFor(acc.config).forget(acc.config.username, secret); } catch {} }
       store.deleteAccount(me.uid, acc.id);
+      syncWatchers();
       log('info', 'compte.retire', { utilisateur: req.user });
       return json(res, 200, { ok: true });
     }
@@ -666,7 +755,16 @@ async function handleLocal(req, res, url) {
         patch.secret = secret; cfg.scheme = acc.config.scheme || '';
       }
       if (Object.keys(cfg).length) patch.config = cfg;
-      const next = await fromStore(() => store.updateAccount(me.uid, acc.id, me.dk, patch));
+      let next = await fromStore(() => store.updateAccount(me.uid, acc.id, me.dk, patch));
+      // Écoute en l'absence de la personne : activée, retirée, ou mise à jour après un changement de mot de passe.
+      if ('watch' in b || (patch.secret && acc.watch)) {
+        const on = 'watch' in b ? !!b.watch : true;
+        if (on && !secret) throw new HttpError(409, 'Le mot de passe de ce compte de courriel doit être saisi de nouveau.');
+        store.setWatch(me.uid, acc.id, on ? sealWatch(secret) : null);
+        log('info', on ? 'ecoute.activee' : 'ecoute.retiree', { utilisateur: req.user });
+        syncWatchers();
+        next = store.getAccount(me.uid, acc.id);
+      }
       if (next.kind === 'imap' && secret && ('name' in cfg || 'email' in cfg)) { try { imapFor(next.config).setIdentity(next.config.username, secret, { name: next.config.name, ...(next.config.email.includes('@') ? { email: next.config.email } : {}) }); } catch {} }
       return json(res, 200, { account: pubAccount(next) });
     }
@@ -715,6 +813,7 @@ async function handleLocal(req, res, url) {
       const b = await readJson(req, 1e4);
       if (m[1] === me.uid && (b.disabled || (b.role && b.role !== 'admin'))) throw new HttpError(409, 'Vous ne pouvez pas retirer vos propres droits');
       const out = await fromStore(() => store.updateUser(m[1], b));
+      setTimeout(syncWatchers, 50);
       if (b.totp === false) { store.totpDisable(m[1]); log('info', 'admin.deux-etapes-retiree', { par: req.user, personne: mask(out.name) }); }
       if (typeof b.password === 'string' && b.password) { await fromStore(() => store.resetPassword(m[1], b.password)); log('info', 'admin.mot-de-passe-reinitialise', { par: req.user, personne: mask(out.name) }); }
       log('info', 'admin.personne-modifiee', { par: req.user, personne: mask(out.name), role: out.role, desactivee: out.disabled });
@@ -724,6 +823,7 @@ async function handleLocal(req, res, url) {
       if (m[1] === me.uid) throw new HttpError(409, 'Vous ne pouvez pas supprimer votre propre compte');
       const gone = store.getUser(m[1]);
       await fromStore(() => store.deleteUser(m[1]));
+      syncWatchers();
       log('info', 'admin.personne-supprimee', { par: req.user, personne: mask(gone?.name || '?') });
       return json(res, 200, { ok: true });
     }

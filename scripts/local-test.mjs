@@ -16,7 +16,11 @@ const start = (file, env) => { const k = spawn(process.execPath, [path.join(ROOT
 const stop = () => kids.forEach((k) => k.kill());
 process.on('exit', stop);
 start('scripts/mock-jmap.mjs', { MOCK_PORT: String(MOCK) });
-start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error' });
+// Faux service de notifications : il reçoit ce que Harfang envoie aux appareils.
+const PUSH = 18799, received = [];
+const http = await import('node:http');
+http.createServer((req, res) => { const chunks = []; req.on('data', (c) => chunks.push(c)); req.on('end', () => { received.push({ headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(201); res.end(); }); }).listen(PUSH, '127.0.0.1');
+start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error', PUSH_TEST_ENDPOINT: `http://127.0.0.1:${PUSH}/` });
 for (let i = 0; i < 60 && !(await reachable(PORT) && await reachable(MOCK)); i++) await new Promise((r) => setTimeout(r, 100));
 const withImap = await reachable(IMAP);
 if (withImap) await (await import('./dev/seed-imap.mjs')).seed();
@@ -68,6 +72,38 @@ try {
     [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Mailbox/get', {}, 'm'], ['Identity/get', {}, 'i']] });
     ok(st === 200 && r.methodResponses[0][1].list.some((b) => b.role === 'inbox') && r.methodResponses[1][1].list[0].name === 'Camille Démo', 'courriel lu par le compte IMAP, nom d’envoi repris', JSON.stringify(r).slice(0, 200));
   } else console.log('  (Dovecot d’essai absent : compte IMAP non essayé)');
+  // Notifications application fermée : un appareil s'abonne, le compte IMAP passe à l'écoute, un courriel arrive
+  if (im) {
+    const nodeCrypto = await import('node:crypto');
+    const ua = nodeCrypto.createECDH('prime256v1'); ua.generateKeys();
+    const authSecret = nodeCrypto.randomBytes(16);
+    const sub = { endpoint: `http://127.0.0.1:${PUSH}/appareil-1`, keys: { p256dh: ua.getPublicKey().toString('base64url'), auth: authSecret.toString('base64url') } };
+    ok((await admin('POST', '/api/push/subscribe', { ...sub, endpoint: 'https://exemple.test/x' }))[0] === 400, 'abonnement vers une adresse quelconque refusé');
+    ok((await admin('POST', '/api/push/subscribe', sub))[0] === 200, 'appareil abonné');
+    [st, r] = await admin('PATCH', `/api/accounts/${im.id}`, { watch: true });
+    ok(st === 200 && r.account.watch === true, 'compte IMAP mis à l’écoute', JSON.stringify(r));
+    await new Promise((res) => setTimeout(res, 3500));
+    const { ImapFlow } = await import('imapflow');
+    const c = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false });
+    await c.connect(); await c.append('INBOX', 'From: Maude <maude@exemple.test>\r\nSubject: Arrive pendant votre absence\r\nMessage-ID: <push1@exemple.test>\r\n\r\nBonjour\r\n'); await c.logout();
+    for (let i = 0; i < 80 && !received.length; i++) await new Promise((res) => setTimeout(res, 100));
+    const got = received[0];
+    ok(got && /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]{80,}$/.test(got.headers.authorization) && got.headers['content-encoding'] === 'aes128gcm', 'notification envoyée, signée', got ? got.headers.authorization.slice(0, 20) : 'rien reçu');
+    if (got) {
+      // L'appareil déchiffre : c'est la preuve que seul lui peut lire le contenu (RFC 8291).
+      const b = got.body, salt = b.subarray(0, 16), idlen = b[20], as = b.subarray(21, 21 + idlen), ct = b.subarray(21 + idlen);
+      const hk = (sl, ikm, info, n) => Buffer.from(nodeCrypto.hkdfSync('sha256', ikm, sl, info, n));
+      const ikm = hk(authSecret, ua.computeSecret(as), Buffer.concat([Buffer.from('WebPush: info\0'), ua.getPublicKey(), as]), 32);
+      const d = nodeCrypto.createDecipheriv('aes-128-gcm', hk(salt, ikm, Buffer.from('Content-Encoding: aes128gcm\0'), 16), hk(salt, ikm, Buffer.from('Content-Encoding: nonce\0'), 12));
+      d.setAuthTag(ct.subarray(ct.length - 16));
+      const plain = Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]);
+      const msg = JSON.parse(plain.subarray(0, plain.length - 1).toString());
+      ok(msg.harfang === 1 && msg.title === 'Maude' && msg.body === 'Arrive pendant votre absence' && msg.account === im.id && msg.label === 'Perso', 'contenu déchiffré par l’appareil : expéditeur, objet, compte', JSON.stringify(msg));
+    }
+    ok((await admin('POST', '/api/push/status', { endpoint: sub.endpoint }))[1].watched === 1, 'état : un compte à l’écoute');
+    [st, r] = await admin('PATCH', `/api/accounts/${im.id}`, { watch: false });
+    ok(st === 200 && r.account.watch === false, 'écoute retirée');
+  }
   [st, r] = await admin('PATCH', `/api/accounts/${jm.id}`, { title: 'Stalwart maison', color: 'teal' });
   ok(st === 200 && r.account.title === 'Stalwart maison' && r.account.color === 'teal', 'titre et pastille modifiés');
   [st, r] = await admin('GET', '/api/session');

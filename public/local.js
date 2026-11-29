@@ -9,7 +9,10 @@ const OPEN = 'harfang.ouvrir';
 const KEY = 'harfang.account';
 
 export function setLocal(sess) {
-  L.on = true; L.user = sess.user; L.accounts = sess.accounts;
+  L.on = true; L.user = sess.user; L.accounts = sess.accounts; L.pushKey = sess.pushKey || '';
+  // Lien d'une notification : ouvrir le compte qui a reçu le message.
+  const asked = new URLSearchParams(location.search).get('compte');
+  if (asked && L.accounts.some((a) => a.id === asked)) { try { localStorage.setItem(KEY, asked); } catch {} history.replaceState(null, '', '/'); }
   let want = null;
   try { want = localStorage.getItem(KEY); } catch {}
   L.active = L.accounts.find((a) => a.id === want) || L.accounts[0] || null;
@@ -194,6 +197,7 @@ export function accountDialog(existing = null, after = () => location.reload()) 
   const url = f({ type: 'url', placeholder: 'https://mail.example.com' });
   const imapHost = f({ type: 'text', placeholder: 'imap.example.com', autocapitalize: 'none' }), imapPort = f({ type: 'number', value: '993', min: '1', max: '65535' });
   const smtpHost = f({ type: 'text', placeholder: 'smtp.example.com', autocapitalize: 'none' }), smtpPort = f({ type: 'number', value: '587', min: '1', max: '65535' });
+  const watch = h('input.check', { type: 'checkbox', checked: !!existing?.watch });
   const hint = h('p.muted');
   const server = h('div.stackgap');
   const preset = h('select.field', PRESETS.map(([k, label]) => h('option', { value: k }, t(label))));
@@ -220,6 +224,8 @@ export function accountDialog(existing = null, after = () => location.reload()) 
     h('label.stack', h('span', existing ? t('Nouveau mot de passe du compte de courriel') : t('Mot de passe du compte de courriel')), pass),
     (!existing || existing.kind === 'imap') && h('div.two', h('label.stack', h('span', t('Nom affiché')), name), h('label.stack', h('span', t('Adresse d’envoi')), email)),
     h('p.muted', t('Le mot de passe est enregistré chiffré ; seul votre mot de passe Harfang permet de le relire.')),
+    h('label.inline', watch, h('span', t('Me prévenir des nouveaux courriels de ce compte quand Harfang est fermé'))),
+    h('p.muted', t('Harfang reste alors à l’écoute de ce compte en votre absence. Il doit pour cela garder une seconde copie de son mot de passe, chiffrée avec une clé du serveur : quelqu’un qui copierait tout le volume de données pourrait la lire. Activez aussi les notifications sur chaque appareil, dans Réglages → Lecture.')),
   ];
   const remove = existing && h('button.btn.danger.left', { type: 'button', onclick: async () => {
     if (!(await confirmDialog(t('Retirer « {0} » de Harfang ?', existing.title), t('Les courriels restent sur le serveur de courriel ; seul le lien avec Harfang est retiré.'), t('Retirer')))) return;
@@ -227,7 +233,7 @@ export function accountDialog(existing = null, after = () => location.reload()) 
   } }, t('Retirer ce compte'));
   modal(existing ? t('Régler le compte') : t('Ajouter un compte de courriel'), body, existing ? t('Enregistrer') : t('Ajouter'), async () => {
     if (existing) {
-      const b = { title: title.value, color: color.value, ...(pass.value ? { password: pass.value } : {}), ...(existing.kind === 'imap' ? { name: name.value, email: email.value } : {}) };
+      const b = { title: title.value, color: color.value, ...(pass.value ? { password: pass.value } : {}), ...(existing.kind === 'imap' ? { name: name.value, email: email.value } : {}), ...(watch.checked !== !!existing.watch ? { watch: watch.checked } : {}) };
       await api(`/api/accounts/${existing.id}`, { method: 'PATCH', body: JSON.stringify(b) });
       return after();
     }
@@ -235,7 +241,9 @@ export function accountDialog(existing = null, after = () => location.reload()) 
     const b = { kind: p.kind, title: title.value, color: color.value, username: user.value, password: pass.value, name: name.value, email: email.value,
       ...(p.kind === 'jmap' ? { url: url.value } : { imapHost: imapHost.value, imapPort: Number(imapPort.value), smtpHost: smtpHost.value, smtpPort: Number(smtpPort.value) }) };
     const r = await api('/api/accounts', { method: 'POST', body: JSON.stringify(b) });
-    switchTo(r.account.id);
+    if (watch.checked) await api(`/api/accounts/${r.account.id}`, { method: 'PATCH', body: JSON.stringify({ watch: true }) }).catch(() => {});
+    try { localStorage.setItem(KEY, r.account.id); } catch {}
+    location.reload();
   }, remove ? [remove] : []);
 }
 
@@ -325,7 +333,7 @@ function accountList() {
   };
   const paint = () => box.replaceChildren(...L.accounts.map((a, i) => h('div.acct-row', pastille(a, { count: false }),
     h('span.acct-row-text', h('b', a.title), h('small', `${a.email || a.username} · ${a.kind === 'imap' ? 'IMAP' : 'JMAP'} · ${a.server || ''}`),
-      a.needsPassword && h('small.warn', t('Mot de passe à saisir de nouveau'))),
+      a.needsPassword && h('small.warn', t('Mot de passe à saisir de nouveau')), a.watch && h('small', t('À l’écoute quand Harfang est fermé'))),
     L.accounts.length > 1 && h('span.acct-order', ibtn2('up', t('Monter'), () => move(i, -1)), ibtn2('down', t('Descendre'), () => move(i, 1))),
     h('button.btn', { type: 'button', onclick: () => accountDialog(a) }, t('Régler')))));
   paint();

@@ -258,9 +258,22 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
 - **Toutes les boîtes** : à partir de deux comptes, une première pastille montre ensemble les arrivées
   récentes de toutes les boîtes de réception, avec une recherche dans tous les comptes ; on peut y marquer
   lu, archiver ou supprimer un message, et un clic l'ouvre dans son compte.
-- **Les notifications quand Harfang est fermé** viennent d'un seul compte par appareil : celui où on les a
-  activées, si son serveur les offre (voir [Serveurs de courriel](#serveurs-de-courriel)). Les autres
-  préviennent quand même tant qu'une page est ouverte.
+- **Les notifications quand Harfang est fermé** : avec les comptes locaux, Harfang les envoie lui-même, pour
+  tous les types de comptes — Gmail et les autres serveurs IMAP compris. Chaque personne choisit, compte par
+  compte, **« Me prévenir des nouveaux courriels de ce compte quand Harfang est fermé »** (Réglages → Comptes
+  de courriel → Régler), puis active les notifications sur chaque appareil (Réglages → Lecture). Un appareil
+  est prévenu pour tous les comptes à l'écoute ; un clic sur une notification ouvre le bon compte.
+
+  Cela a un prix, et c'est pourquoi c'est un choix : pour écouter en l'absence de la personne, Harfang garde
+  une seconde copie du mot de passe de ce compte, chiffrée avec une clé du serveur plutôt qu'avec la clé de
+  la personne. Quelqu'un qui copierait tout le volume `/data` pourrait la lire. Les comptes où l'option est
+  désactivée gardent toute la protection décrite plus bas. L'option est retirée quand le serveur de courriel
+  refuse le mot de passe, et quand un administrateur réinitialise le mot de passe de la personne.
+
+  Harfang doit pouvoir joindre en HTTPS les services de notifications des navigateurs (Apple, Google,
+  Mozilla). Le contenu d'une notification — expéditeur et objet — est chiffré pour l'appareil : ces services
+  ne peuvent pas le lire. `PUSH_CONTACT` (une adresse `mailto:` ou `https:`) leur indique qui gère cette
+  installation.
 
 ### Comment les mots de passe sont gardés
 
@@ -333,6 +346,7 @@ Le volume `/data` contient deux choses :
 | `session.key` | La clé qui chiffre les sessions. Si elle disparaît, tout le monde doit se reconnecter. |
 | `prefs/` | Un fichier par personne : signatures, modèles, dossiers favoris, noms des catégories, préférences de lecture. |
 | `identities/` | Comptes IMAP seulement. Un fichier par personne : nom affiché et adresse d'envoi. |
+| `vapid.json` | Comptes locaux seulement. La paire de clés qui identifie ce Harfang auprès des services de notifications des navigateurs. Si elle est perdue, les appareils doivent réactiver les notifications. |
 | `harfang.db` | Comptes locaux seulement. Les personnes, leurs comptes de courriel et les mots de passe de courriel chiffrés. Sauvegardez avec elle ses fichiers compagnons `harfang.db-wal` et `harfang.db-shm`. |
 
 Aucun courriel n'y est écrit, ni aucun mot de passe sous une forme lisible. Pour sauvegarder, copiez le volume ; pour repartir de zéro,

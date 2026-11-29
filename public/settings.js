@@ -51,6 +51,7 @@ export function openSettings(ctx) {
       const LABEL = { unsupported: 'Cet appareil ou ce navigateur ne reçoit pas de notifications en arrière-plan. Sur iPhone, ouvrez Harfang depuis l’écran d’accueil.',
         denied: 'Les notifications ne sont pas autorisées pour Harfang dans ce navigateur.', none: 'Cet appareil n’est pas abonné.',
         pending: 'Abonné, en attente de la confirmation du serveur.', ok: 'Abonné et confirmé par le serveur.',
+        nowatch: 'Cet appareil est abonné, mais aucun de vos comptes n’est à l’écoute. Activez « Me prévenir quand Harfang est fermé » pour un compte, dans Comptes de courriel.',
         noserver: 'Votre serveur de courriel ne sait pas avertir un appareil quand Harfang est fermé. Les notifications arrivent tant qu’une page Harfang reste ouverte.' };
       const paintPush = async () => {
         const st = !ctx.session.vapidKey ? { state: 'noserver' } : await pushStatus(ctx.session.vapidKey).catch((e) => ({ state: 'error', message: e.message }));

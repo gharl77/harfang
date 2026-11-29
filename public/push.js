@@ -1,6 +1,6 @@
 // Notifications poussées : l'appareil s'abonne auprès de son navigateur, puis confie cet
 // abonnement au serveur de courriel (JMAP PushSubscription), qui prévient à chaque livraison.
-import { jmap, diag } from './jmap.js';
+import { jmap, diag, api } from './jmap.js';
 import { t } from './ui.js';
 
 const DEVICE = 'harfang.appareil';
@@ -24,7 +24,23 @@ async function mine() {
 }
 // Crée l'abonnement, ou le garde s'il est encore bon. Appelé quand on active le réglage,
 // puis à chaque ouverture : un abonnement expire après quelques jours s'il n'est pas prolongé.
+// En mode comptes locaux, c'est Harfang qui prévient l'appareil, pour tous les comptes « à l'écoute » :
+// l'abonnement du navigateur lui est confié, au lieu d'être confié à un serveur de courriel.
+let viaHarfang = false;
+export const setPushLocal = (on) => { viaHarfang = !!on; };
+async function enableLocal(vapidKey) {
+  const reg = await navigator.serviceWorker.register('/sw', { scope: '/' });
+  await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && !sameKey(sub, vapidKey)) { await sub.unsubscribe(); sub = null; }
+  sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(vapidKey) });
+  const j = sub.toJSON();
+  await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys }) });
+  diag('push-abonnement', `harfang, service ${new URL(j.endpoint).host}`);
+  return 'created';
+}
 export async function enablePush(vapidKey) {
+  if (viaHarfang) return enableLocal(vapidKey);
   const reg = await navigator.serviceWorker.register(account ? `/sw?a=${encodeURIComponent(account)}` : '/sw', { scope: '/' });
   await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
@@ -68,6 +84,12 @@ export async function pushStatus(vapidKey) {
   const reg = await navigator.serviceWorker.getRegistration('/');
   const sub = reg && (await reg.pushManager.getSubscription());
   if (!sub) return { state: 'none' };
+  if (viaHarfang) {
+    try {
+      const st = await api('/api/push/status', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) });
+      return { state: !st.known ? 'none' : st.watched ? 'ok' : 'nowatch' };
+    } catch (e) { return { state: 'error', message: e.message }; }
+  }
   try {
     const list = await mine();
     if (!list.length) return { state: 'none' };
@@ -81,6 +103,12 @@ export async function testNotification() {
   await reg.showNotification('Harfang', { body: t('Notification d’essai : cet appareil sait les afficher.'), icon: '/harfang-180.png', tag: 'harfang-essai' });
 }
 export async function disablePush() {
+  if (viaHarfang) {
+    const reg = await navigator.serviceWorker.getRegistration('/');
+    const sub = reg && (await reg.pushManager.getSubscription());
+    if (sub) { await api('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {}); await sub.unsubscribe(); }
+    return;
+  }
   try { const old = await mine(); if (old.length) await jmap([['PushSubscription/set', { destroy: old.map((x) => x.id) }, 's']]); } catch {}
   localStorage.removeItem(URL_KEY); localStorage.removeItem(ACCOUNT_KEY);
   const reg = await navigator.serviceWorker.getRegistration('/');

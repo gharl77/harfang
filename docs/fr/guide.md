@@ -176,6 +176,9 @@ y rattachez vos comptes de courriel — autant que vous voulez.
 - **Toutes les boîtes** : la première pastille rassemble les arrivées récentes de tous les comptes, et
   recherche dans tous à la fois. Au survol d'un message : lu / non lu, archiver, supprimer ; un clic l'ouvre
   dans son compte.
+- **Notifications quand Harfang est fermé** : dans **Réglages → Comptes de courriel → Régler**, cochez « Me
+  prévenir des nouveaux courriels de ce compte quand Harfang est fermé » pour les comptes voulus, puis
+  activez les notifications dans **Réglages → Lecture** sur chaque appareil. Cela vaut aussi pour Gmail.
 - **Validation en deux étapes** : dans **Réglages → Profil Harfang**, vous pouvez exiger à chaque connexion
   un code à 6 chiffres donné par une application d'authentification. Conservez les codes de secours que
   Harfang vous remet.

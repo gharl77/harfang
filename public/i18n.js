@@ -246,3 +246,9 @@ Object.assign(EN, {
   'Sauvegarde': 'Backup', 'Télécharger la sauvegarde': 'Download the backup', 'Une copie de la base de Harfang : personnes, comptes de courriel et réglages de sécurité. Les mots de passe y restent chiffrés. Pour la restaurer, remplacez le fichier harfang.db du volume, conteneur arrêté.': 'A copy of the Harfang database: people, mail accounts and security settings. Passwords stay encrypted in it. To restore it, replace the harfang.db file of the volume while the container is stopped.',
   'Retirer sa validation en deux étapes (téléphone perdu)': 'Remove their two-step verification (lost phone)',
 });
+Object.assign(EN, {
+  'Me prévenir des nouveaux courriels de ce compte quand Harfang est fermé': 'Notify me of new mail on this account while Harfang is closed', 'À l’écoute quand Harfang est fermé': 'Listening while Harfang is closed',
+  'Harfang reste alors à l’écoute de ce compte en votre absence. Il doit pour cela garder une seconde copie de son mot de passe, chiffrée avec une clé du serveur : quelqu’un qui copierait tout le volume de données pourrait la lire. Activez aussi les notifications sur chaque appareil, dans Réglages → Lecture.': 'Harfang then keeps listening to this account while you are away. To do so it must keep a second copy of its password, encrypted with a server key: someone who copied the whole data volume could read it. Also turn notifications on for each device, in Settings → Reading.',
+  'Cet appareil est abonné, mais aucun de vos comptes n’est à l’écoute. Activez « Me prévenir quand Harfang est fermé » pour un compte, dans Comptes de courriel.': 'This device is subscribed, but none of your accounts is listening. Turn on “Notify me while Harfang is closed” for an account, in Mail accounts.',
+  'Abonnement invalide': 'Invalid subscription',
+});

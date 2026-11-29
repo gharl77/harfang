@@ -169,6 +169,9 @@ accounts — as many as you like.
   typed follows.
 - **All inboxes**: the first badge gathers the recent arrivals of every account, and searches all of them at
   once. Hovering a message offers read/unread, archive and delete; a click opens it in its own account.
+- **Notifications while Harfang is closed**: in **Settings → Mail accounts → Set up**, tick “Notify me of
+  new mail on this account while Harfang is closed” for the accounts you want, then turn notifications on in
+  **Settings → Reading** on each device. This works for Gmail too.
 - **Two-step verification**: in **Settings → Harfang profile**, you can require a 6-digit code from an
   authenticator app at each sign-in. Keep the recovery codes Harfang gives you.
 - **Changing a title, a color or a password**: **Settings → Mail accounts → Set up**.
