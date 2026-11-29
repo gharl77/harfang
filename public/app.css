@@ -701,8 +701,11 @@ body { font-family: var(--font); }
 .acct[aria-current="true"] .acct-name { color: var(--text); font-weight: 700; }
 .acct:focus-visible { outline: 2px solid var(--accent); }
 @media (hover: hover) { .acct:hover .pastille { translate: 0 -1px; } }
-.acct-strip { display: none; gap: 10px; padding: 12px 8px 2px; overflow-x: auto; }
-.acct-strip.always { display: flex; justify-content: center; }
+/* « flex: none » : dans le tiroir des dossiers, une longue liste ne doit jamais écraser la rangée des comptes.
+   Elle reste aussi collée en haut quand on fait défiler les dossiers. */
+.acct-strip { display: none; flex: none; gap: 10px; padding: 12px 8px 8px; overflow-x: auto; position: sticky; top: calc(-14px - env(safe-area-inset-top)); z-index: 2; background: var(--bg); margin-top: calc(-14px - env(safe-area-inset-top)); padding-top: calc(26px + env(safe-area-inset-top)); }
+.acct-strip .acct { flex: none; }
+.acct-strip.always { display: flex; justify-content: center; position: static; margin-top: 0; padding-top: 12px; background: none; }
 .acct-head { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 0; background: none; color: inherit; text-align: start; cursor: pointer; border-radius: 10px; min-width: 0; }
 .acct-head .pastille { width: 28px; height: 28px; font-size: 12px; }
 .acct-head-text, .acct-row-text { display: grid; min-width: 0; }

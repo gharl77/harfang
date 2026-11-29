@@ -281,3 +281,4 @@ Object.assign(EN, {
   'Ferme Harfang sur tous vos autres appareils et navigateurs ; celui-ci reste connecté. Utile après la perte d’un téléphone.': 'Closes Harfang on all your other devices and browsers; this one stays signed in. Useful after losing a phone.',
   'Le serveur de contacts et d’agenda renvoie vers un autre domaine : indiquez son adresse définitive': 'The contacts and calendar server redirects to another domain: enter its final address',
 });
+Object.assign(EN, { 'Ouvrir « {0} »': 'Open “{0}”' });

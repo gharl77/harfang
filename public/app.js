@@ -1181,7 +1181,9 @@ function buildShell() {
   const account = h('button.account', { type: 'button', 'aria-label': t('Compte : {0}', me.email), title: me.email, 'aria-haspopup': 'menu',
     onclick: (e) => menu(e.currentTarget, [
       { label: L.on ? t('Harfang : {0}', L.user.display || L.user.name) : me.name ? `${me.name} — ${me.email}` : me.email, disabled: true },
-      ...(L.on ? [{ label: t('Comptes de courriel'), icon: 'mail', fn: () => openSettings('accounts') }] : []),
+      // Les comptes sont aussi à portée d'ici, sans ouvrir le tiroir des dossiers.
+      ...(L.on ? [...L.accounts.filter((a) => a.id !== L.active?.id).map((a) => ({ label: t('Ouvrir « {0} »', a.title) + (L.unread.get(a.id) ? ` (${L.unread.get(a.id)})` : ''), icon: 'inbox', fn: () => switchAccount(a.id) })),
+        { label: t('Comptes de courriel'), icon: 'mail', fn: () => openSettings('accounts') }] : []),
       '-',
       { label: t('Actualiser'), icon: 'refresh', fn: () => { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); } },
       { label: t('Paramètres'), icon: 'settings', fn: () => openSettings() },
