@@ -1,7 +1,7 @@
 // Panneau des réglages, organisé par sections comme dans Outlook et Gmail.
 import { h, icon, ibtn, t, toast, dialog, confirmDialog, prefs, savePrefs, fmtSize, signatureFor } from './ui.js';
 import { richTools } from './richtext.js';
-import { pushSupported, enablePush, disablePush } from './push.js';
+import { pushSupported, enablePush, disablePush, pushStatus, testNotification } from './push.js';
 import { jmap, has, CAP } from './jmap.js';
 import { sanitize } from './mailview.js';
 import { rulesAvailable, loadRules, rules, addSender, removeSender, saveRule, deleteRule, shiftRule, newId, isDomain } from './rules.js';
@@ -41,8 +41,23 @@ export function openSettings(ctx) {
           try {
             if (notify.checked) { await enablePush(ctx.session.vapidKey); prefs.pushOn = true; } else { await disablePush(); prefs.pushOn = false; }
           } catch (e) { prefs.pushOn = false; toast(t('Notifications en arrière-plan indisponibles : {0}', t(e.message)), { error: true }); }
-          savePrefs();
+          savePrefs(); paintPush();
         } });
+      // Où en est l'abonnement : utile quand rien n'arrive.
+      const pushLine = h('p.muted.push-state');
+      const LABEL = { unsupported: 'Cet appareil ou ce navigateur ne reçoit pas de notifications en arrière-plan. Sur iPhone, ouvrez Harfang depuis l’écran d’accueil.',
+        denied: 'Les notifications ne sont pas autorisées pour Harfang dans ce navigateur.', none: 'Cet appareil n’est pas abonné.',
+        pending: 'Abonné, en attente de la confirmation du serveur.', ok: 'Abonné et confirmé par le serveur.' };
+      const paintPush = async () => {
+        const st = await pushStatus(ctx.session.vapidKey).catch((e) => ({ state: 'error', message: e.message }));
+        pushLine.replaceChildren(h('span', st.state === 'error' ? t('État inconnu : {0}', st.message) : t(LABEL[st.state])),
+          st.state !== 'unsupported' && st.state !== 'denied' && h('button.linkbtn', { type: 'button', onclick: () => testNotification().catch((e) => toast(t(e.message), { error: true })) }, t('Afficher un essai')),
+          (st.state === 'none' || st.state === 'pending') && prefs.notify && h('button.linkbtn', { type: 'button', onclick: async () => {
+            try { await disablePush(); await enablePush(ctx.session.vapidKey); prefs.pushOn = true; savePrefs(); } catch (e) { toast(t('Notifications en arrière-plan indisponibles : {0}', t(e.message)), { error: true }); }
+            setTimeout(paintPush, 2500);
+          } }, t('Réabonner cet appareil')));
+      };
+      paintPush();
       return [
         field(t('Volet de lecture'), select('pane', [['right', t('À droite')], ['bottom', t('En bas')], ['off', t('Masqué (plein écran à l’ouverture)')]])),
         field(t('Ordre dans une conversation'), select('convOrder', [['newest', t('Le plus récent en haut')], ['oldest', t('Le plus récent en bas')]], ctx.reload)),
@@ -53,6 +68,7 @@ export function openSettings(ctx) {
         field(t('Texte cité dans les réponses'), select('quotes', [['off', t('Toujours afficher')], ['fold', t('Replier derrière « ••• »')]]),
           t('L’historique repris sous une réponse. Rien n’est retiré du message.')),
         field(t('Notifications de nouveaux courriels'), notify, t('Même quand Harfang est fermé, si l’appareil le permet. Sur iPhone, ajoutez d’abord Harfang à l’écran d’accueil.')),
+        pushLine,
       ];
     }],
     write: [t('Rédaction'), 'compose', () => {

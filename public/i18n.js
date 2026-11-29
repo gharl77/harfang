@@ -143,3 +143,11 @@ Object.assign(EN, {
   'Même quand Harfang est fermé, si l’appareil le permet. Sur iPhone, ajoutez d’abord Harfang à l’écran d’accueil.': 'Even when Harfang is closed, if the device allows it. On iPhone, add Harfang to the Home Screen first.',
   'Aucun calendrier sur le serveur': 'No calendar on the server', 'Réglages invalides': 'Invalid settings', 'Impossible d’enregistrer les réglages sur le serveur': 'Could not save settings on the server',
 });
+
+// État des notifications poussées.
+Object.assign(EN, {
+  'Cet appareil ou ce navigateur ne reçoit pas de notifications en arrière-plan. Sur iPhone, ouvrez Harfang depuis l’écran d’accueil.': 'This device or browser cannot receive background notifications. On iPhone, open Harfang from the Home Screen.',
+  'Les notifications ne sont pas autorisées pour Harfang dans ce navigateur.': 'Notifications are not allowed for Harfang in this browser.', 'Cet appareil n’est pas abonné.': 'This device is not subscribed.',
+  'Abonné, en attente de la confirmation du serveur.': 'Subscribed, waiting for the server to confirm.', 'Abonné et confirmé par le serveur.': 'Subscribed and confirmed by the server.',
+  'État inconnu : {0}': 'Unknown status: {0}', 'Afficher un essai': 'Show a test', 'Réabonner cet appareil': 'Resubscribe this device', 'Notifications non activées': 'Notifications are not turned on',
+});

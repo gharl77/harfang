@@ -5,6 +5,7 @@ import { api, jmap, ref, blobUrl, blobText, onUnauthorized, setCaps, has, CAP } 
 import { initRules, loadRules, rulesAvailable, addSender, isSafe, isBlocked, newId } from './rules.js';
 import { openSettings as openSettingsDialog, editRule } from './settings.js';
 import { mountContacts } from './contacts.js';
+import { pushSupported, enablePush } from './push.js';
 import { mountCalendar, parseIcs } from './calendar.js';
 import { bodyOf, mailFrame } from './mailview.js';
 import { createComposer, parseAddrs } from './compose.js';
@@ -1153,6 +1154,10 @@ async function start() {
   if (has(CAP.contacts)) jmap([['ContactCard/query', { accountId: S.acc }, 'q'], ['ContactCard/get', { accountId: S.acc, '#ids': ref('q', 'ContactCard/query', '/ids'), properties: ['name', 'emails'] }, 'c']], [CAP.contacts])
     .then((r) => remember(r.c.list.flatMap((c) => Object.values(c.emails || {}).map((e) => ({ name: c.name?.full || (c.name?.components || []).map((x) => x.value).join(' '), email: e.address })))))
     .catch(() => {});
+  // Si les notifications sont voulues et autorisées, on s'assure que l'abonnement existe et reste valable.
+  if (prefs.notify && globalThis.Notification?.permission === 'granted' && pushSupported(S.session.vapidKey)) {
+    enablePush(S.session.vapidKey).then(() => { if (!prefs.pushOn) { prefs.pushOn = true; savePrefs(); } }).catch(() => { if (prefs.pushOn) { prefs.pushOn = false; savePrefs(); } });
+  }
   loadRules().then(() => { if (S.thread && !composer.isOpen()) renderReader(); }).catch(() => {});
 }
 function renderLogin(about, message = '') {

@@ -438,6 +438,7 @@ body.reading .main[data-pane="off"] .list { display: none; }
 .invite-main { flex: 1; min-width: 200px; display: grid; gap: 1px; }
 .invite-main strong { font-size: 15.5px; }
 .unsub { margin-inline-start: 10px; font-size: 12.5px; }
+.push-state { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 13px; margin-top: -6px; }
 .atts > .linkbtn { align-self: center; }
 .cal-modes { display: flex; gap: 6px; }
 .cal-grid.is-week { grid-template-rows: auto minmax(0, 1fr); }

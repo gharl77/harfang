@@ -28,7 +28,12 @@ async function onPush(event) {
           ['Email/get', { accountId: s.accountId, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['from', 'subject'] }, 'e'],
         ]);
         const e = r?.methodResponses?.[1]?.[1]?.list?.[0];
-        if (e) return show((e.from && e.from[0] && (e.from[0].name || e.from[0].email)) || 'Nouveau courriel', e.subject || '', 'harfang-courriel');
+        // Ne pas annoncer deux fois le même message (le serveur peut prévenir pour d'autres changements).
+        const memo = await caches.open('harfang-etat');
+        const last = await memo.match('/dernier').then((x) => (x ? x.text() : ''));
+        if (!e || e.id === last) return undefined;
+        await memo.put('/dernier', new Response(e.id));
+        return show((e.from && e.from[0] && (e.from[0].name || e.from[0].email)) || 'Nouveau courriel', e.subject || '', 'harfang-courriel');
       }
     }
   } catch {}
