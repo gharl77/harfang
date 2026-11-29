@@ -10,6 +10,7 @@ journaux, sécurité et dépannage. Pour l'usage quotidien, voir le [guide d'uti
 - [Ce qu'il faut](#ce-quil-faut)
 - [Installation](#installation)
 - [Configuration](#configuration)
+- [Serveurs de courriel](#serveurs-de-courriel)
 - [Derrière un proxy inverse](#derrière-un-proxy-inverse)
 - [Première connexion](#première-connexion)
 - [Mise à jour](#mise-à-jour)
@@ -21,14 +22,20 @@ journaux, sécurité et dépannage. Pour l'usage quotidien, voir le [guide d'uti
 
 ## Ce qu'il faut
 
-- **Un serveur [Stalwart](https://stalw.art)** dont l'accès JMAP est joignable depuis le conteneur. C'est
-  l'adresse qui répond à `/.well-known/jmap`, en général la même que celle de son interface web.
+- **Un serveur de courriel** joignable depuis le conteneur, au choix :
+  - un serveur **JMAP** ([Stalwart](https://stalw.art), Fastmail, Cyrus…) — l'adresse qui répond à
+    `/.well-known/jmap`, en général la même que celle de son interface web ;
+  - un serveur **IMAP** pour lire et un serveur **SMTP** pour envoyer (Dovecot, mailcow, Mailu, Gmail,
+    iCloud, la plupart des hébergeurs).
+
+  JMAP donne l'expérience la plus complète ; voir [Serveurs de courriel](#serveurs-de-courriel) pour les
+  différences.
 - **Docker** (ou Portainer, Podman, etc.) sur une machine `amd64` ou `arm64`.
 - **Une adresse en HTTPS** pour Harfang, si vous voulez les notifications et l'installation sur l'écran
   d'accueil d'un téléphone : les navigateurs réservent ces fonctions aux sites sécurisés.
 
 Harfang ne contient ni base de données ni boîte de courriel : il affiche ce qui se trouve sur votre serveur
-Stalwart. Le supprimer ne supprime aucun courriel.
+de courriel. Le supprimer ne supprime aucun courriel.
 
 ## Installation
 
@@ -58,7 +65,8 @@ volumes:
   harfang-data:
 ```
 
-Remplacez `JMAP_URL` par l'adresse de votre serveur Stalwart, puis lancez :
+Remplacez `JMAP_URL` par l'adresse de votre serveur JMAP — ou remplacez cette ligne par `IMAP_HOST` et
+`SMTP_HOST` pour un serveur IMAP (voir [Serveurs de courriel](#serveurs-de-courriel)) — puis lancez :
 
 ```bash
 docker compose up -d
@@ -69,7 +77,8 @@ Harfang répond alors sur `http://<serveur>:8780`.
 ### Avec Portainer
 
 1. **Stacks → Add stack**, donnez-lui le nom `harfang`.
-2. Collez le contenu de `compose.yaml` ci-dessus dans l'éditeur et corrigez `JMAP_URL`.
+2. Collez le contenu de `compose.yaml` ci-dessus dans l'éditeur et indiquez l'adresse de votre serveur de
+   courriel.
 3. **Deploy the stack**.
 
 ### Images disponibles
@@ -86,15 +95,121 @@ Tout se règle par des variables d'environnement.
 
 | Variable | Rôle | Valeur par défaut |
 |---|---|---|
-| `JMAP_URL` | Adresse de Stalwart, celle qui répond à `/.well-known/jmap`. **Obligatoire.** | — |
 | `TZ` | Fuseau horaire du conteneur, pour l'heure des journaux. | `Etc/UTC` |
 | `LOG_LEVEL` | Détail du journal : `error`, `warn`, `info` ou `debug`. Voir [Journaux](#journaux). | `info` |
 | `SESSION_SECRET` | Phrase secrète qui sert à chiffrer les sessions. Si elle est absente, une clé aléatoire est créée dans `/data/session.key`. | — |
-| `JMAP_TLS_INSECURE` | `1` pour accepter un certificat auto-signé côté Stalwart. À réserver à un réseau local de confiance. | — |
+| `MAIL_TLS_INSECURE` | `1` pour accepter un certificat auto-signé sur le serveur de courriel. À réserver à un réseau local de confiance. (`JMAP_TLS_INSECURE` reste accepté.) | — |
 | `PORT` | Port d'écoute à l'intérieur du conteneur. | `8080` |
 | `DATA_DIR` | Dossier des données à l'intérieur du conteneur. | `/data` |
 
+Puis **un seul** des deux groupes ci-dessous, selon votre serveur de courriel.
+
+**Serveur JMAP**
+
+| Variable | Rôle | Valeur par défaut |
+|---|---|---|
+| `JMAP_URL` | Adresse du serveur : `https://mail.example.com` (Harfang y cherche alors `/.well-known/jmap`), ou l'adresse complète de sa ressource de session quand le fournisseur en donne une. | — |
+
+**Serveurs IMAP et SMTP**
+
+| Variable | Rôle | Valeur par défaut |
+|---|---|---|
+| `IMAP_HOST` | Nom du serveur IMAP. | — |
+| `IMAP_PORT` | Port IMAP. | `993` |
+| `IMAP_SECURITY` | `tls`, `starttls` ou `none`. | `tls` sur le port 993, sinon `starttls` |
+| `SMTP_HOST` | Nom du serveur qui sert à envoyer. | celui de `IMAP_HOST` |
+| `SMTP_PORT` | Port d'envoi. | `587` |
+| `SMTP_SECURITY` | `tls`, `starttls` ou `none`. | `tls` sur le port 465, sinon `starttls` |
+| `SMTP_AUTH` | `login` pour se présenter au serveur d'envoi avec les identifiants de la personne, `none` pour un relais local qui n'en demande pas. | `login` |
+| `MAIL_DOMAIN` | Domaine ajouté pour former l'adresse d'envoi quand on se connecte avec un simple nom d'utilisateur (`alex` → `alex@example.com`). | — |
+
+Si `JMAP_URL` et `IMAP_HOST` sont définies toutes les deux, JMAP est utilisé. `none` fait circuler les mots
+de passe en clair : à réserver à un serveur situé sur la même machine.
+
 Les réglages personnels (thème, signature, règles, etc.) se font dans l'application, par chaque personne.
+
+## Serveurs de courriel
+
+### Ce qu'offre chaque mode
+
+| | JMAP | IMAP et SMTP |
+|---|---|---|
+| Lecture, dossiers, recherche, indicateurs, catégories, épingles | oui | oui |
+| Conversations | formées par le serveur | formées par Harfang à partir des en-têtes |
+| Rédaction, brouillons, pièces jointes, envoi | oui | oui |
+| Nouveaux courriels en direct, page ouverte | oui | oui (boîte de réception) |
+| Notifications quand Harfang est fermé | si le serveur offre Web Push (c'est le cas de Stalwart) | non |
+| Règles, expéditeurs bloqués et approuvés | si le serveur offre Sieve | non |
+| Contacts et agenda | si le serveur les offre | non |
+| Réponse automatique d'absence | si le serveur l'offre | non |
+| Espace utilisé | si le serveur l'indique | si le serveur l'indique |
+| Nom affiché et adresse d'envoi | fournis par le serveur | réglés par chaque personne dans **Réglages → Compte** |
+
+Harfang ne montre que ce que le serveur sait faire : les sections sans objet sont masquées ou expliquées.
+
+### Exemples
+
+**Stalwart** — le serveur avec lequel Harfang est développé et testé.
+
+```yaml
+      JMAP_URL: https://mail.example.com
+```
+
+**Fastmail** — connectez-vous avec votre adresse et un **jeton d'API** (réglages Fastmail → *Privacy &
+Security* → *API tokens*) à la place du mot de passe. Harfang constate que le mot de passe est refusé et le
+présente comme jeton.
+
+```yaml
+      JMAP_URL: https://api.fastmail.com/jmap/session
+```
+
+**Dovecot, mailcow, Mailu et la plupart des hébergeurs**
+
+```yaml
+      IMAP_HOST: mail.example.com
+      SMTP_HOST: mail.example.com
+```
+
+**Gmail** — exige la validation en deux étapes et un
+[mot de passe d'application](https://myaccount.google.com/apppasswords), utilisé à la place du mot de passe
+du compte.
+
+```yaml
+      IMAP_HOST: imap.gmail.com
+      SMTP_HOST: smtp.gmail.com
+```
+
+**iCloud Mail** — exige un mot de passe pour application créé sur account.apple.com.
+
+```yaml
+      IMAP_HOST: imap.mail.me.com
+      SMTP_HOST: smtp.mail.me.com
+```
+
+**Microsoft 365 et Outlook.com** ne sont pas pris en charge : ils n'acceptent plus de mot de passe en IMAP,
+seulement une méthode de connexion (OAuth) que Harfang ne propose pas encore.
+
+### Ce qui a été vérifié
+
+Les contrôles automatiques portent sur le protocole de Stalwart (JMAP) et sur un vrai serveur Dovecot
+(IMAP), avec et sans les extensions IMAP facultatives. Les autres serveurs ci-dessus suivent les mêmes
+normes et devraient fonctionner, mais n'ont pas tous été essayés : si l'un d'eux se comporte mal, le journal
+du conteneur (`LOG_LEVEL=debug`) montre quelle opération a été refusée.
+
+### Bon à savoir en mode IMAP
+
+- **Mémoire** : Harfang garde en mémoire un index de chaque dossier ouvert (dates, indicateurs, et en-têtes
+  des messages les plus récents) pour trier, paginer et regrouper les conversations rapidement. Rien de cet
+  index n'est écrit sur disque ; il se reconstruit après un redémarrage. Comptez quelques centaines de
+  mégaoctets pour de très grosses boîtes.
+- **Première ouverture** d'un dossier de plusieurs dizaines de milliers de messages : quelques secondes ;
+  ensuite, seuls les changements sont lus.
+- **Dossiers** : Brouillons, Envoyés et Corbeille sont créés à la première connexion si le serveur n'en a
+  pas.
+- **Copies des envois** : Harfang range une copie de chaque message envoyé dans les envoyés — sauf avec
+  Gmail, qui le fait lui-même.
+- **Catégories et épingles** sont enregistrées comme mots-clés IMAP. Quelques serveurs refusent les
+  mots-clés personnalisés ; Harfang le signale alors.
 
 ## Derrière un proxy inverse
 
@@ -115,12 +230,12 @@ Harfang parle **HTTP** sur son port ; c'est le proxy qui apporte HTTPS.
 
 ## Première connexion
 
-Ouvrez l'adresse de Harfang et connectez-vous avec votre adresse et votre mot de passe Stalwart.
+Ouvrez l'adresse de Harfang et connectez-vous avec l'adresse et le mot de passe de votre compte de courriel.
 
 ![Écran de connexion](../images/fr/connexion.jpg)
 
 Si la double authentification est activée sur le compte, utilisez un **mot de passe d'application** créé
-dans Stalwart.
+sur le serveur de courriel (ou un jeton d'API, chez les fournisseurs qui en délivrent).
 
 « Rester connecté sur cet appareil » garde la session 30 jours ; sinon elle se termine avec le navigateur,
 ou au bout d'une journée.
@@ -148,11 +263,12 @@ Le volume `/data` contient deux choses :
 |---|---|
 | `session.key` | La clé qui chiffre les sessions. Si elle disparaît, tout le monde doit se reconnecter. |
 | `prefs/` | Un fichier par personne : signatures, modèles, dossiers favoris, noms des catégories, préférences de lecture. |
+| `identities/` | Mode IMAP seulement. Un fichier par personne : nom affiché et adresse d'envoi. |
 
 Aucun courriel ni mot de passe n'y est écrit. Pour sauvegarder, copiez le volume ; pour repartir de zéro,
 supprimez-le.
 
-Tout le reste vit sur Stalwart : courriels, dossiers, contacts, agenda, règles (un script Sieve nommé
+Tout le reste vit sur le serveur de courriel : courriels, dossiers, contacts, agenda, règles (un script Sieve nommé
 `harfang`), réponse d'absence, abonnements aux notifications.
 
 ## Journaux
@@ -164,18 +280,33 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.1 port=8080 jmap=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.1 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
 ```
 
+Les principaux événements :
+
+| Événement | Signification |
+|---|---|
+| `demarrage`, `arret` | Démarrage et arrêt du service |
+| `connexion.ok`, `connexion.echec`, `connexion.bloquee` | Connexion réussie, refusée, ou bloquée par la limite de tentatives |
+| `deconnexion` | Déconnexion |
+| `direct.interrompu` | Le flux en direct vers le serveur de courriel a été coupé |
+| `amont`, `jmap.refus` | Le serveur de courriel était injoignable ou a refusé une demande |
+| `imap.erreur` | Mode IMAP : le serveur de courriel a refusé une opération (la ligne la nomme) |
+| `envoi.ok`, `envoi.echec` | Mode IMAP : un message a été remis au serveur d'envoi, ou refusé par lui |
+| `client.push-etat`, `client.sw-push` | État des notifications d'un appareil, et notification qu'il a reçue |
+| `client.erreur-js` | Erreur imprévue signalée par un navigateur |
+| `http` | Un appel (au niveau `debug` seulement, ou pour les erreurs du serveur) |
+
 | Niveau | Ce qui est noté |
 |---|---|
-| `error` | Les erreurs du serveur et les pannes de l'accès à Stalwart. |
+| `error` | Les erreurs du serveur et les pannes de l'accès au serveur de courriel. |
 | `warn` | En plus : connexions refusées ou bloquées, flux en direct interrompu, erreurs signalées par un navigateur. |
 | `info` (par défaut) | En plus : démarrage, connexions réussies, déconnexions, état des notifications de chaque appareil. |
-| `debug` | En plus : chaque appel reçu, sa durée, son résultat et le nom des opérations demandées à Stalwart. |
+| `debug` | En plus : chaque appel reçu, sa durée, son résultat et le nom des opérations demandées au serveur de courriel. |
 
 Les journaux ne contiennent **jamais** de mot de passe ni de contenu de courriel ; les adresses y sont
 abrégées (`ca…@example.com`).
@@ -189,6 +320,9 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
 - **Mot de passe** : il n'est gardé ni dans le navigateur ni sur disque. Il voyage dans un témoin
   `HttpOnly`, `SameSite=Strict` (et `Secure` en HTTPS), chiffré en AES-256-GCM avec une clé que seul le
   conteneur possède.
+- **Mode IMAP** : le conteneur garde le mot de passe en mémoire, et seulement là, tant que la personne est
+  active, parce qu'il en a besoin pour parler au serveur de courriel. Se déconnecter le libère aussitôt ;
+  sinon il est oublié après 45 minutes sans activité, et relu dans le témoin à la visite suivante.
 - **Contenu des courriels** : affiché dans un cadre isolé, sans script, avec une politique de sécurité qui
   bloque tout chargement externe tant que la personne n'a pas accepté les images.
 - **Pièces jointes** : jamais interprétées comme des pages de l'application ; tout ce qui n'est pas une
@@ -199,7 +333,7 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
 - **Conteneur** : utilisateur non privilégié, système de fichiers en lecture seule, aucune capacité Linux.
 - **En-têtes** : politique de sécurité du contenu stricte, `X-Frame-Options: DENY`, `nosniff`, HSTS en HTTPS.
 
-Recommandations : servez toujours Harfang en HTTPS, gardez `JMAP_TLS_INSECURE` désactivé hors réseau local,
+Recommandations : servez toujours Harfang en HTTPS, gardez `MAIL_TLS_INSECURE` désactivé hors réseau local,
 et ne publiez pas le port du conteneur directement sur Internet sans proxy.
 
 Pour signaler une faille, voir [SECURITY.md](../../SECURITY.md).
@@ -209,9 +343,12 @@ Pour signaler une faille, voir [SECURITY.md](../../SECURITY.md).
 | Symptôme | Cause probable | Remède |
 |---|---|---|
 | « 502 Bad Gateway » | Le proxy appelle Harfang en `https`. | Passez le schéma à `http` dans le proxy. |
-| « Le serveur n'est pas configuré » | `JMAP_URL` est absente. | Ajoutez la variable et redéployez. |
+| « Le serveur de courriel n'est pas configuré » | Ni `JMAP_URL` ni `IMAP_HOST` n'est définie. | Ajoutez la variable et redéployez. |
 | « Serveur de courriel injoignable » | `JMAP_URL` est fausse, ou pointe vers Harfang lui-même. | Vérifiez qu'elle répond : `curl -i <JMAP_URL>/.well-known/jmap` |
+| « Serveur de courriel injoignable » (mode IMAP) | Nom, port ou sécurité erronés. | Le port 993 va avec `tls`, le port 143 avec `starttls`. Une erreur de certificat signifie que le nom ne correspond pas au certificat. |
 | « Identifiants refusés » | Mauvais mot de passe, ou double authentification. | Utilisez un mot de passe d'application. |
+| « Envoi refusé par le serveur » | `SMTP_PORT` ou `SMTP_SECURITY` erronés, ou le serveur refuse l'adresse d'envoi. | Le port 587 va avec `starttls`, le port 465 avec `tls`. Vérifiez l'adresse dans **Réglages → Compte** ; la ligne `envoi.echec` du journal donne la réponse du serveur. |
+| Les messages partent sans nom | Mode IMAP : le serveur ne le connaît pas. | Chaque personne l'indique dans **Réglages → Compte**. |
 | « Trop de tentatives » | Limite de connexions atteinte. | Attendez 10 minutes. |
 | Les nouveaux courriels tardent | Le proxy coupe ou met en tampon le flux en direct. | Voir [Derrière un proxy inverse](#derrière-un-proxy-inverse) ; le journal montre `direct.interrompu`. |
 | Pas de notification | Voir ci-dessous. | |
@@ -228,8 +365,12 @@ Pour signaler une faille, voir [SECURITY.md](../../SECURITY.md).
    reçue (`client.sw-push`) :
    - pas de ligne `push-abonnement` : l'appareil ne s'est pas abonné (autorisation refusée, ou application
      non installée sur iPhone) ;
-   - `etat=pending` qui dure : Stalwart n'arrive pas à joindre le service de notifications de l'appareil ;
-   - `etat=ok` sans `sw-push` à l'arrivée d'un courriel : le problème est du côté de Stalwart.
+   - `etat=pending` qui dure : le serveur de courriel n'arrive pas à joindre le service de notifications de
+     l'appareil ;
+   - `etat=ok` sans `sw-push` à l'arrivée d'un courriel : le problème est du côté du serveur de courriel.
+
+En mode IMAP, et avec les serveurs JMAP qui n'offrent pas Web Push, les notifications n'arrivent que
+lorsqu'une page Harfang est ouverte : le réglage l'indique.
 
 ## Essayer sans serveur de courriel
 
@@ -247,3 +388,16 @@ Les contrôles automatiques utilisent ce même faux serveur :
 ```bash
 npm test
 ```
+
+Le mode IMAP est éprouvé contre un vrai serveur Dovecot lancé sans droits d'administration (Dovecot doit être
+installé ; le script écoute sur `127.0.0.1:11143` et accepte tout compte avec le mot de passe `demo`) :
+
+```bash
+scripts/dev/dovecot.sh
+```
+
+```bash
+npm run test:imap
+```
+
+`npm run demo:imap` lance Harfang sur ce même serveur, avec des messages d'exemple.

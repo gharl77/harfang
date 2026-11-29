@@ -10,6 +10,7 @@ and troubleshooting. For day-to-day use, see the [user guide](guide.md).
 - [What you need](#what-you-need)
 - [Installation](#installation)
 - [Configuration](#configuration)
+- [Mail servers](#mail-servers)
 - [Behind a reverse proxy](#behind-a-reverse-proxy)
 - [First sign-in](#first-sign-in)
 - [Updating](#updating)
@@ -21,14 +22,19 @@ and troubleshooting. For day-to-day use, see the [user guide](guide.md).
 
 ## What you need
 
-- **A [Stalwart](https://stalw.art) server** whose JMAP endpoint is reachable from the container. That is
-  the address that answers `/.well-known/jmap`, usually the same as its web interface.
+- **A mail server** reachable from the container, either:
+  - a **JMAP** server ([Stalwart](https://stalw.art), Fastmail, Cyrus…) — the address that answers
+    `/.well-known/jmap`, usually the same as its web interface; or
+  - an **IMAP** server for reading and an **SMTP** server for sending (Dovecot, mailcow, Mailu, Gmail,
+    iCloud, most hosting providers).
+
+  JMAP gives the most complete experience; see [Mail servers](#mail-servers) for the differences.
 - **Docker** (or Portainer, Podman, etc.) on an `amd64` or `arm64` machine.
 - **An HTTPS address** for Harfang, if you want notifications and Home Screen installation on a phone:
   browsers only allow these on secure sites.
 
-Harfang holds no database and no mailbox: it displays what lives on your Stalwart server. Removing it does
-not remove any email.
+Harfang holds no database and no mailbox: it displays what lives on your mail server. Removing it does not
+remove any email.
 
 ## Installation
 
@@ -58,7 +64,8 @@ volumes:
   harfang-data:
 ```
 
-Replace `JMAP_URL` with the address of your Stalwart server, then start it:
+Replace `JMAP_URL` with the address of your JMAP server — or replace that line with `IMAP_HOST` and
+`SMTP_HOST` for an IMAP server (see [Mail servers](#mail-servers)) — then start it:
 
 ```bash
 docker compose up -d
@@ -69,7 +76,7 @@ Harfang now answers on `http://<server>:8780`.
 ### With Portainer
 
 1. **Stacks → Add stack**, name it `harfang`.
-2. Paste the `compose.yaml` content above into the editor and fix `JMAP_URL`.
+2. Paste the `compose.yaml` content above into the editor and set the address of your mail server.
 3. **Deploy the stack**.
 
 ### Available images
@@ -86,15 +93,118 @@ Everything is set through environment variables.
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `JMAP_URL` | Address of Stalwart, the one that answers `/.well-known/jmap`. **Required.** | — |
 | `TZ` | Container time zone, for the time shown in logs. | `Etc/UTC` |
 | `LOG_LEVEL` | Log detail: `error`, `warn`, `info` or `debug`. See [Logs](#logs). | `info` |
 | `SESSION_SECRET` | Secret phrase used to encrypt sessions. Without it, a random key is created in `/data/session.key`. | — |
-| `JMAP_TLS_INSECURE` | `1` to accept a self-signed certificate on the Stalwart side. Only for a trusted local network. | — |
+| `MAIL_TLS_INSECURE` | `1` to accept a self-signed certificate on the mail server. Only for a trusted local network. (`JMAP_TLS_INSECURE` is still accepted.) | — |
 | `PORT` | Listening port inside the container. | `8080` |
 | `DATA_DIR` | Data folder inside the container. | `/data` |
 
+Then **one** of the two groups below, depending on your mail server.
+
+**JMAP server**
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `JMAP_URL` | Address of the server: `https://mail.example.com` (Harfang then looks for `/.well-known/jmap`), or the full address of its session resource when the provider gives one. | — |
+
+**IMAP and SMTP servers**
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `IMAP_HOST` | Name of the IMAP server. | — |
+| `IMAP_PORT` | IMAP port. | `993` |
+| `IMAP_SECURITY` | `tls`, `starttls` or `none`. | `tls` on port 993, otherwise `starttls` |
+| `SMTP_HOST` | Name of the server used to send. | same as `IMAP_HOST` |
+| `SMTP_PORT` | Sending port. | `587` |
+| `SMTP_SECURITY` | `tls`, `starttls` or `none`. | `tls` on port 465, otherwise `starttls` |
+| `SMTP_AUTH` | `login` to sign in to the sending server with the person's own credentials, `none` for a local relay that asks for none. | `login` |
+| `MAIL_DOMAIN` | Domain added to build the sending address when people sign in with a bare user name (`alex` → `alex@example.com`). | — |
+
+If both `JMAP_URL` and `IMAP_HOST` are set, JMAP is used. `none` sends passwords in clear text: keep it for
+a server on the same machine.
+
 Personal settings (theme, signature, rules, etc.) are made in the application, by each person.
+
+## Mail servers
+
+### What each mode offers
+
+| | JMAP | IMAP and SMTP |
+|---|---|---|
+| Reading, folders, search, flags, categories, pin | yes | yes |
+| Conversations | built by the server | built by Harfang from message headers |
+| Writing, drafts, attachments, sending | yes | yes |
+| New mail live while a page is open | yes | yes (inbox) |
+| Notifications when Harfang is closed | if the server offers Web Push (Stalwart does) | no |
+| Rules, blocked and safe senders | if the server offers Sieve | no |
+| Contacts and calendar | if the server offers them | no |
+| Out-of-office reply | if the server offers it | no |
+| Storage used | if the server reports it | if the server reports it |
+| Display name and sending address | from the server | set by each person in **Settings → Account** |
+
+Harfang shows only what the server can do: sections that do not apply are hidden or explained.
+
+### Examples
+
+**Stalwart** — the server Harfang is developed and tested against.
+
+```yaml
+      JMAP_URL: https://mail.example.com
+```
+
+**Fastmail** — sign in with your address and an **API token** (Fastmail settings → *Privacy & Security* →
+*API tokens*) in place of the password. Harfang notices that the password is refused and presents it as a
+token.
+
+```yaml
+      JMAP_URL: https://api.fastmail.com/jmap/session
+```
+
+**Dovecot, mailcow, Mailu and most hosting providers**
+
+```yaml
+      IMAP_HOST: mail.example.com
+      SMTP_HOST: mail.example.com
+```
+
+**Gmail** — requires two-step verification and an [app password](https://myaccount.google.com/apppasswords),
+used in place of the account password.
+
+```yaml
+      IMAP_HOST: imap.gmail.com
+      SMTP_HOST: smtp.gmail.com
+```
+
+**iCloud Mail** — requires an app-specific password created at account.apple.com.
+
+```yaml
+      IMAP_HOST: imap.mail.me.com
+      SMTP_HOST: smtp.mail.me.com
+```
+
+**Microsoft 365 and Outlook.com** are not supported: they no longer accept a password over IMAP, only a
+sign-in method (OAuth) that Harfang does not implement yet.
+
+### What has been verified
+
+The automated checks run against Stalwart's protocol (JMAP) and against a real Dovecot server (IMAP), with
+and without the optional IMAP extensions. The other servers above follow the same standards and are expected
+to work, but have not each been tried: if one misbehaves, the container log (`LOG_LEVEL=debug`) shows which
+operation was refused.
+
+### Good to know in IMAP mode
+
+- **Memory**: Harfang keeps an index of each opened folder in memory (dates, flags, and the headers of the
+  most recent messages) to sort, page and group conversations quickly. Nothing of it is written to disk; it
+  is rebuilt after a restart. Count a few hundred megabytes for very large mailboxes.
+- **First opening** of a folder holding tens of thousands of messages takes a few seconds; afterwards only
+  the changes are read.
+- **Folders**: Drafts, Sent and Trash are created at first sign-in if the server has none.
+- **Sent copies**: Harfang files a copy of each sent message in Sent — except with Gmail, which does it
+  itself.
+- **Categories and pins** are stored as IMAP keywords. A few servers refuse custom keywords; Harfang then
+  says so.
 
 ## Behind a reverse proxy
 
@@ -113,11 +223,12 @@ Harfang speaks **HTTP** on its port; the proxy provides HTTPS.
 
 ## First sign-in
 
-Open Harfang's address and sign in with your Stalwart address and password.
+Open Harfang's address and sign in with the address and password of your mail account.
 
 ![Sign-in screen](../images/en/connexion.jpg)
 
-If two-factor authentication is enabled on the account, use an **app password** created in Stalwart.
+If two-factor authentication is enabled on the account, use an **app password** created on the mail
+server (or an API token, for the providers that issue them).
 
 “Stay signed in on this device” keeps the session for 30 days; otherwise it ends with the browser, or after
 one day.
@@ -145,10 +256,11 @@ The `/data` volume holds two things:
 |---|---|
 | `session.key` | The key that encrypts sessions. If it disappears, everyone must sign in again. |
 | `prefs/` | One file per person: signatures, templates, favorite folders, category names, reading preferences. |
+| `identities/` | IMAP mode only. One file per person: display name and sending address. |
 
 No email and no password is written there. To back up, copy the volume; to start over, delete it.
 
-Everything else lives on Stalwart: email, folders, contacts, calendar, rules (a Sieve script named
+Everything else lives on the mail server: email, folders, contacts, calendar, rules (a Sieve script named
 `harfang`), out-of-office reply, notification subscriptions.
 
 ## Logs
@@ -160,7 +272,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.1 port=8080 jmap=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.1 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
@@ -173,18 +285,20 @@ Event names are in French. The main ones:
 | `demarrage`, `arret` | Service start and stop |
 | `connexion.ok`, `connexion.echec`, `connexion.bloquee` | Sign-in succeeded, failed, or blocked by the attempt limit |
 | `deconnexion` | Sign-out |
-| `direct.interrompu` | The live update stream to Stalwart was cut |
-| `amont`, `jmap.refus` | Stalwart was unreachable or refused a request |
+| `direct.interrompu` | The live update stream to the mail server was cut |
+| `amont`, `jmap.refus` | The mail server was unreachable or refused a request |
+| `imap.erreur` | IMAP mode: the mail server refused an operation (the line names it) |
+| `envoi.ok`, `envoi.echec` | IMAP mode: a message was handed to the sending server, or refused by it |
 | `client.push-etat`, `client.sw-push` | Notification status of a device, and a notification it received |
 | `client.erreur-js` | An unexpected error reported by a browser |
 | `http` | One request (only at `debug` level, or for server errors) |
 
 | Level | What is logged |
 |---|---|
-| `error` | Server errors and failures reaching Stalwart. |
+| `error` | Server errors and failures reaching the mail server. |
 | `warn` | Also: refused or blocked sign-ins, interrupted live stream, errors reported by a browser. |
 | `info` (default) | Also: start-up, successful sign-ins, sign-outs, notification status of each device. |
-| `debug` | Also: every request received, its duration, its result and the names of the operations sent to Stalwart. |
+| `debug` | Also: every request received, its duration, its result and the names of the operations sent to the mail server. |
 
 Logs **never** contain a password or any email content; addresses are shortened (`ca…@example.com`).
 
@@ -197,6 +311,9 @@ to the server log as `client.erreur-js`.
 - **Password**: it is stored neither in the browser nor on disk. It travels in an `HttpOnly`,
   `SameSite=Strict` cookie (`Secure` over HTTPS), encrypted with AES-256-GCM using a key only the container
   holds.
+- **IMAP mode**: the container keeps the password in memory, and only there, for as long as the person is
+  active, because it needs it to talk to the mail server. Signing out releases it at once; otherwise it is
+  dropped after 45 minutes without activity and read again from the cookie on the next visit.
 - **Email content**: shown in an isolated frame, without scripts, under a security policy that blocks every
   external load until the person accepts images.
 - **Attachments**: never interpreted as pages of the application; anything that is not an image, a PDF or
@@ -207,7 +324,7 @@ to the server log as `client.erreur-js`.
 - **Container**: unprivileged user, read-only file system, no Linux capabilities.
 - **Headers**: strict content security policy, `X-Frame-Options: DENY`, `nosniff`, HSTS over HTTPS.
 
-Recommendations: always serve Harfang over HTTPS, keep `JMAP_TLS_INSECURE` off outside a local network, and
+Recommendations: always serve Harfang over HTTPS, keep `MAIL_TLS_INSECURE` off outside a local network, and
 do not expose the container port directly to the Internet without a proxy.
 
 To report a vulnerability, see [SECURITY.md](../../SECURITY.md).
@@ -217,9 +334,12 @@ To report a vulnerability, see [SECURITY.md](../../SECURITY.md).
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | “502 Bad Gateway” | The proxy calls Harfang over `https`. | Set the scheme to `http` in the proxy. |
-| “The server is not configured” | `JMAP_URL` is missing. | Add the variable and redeploy. |
+| “The server is not configured” | Neither `JMAP_URL` nor `IMAP_HOST` is set. | Add the variable and redeploy. |
 | “Mail server unreachable” | `JMAP_URL` is wrong, or points to Harfang itself. | Check that it answers: `curl -i <JMAP_URL>/.well-known/jmap` |
+| “Mail server unreachable” (IMAP mode) | Wrong name, port or security. | Port 993 goes with `tls`, port 143 with `starttls`. A certificate error means the name does not match the certificate. |
 | “Incorrect username or password” | Wrong password, or two-factor authentication. | Use an app password. |
+| “Sending refused by the server” | Wrong `SMTP_PORT` or `SMTP_SECURITY`, or the server refuses the sending address. | Port 587 goes with `starttls`, port 465 with `tls`. Check the address in **Settings → Account**; the log line `envoi.echec` gives the server's answer. |
+| Messages are sent without a name | IMAP mode: the server does not know it. | Each person sets it in **Settings → Account**. |
 | “Too many attempts” | Sign-in limit reached. | Wait 10 minutes. |
 | New mail is slow to appear | The proxy cuts or buffers the live stream. | See [Behind a reverse proxy](#behind-a-reverse-proxy); the log shows `direct.interrompu`. |
 | No notification | See below. | |
@@ -236,8 +356,11 @@ To report a vulnerability, see [SECURITY.md](../../SECURITY.md).
    (`client.sw-push`):
    - no `push-abonnement` line: the device did not subscribe (permission denied, or app not installed on
      iPhone);
-   - `etat=pending` that lasts: Stalwart cannot reach the device's notification service;
-   - `etat=ok` with no `sw-push` when mail arrives: the problem is on the Stalwart side.
+   - `etat=pending` that lasts: the mail server cannot reach the device's notification service;
+   - `etat=ok` with no `sw-push` when mail arrives: the problem is on the mail server's side.
+
+In IMAP mode, and with JMAP servers that do not offer Web Push, notifications only arrive while a Harfang
+page is open: the setting says so.
 
 ## Trying it without a mail server
 
@@ -255,3 +378,16 @@ The automated checks use the same fake server:
 ```bash
 npm test
 ```
+
+IMAP mode is tried against a real Dovecot server started without administrator rights (Dovecot must be
+installed; the script listens on `127.0.0.1:11143` and accepts any account with the password `demo`):
+
+```bash
+scripts/dev/dovecot.sh
+```
+
+```bash
+npm run test:imap
+```
+
+`npm run demo:imap` starts Harfang on that same server, with sample messages.

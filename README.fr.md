@@ -7,9 +7,10 @@
 
 *[English](README.md)*
 
-Harfang est un webmail auto-hébergé pour un serveur de courriel [Stalwart](https://stalw.art). Il
-fonctionne comme les logiciels de courriel que vous connaissez — dossiers, liste des messages, volet de
-lecture — dans un seul petit conteneur, sans base de données ni dépendance externe.
+Harfang est un webmail auto-hébergé pour votre propre serveur de courriel : tout serveur **JMAP**
+([Stalwart](https://stalw.art), Fastmail, Cyrus…) ou tout serveur **IMAP/SMTP** (Dovecot, mailcow, Gmail,
+iCloud…). Il fonctionne comme les logiciels de courriel que vous connaissez — dossiers, liste des messages,
+volet de lecture — dans un seul petit conteneur, sans base de données.
 
 ![La boîte de réception de Harfang](docs/images/fr/boite-de-reception.jpg)
 
@@ -22,13 +23,16 @@ lecture — dans un seul petit conteneur, sans base de données ni dépendance e
   épingler, catégories de couleur, dossiers favoris — sur un message ou plusieurs, avec « Annuler »
 - **Rédaction** : répondre, répondre à tous, transférer, mise en forme, images dans le texte, pièces
   jointes, brouillons automatiques, signatures, modèles, annulation de l'envoi
-- **Règles** : classement automatique à plusieurs conditions et actions ; expéditeurs bloqués et approuvés
+- **Règles** : classement automatique à plusieurs conditions et actions ; expéditeurs bloqués et approuvés ¹
 - **Recherche** : dossier courant ou partout, avec opérateurs (`de:` `à:` `objet:` `avant:` `après:`)
-- **Contacts et agenda** : le carnet d'adresses du serveur, vues mois et semaine
-- **En direct** : les nouveaux courriels arrivent sans recharger ; notifications même application fermée
+- **Contacts et agenda** : le carnet d'adresses du serveur, vues mois et semaine ¹
+- **En direct** : les nouveaux courriels arrivent sans recharger ; notifications même application fermée ¹
 - **Sur téléphone** : affichage plein écran, gestes, installation sur l'écran d'accueil
 - Des réglages qui vous suivent d'un appareil à l'autre
 - Interface bilingue (français / anglais), styles clair et sombre, raccourcis clavier
+
+¹ Quand le serveur de courriel l'offre — Stalwart offre tout. Avec un serveur IMAP, Harfang lit, classe,
+recherche et envoie ; voir [ce qu'offre chaque mode](docs/fr/administration.md#serveurs-de-courriel).
 
 ## Mise en route
 
@@ -42,7 +46,10 @@ services:
       - "8780:8080"
     environment:
       TZ: America/Toronto
-      JMAP_URL: https://mail.example.com   # votre serveur Stalwart
+      JMAP_URL: https://mail.example.com   # votre serveur JMAP (Stalwart, Fastmail…)
+      # — ou, pour un serveur IMAP —
+      # IMAP_HOST: imap.example.com
+      # SMTP_HOST: smtp.example.com
     volumes:
       - harfang-data:/data
 
@@ -54,17 +61,19 @@ volumes:
 docker compose up -d
 ```
 
-Ouvrez `http://<serveur>:8780` et connectez-vous avec votre adresse et votre mot de passe Stalwart (ou un
-mot de passe d'application si la double authentification est activée).
+Ouvrez `http://<serveur>:8780` et connectez-vous avec l'adresse et le mot de passe de votre compte de
+courriel (ou un mot de passe d'application si la double authentification est activée).
 
 | Variable | Rôle |
 |---|---|
-| `JMAP_URL` | Adresse de Stalwart, celle qui répond à `/.well-known/jmap`. Obligatoire. |
+| `JMAP_URL` | Adresse d'un serveur JMAP, celle qui répond à `/.well-known/jmap`. |
+| `IMAP_HOST`, `SMTP_HOST` | Noms des serveurs IMAP et SMTP, à la place de `JMAP_URL`. Ports et sécurité sont [réglables](docs/fr/administration.md#configuration). |
 | `LOG_LEVEL` | Détail du journal : `error`, `warn`, `info` (par défaut) ou `debug`. |
 | `SESSION_SECRET` | Clé de chiffrement des sessions. Sinon, une clé est créée dans `/data/session.key`. |
-| `JMAP_TLS_INSECURE=1` | Accepte un certificat auto-signé côté Stalwart. Réseau local seulement. |
+| `MAIL_TLS_INSECURE=1` | Accepte un certificat auto-signé sur le serveur de courriel. Réseau local seulement. |
 
-Proxy inverse, mise à jour, journaux, sécurité et dépannage sont décrits dans le
+Exemples pour Stalwart, Fastmail, Dovecot, Gmail et iCloud, proxy inverse, mise à jour, journaux, sécurité et
+dépannage sont décrits dans le
 [guide d'administration](docs/fr/administration.md).
 
 ## La sécurité en bref
@@ -86,7 +95,7 @@ npm run demo
 
 Lance un faux serveur JMAP avec des messages d'exemple, puis Harfang sur `http://localhost:8780` (compte
 `demo@exemple.test`, mot de passe `demo`). `npm test` exécute les contrôles de bout en bout sur ce même faux
-serveur.
+serveur ; `npm run test:imap` exécute ceux du mode IMAP sur un Dovecot local (voir le guide d'administration).
 
 ## Versions
 
@@ -96,7 +105,8 @@ propre image.
 
 ## Limites connues
 
-Une seule boîte par session. Les événements récurrents de l'agenda s'affichent mais ne se modifient pas.
+Une seule boîte par session. Microsoft 365 et Outlook.com ne sont pas pris en charge (ils exigent OAuth). Les
+événements récurrents de l'agenda s'affichent mais ne se modifient pas.
 Répondre à une invitation (accepter ou refuser) n'est pas proposé. Les règles passent par un script Sieve
 nommé `harfang` ; s'il en existe un autre actif, Harfang demande avant de le remplacer.
 

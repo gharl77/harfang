@@ -6,3 +6,4 @@ scripts
 *.md
 compose.yaml
 .env
+node_modules

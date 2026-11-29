@@ -1208,7 +1208,7 @@ async function start() {
   } else reportPush(S.session.vapidKey, prefs.notify);
   loadRules().then(() => { if (S.thread && !composer.isOpen()) renderReader(); }).catch(() => {});
   // Un serveur IMAP ne connaît pas le nom de la personne : on l'invite une fois à l'indiquer.
-  if (S.session.backend === 'imap' && S.identities[0]?.id && !S.identities[0].name && !prefs.nameAsked) {
+  if (S.session.backend === 'imap' && S.identities[0]?.id && (!S.identities[0].name || !S.identities[0].email.includes('@')) && !prefs.nameAsked) {
     prefs.nameAsked = true; savePrefs();
     toast(t('Indiquez votre nom pour qu’il accompagne vos messages.'), { timeout: 12000, action: { label: t('Paramètres'), fn: () => openSettings('account') } });
   }
@@ -1238,7 +1238,7 @@ function renderLogin(about, message = '') {
     h('label.stack', h('span', t('Mot de passe')), pass),
     h('label.inline', remember30, h('span', t('Rester connecté sur cet appareil'))),
     err, btn,
-  ] : h('p.form-error', { role: 'alert' }, t('Le serveur n’est pas configuré : définissez la variable JMAP_URL avec l’adresse de votre serveur Stalwart.')));
+  ] : h('p.form-error', { role: 'alert' }, t('Le serveur n’est pas configuré : définissez JMAP_URL (serveur JMAP) ou IMAP_HOST (serveur IMAP) avec l’adresse de votre serveur de courriel.')));
   app.replaceChildren(h('main.login', form));
   app.removeAttribute('aria-busy');
   if (about.configured) user.focus();

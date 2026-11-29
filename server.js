@@ -245,7 +245,7 @@ async function handleApi(req, res, url) {
     const who = 'u:' + user.toLowerCase();
     try { checkRate(ip); checkRate(who); } catch (e) { log('warn', 'connexion.bloquee', { utilisateur: mask(user), ip }); throw e; }
     let authz = 'Basic ' + Buffer.from(user + ':' + pass, 'utf8').toString('base64');
-    let s;
+    let s, name = user;
     try {
       if (imap) s = await imap.login(user, pass);
       else {
@@ -255,6 +255,9 @@ async function handleApi(req, res, url) {
           if (e.status !== 401 || !/^[\x21-\x7e]+$/.test(pass)) throw e;
           authz = 'Bearer ' + pass;
           s = await jmapSession(authz, true);
+          // Un jeton ne prouve rien sur le nom saisi : on retient celui que le serveur annonce, pour que
+          // personne n'atteigne les réglages enregistrés d'un autre compte.
+          name = String(s.username || '').trim() || 'jeton-' + crypto.createHash('sha256').update(pass).digest('hex').slice(0, 16);
         }
       }
     } catch (e) {
@@ -263,13 +266,16 @@ async function handleApi(req, res, url) {
       throw e;
     }
     fails.delete(ip); fails.delete(who);
-    log('info', 'connexion.ok', { utilisateur: mask(user), ip, duree: b.remember ? '30j' : 'session' });
+    log('info', 'connexion.ok', { utilisateur: mask(name), ip, duree: b.remember ? '30j' : 'session', ...(authz.startsWith('Bearer') ? { par: 'jeton' } : {}) });
     const days = b.remember ? 30 : 1;
-    const token = seal({ u: user, a: authz, exp: Date.now() + days * DAY });
-    return json(res, 200, publicSession(s, user), { 'Set-Cookie': cookieHeader(req, token, b.remember ? days * 86400 : null) });
+    const token = seal({ u: name, a: authz, exp: Date.now() + days * DAY });
+    return json(res, 200, publicSession(s, name), { 'Set-Cookie': cookieHeader(req, token, b.remember ? days * 86400 : null) });
   }
   if (p === '/api/logout' && req.method === 'POST') {
     log('info', 'deconnexion', { ip: clientIp(req) });
+    // En mode IMAP, la connexion au serveur de courriel et l'index en mémoire sont rendus tout de suite.
+    const old = imap && unseal(cookies(req)[COOKIE] || '');
+    if (old) imap.forget(...credsOf(old.a));
     return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0) });
   }
 

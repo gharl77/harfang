@@ -7,6 +7,12 @@ centre, le message ouvert à droite.
 
 ![La boîte de réception](../images/fr/boite-de-reception.jpg)
 
+> **Selon votre serveur de courriel.** Les règles, les expéditeurs bloqués et approuvés, les contacts,
+> l'agenda, la réponse d'absence et les notifications quand Harfang est fermé demandent un serveur qui les
+> offre (un serveur JMAP comme Stalwart). Avec un serveur IMAP, Harfang lit, classe, recherche et envoie, et
+> masque le reste. La personne qui a installé Harfang sait lequel vous avez ; le détail est dans le
+> [guide d'administration](administration.md#serveurs-de-courriel).
+
 ## Sommaire
 
 - [Lire](#lire)
@@ -106,6 +112,9 @@ d'origine sous votre texte.
 
 Ctrl + Entrée envoie le message.
 
+Avec un serveur IMAP, le nom qui accompagne vos messages est celui que vous indiquez dans **Réglages →
+Compte** : Harfang vous le rappelle une fois s'il manque.
+
 ## Indésirables et expéditeurs
 
 - **Indésirable** déplace le message dans Courrier indésirable.
@@ -193,7 +202,7 @@ Le bouton de réglages est en haut à droite (sur téléphone : dans le menu du 
 | Indésirables | Expéditeurs bloqués et approuvés |
 | Règles | Classement automatique |
 | Catégories | Nom de chaque couleur |
-| Compte | Espace utilisé, réponse automatique d'absence |
+| Compte | Espace utilisé, réponse automatique d'absence ; avec un serveur IMAP, votre nom affiché et votre adresse d'envoi |
 
 ![La signature et sa barre de mise en forme](../images/fr/reglages-redaction.jpg)
 

@@ -2,6 +2,20 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+- **Serveurs IMAP et SMTP** : Harfang fonctionne maintenant avec Dovecot, mailcow, Mailu, Gmail, iCloud et la plupart des hébergeurs (`IMAP_HOST`, `SMTP_HOST`). Lecture, dossiers, conversations, recherche, catégories, brouillons, pièces jointes, envoi et arrivée en direct ; les règles, les contacts, l'agenda et les notifications application fermée restent propres aux serveurs JMAP qui les offrent.
+- **Autres serveurs JMAP** : connexion par jeton d'accès (Fastmail), adresse de session complète acceptée dans `JMAP_URL`, adresses de téléchargement hors du serveur principal respectées.
+- **Identité d'envoi** réglable dans Réglages → Compte en mode IMAP (nom affiché, adresse).
+- `MAIL_TLS_INSECURE` remplace `JMAP_TLS_INSECURE` (toujours accepté).
+- L'image contient maintenant deux bibliothèques (imapflow, nodemailer), utilisées seulement en mode IMAP.
+
+- **IMAP and SMTP servers**: Harfang now works with Dovecot, mailcow, Mailu, Gmail, iCloud and most hosting providers (`IMAP_HOST`, `SMTP_HOST`). Reading, folders, conversations, search, categories, drafts, attachments, sending and live arrival; rules, contacts, calendar and closed-app notifications remain specific to the JMAP servers that offer them.
+- **Other JMAP servers**: sign-in with an access token (Fastmail), full session address accepted in `JMAP_URL`, download addresses outside the main server respected.
+- **Sending identity** adjustable in Settings → Account in IMAP mode (display name, address).
+- `MAIL_TLS_INSECURE` replaces `JMAP_TLS_INSECURE` (still accepted).
+- The image now includes two libraries (imapflow, nodemailer), used only in IMAP mode.
+
 ## 2026.11.1 — 28 novembre 2026
 
 Première version publique.

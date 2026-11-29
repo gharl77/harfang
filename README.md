@@ -7,9 +7,10 @@
 
 *[Français](README.fr.md)*
 
-Harfang is a self-hosted webmail for a [Stalwart](https://stalw.art) mail server. It works the way the mail
+Harfang is a self-hosted webmail for your own mail server: any **JMAP** server ([Stalwart](https://stalw.art),
+Fastmail, Cyrus…) or any **IMAP/SMTP** server (Dovecot, mailcow, Gmail, iCloud…). It works the way the mail
 software you already know does — folders, message list, reading pane — in one small container with no
-database and no external dependency.
+database.
 
 ![The Harfang inbox](docs/images/en/boite-de-reception.jpg)
 
@@ -21,13 +22,16 @@ database and no external dependency.
   folders — on one message or many, with undo
 - **Writing**: reply, reply all, forward, formatting, images in the text, attachments, automatic drafts,
   signatures, templates, undo send
-- **Rules**: automatic filing with several conditions and actions; blocked and safe senders
+- **Rules**: automatic filing with several conditions and actions; blocked and safe senders ¹
 - **Search**: current folder or everywhere, with operators (`from:` `to:` `subject:` `before:` `after:`)
-- **Contacts and calendar**: the server's address book, month and week views
-- **Live**: new mail appears without reloading; notifications even when the app is closed
+- **Contacts and calendar**: the server's address book, month and week views ¹
+- **Live**: new mail appears without reloading; notifications even when the app is closed ¹
 - **On a phone**: full-screen layout, gestures, installable on the Home Screen
 - Settings that follow you from one device to another
 - Bilingual interface (English / French), light and dark styles, keyboard shortcuts
+
+¹ When the mail server offers it — Stalwart offers all of it. With an IMAP server, Harfang reads, files,
+searches and sends; see [what each mode offers](docs/en/administration.md#mail-servers).
 
 ## Quick start
 
@@ -41,7 +45,10 @@ services:
       - "8780:8080"
     environment:
       TZ: America/Toronto
-      JMAP_URL: https://mail.example.com   # your Stalwart server
+      JMAP_URL: https://mail.example.com   # your JMAP server (Stalwart, Fastmail…)
+      # — or, for an IMAP server —
+      # IMAP_HOST: imap.example.com
+      # SMTP_HOST: smtp.example.com
     volumes:
       - harfang-data:/data
 
@@ -53,17 +60,19 @@ volumes:
 docker compose up -d
 ```
 
-Open `http://<server>:8780` and sign in with your Stalwart address and password (or an app password if
-two-factor authentication is on).
+Open `http://<server>:8780` and sign in with the address and password of your mail account (or an app
+password if two-factor authentication is on).
 
 | Variable | Purpose |
 |---|---|
-| `JMAP_URL` | Address of Stalwart, the one that answers `/.well-known/jmap`. Required. |
+| `JMAP_URL` | Address of a JMAP server, the one that answers `/.well-known/jmap`. |
+| `IMAP_HOST`, `SMTP_HOST` | Names of the IMAP and SMTP servers, in place of `JMAP_URL`. Ports and security are [adjustable](docs/en/administration.md#configuration). |
 | `LOG_LEVEL` | Log detail: `error`, `warn`, `info` (default) or `debug`. |
 | `SESSION_SECRET` | Key used to encrypt sessions. Otherwise one is created in `/data/session.key`. |
-| `JMAP_TLS_INSECURE=1` | Accept a self-signed certificate on the Stalwart side. Local networks only. |
+| `MAIL_TLS_INSECURE=1` | Accept a self-signed certificate on the mail server. Local networks only. |
 
-Reverse proxy, updates, logs, security and troubleshooting are covered in the
+Examples for Stalwart, Fastmail, Dovecot, Gmail and iCloud, reverse proxy, updates, logs, security and
+troubleshooting are covered in the
 [administration guide](docs/en/administration.md).
 
 ## Security in brief
@@ -84,7 +93,8 @@ npm run demo
 ```
 
 Starts a fake JMAP server with sample messages, then Harfang on `http://localhost:8780` (account
-`demo@exemple.test`, password `demo`). `npm test` runs the end-to-end checks against the same fake server.
+`demo@exemple.test`, password `demo`). `npm test` runs the end-to-end checks against the same fake server;
+`npm run test:imap` runs the IMAP ones against a local Dovecot (see the administration guide).
 
 ## Versions
 
@@ -93,7 +103,7 @@ Versions follow `year.month.number`; see the [changelog](CHANGELOG.md). The `mai
 
 ## Known limits
 
-One mailbox per session. Recurring calendar events are shown but not edited. Replying to an invitation
+One mailbox per session. Microsoft 365 and Outlook.com are not supported (they require OAuth). Recurring calendar events are shown but not edited. Replying to an invitation
 (accept or decline) is not offered. Rules go through a Sieve script named `harfang`; if another script is
 active, Harfang asks before replacing it.
 

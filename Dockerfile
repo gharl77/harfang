@@ -1,12 +1,16 @@
 FROM node:24-alpine
 LABEL org.opencontainers.image.title="Harfang" \
-      org.opencontainers.image.description="Self-hosted webmail for Stalwart (JMAP)" \
+      org.opencontainers.image.description="Self-hosted webmail for JMAP and IMAP mail servers" \
       org.opencontainers.image.source="https://github.com/gharl77/harfang" \
       org.opencontainers.image.licenses="MIT"
 # /data appartient à l'utilisateur du conteneur : un volume nommé fonctionne sans réglage.
 RUN apk add --no-cache tzdata && mkdir -p /data && chown node:node /data
 WORKDIR /app
-COPY package.json server.js ./
+# Les bibliothèques ne servent qu'au mode IMAP/SMTP ; les scripts d'installation ne sont pas exécutés.
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
+COPY server.js ./
+COPY lib ./lib
 COPY public ./public
 ENV NODE_ENV=production DATA_DIR=/data PORT=8080 TZ=Etc/UTC
 EXPOSE 8080

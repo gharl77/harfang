@@ -352,7 +352,8 @@ function body(req) {
 }
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (req.headers.authorization !== AUTH) { res.writeHead(401, { 'WWW-Authenticate': 'Basic' }); return res.end(); }
+  // « Bearer jeton-demo » : pour éprouver la connexion par jeton d'accès (Fastmail et consorts).
+  if (req.headers.authorization !== AUTH && req.headers.authorization !== 'Bearer jeton-demo') { res.writeHead(401, { 'WWW-Authenticate': 'Basic' }); return res.end(); }
   const j = (o, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
   // Adresses volontairement « publiques » : Harfang doit les ramener vers JMAP_URL.
   const base = 'https://courriel.public.invalid';

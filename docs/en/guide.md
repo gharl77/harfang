@@ -7,6 +7,12 @@ message on the right.
 
 ![The inbox](../images/en/boite-de-reception.jpg)
 
+> **Depending on your mail server.** Rules, blocked and safe senders, contacts, calendar, the
+> out-of-office reply and notifications while Harfang is closed need a server that offers them (a JMAP
+> server such as Stalwart). With an IMAP server, Harfang reads, files, searches and sends, and hides the
+> rest. Whoever installed Harfang can tell you which one you have; the details are in the
+> [administration guide](administration.md#mail-servers).
+
 ## Contents
 
 - [Reading](#reading)
@@ -103,6 +109,9 @@ You can narrow it with operators, or use the advanced search button:
 
 Ctrl + Enter sends the message.
 
+With an IMAP server, the name that goes with your messages is the one you enter in **Settings → Account**:
+Harfang reminds you once if it is missing.
+
 ## Junk and senders
 
 - **Junk** moves the message to Junk Email.
@@ -187,7 +196,7 @@ The settings button is at the top right (on a phone: in the account menu).
 | Junk | Blocked and safe senders |
 | Rules | Automatic filing |
 | Categories | Name of each color |
-| Account | Storage used, automatic out-of-office reply |
+| Account | Storage used, automatic out-of-office reply; with an IMAP server, your display name and sending address |
 
 ![The signature and its formatting bar](../images/en/reglages-redaction.jpg)
 

@@ -40,7 +40,7 @@ export const EN = {
   'Afficher ou masquer les dossiers': 'Show or hide folders', 'Actualiser': 'Refresh', 'Courrier actualisé': 'Mail refreshed',
   'Liste des messages': 'Message list', 'Se connecter': 'Sign in', 'Connectez-vous à votre boîte de courriel': 'Sign in to your mailbox',
   'Adresse courriel ou nom d’utilisateur': 'Email address or username', 'Mot de passe': 'Password', 'Rester connecté sur cet appareil': 'Stay signed in on this device',
-  'Le serveur n’est pas configuré : définissez la variable JMAP_URL avec l’adresse de votre serveur Stalwart.': 'The server is not configured: set the JMAP_URL variable to your Stalwart server address.',
+  'Le serveur n’est pas configuré : définissez JMAP_URL (serveur JMAP) ou IMAP_HOST (serveur IMAP) avec l’adresse de votre serveur de courriel.': 'The server is not configured: set JMAP_URL (JMAP server) or IMAP_HOST (IMAP server) to the address of your mail server.',
   'Message introuvable': 'Message not found', 'De :': 'From:', 'Envoyé :': 'Sent:', 'Objet :': 'Subject:', 'Retirer {0}': 'Remove {0}',
   'À': 'To', 'Cc': 'Cc', 'Cci': 'Bcc', 'Ajouter un objet': 'Add a subject', 'Objet': 'Subject', 'Corps du message': 'Message body',
   'Envoyer': 'Send', 'Fermer et garder le brouillon': 'Close and keep draft', 'Joindre': 'Attach', 'Supprimer le brouillon': 'Discard draft',
@@ -181,5 +181,7 @@ Object.assign(EN, {
   'Dossier introuvable': 'Folder not found', 'Message introuvable': 'Message not found', 'Pièce introuvable': 'Attachment not found', 'Aucun destinataire': 'No recipient',
   'Message à envoyer introuvable': 'Message to send not found', 'Le dossier contient des messages': 'The folder contains messages', 'Le dossier contient des sous-dossiers': 'The folder contains subfolders',
   'La boîte de réception ne peut pas être renommée': 'The inbox cannot be renamed', 'La boîte de réception ne peut pas être supprimée': 'The inbox cannot be deleted',
+  'Ce serveur de courriel n’accepte pas les étiquettes personnalisées (catégories, épingles) dans ce dossier': 'This mail server does not accept custom labels (categories, pins) in this folder',
+  'Le serveur de courriel ne répond pas': 'The mail server is not responding',
   'Impossible d’enregistrer l’identité': 'Could not save the identity', 'Filtre non pris en charge': 'Unsupported filter', 'Message enregistré mais introuvable': 'Message saved but not found',
 });

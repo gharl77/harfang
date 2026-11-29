@@ -7,9 +7,12 @@ services:
       - "8780:8080"
     environment:
       TZ: America/Toronto
-      # Adresse de votre serveur Stalwart (celle qui répond à /.well-known/jmap)
+      # Serveur JMAP (Stalwart, Fastmail, Cyrus…) : l'adresse qui répond à /.well-known/jmap
       JMAP_URL: https://mail.example.com
-      # JMAP_TLS_INSECURE: "1"      # seulement si Stalwart a un certificat auto-signé
+      # — ou — serveur IMAP/SMTP (Dovecot, mailcow, Gmail, iCloud…) : retirez JMAP_URL et indiquez
+      # IMAP_HOST: imap.example.com
+      # SMTP_HOST: smtp.example.com
+      # MAIL_TLS_INSECURE: "1"      # seulement si le serveur de courriel a un certificat auto-signé
     volumes:
       - harfang-data:/data
     read_only: true
