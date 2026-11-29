@@ -1,5 +1,5 @@
 // Panneau des réglages, organisé par sections comme dans Outlook et Gmail.
-import { h, icon, ibtn, t, toast, dialog, confirmDialog, prefs, savePrefs, fmtSize, signatureFor } from './ui.js';
+import { h, icon, ibtn, t, toast, dialog, confirmDialog, prefs, savePrefs, fmtSize, signatureFor, lang } from './ui.js';
 import { richTools } from './richtext.js';
 import { pushSupported, enablePush, disablePush, pushStatus, testNotification, reportPush } from './push.js';
 import { jmap, has, CAP, diag, debugOn, setDebug } from './jmap.js';
@@ -21,7 +21,6 @@ export function openSettings(ctx) {
       field(t('Raccourcis clavier à une touche'), select('keys', [['on', t('Activés')], ['off', t('Désactivés')]]), t('Par exemple R pour répondre. Les flèches et Échap restent actifs.')),
       field(t('Mode débogage'), h('input.switch', { type: 'checkbox', role: 'switch', checked: debugOn(), onchange: (e) => setDebug(e.target.checked) }),
         t('Écrit le détail de chaque opération dans la console du navigateur. Utile pour chercher une panne.')),
-      h('p.muted.about', `Harfang ${ctx.session.version} (${ctx.session.build}) · ${ctx.session.username}`),
     ]],
     list: [t('Liste des messages'), 'list', () => {
       const QUICK = [['archive', t('Archiver')], ['trash', t('Supprimer')], ['read', t('Lu / non lu')], ['flag', t('Indicateur')], ['pin', t('Épingler')], ['junk', t('Indésirable')]];
@@ -115,6 +114,7 @@ export function openSettings(ctx) {
           oninput: (e) => { const v = e.target.value.trim(); if (v) prefs.catNames[key] = v; else delete prefs.catNames[key]; savePrefs(); ctx.refresh(); } }))),
     ]],
     account: [ctx.extraSections ? t('Ce compte de courriel') : t('Compte'), 'users', () => account()],
+    about: [t('À propos'), 'info', () => about()],
   };
 
   // ----- expéditeurs bloqués et approuvés -----
@@ -163,6 +163,41 @@ export function openSettings(ctx) {
     };
     loadRules().then(paint).catch((e) => box.replaceChildren(h('p.form-error', t(e.message))));
     return [box];
+  }
+
+  // ----- à propos : la version, le mode de fonctionnement, où trouver de l'aide -----
+  function about() {
+    const s = ctx.session;
+    const REPO = 'https://github.com/gharl77/harfang';
+    const mode = ctx.extraSections ? t('Comptes locaux') : s.backend === 'imap' ? t('Serveur IMAP et SMTP') : t('Serveur JMAP');
+    const can = [[true, t('Courriel')], [has(CAP.contacts), t('Contacts')], [has(CAP.calendars), t('Agenda')], [has(CAP.sieve), t('Règles')],
+      [has(CAP.vacation), t('Réponse automatique')], [s.maxDelayedSend > 0, t('Envoi programmé')], [!!s.vapidKey, t('Notifications application fermée')]].filter(([ok]) => ok).map(([, l]) => l);
+    const rows = [
+      [t('Version'), s.version],
+      [t('Compilation'), s.build],
+      [t('Mode'), mode],
+      ctx.person && [t('Personne connectée'), ctx.person],
+      [ctx.extraSections ? t('Compte de courriel ouvert') : t('Compte'), s.username],
+      [t('Type de compte'), s.backend === 'imap' ? 'IMAP / SMTP' : 'JMAP'],
+      [t('Fonctions offertes par ce compte'), can.join(', ')],
+    ].filter(Boolean);
+    // Pour signaler un problème : ce qu'il faut savoir, sans adresse ni nom.
+    const copy = () => {
+      const text = [`Harfang ${s.version} (${s.build})`, `${t('Mode')} : ${mode}`, `${t('Type de compte')} : ${s.backend === 'imap' ? 'IMAP / SMTP' : 'JMAP'}`,
+        `${t('Fonctions offertes par ce compte')} : ${can.join(', ')}`, navigator.userAgent].join('\n');
+      navigator.clipboard?.writeText(text).then(() => toast(t('Informations copiées')), () => toast(t('Copie impossible dans ce navigateur.'), { error: true }));
+    };
+    const link = (label, href) => h('a.linkbtn', { href, target: '_blank', rel: 'noopener noreferrer' }, label);
+    return [
+      h('div.about-head', h('img', { src: new URL('./logo.svg', import.meta.url).href, alt: '', width: '72', height: '72' }),
+        h('div', h('strong.about-name', 'Harfang'), h('span.muted', t('Votre courriel, chez vous.')), h('span.about-version', t('Version {0}', s.version)))),
+      h('dl.about-list', rows.flatMap(([k, v]) => [h('dt', k), h('dd', v || '—')])),
+      h('div.btn-row', h('button.btn', { type: 'button', onclick: copy }, icon('clip', 16), h('span', t('Copier ces informations')))),
+      h('div.setting.col', h('span.setting-label', t('Aide et documentation')),
+        h('div.about-links', link(t('Guide d’utilisation'), `${REPO}/blob/main/docs/${lang()}/guide.md`), link(t('Nouveautés de chaque version'), `${REPO}/blob/main/CHANGELOG.md`),
+          link(t('Code source'), REPO), link(t('Signaler un problème'), `${REPO}/issues`))),
+      h('p.muted.about', t('Logiciel libre sous licence MIT. Harfang ne conserve aucun message : votre courriel reste sur votre serveur.')),
+    ];
   }
 
   // ----- compte : espace utilisé, réponse automatique -----
@@ -232,7 +267,7 @@ export function openSettings(ctx) {
   const GROUPS = [
     [t('Affichage'), ['look', 'list', 'read']],
     [t('Courriel'), ['write', 'notif', 'cats', 'junk', 'rules', 'account']],
-    ['Harfang', ['accounts', 'profile', 'admin']],
+    ['Harfang', ['accounts', 'profile', 'admin', 'about']],
   ].map(([label, keys]) => [label, keys.filter((k) => sections[k])]).filter(([, keys]) => keys.length);
   let current = ctx.section && sections[ctx.section] ? ctx.section : 'look';
   const nav = h('div.set-nav', { role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': t('Sections des paramètres') });

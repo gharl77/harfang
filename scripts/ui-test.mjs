@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+const VERSION = JSON.parse((await import('node:fs')).readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 import { launchChrome, problems, sleep, CHROME } from './dev/chrome.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -193,13 +194,16 @@ try {
     const out = {};
     for (const tab of $$('.set-tab')) { const k = tab.dataset.key; $('.set-tab[data-key="' + k + '"]').click(); await wait(350); out[k] = $('.settings2 > :last-child').textContent.length; }
     const groups = $$('.set-group').map((g) => g.textContent);
+    $('.set-tab[data-key="about"]').click(); await wait(200);
+    const about = { text: $('.about-list').textContent, links: $$('.about-links a').map((x) => x.href), logo: $('.about-head img').naturalWidth > 0 };
     // navigation au clavier entre les sections
     $('.set-tab[data-key="look"]').click(); $('.set-tab[data-key="look"]').focus(); key('ArrowDown'); await wait(200);
     const next = $('.set-tab[aria-selected="true"]').dataset.key;
     await closeAll();
-    return { out, groups, next };`);
+    return { out, groups, next, about };`);
   ok(r && Object.values(r.out).every((n) => n > 40) && r.out.notif && r.out.rules && !r.out.accounts, 'réglages : chaque section s’affiche', r);
   ok(r?.next === 'list', 'réglages : flèches du clavier entre les sections', r?.next);
+  ok(r?.about?.text.includes(VERSION) && /JMAP/.test(r.about.text) && r.about.links.length === 4 && r.about.links.every((u) => u.startsWith('https://github.com/')) && r.about.logo, 'réglages : « À propos » montre la version, le mode et les liens', r?.about);
 
   r = await step('raccourcis', `
     document.body.focus(); $('.rows .row').click(); await wait(500);

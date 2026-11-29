@@ -251,8 +251,14 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | Harfang | Mail accounts | With local accounts: your mail accounts, their title, color and order |
 | | Profile and security | Your name, your Harfang password, two-step verification, signing out your other devices |
 | | Administration | Administrators only: people, invitations, allowed servers, backup, sign-in log |
+| | About | The Harfang version, how it is running, the open account and what it offers, links to help |
 
 ![The signature and its formatting bar](../images/en/reglages-redaction.jpg)
+
+The **About** section shows the installed version. Its **Copy this information** button prepares what to
+attach to a problem report: version, mode, account type and browser — never an address or a name.
+
+![The About section](../images/en/a-propos.jpg)
 
 Your signatures, templates, favorites, categories and reading preferences follow you from one device to
 another. Pane widths, style and notifications stay specific to each device.

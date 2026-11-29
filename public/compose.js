@@ -280,6 +280,10 @@ export function createComposer(ctx) {
       { label: t('Choisir la date et l’heure…'), fn: pick },
     ].filter(Boolean));
   }
+  // Envois retenus par le délai d'annulation. Avant de changer de compte de courriel, ils partent tout de
+  // suite : après, l'appel viserait le mauvais compte.
+  const waiting = new Set();
+  const flush = () => Promise.all([...waiting].map((fire) => fire()));
   async function send(holdUntil = null) {
     const cur = c;
     if (!(holdUntil instanceof Date)) holdUntil = null; // appelé aussi par un clic ou un raccourci clavier
@@ -319,14 +323,17 @@ export function createComposer(ctx) {
         // Annuler l'envoi : le message attend dans les brouillons ; il part à la fin du délai.
         if (c === cur) { c = null; ctx.closed(); }
         ctx.sent();
-        let cancelled = false;
-        const timer = setTimeout(async () => {
-          if (cancelled) return;
+        let settled = false;
+        const fire = async () => {
+          if (settled) return;
+          settled = true; clearTimeout(timer); waiting.delete(fire);
           try { await jmap(calls); ctx.remember([...cur.to, ...cur.cc, ...cur.bcc]); toast(t('Message envoyé')); }
           catch (e) { toast(t('Envoi impossible : {0}', t(e.message)) + ' ' + t('Le message est resté dans les brouillons.'), { error: true }); }
           ctx.sent();
-        }, delay * 1000);
-        toast(t('Envoi dans {0} secondes…', delay), { timeout: delay * 1000, action: { label: undoLabel(), fn: () => { cancelled = true; clearTimeout(timer); ctx.reopenDraft(cur.draftId); } } });
+        };
+        const timer = setTimeout(fire, delay * 1000);
+        waiting.add(fire);
+        toast(t('Envoi dans {0} secondes…', delay), { timeout: delay * 1000, action: { label: undoLabel(), fn: () => { if (settled) return; settled = true; clearTimeout(timer); waiting.delete(fire); ctx.reopenDraft(cur.draftId); } } });
       }
     } catch (e) {
       cur.sending = false; cur.sendBtn.disabled = false;
@@ -370,5 +377,5 @@ export function createComposer(ctx) {
     return copy.textContent.trim() || copy.querySelector('img') ? copy.innerHTML : '';
   };
   const peek = () => (c ? { to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, body: bodyWithoutSignature(), atts: c.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type })) } : null);
-  return { open, close, peek, attach: (files) => addFiles(files), abandon: () => discard(true), isOpen: () => !!c, isDirty: () => !!c?.dirty };
+  return { open, close, peek, flush, attach: (files) => addFiles(files), abandon: () => discard(true), isOpen: () => !!c, isDirty: () => !!c?.dirty, isWaiting: () => waiting.size > 0 };
 }

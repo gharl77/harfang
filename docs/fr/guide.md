@@ -262,8 +262,15 @@ affichées.
 | Harfang | Comptes de courriel | Avec les comptes locaux : vos comptes de courriel, leur titre, leur couleur et leur ordre |
 | | Profil et sécurité | Votre nom, votre mot de passe Harfang, la validation en deux étapes, la déconnexion de vos autres appareils |
 | | Administration | Administrateurs seulement : personnes, invitations, serveurs permis, sauvegarde, journal des connexions |
+| | À propos | La version de Harfang, le mode de fonctionnement, le compte ouvert et ce qu'il offre, les liens vers l'aide |
 
 ![La signature et sa barre de mise en forme](../images/fr/reglages-redaction.jpg)
+
+La section **À propos** indique la version installée. Son bouton **Copier ces informations** prépare ce
+qu'il faut joindre à un signalement de problème : version, mode, type de compte et navigateur — jamais
+d'adresse ni de nom.
+
+![La section À propos](../images/fr/a-propos.jpg)
 
 Vos signatures, modèles, favoris, catégories et préférences de lecture vous suivent d'un appareil à
 l'autre. La largeur des volets, le style et les notifications restent propres à chaque appareil.

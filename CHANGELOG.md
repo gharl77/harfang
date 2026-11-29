@@ -2,18 +2,22 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.11.5 — 29 novembre 2026
 
-Version de consolidation : aucune nouvelle fonction.
+Version de consolidation, avec une nouvelle section dans les réglages.
 
-- **Revue du code** : un message plus ancien n'est plus annoncé comme nouveau quand on lit le plus récent ; une validation en deux étapes active ne peut plus être remplacée sans mot de passe ; les demandes répétées du mot de passe sont limitées ; un refus passager du serveur ne coupe plus l'écoute d'un compte ; les réglages d'un compte restent accessibles quand son serveur ne répond pas ; la liste des serveurs permis vaut aussi pour les adresses de contacts et d'agenda.
-- **Essais de l'interface** dans un vrai navigateur (33 parcours), en plus des essais du serveur ; analyse statique de tout le code.
+- **Réglages → À propos** : la version de Harfang, le mode de fonctionnement, le compte ouvert et ce qu'il offre, les liens vers le guide, les nouveautés et le code source. Un bouton copie ce qu'il faut joindre à un signalement de problème, sans adresse ni nom.
+- **Revue du code, côté serveur** : un message plus ancien n'est plus annoncé comme nouveau quand on lit le plus récent ; une validation en deux étapes active ne peut plus être remplacée sans mot de passe ; les demandes répétées du mot de passe sont limitées ; un refus passager du serveur ne coupe plus l'écoute d'un compte ; les réglages d'un compte restent accessibles quand son serveur ne répond pas ; la liste des serveurs permis vaut aussi pour les adresses de contacts et d'agenda ; renommer ou supprimer un dossier IMAP ne vide plus l'index d'un dossier voisin au nom plus long.
+- **Revue du code, côté interface** : un envoi encore retenu par le délai d'annulation part avant un changement de compte, au lieu d'échouer ; fermer la page pendant ce délai demande confirmation ; reporter un message fonctionne aussi sur les serveurs qui rangent tous les dossiers sous la boîte de réception ; une date de report passée est signalée ; un lien « mailto: » mal encodé n'empêche plus d'écrire.
+- **Essais de l'interface** dans un vrai navigateur (34 parcours), en plus des essais du serveur ; analyse statique de tout le code.
 - **Code réorganisé** en modules plus petits, sans changement de comportement.
 
-Consolidation release: no new feature.
+Consolidation release, with a new settings section.
 
-- **Code review**: an older message is no longer announced as new when the latest one is read; an active two-step verification can no longer be replaced without the password; repeated password prompts are rate-limited; a passing refusal from the server no longer stops an account from listening; an account's settings stay reachable when its server does not answer; the allowed-servers list also covers contacts and calendar addresses.
-- **Interface tests** in a real browser (33 flows), on top of the server tests; static analysis of all the code.
+- **Settings → About**: the Harfang version, how it is running, the open account and what it offers, links to the guide, the changelog and the source code. A button copies what to attach to a problem report, with no address or name.
+- **Code review, server side**: an older message is no longer announced as new when the latest one is read; an active two-step verification can no longer be replaced without the password; repeated password prompts are rate-limited; a passing refusal from the server no longer stops an account from listening; an account's settings stay reachable when its server does not answer; the allowed-servers list also covers contacts and calendar addresses; renaming or deleting an IMAP folder no longer clears the index of a neighbour with a longer name.
+- **Code review, interface side**: a send still held by the undo delay leaves before an account switch instead of failing; closing the page during that delay asks for confirmation; snoozing also works on servers that keep every folder under the inbox; a snooze date in the past is reported; a badly encoded "mailto:" link no longer prevents writing.
+- **Interface tests** in a real browser (34 flows), on top of the server tests; static analysis of all the code.
 - **Code reorganized** into smaller modules, with no change in behaviour.
 
 ## 2026.11.4 — 29 novembre 2026

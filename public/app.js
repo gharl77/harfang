@@ -695,6 +695,7 @@ export async function switchAccount(id, then) {
   const acc = L.accounts.find((a) => a.id === id), previous = L.active;
   if (!acc || switching) return;
   if (composer?.isOpen()) await composer.close();
+  await composer?.flush();
   switching = true;
   try { localStorage.setItem('harfang.account', id); } catch {}
   liveEs?.close();
@@ -746,7 +747,7 @@ async function openById(id) {
 }
 export function settingsCtx(section) {
   return {
-    section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null,
+    section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null, person: L.on ? L.user.display || L.user.name : '',
     pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
     reload: () => { closeReader(); loadList(); },
@@ -997,5 +998,5 @@ addEventListener('error', (e) => { if (/ResizeObserver loop/.test(e.message || '
 addEventListener('unhandledrejection', (e) => { const m = e.reason?.message || String(e.reason); if (e.reason?.auth) return; trace.error('promesse rejetée :', m); if (S.started) diag('erreur-js', 'promesse : ' + m, 'error'); });
 document.addEventListener('keydown', onKey);
 darkMq.addEventListener('change', () => { if (S.thread && prefs.theme === 'auto') renderReader(); });
-addEventListener('beforeunload', (e) => { if (composer?.isDirty()) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', (e) => { if (composer?.isDirty() || composer?.isWaiting()) { e.preventDefault(); e.returnValue = ''; } });
 boot();

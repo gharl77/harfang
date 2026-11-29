@@ -154,6 +154,8 @@ async function capture(lang, browser) {
     await browser.shot(file('regles'));
     for (const k of ['cats', 'account']) await browser.run(TAB(k));
     await browser.shot(file('reglages-compte'));
+    await browser.run(TAB('about'));
+    await browser.shot(file('a-propos'));
     await browser.run(CLOSE);
 
     browser.at(`${lang} contacts et agenda`);

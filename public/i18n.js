@@ -304,3 +304,17 @@ Object.assign(EN, {
 Object.assign(EN, {
   'La validation en deux étapes est déjà active : retirez-la d’abord': 'Two-step verification is already on: remove it first',
 });
+Object.assign(EN, {
+  'À propos': 'About', 'Comptes locaux': 'Local accounts', 'Serveur IMAP et SMTP': 'IMAP and SMTP server', 'Serveur JMAP': 'JMAP server',
+  'Réponse automatique': 'Automatic reply', 'Envoi programmé': 'Scheduled send', 'Notifications application fermée': 'Notifications when closed',
+  'Compilation': 'Build', 'Mode': 'Mode', 'Personne connectée': 'Signed-in person', 'Compte de courriel ouvert': 'Open mail account',
+  'Type de compte': 'Account type', 'Fonctions offertes par ce compte': 'What this account offers', 'Informations copiées': 'Information copied',
+  'Copie impossible dans ce navigateur.': 'This browser cannot copy.', 'Votre courriel, chez vous.': 'Your mail, at home.', 'Version {0}': 'Version {0}',
+  'Copier ces informations': 'Copy this information', 'Aide et documentation': 'Help and documentation', 'Guide d’utilisation': 'User guide',
+  'Nouveautés de chaque version': 'What changed in each version', 'Code source': 'Source code', 'Signaler un problème': 'Report a problem',
+  'Logiciel libre sous licence MIT. Harfang ne conserve aucun message : votre courriel reste sur votre serveur.': 'Free software under the MIT license. Harfang keeps no message: your mail stays on your server.',
+});
+Object.assign(EN, {
+  'Choisissez un moment à venir.': 'Choose a time in the future.',
+  'Le dossier des messages reportés n’a pas pu être créé': 'The folder for snoozed messages could not be created',
+});

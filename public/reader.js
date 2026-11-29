@@ -9,6 +9,8 @@ import { editRule } from './settings.js';
 import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, locale, menu, prefs, shortDate, t, toast, who } from './ui.js';
 
 // ---------- lecture ----------
+// Une adresse mal encodée dans un lien « mailto: » ne doit pas faire échouer le clic.
+const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 export async function openRow(row) {
   if (composer.isOpen()) await composer.close();
   S.openId = row.id; S.sel.clear();
@@ -150,7 +152,7 @@ function msgCard(e) {
   const ics = (e.attachments || []).find((a) => a.type === 'text/calendar' || /\.ics$/i.test(a.name || ''));
   if (ics) card.append(inviteCard(ics));
   card.append(mailFrame(body, { showImages, dark: isDark(), foldQuotes: prefs.quotes === 'fold', onMailto: (href) => {
-    const { ok } = parseAddrs(decodeURIComponent(href.replace(/^mailto:/i, '').split('?')[0]));
+    const { ok } = parseAddrs(decode(href.replace(/^mailto:/i, '').split('?')[0]));
     composer.open({ mode: 'new', to: ok });
   } }));
   const atts = (e.attachments || []).filter((a) => !body.used.has(a.blobId));
@@ -262,7 +264,7 @@ async function unsubscribe(e) {
     const [addr, query = ''] = mail.replace(/^mailto:/i, '').split('?');
     const subject = new URLSearchParams(query).get('subject') || 'unsubscribe';
     if (await confirmDialog(t('Se désabonner de {0} ?', name), t('Un message de désabonnement sera préparé ; il vous restera à l’envoyer.'), t('Préparer le message'), false))
-      composer.open({ mode: 'new', to: [{ name: '', email: decodeURIComponent(addr) }], subject });
+      composer.open({ mode: 'new', to: [{ name: '', email: decode(addr) }], subject });
   }
 }
 // Action sur un seul message d'une conversation ouverte.

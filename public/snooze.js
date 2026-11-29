@@ -8,15 +8,18 @@ import { dialog, fullDate, h, lang, menu, t, toast } from './ui.js';
 // dans un mot-clé. Il revient à l'heure dite si Harfang est ouvert ou si le compte est « à l'écoute » ;
 // sinon, à la prochaine ouverture.
 const SNOOZE = 'harfang-snooze-';
-const snoozeBox = () => [...S.boxes.values()].find((b) => !b.role && !b.parentId && /^(reportés|snoozed)$/i.test(b.name));
+// De préférence au premier niveau ; certains serveurs rangent tout sous la boîte de réception.
+const snoozeBox = () => { const all = [...S.boxes.values()].filter((b) => !b.role && /^(reportés|snoozed)$/i.test(b.name)); return all.find((b) => !b.parentId) || all[0]; };
 export const snoozedUntil = (e) => { const k = Object.keys(e.keywords || {}).find((x) => x.startsWith(SNOOZE)); return k ? Number(k.slice(SNOOZE.length)) * 1000 : 0; };
 async function snoozeRows(rows, date) {
-  if (!rows.length || !(date > Date.now())) return;
+  if (!rows.length) return;
+  if (!(date > Date.now())) return toast(t('Choisissez un moment à venir.'), { error: true });
   try {
     let box = snoozeBox();
     if (!box) {
-      await jmap([['Mailbox/set', { accountId: S.acc, create: { n: { name: lang() === 'fr' ? 'Reportés' : 'Snoozed', parentId: null } } }, 's']]);
-      await loadBoxes(); box = snoozeBox();
+      const made = await jmap([['Mailbox/set', { accountId: S.acc, create: { n: { name: lang() === 'fr' ? 'Reportés' : 'Snoozed', parentId: null } } }, 's']]);
+      await loadBoxes(); box = S.boxes.get(made.s.created?.n?.id) || snoozeBox();
+      if (!box) throw new Error('Le dossier des messages reportés n’a pas pu être créé');
     }
     const kw = SNOOZE + Math.floor(date.getTime() / 1000);
     const emails = rows.flatMap(scope);
