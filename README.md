@@ -28,6 +28,8 @@ database.
 - **Live**: new mail appears without reloading; notifications even when the app is closed ¹
 - **On a phone**: full-screen layout, gestures, installable on the Home Screen
 - Settings that follow you from one device to another
+- **Several accounts**: optional local sign-in, with as many mail accounts per person as you like — each
+  with its own title and colored badge — and an administrator who manages the people
 - Bilingual interface (English / French), light and dark styles, keyboard shortcuts
 
 ¹ When the mail server offers it — Stalwart offers all of it. With an IMAP server, Harfang reads, files,
@@ -103,7 +105,7 @@ Versions follow `year.month.number`; see the [changelog](CHANGELOG.md). The `mai
 
 ## Known limits
 
-One mailbox per session. Microsoft 365 and Outlook.com are not supported (they require OAuth). Recurring calendar events are shown but not edited. Replying to an invitation
+Microsoft 365 and Outlook.com are not supported (they require OAuth). Recurring calendar events are shown but not edited. Replying to an invitation
 (accept or decline) is not offered. Rules go through a Sieve script named `harfang`; if another script is
 active, Harfang asks before replacing it.
 

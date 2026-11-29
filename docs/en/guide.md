@@ -22,6 +22,7 @@ message on the right.
 - [Junk and senders](#junk-and-senders)
 - [Rules](#rules)
 - [Contacts and calendar](#contacts-and-calendar)
+- [Several mail accounts](#several-mail-accounts)
 - [On a phone](#on-a-phone)
 - [Notifications](#notifications)
 - [Settings](#settings)
@@ -152,6 +153,25 @@ The buttons under “New message” switch between mail, contacts and calendar, 
 
 **Calendar**: month or week view. Clicking a day creates an event; clicking an event edits it. Recurring
 events are shown but are edited in your calendar application.
+
+## Several mail accounts
+
+If your Harfang was installed with its own accounts, you sign in to Harfang itself, then attach your mail
+accounts — as many as you like.
+
+- **Adding one**: the “+” badge, or **Settings → Mail accounts**. Choose the provider, give the account a
+  **title** and a **badge color**, then enter its address and password. Gmail and iCloud ask for an app
+  password rather than your usual one.
+- **Switching**: the bar on the left shows one badge per account, with its title and its unread count. A
+  click opens that account; the open one is recalled above the folders.
+- **All inboxes**: the first badge gathers the recent arrivals of every account. A click on a message opens
+  it in its own account.
+- **Changing a title, a color or a password**: **Settings → Mail accounts → Set up**.
+- **Your Harfang password** is changed in **Settings → Harfang profile**. It also protects the passwords of
+  your mail accounts: if it is ever reset by the administrator, you will have to enter those again.
+
+Signatures and favorite folders belong to each account. On a phone, the badges are at the top of the folder
+drawer.
 
 ## On a phone
 

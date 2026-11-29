@@ -11,6 +11,7 @@ and troubleshooting. For day-to-day use, see the [user guide](guide.md).
 - [Installation](#installation)
 - [Configuration](#configuration)
 - [Mail servers](#mail-servers)
+- [Local accounts and several mailboxes](#local-accounts-and-several-mailboxes)
 - [Behind a reverse proxy](#behind-a-reverse-proxy)
 - [First sign-in](#first-sign-in)
 - [Updating](#updating)
@@ -100,7 +101,9 @@ Everything is set through environment variables.
 | `PORT` | Listening port inside the container. | `8080` |
 | `DATA_DIR` | Data folder inside the container. | `/data` |
 
-Then **one** of the two groups below, depending on your mail server.
+Then **one** of the two groups below, depending on your mail server — or **neither**, to let each person
+sign in to Harfang and attach several mail accounts (see
+[Local accounts](#local-accounts-and-several-mailboxes)).
 
 **JMAP server**
 
@@ -121,7 +124,8 @@ Then **one** of the two groups below, depending on your mail server.
 | `SMTP_AUTH` | `login` to sign in to the sending server with the person's own credentials, `none` for a local relay that asks for none. | `login` |
 | `MAIL_DOMAIN` | Domain added to build the sending address when people sign in with a bare user name (`alex` → `alex@example.com`). | — |
 
-If both `JMAP_URL` and `IMAP_HOST` are set, JMAP is used. `none` sends passwords in clear text: keep it for
+If both `JMAP_URL` and `IMAP_HOST` are set, JMAP is used. If neither is set, Harfang runs with local
+accounts. `none` sends passwords in clear text: keep it for
 a server on the same machine.
 
 Personal settings (theme, signature, rules, etc.) are made in the application, by each person.
@@ -206,6 +210,54 @@ operation was refused.
 - **Categories and pins** are stored as IMAP keywords. A few servers refuse custom keywords; Harfang then
   says so.
 
+## Local accounts and several mailboxes
+
+Leave out both `JMAP_URL` and `IMAP_HOST`, and Harfang keeps its own accounts: each person signs in to
+Harfang, then attaches as many mail accounts as they like — a Stalwart mailbox and a Gmail one, for example —
+and switches between them from a bar of colored badges.
+
+```yaml
+    environment:
+      TZ: America/Toronto
+    volumes:
+      - harfang-data:/data
+```
+
+- **First launch**: the first person to open Harfang creates the **administrator** account. Do this right
+  after starting the container.
+- **People**: the administrator creates the others in **Settings → Administration**, and can change their
+  role, disable them, reset their password or delete them. The last administrator cannot remove their own
+  rights.
+- **Mail accounts**: each person adds their own in **Settings → Mail accounts** — a JMAP server, Gmail,
+  iCloud, Fastmail or any IMAP server — and gives each one a title and a badge color. Harfang checks the
+  credentials before saving. The administrator cannot read other people's mail.
+- **Allowed servers**: by default anyone may add any server. In **Settings → Administration** the
+  administrator can restrict the others to a list of server names. Remember that Harfang connects to the
+  servers people enter: on a shared installation, a list keeps it from being pointed at machines of your
+  internal network.
+- **All inboxes**: with two accounts or more, a first badge shows the recent arrivals of every inbox
+  together; a click opens the message in its own account.
+- **Notifications while Harfang is closed** come from one account per device: the one where they were turned
+  on, provided its server offers them (see [Mail servers](#mail-servers)). The others still notify while a
+  page is open.
+
+### How passwords are kept
+
+Everything lives in a SQLite database, `/data/harfang.db`.
+
+- A person's Harfang password is not stored: only a slow, salted fingerprint of it is (scrypt). It must be
+  at least 10 characters long.
+- Mail account passwords are encrypted (AES-256-GCM) with a key that belongs to the person, and that key is
+  itself locked by a key derived from their Harfang password. A copy of the database is therefore not enough
+  to read a mail password.
+- While a person is signed in, their key travels in the encrypted session cookie; the server keeps it only
+  for the time of a request.
+- **Consequence**: when the administrator resets someone's password, that person's mail passwords can no
+  longer be read. Their accounts stay listed and ask for their password again. Changing your own password
+  loses nothing.
+
+Signatures and favorite folders are kept per mail account; the other preferences follow the person.
+
 ## Behind a reverse proxy
 
 Harfang speaks **HTTP** on its port; the proxy provides HTTPS.
@@ -256,9 +308,10 @@ The `/data` volume holds two things:
 |---|---|
 | `session.key` | The key that encrypts sessions. If it disappears, everyone must sign in again. |
 | `prefs/` | One file per person: signatures, templates, favorite folders, category names, reading preferences. |
-| `identities/` | IMAP mode only. One file per person: display name and sending address. |
+| `identities/` | IMAP accounts only. One file per person: display name and sending address. |
+| `harfang.db` | Local accounts only. People, their mail accounts and the encrypted mail passwords. Back up its companion files `harfang.db-wal` and `harfang.db-shm` with it. |
 
-No email and no password is written there. To back up, copy the volume; to start over, delete it.
+No email is written there, and no password in a readable form. To back up, copy the volume; to start over, delete it.
 
 Everything else lives on the mail server: email, folders, contacts, calendar, rules (a Sieve script named
 `harfang`), out-of-office reply, notification subscriptions.
@@ -334,7 +387,6 @@ To report a vulnerability, see [SECURITY.md](../../SECURITY.md).
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | “502 Bad Gateway” | The proxy calls Harfang over `https`. | Set the scheme to `http` in the proxy. |
-| “The server is not configured” | Neither `JMAP_URL` nor `IMAP_HOST` is set. | Add the variable and redeploy. |
 | “Mail server unreachable” | `JMAP_URL` is wrong, or points to Harfang itself. | Check that it answers: `curl -i <JMAP_URL>/.well-known/jmap` |
 | “Mail server unreachable” (IMAP mode) | Wrong name, port or security. | Port 993 goes with `tls`, port 143 with `starttls`. A certificate error means the name does not match the certificate. |
 | “Incorrect username or password” | Wrong password, or two-factor authentication. | Use an app password. |

@@ -548,6 +548,12 @@ async function handleLocal(req, res, url) {
     const secret = String(b.password || '').slice(0, 2048);
     if (!secret) throw new HttpError(400, 'Mot de passe du compte de courriel requis');
     const { kind, config } = accountConfig(b);
+    // L'administrateur peut limiter les serveurs que les autres personnes ont le droit d'ajouter.
+    const policy = store.getSetting('servers', { servers: 'any', allowed: [] });
+    if (user.role !== 'admin' && policy.servers === 'list') {
+      const wanted = kind === 'jmap' ? [new URL(config.url).hostname] : [config.imapHost, config.smtpHost];
+      if (!wanted.every((x) => policy.allowed.includes(x.toLowerCase()))) throw new HttpError(403, 'Ce serveur de courriel n’est pas autorisé par l’administrateur');
+    }
     const draft = { kind, config };
     let opened;
     try { opened = await openAccount(draft, secret, true); } catch (e) {
@@ -594,6 +600,14 @@ async function handleLocal(req, res, url) {
   if (p.startsWith('/api/admin/')) {
     if (user.role !== 'admin') throw new HttpError(403, 'Réservé à l’administrateur');
     if (p === '/api/admin/users' && req.method === 'GET') return json(res, 200, { users: store.listUsers() });
+    if (p === '/api/admin/settings' && req.method === 'GET') return json(res, 200, store.getSetting('servers', { servers: 'any', allowed: [] }));
+    if (p === '/api/admin/settings' && req.method === 'PUT') {
+      const b = await readJson(req, 2e4);
+      const next = { servers: b.servers === 'list' ? 'list' : 'any', allowed: [...new Set((Array.isArray(b.allowed) ? b.allowed : []).map((x) => String(x).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '')).filter((x) => HOST.test(x)))].slice(0, 100) };
+      store.setSetting('servers', next);
+      log('info', 'admin.serveurs-permis', { par: req.user, mode: next.servers, nombre: next.allowed.length });
+      return json(res, 200, next);
+    }
     if (p === '/api/admin/users' && req.method === 'POST') {
       const b = await readJson(req, 1e4);
       const r = await fromStore(() => store.createUser({ name: b.username, display: b.display, password: b.password, role: b.role }));

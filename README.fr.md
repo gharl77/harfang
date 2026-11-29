@@ -29,6 +29,8 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
 - **En direct** : les nouveaux courriels arrivent sans recharger ; notifications même application fermée ¹
 - **Sur téléphone** : affichage plein écran, gestes, installation sur l'écran d'accueil
 - Des réglages qui vous suivent d'un appareil à l'autre
+- **Plusieurs comptes** : connexion locale facultative, avec autant de comptes de courriel par personne
+  qu'on veut — chacun avec son titre et sa pastille de couleur — et un administrateur qui gère les personnes
 - Interface bilingue (français / anglais), styles clair et sombre, raccourcis clavier
 
 ¹ Quand le serveur de courriel l'offre — Stalwart offre tout. Avec un serveur IMAP, Harfang lit, classe,
@@ -105,7 +107,7 @@ propre image.
 
 ## Limites connues
 
-Une seule boîte par session. Microsoft 365 et Outlook.com ne sont pas pris en charge (ils exigent OAuth). Les
+Microsoft 365 et Outlook.com ne sont pas pris en charge (ils exigent OAuth). Les
 événements récurrents de l'agenda s'affichent mais ne se modifient pas.
 Répondre à une invitation (accepter ou refuser) n'est pas proposé. Les règles passent par un script Sieve
 nommé `harfang` ; s'il en existe un autre actif, Harfang demande avant de le remplacer.

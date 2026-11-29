@@ -3,7 +3,10 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
-const call = (methodCalls) => fetch('/api/jmap', {
+// En mode comptes locaux, l'adresse du travailleur porte le compte de courriel qui prévient cet appareil.
+const ACCOUNT = new URL(self.location.href).searchParams.get('a');
+const MAIL = ACCOUNT ? `/api/a/${encodeURIComponent(ACCOUNT)}` : '/api';
+const call = (methodCalls) => fetch(MAIL + '/jmap', {
   method: 'POST', credentials: 'same-origin', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' },
   body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'], methodCalls }),
 }).then((r) => (r.ok ? r.json() : null));
@@ -24,7 +27,7 @@ async function onPush(event) {
     return show('Harfang', say('Les notifications sont activées sur cet appareil.', 'Notifications are turned on for this device.'), 'harfang-reglage');
   }
   try {
-    const s = await fetch('/api/session', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null));
+    const s = await fetch(MAIL + '/session', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null));
     if (s) {
       const boxes = await call([['Mailbox/get', { accountId: s.accountId, properties: ['role'] }, 'm']]);
       const inbox = boxes?.methodResponses?.[0]?.[1]?.list?.find((b) => b.role === 'inbox');

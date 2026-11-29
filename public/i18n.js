@@ -223,3 +223,10 @@ Object.assign(EN, {
   'Le mot de passe de ce compte de courriel doit être saisi de nouveau.': 'The password of this mail account must be entered again.', 'Réservé à l’administrateur': 'Administrators only',
   'Vous ne pouvez pas retirer vos propres droits': 'You cannot remove your own rights', 'Vous ne pouvez pas supprimer votre propre compte': 'You cannot delete your own account',
 });
+Object.assign(EN, {
+  'Toutes les boîtes': 'All inboxes', 'Toutes': 'All', '(expéditeur inconnu)': '(unknown sender)', 'Aucun message dans vos boîtes de réception.': 'No messages in your inboxes.',
+  'N’importe quel serveur': 'Any server', 'Seulement les serveurs de la liste': 'Only the servers in the list', 'Réglage enregistré': 'Setting saved', 'Serveurs de courriel permis': 'Allowed mail servers',
+  'S’applique aux personnes qui ne sont pas administrateurs. Un nom de serveur par ligne ; pour Gmail ou iCloud, indiquez le serveur de réception et celui d’envoi.': 'Applies to people who are not administrators. One server name per line; for Gmail or iCloud, list both the incoming and the outgoing server.',
+  'Ce serveur de courriel n’est pas autorisé par l’administrateur': 'This mail server is not allowed by the administrator',
+  'Sur cet appareil, les notifications application fermée sont rattachées à un autre de vos comptes. « Réabonner » les rattache à celui-ci.': 'On this device, closed-app notifications are tied to another of your accounts. “Resubscribe” ties them to this one.',
+});

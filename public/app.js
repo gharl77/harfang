@@ -1,12 +1,12 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
 import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs,
-  shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale, pullPrefs, undoLabel } from './ui.js';
+  shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale, pullPrefs, undoLabel, scopePrefs } from './ui.js';
 import { api, jmap, ref, blobUrl, blobText, onUnauthorized, setCaps, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
-import { L, setLocal, accountBar, navHead, refreshUnread, renderWelcome, setupFields, localSections, pastille } from './local.js';
+import { L, setLocal, accountBar, navHead, refreshUnread, renderWelcome, setupFields, localSections, mountUnified, takePendingOpen, repaintBars } from './local.js';
 import { initRules, loadRules, rulesAvailable, addSender, isSafe, isBlocked, newId } from './rules.js';
 import { openSettings as openSettingsDialog, editRule } from './settings.js';
 import { mountContacts } from './contacts.js';
-import { pushSupported, enablePush, reportPush } from './push.js';
+import { pushSupported, enablePush, reportPush, setPushAccount, pushAccount } from './push.js';
 import { mountCalendar, parseIcs } from './calendar.js';
 import { bodyOf, mailFrame } from './mailview.js';
 import { createComposer, parseAddrs } from './compose.js';
@@ -983,9 +983,22 @@ function applyLayout() {
   document.body.dataset.view = S.view;
   document.body.classList.toggle('nav-closed', !prefs.navOpen);
 }
+// Ouvre un message désigné par son identifiant, qu'il soit ou non dans la liste affichée.
+async function openById(id) {
+  let row = rowById(id);
+  if (!row) {
+    try {
+      const r = await jmap([['Email/get', { accountId: S.acc, ids: [id], properties: LIST_PROPS }, 'e']]);
+      const email = r.e.list[0];
+      if (email) row = { id: email.id, email, members: [email] };
+    } catch (e) { return fail(e); }
+  }
+  if (row) openRow(row);
+}
 function settingsCtx(section) {
   return {
-    section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
+    section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null,
+    pushElsewhere: L.on && !!pushAccount() && pushAccount() !== L.active.id, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
     reload: () => { closeReader(); loadList(); },
   };
@@ -1003,7 +1016,10 @@ async function setView(view) {
   document.body.classList.remove('nav-open');
   applyLayout(); renderNav();
   const ctx = { accountId: () => S.acc, compose: (to) => { setView('mail').then(() => composer.open({ mode: 'new', to })); }, remember, fail };
-  if (view === 'contacts') mountContacts(els.alt, ctx);
+  L.allOn = view === 'all';
+  if (L.on) repaintBars();
+  if (view === 'all') mountUnified(els.alt, async (id) => { await setView('mail'); openById(id); });
+  else if (view === 'contacts') mountContacts(els.alt, ctx);
   else if (view === 'calendar') mountCalendar(els.alt, ctx);
   else { els.alt.replaceChildren(); setTitle(); }
 }
@@ -1206,12 +1222,19 @@ async function start() {
     .then((r) => remember(r.c.list.flatMap((c) => Object.values(c.emails || {}).map((e) => ({ name: c.name?.full || (c.name?.components || []).map((x) => x.value).join(' '), email: e.address })))))
     .catch(() => {});
   // Si les notifications sont voulues et autorisées, on s'assure que l'abonnement existe et reste valable.
-  if (prefs.notify && globalThis.Notification?.permission === 'granted' && pushSupported(S.session.vapidKey)) {
+  // Avec plusieurs comptes, un seul prévient l'appareil quand Harfang est fermé : celui où on l'a demandé.
+  const pushHere = !L.on || !pushAccount() || pushAccount() === L.active.id;
+  if (prefs.notify && pushHere && globalThis.Notification?.permission === 'granted' && pushSupported(S.session.vapidKey)) {
     enablePush(S.session.vapidKey).then(() => { if (!prefs.pushOn) { prefs.pushOn = true; savePrefs(); } })
       .catch((e) => { diag('push-erreur', e.message); if (prefs.pushOn) { prefs.pushOn = false; savePrefs(); } })
       .finally(() => setTimeout(() => reportPush(S.session.vapidKey, prefs.notify), 4000));
   } else reportPush(S.session.vapidKey, prefs.notify);
   loadRules().then(() => { if (S.thread && !composer.isOpen()) renderReader(); }).catch(() => {});
+  if (L.on) {
+    L.showAll = (on = true) => setView(on ? 'all' : 'mail');
+    const pending = takePendingOpen();
+    if (pending) openById(pending);
+  }
   // Un serveur IMAP ne connaît pas le nom de la personne : on l'invite une fois à l'indiquer.
   if (S.session.backend === 'imap' && S.identities[0]?.id && (!S.identities[0].name || !S.identities[0].email.includes('@')) && !prefs.nameAsked) {
     prefs.nameAsked = true; savePrefs();
@@ -1274,8 +1297,8 @@ async function bootLocal(about) {
   if (!acc) return renderWelcome(app, LOGO, bye);
   setAccount(acc.id);
   try {
-    // Les notifications application fermée ne sont pas encore offertes avec plusieurs comptes.
-    S.session = { ...(await api(mailPath('/session'))), vapidKey: '' };
+    scopePrefs(mailPath('/prefs')); setPushAccount(acc.id);
+    S.session = await api(mailPath('/session'));
     await start();
   } catch (e) {
     if (e.auth) return renderLogin(about);

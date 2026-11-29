@@ -54,7 +54,8 @@ export function openSettings(ctx) {
         noserver: 'Votre serveur de courriel ne sait pas avertir un appareil quand Harfang est fermé. Les notifications arrivent tant qu’une page Harfang reste ouverte.' };
       const paintPush = async () => {
         const st = !ctx.session.vapidKey ? { state: 'noserver' } : await pushStatus(ctx.session.vapidKey).catch((e) => ({ state: 'error', message: e.message }));
-        pushLine.replaceChildren(h('span', st.state === 'error' ? t('État inconnu : {0}', st.message) : t(LABEL[st.state])),
+        const text = st.state === 'none' && ctx.pushElsewhere ? 'Sur cet appareil, les notifications application fermée sont rattachées à un autre de vos comptes. « Réabonner » les rattache à celui-ci.' : LABEL[st.state];
+        pushLine.replaceChildren(h('span', st.state === 'error' ? t('État inconnu : {0}', st.message) : t(text)),
           st.state !== 'unsupported' && st.state !== 'denied' && h('button.linkbtn', { type: 'button', onclick: () => testNotification().catch((e) => toast(t(e.message), { error: true })) }, t('Afficher un essai')),
           (st.state === 'none' || st.state === 'pending') && prefs.notify && h('button.linkbtn', { type: 'button', onclick: async () => {
             try { await disablePush(); await enablePush(ctx.session.vapidKey); prefs.pushOn = true; savePrefs(); } catch (e) { toast(t('Notifications en arrière-plan indisponibles : {0}', t(e.message)), { error: true }); }

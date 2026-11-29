@@ -90,6 +90,16 @@ try {
   ok(st === 200 && (await anna('GET', `/api/a/${hers.id}/session`))[0] === 200, 'changement de mot de passe : les comptes restent lisibles');
   ok((await nobody('POST', '/api/login', { username: 'anna', password: 'mot-de-passe-anna' }))[0] === 401, 'l’ancien mot de passe ne vaut plus');
 
+  // Serveurs permis : la liste s'applique aux autres personnes, pas à l'administrateur
+  [st, r] = await admin('PUT', '/api/admin/settings', { servers: 'list', allowed: ['https://Mail.Example.com/jmap', 'pas un nom'] });
+  ok(st === 200 && r.allowed.join() === 'mail.example.com', 'liste des serveurs permis nettoyée', JSON.stringify(r));
+  ok((await anna('POST', '/api/accounts', { kind: 'jmap', title: 'Autre', url: `http://127.0.0.1:${MOCK}`, username: 'demo@exemple.test', password: 'demo' }))[0] === 403, 'serveur hors liste refusé aux autres personnes');
+  ok((await anna('PUT', '/api/admin/settings', { servers: 'any' }))[0] === 403, 'ce réglage est réservé à l’administrateur');
+  await admin('PUT', '/api/admin/settings', { servers: 'any', allowed: [] });
+  // Réglages propres à chaque compte de courriel
+  await anna('PUT', `/api/a/${hers.id}/prefs`, { signatures: { x: 'Anna' } });
+  ok((await anna('GET', `/api/a/${hers.id}/prefs`))[1].prefs.signatures.x === 'Anna' && (await anna('GET', '/api/prefs'))[1].prefs === null, 'signatures gardées par compte de courriel');
+
   // Réinitialisation par l'administrateur : session fermée, mots de passe de courriel à ressaisir
   [st] = await admin('PATCH', `/api/admin/users/${annaId}`, { password: 'reinitialise-par-admin' });
   ok(st === 200 && (await anna('GET', '/api/session'))[0] === 401, 'réinitialisation : la session ouverte est fermée');

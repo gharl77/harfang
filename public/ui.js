@@ -17,18 +17,34 @@ if (prefs.look !== 'bd') { prefs.look = 'bd'; prefs.theme = 'dark'; try { localS
 // Ces réglages sont aussi gardés sur le serveur, pour suivre l'utilisateur d'un appareil à l'autre.
 // Le reste (largeurs, dossiers repliés, notifications) reste propre à chaque appareil.
 const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars'];
-let syncOn = false, pushTimer = 0;
-const pick = (o) => Object.fromEntries(SYNCED.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+// Avec plusieurs comptes de courriel, signatures et dossiers favoris sont propres à chaque compte ; le
+// reste suit la personne. « accountPath » est l'adresse des réglages du compte ouvert.
+const PER_ACCOUNT = ['signatures', 'favs'];
+let syncOn = false, pushTimer = 0, accountPath = '';
+export const scopePrefs = (path) => { accountPath = path; };
+const pick = (o, keys = SYNCED) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+const shared = () => (accountPath ? SYNCED.filter((k) => !PER_ACCOUNT.includes(k)) : SYNCED);
 function pushPrefs() {
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(() => { api('/api/prefs', { method: 'PUT', body: JSON.stringify(pick(prefs)) }).catch(() => {}); }, 1200);
+  pushTimer = setTimeout(() => {
+    api('/api/prefs', { method: 'PUT', body: JSON.stringify(pick(prefs, shared())) }).catch(() => {});
+    if (accountPath) api(accountPath, { method: 'PUT', body: JSON.stringify(pick(prefs, PER_ACCOUNT)) }).catch(() => {});
+  }, 1200);
 }
 export async function pullPrefs() {
   try {
     const { prefs: remote } = await api('/api/prefs');
+    let mine = null;
+    if (accountPath) {
+      // Ce que l'appareil a gardé vient peut-être d'un autre compte : on repart des valeurs de celui-ci.
+      for (const k of PER_ACCOUNT) prefs[k] = structuredClone(DEFAULTS[k]);
+      mine = (await api(accountPath)).prefs;
+      if (mine) Object.assign(prefs, pick(mine, PER_ACCOUNT));
+    }
     syncOn = true;
-    if (remote) { Object.assign(prefs, pick(remote)); try { localStorage.setItem('harfang.prefs', JSON.stringify(prefs)); } catch {} }
-    else pushPrefs(); // premier appareil : il sert de point de départ
+    if (remote) Object.assign(prefs, pick(remote, shared()));
+    try { localStorage.setItem('harfang.prefs', JSON.stringify(prefs)); } catch {}
+    if (!remote || (accountPath && !mine)) pushPrefs(); // premier appareil : il sert de point de départ
   } catch {}
 }
 export function savePrefs() {

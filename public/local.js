@@ -1,10 +1,11 @@
 // Mode comptes locaux : la personne se connecte à Harfang, puis passe d'un compte de courriel à l'autre.
 // Barre de comptes (pastilles), ajout et réglage d'un compte, profil, administration.
-import { h, t, icon, ibtn, toast, confirmDialog, fullDate } from './ui.js';
+import { h, t, icon, toast, confirmDialog, fullDate, shortDate, who } from './ui.js';
 import { api } from './jmap.js';
 
 export const COLORS = { gold: '#f0b840', coral: '#f0997b', teal: '#5dcaa5', purple: '#afa9ec', green: '#97c459', blue: '#85b7eb', pink: '#ed93b1', gray: '#b4b2a9' };
-export const L = { on: false, user: null, accounts: [], active: null, unread: new Map() };
+export const L = { on: false, user: null, accounts: [], active: null, unread: new Map(), showAll: null, allOn: false };
+const OPEN = 'harfang.ouvrir';
 const KEY = 'harfang.account';
 
 export function setLocal(sess) {
@@ -28,16 +29,19 @@ export function pastille(a, { size = '', count = true } = {}) {
     n > 0 && h('span.pastille-n', n > 99 ? '99+' : String(n)));
 }
 function accountButton(a) {
-  const on = L.active?.id === a.id;
+  const on = L.active?.id === a.id && !L.allOn;
   const n = L.unread.get(a.id) || 0;
   const label = n ? t('{0} — {1} non lus', a.title, n) : a.title;
   return h('button.acct', { type: 'button', title: label, 'aria-label': label, 'aria-current': on ? 'true' : null,
-    onclick: () => { if (!on) switchTo(a.id); } }, pastille(a), h('span.acct-name', a.title));
+    onclick: () => { if (L.active?.id === a.id) L.showAll?.(false); else switchTo(a.id); } }, pastille(a), h('span.acct-name', a.title));
 }
 // Barre verticale (grand écran) et rangée dans le tiroir des dossiers (téléphone) : même contenu.
 export function accountBar(kind) {
   const el = h(kind === 'rail' ? 'nav.rail' : 'div.acct-strip', { 'aria-label': t('Comptes de courriel') });
-  const paint = () => el.replaceChildren(...L.accounts.map(accountButton),
+  const total = () => [...L.unread.values()].reduce((a, b) => a + b, 0);
+  const all = () => L.accounts.length > 1 && h('button.acct', { type: 'button', title: t('Toutes les boîtes'), 'aria-label': t('Toutes les boîtes'), 'aria-current': L.allOn ? 'true' : null, onclick: () => L.showAll?.() },
+    h('span.pastille.all', { 'aria-hidden': 'true' }, icon('inbox', 18), total() > 0 && h('span.pastille-n', total() > 99 ? '99+' : String(total()))), h('span.acct-name', t('Toutes')));
+  const paint = () => el.replaceChildren(...[all(), ...L.accounts.map(accountButton)].filter(Boolean),
     h('button.acct.add', { type: 'button', title: t('Ajouter un compte de courriel'), 'aria-label': t('Ajouter un compte de courriel'), onclick: () => accountDialog() }, h('span.pastille.plus', icon('plus', 16)), h('span.acct-name', t('Ajouter'))));
   paint();
   bars.add(paint);
@@ -64,6 +68,50 @@ export async function refreshUnread(activeCount) {
   }));
   repaintBars();
 }
+
+// ---------- toutes les boîtes ----------
+// Les arrivées récentes de tous les comptes, mêlées par date. Un clic ouvre le message dans son compte.
+export function takePendingOpen() {
+  try {
+    const o = JSON.parse(sessionStorage.getItem(OPEN) || 'null');
+    sessionStorage.removeItem(OPEN);
+    return o && o.a === L.active?.id ? o.id : null;
+  } catch { return null; }
+}
+async function inboxOf(a) {
+  const base = `/api/a/${a.id}`;
+  const s = await api(base + '/session');
+  const call = (methodCalls) => api(base + '/jmap', { method: 'POST', body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'], methodCalls }) });
+  const boxes = await call([['Mailbox/get', { accountId: s.accountId, properties: ['role', 'unreadEmails'] }, 'm']]);
+  const inbox = boxes.methodResponses[0][1].list.find((b) => b.role === 'inbox');
+  if (!inbox) return [];
+  L.unread.set(a.id, inbox.unreadEmails || 0);
+  const r = await call([
+    ['Email/query', { accountId: s.accountId, filter: { inMailbox: inbox.id }, sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: true, limit: 40 }, 'q'],
+    ['Email/get', { accountId: s.accountId, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['from', 'subject', 'receivedAt', 'preview', 'keywords', 'hasAttachment'] }, 'e']]);
+  return (r.methodResponses[1][1].list || []).map((e) => ({ a, e }));
+}
+export function mountUnified(host, openHere) {
+  const list = h('div.all-rows', { role: 'list', 'aria-label': t('Toutes les boîtes') }, h('p.muted.pad', t('Chargement…')));
+  const refresh = ibtn2('refresh', t('Actualiser'), () => load());
+  host.replaceChildren(h('div.all', h('div.all-head', h('h2', t('Toutes les boîtes')), refresh), list));
+  async function load() {
+    const out = await Promise.all(L.accounts.filter((a) => !a.needsPassword).map((a) => inboxOf(a).catch((e) => [{ a, error: t(e.message) }])));
+    const items = out.flat();
+    const rows = items.filter((x) => x.e).sort((x, y) => (x.e.receivedAt < y.e.receivedAt ? 1 : -1));
+    const errors = items.filter((x) => x.error);
+    repaintBars();
+    list.replaceChildren(
+      ...errors.map((x) => h('p.form-error.pad', `${x.a.title} : ${x.error}`)),
+      ...(rows.length ? rows.map(({ a, e }) => h('button.all-row', { type: 'button', role: 'listitem', class: e.keywords?.$seen ? '' : 'is-unread',
+        onclick: () => { if (a.id === L.active?.id) return openHere(e.id); try { sessionStorage.setItem(OPEN, JSON.stringify({ a: a.id, id: e.id })); } catch {} switchTo(a.id); } },
+      pastille(a, { count: false }),
+      h('span.all-text', h('span.all-top', h('b', who(e.from?.[0]) || t('(expéditeur inconnu)')), h('small', a.title), h('time', shortDate(e.receivedAt))),
+        h('span.all-subject', e.subject || t('(sans objet)')), h('span.all-preview', e.preview || '')))) : [h('p.muted.pad', t('Aucun message dans vos boîtes de réception.'))]));
+  }
+  load();
+}
+const ibtn2 = (name, label, onclick) => h('button.ibtn', { type: 'button', title: label, 'aria-label': label, onclick }, icon(name));
 
 // ---------- ajout et réglage d'un compte de courriel ----------
 const PRESETS = [
@@ -221,10 +269,21 @@ function adminSection() {
     } catch (e) { list.replaceChildren(h('p.form-error', t(e.message))); }
   };
   load();
+  // Quels serveurs de courriel les autres personnes peuvent-elles ajouter ?
+  const mode = h('select.field', h('option', { value: 'any' }, t('N’importe quel serveur')), h('option', { value: 'list' }, t('Seulement les serveurs de la liste')));
+  const hosts = h('textarea.field', { rows: 4, placeholder: 'mail.example.com\nimap.gmail.com\nsmtp.gmail.com', spellcheck: 'false' });
+  const save = h('button.btn', { type: 'button', disabled: true, onclick: async () => {
+    try { const r = await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ servers: mode.value, allowed: hosts.value.split(/[\s,;]+/).filter(Boolean) }) }); hosts.value = r.allowed.join('\n'); toast(t('Réglage enregistré')); } catch (e) { fail(e); }
+  } }, t('Enregistrer'));
+  const sync = () => { hosts.disabled = mode.value !== 'list'; };
+  mode.onchange = sync;
+  api('/api/admin/settings').then((r) => { mode.value = r.servers; hosts.value = r.allowed.join('\n'); save.disabled = false; sync(); }).catch(fail);
   return [
     h('p.muted', t('Vous créez les personnes qui peuvent se connecter à Harfang. Chacune ajoute ensuite ses propres comptes de courriel, que vous ne pouvez pas lire.')),
     list,
     h('div', h('button.btn.primary', { type: 'button', onclick: () => userDialog(null, load) }, icon('plus', 16), t('Créer une personne'))),
+    h('div.setting.col', h('span.setting-label', t('Serveurs de courriel permis'), h('small', t('S’applique aux personnes qui ne sont pas administrateurs. Un nom de serveur par ligne ; pour Gmail ou iCloud, indiquez le serveur de réception et celui d’envoi.'))),
+      mode, hosts, h('div', save)),
   ];
 }
 function userDialog(u, done) {

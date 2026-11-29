@@ -11,6 +11,7 @@ journaux, sécurité et dépannage. Pour l'usage quotidien, voir le [guide d'uti
 - [Installation](#installation)
 - [Configuration](#configuration)
 - [Serveurs de courriel](#serveurs-de-courriel)
+- [Comptes locaux et plusieurs boîtes](#comptes-locaux-et-plusieurs-boîtes)
 - [Derrière un proxy inverse](#derrière-un-proxy-inverse)
 - [Première connexion](#première-connexion)
 - [Mise à jour](#mise-à-jour)
@@ -102,7 +103,9 @@ Tout se règle par des variables d'environnement.
 | `PORT` | Port d'écoute à l'intérieur du conteneur. | `8080` |
 | `DATA_DIR` | Dossier des données à l'intérieur du conteneur. | `/data` |
 
-Puis **un seul** des deux groupes ci-dessous, selon votre serveur de courriel.
+Puis **un seul** des deux groupes ci-dessous, selon votre serveur de courriel — ou **aucun**, pour que
+chaque personne se connecte à Harfang et y rattache plusieurs comptes de courriel (voir
+[Comptes locaux](#comptes-locaux-et-plusieurs-boîtes)).
 
 **Serveur JMAP**
 
@@ -123,7 +126,8 @@ Puis **un seul** des deux groupes ci-dessous, selon votre serveur de courriel.
 | `SMTP_AUTH` | `login` pour se présenter au serveur d'envoi avec les identifiants de la personne, `none` pour un relais local qui n'en demande pas. | `login` |
 | `MAIL_DOMAIN` | Domaine ajouté pour former l'adresse d'envoi quand on se connecte avec un simple nom d'utilisateur (`alex` → `alex@example.com`). | — |
 
-Si `JMAP_URL` et `IMAP_HOST` sont définies toutes les deux, JMAP est utilisé. `none` fait circuler les mots
+Si `JMAP_URL` et `IMAP_HOST` sont définies toutes les deux, JMAP est utilisé. Si aucune ne l'est, Harfang
+fonctionne avec des comptes locaux. `none` fait circuler les mots
 de passe en clair : à réserver à un serveur situé sur la même machine.
 
 Les réglages personnels (thème, signature, règles, etc.) se font dans l'application, par chaque personne.
@@ -211,6 +215,56 @@ du conteneur (`LOG_LEVEL=debug`) montre quelle opération a été refusée.
 - **Catégories et épingles** sont enregistrées comme mots-clés IMAP. Quelques serveurs refusent les
   mots-clés personnalisés ; Harfang le signale alors.
 
+## Comptes locaux et plusieurs boîtes
+
+Sans `JMAP_URL` ni `IMAP_HOST`, Harfang tient ses propres comptes : chaque personne se connecte à Harfang,
+puis y rattache autant de comptes de courriel qu'elle veut — une boîte Stalwart et une boîte Gmail, par
+exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
+
+```yaml
+    environment:
+      TZ: America/Toronto
+    volumes:
+      - harfang-data:/data
+```
+
+- **Premier lancement** : la première personne qui ouvre Harfang crée le compte **administrateur**. Faites-le
+  dès le démarrage du conteneur.
+- **Personnes** : l'administrateur crée les autres dans **Réglages → Administration**, et peut changer leur
+  rôle, les désactiver, réinitialiser leur mot de passe ou les supprimer. Le dernier administrateur ne peut
+  pas se retirer ses propres droits.
+- **Comptes de courriel** : chaque personne ajoute les siens dans **Réglages → Comptes de courriel** — un
+  serveur JMAP, Gmail, iCloud, Fastmail ou tout serveur IMAP — et donne à chacun un titre et une couleur de
+  pastille. Harfang vérifie les identifiants avant d'enregistrer. L'administrateur ne peut pas lire le
+  courriel des autres.
+- **Serveurs permis** : par défaut, chacun peut ajouter n'importe quel serveur. Dans **Réglages →
+  Administration**, l'administrateur peut limiter les autres à une liste de noms de serveurs. Rappelez-vous
+  que Harfang se connecte aux serveurs que les gens saisissent : sur une installation partagée, une liste
+  évite qu'on le dirige vers des machines de votre réseau interne.
+- **Toutes les boîtes** : à partir de deux comptes, une première pastille montre ensemble les arrivées
+  récentes de toutes les boîtes de réception ; un clic ouvre le message dans son compte.
+- **Les notifications quand Harfang est fermé** viennent d'un seul compte par appareil : celui où on les a
+  activées, si son serveur les offre (voir [Serveurs de courriel](#serveurs-de-courriel)). Les autres
+  préviennent quand même tant qu'une page est ouverte.
+
+### Comment les mots de passe sont gardés
+
+Tout se trouve dans une base SQLite, `/data/harfang.db`.
+
+- Le mot de passe Harfang d'une personne n'est pas gardé : seulement son empreinte, lente et salée (scrypt).
+  Il doit compter au moins 10 caractères.
+- Les mots de passe des comptes de courriel sont chiffrés (AES-256-GCM) avec une clé propre à la personne,
+  elle-même verrouillée par une clé dérivée de son mot de passe Harfang. Une copie de la base ne suffit donc
+  pas à lire un mot de passe de courriel.
+- Pendant qu'une personne est connectée, sa clé voyage dans le témoin de session chiffré ; le serveur ne la
+  garde que le temps d'un appel.
+- **Conséquence** : quand l'administrateur réinitialise le mot de passe de quelqu'un, les mots de passe de
+  courriel de cette personne ne peuvent plus être lus. Ses comptes restent listés et redemandent leur mot de
+  passe. Changer soi-même son mot de passe ne perd rien.
+
+Les signatures et les dossiers favoris sont gardés par compte de courriel ; les autres préférences suivent
+la personne.
+
 ## Derrière un proxy inverse
 
 Harfang parle **HTTP** sur son port ; c'est le proxy qui apporte HTTPS.
@@ -263,9 +317,10 @@ Le volume `/data` contient deux choses :
 |---|---|
 | `session.key` | La clé qui chiffre les sessions. Si elle disparaît, tout le monde doit se reconnecter. |
 | `prefs/` | Un fichier par personne : signatures, modèles, dossiers favoris, noms des catégories, préférences de lecture. |
-| `identities/` | Mode IMAP seulement. Un fichier par personne : nom affiché et adresse d'envoi. |
+| `identities/` | Comptes IMAP seulement. Un fichier par personne : nom affiché et adresse d'envoi. |
+| `harfang.db` | Comptes locaux seulement. Les personnes, leurs comptes de courriel et les mots de passe de courriel chiffrés. Sauvegardez avec elle ses fichiers compagnons `harfang.db-wal` et `harfang.db-shm`. |
 
-Aucun courriel ni mot de passe n'y est écrit. Pour sauvegarder, copiez le volume ; pour repartir de zéro,
+Aucun courriel n'y est écrit, ni aucun mot de passe sous une forme lisible. Pour sauvegarder, copiez le volume ; pour repartir de zéro,
 supprimez-le.
 
 Tout le reste vit sur le serveur de courriel : courriels, dossiers, contacts, agenda, règles (un script Sieve nommé
@@ -343,7 +398,6 @@ Pour signaler une faille, voir [SECURITY.md](../../SECURITY.md).
 | Symptôme | Cause probable | Remède |
 |---|---|---|
 | « 502 Bad Gateway » | Le proxy appelle Harfang en `https`. | Passez le schéma à `http` dans le proxy. |
-| « Le serveur de courriel n'est pas configuré » | Ni `JMAP_URL` ni `IMAP_HOST` n'est définie. | Ajoutez la variable et redéployez. |
 | « Serveur de courriel injoignable » | `JMAP_URL` est fausse, ou pointe vers Harfang lui-même. | Vérifiez qu'elle répond : `curl -i <JMAP_URL>/.well-known/jmap` |
 | « Serveur de courriel injoignable » (mode IMAP) | Nom, port ou sécurité erronés. | Le port 993 va avec `tls`, le port 143 avec `starttls`. Une erreur de certificat signifie que le nom ne correspond pas au certificat. |
 | « Identifiants refusés » | Mauvais mot de passe, ou double authentification. | Utilisez un mot de passe d'application. |

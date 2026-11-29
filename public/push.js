@@ -12,6 +12,12 @@ function deviceId() {
   return id;
 }
 const URL_KEY = 'harfang.pushUrl';
+// Compte de courriel auquel les notifications de cet appareil sont rattachées (mode comptes locaux).
+const ACCOUNT_KEY = 'harfang.pushAccount';
+let account = '';
+export const setPushAccount = (id) => { account = id || ''; };
+export const pushAccount = () => { try { return localStorage.getItem(ACCOUNT_KEY) || ''; } catch { return ''; } };
+const sameKey = (sub, vapidKey) => { const k = sub.options?.applicationServerKey; if (!k) return true; const a = new Uint8Array(k), b = bytes(vapidKey); return a.length === b.length && a.every((x, i) => x === b[i]); };
 async function mine() {
   const r = await jmap([['PushSubscription/get', { ids: null }, 'g']]);
   return r.g.list.filter((x) => x.deviceClientId === deviceId());
@@ -19,9 +25,13 @@ async function mine() {
 // Crée l'abonnement, ou le garde s'il est encore bon. Appelé quand on active le réglage,
 // puis à chaque ouverture : un abonnement expire après quelques jours s'il n'est pas prolongé.
 export async function enablePush(vapidKey) {
-  const reg = await navigator.serviceWorker.register('/sw', { scope: '/' });
+  const reg = await navigator.serviceWorker.register(account ? `/sw?a=${encodeURIComponent(account)}` : '/sw', { scope: '/' });
   await navigator.serviceWorker.ready;
-  const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(vapidKey) }));
+  let sub = await reg.pushManager.getSubscription();
+  // Un abonnement pris pour un autre serveur de courriel ne vaut rien pour celui-ci : on le remplace.
+  if (sub && !sameKey(sub, vapidKey)) { await sub.unsubscribe(); localStorage.removeItem(URL_KEY); sub = null; }
+  sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(vapidKey) });
+  if (account) { if (pushAccount() !== account) localStorage.removeItem(URL_KEY); localStorage.setItem(ACCOUNT_KEY, account); }
   const j = sub.toJSON();
   const old = await mine();
   const later = new Date(Date.now() + 30 * 86400e3).toISOString().slice(0, 19) + 'Z';
@@ -72,7 +82,7 @@ export async function testNotification() {
 }
 export async function disablePush() {
   try { const old = await mine(); if (old.length) await jmap([['PushSubscription/set', { destroy: old.map((x) => x.id) }, 's']]); } catch {}
-  localStorage.removeItem(URL_KEY);
+  localStorage.removeItem(URL_KEY); localStorage.removeItem(ACCOUNT_KEY);
   const reg = await navigator.serviceWorker.getRegistration('/');
   const sub = reg && (await reg.pushManager.getSubscription());
   if (sub) await sub.unsubscribe();

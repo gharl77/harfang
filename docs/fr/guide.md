@@ -22,6 +22,7 @@ centre, le message ouvert à droite.
 - [Indésirables et expéditeurs](#indésirables-et-expéditeurs)
 - [Règles](#règles)
 - [Contacts et agenda](#contacts-et-agenda)
+- [Plusieurs comptes de courriel](#plusieurs-comptes-de-courriel)
 - [Sur téléphone](#sur-téléphone)
 - [Notifications](#notifications)
 - [Réglages](#réglages)
@@ -158,6 +159,26 @@ vCard (`.vcf`).
 
 **Agenda** : vue par mois ou par semaine. Un clic sur un jour crée un événement ; un clic sur un événement
 le modifie. Les événements récurrents s'affichent mais se modifient dans votre application d'agenda.
+
+## Plusieurs comptes de courriel
+
+Si votre Harfang a été installé avec ses propres comptes, vous vous connectez à Harfang lui-même, puis vous
+y rattachez vos comptes de courriel — autant que vous voulez.
+
+- **En ajouter un** : la pastille « + », ou **Réglages → Comptes de courriel**. Choisissez le fournisseur,
+  donnez au compte un **titre** et une **couleur de pastille**, puis saisissez son adresse et son mot de
+  passe. Gmail et iCloud demandent un mot de passe d'application plutôt que votre mot de passe habituel.
+- **Passer de l'un à l'autre** : la barre de gauche montre une pastille par compte, avec son titre et son
+  nombre de non-lus. Un clic ouvre ce compte ; celui qui est ouvert est rappelé au-dessus des dossiers.
+- **Toutes les boîtes** : la première pastille rassemble les arrivées récentes de tous les comptes. Un clic
+  sur un message l'ouvre dans son compte.
+- **Changer un titre, une couleur ou un mot de passe** : **Réglages → Comptes de courriel → Régler**.
+- **Votre mot de passe Harfang** se change dans **Réglages → Profil Harfang**. Il protège aussi les mots de
+  passe de vos comptes de courriel : s'il est un jour réinitialisé par l'administrateur, vous devrez les
+  saisir de nouveau.
+
+Les signatures et les dossiers favoris sont propres à chaque compte. Sur téléphone, les pastilles sont en
+haut du tiroir des dossiers.
 
 ## Sur téléphone
 
