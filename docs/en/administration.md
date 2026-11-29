@@ -122,6 +122,7 @@ sign in to Harfang and attach several mail accounts (see
 | `SMTP_PORT` | Sending port. | `587` |
 | `SMTP_SECURITY` | `tls`, `starttls` or `none`. | `tls` on port 465, otherwise `starttls` |
 | `SMTP_AUTH` | `login` to sign in to the sending server with the person's own credentials, `none` for a local relay that asks for none. | `login` |
+| `SIEVE_HOST`, `SIEVE_PORT`, `SIEVE_SECURITY` | Rules service (ManageSieve). Defaults: the IMAP server, port `4190`, `starttls`. `SIEVE_HOST=off` never offers rules. | 
 | `MAIL_DOMAIN` | Domain added to build the sending address when people sign in with a bare user name (`alex` → `alex@example.com`). | — |
 
 If both `JMAP_URL` and `IMAP_HOST` are set, JMAP is used. If neither is set, Harfang runs with local
@@ -141,7 +142,7 @@ Personal settings (theme, signature, rules, etc.) are made in the application, b
 | Writing, drafts, attachments, sending | yes | yes |
 | New mail live while a page is open | yes | yes (inbox) |
 | Notifications when Harfang is closed | if the server offers Web Push (Stalwart does) | no |
-| Rules, blocked and safe senders | if the server offers Sieve | no |
+| Rules, blocked and safe senders | if the server offers Sieve | if the server offers ManageSieve (Dovecot, Cyrus, mailcow… — not Gmail or iCloud) |
 | Contacts and calendar | if the server offers them | no |
 | Out-of-office reply | if the server offers it | no |
 | Storage used | if the server reports it | if the server reports it |
@@ -187,8 +188,9 @@ used in place of the account password.
       SMTP_HOST: smtp.mail.me.com
 ```
 
-**Microsoft 365 and Outlook.com** are not supported: they no longer accept a password over IMAP, only a
-sign-in method (OAuth) that Harfang does not implement yet.
+**Microsoft 365, Outlook.com and Hotmail** no longer accept a password over IMAP. They work through a
+provider sign-in (OAuth), available with local accounts: see
+[Signing in through Microsoft or Google](#signing-in-through-microsoft-or-google-oauth).
 
 ### What has been verified
 
@@ -222,6 +224,8 @@ and switches between them from a bar of colored badges.
     volumes:
       - harfang-data:/data
 ```
+
+![First launch](../images/en/premier-lancement.jpg)
 
 - **First launch**: the first person to open Harfang creates the **administrator** account. Do this right
   after starting the container.
@@ -266,6 +270,38 @@ and switches between them from a bar of colored badges.
   Harfang needs outbound HTTPS access to the browsers' notification services (Apple, Google, Mozilla). The
   content of a notification — sender and subject — is encrypted for the device and cannot be read by those
   services. `PUSH_CONTACT` (a `mailto:` or `https:` address) names who runs this installation to them.
+
+![Administration](../images/en/administration.jpg)
+
+### Signing in through Microsoft or Google (OAuth)
+
+Outlook.com, Hotmail and Microsoft 365 no longer accept a password over IMAP; Gmail accepts an app password
+but also offers this method. The person signs in at the provider, which hands Harfang a token: Harfang never
+sees the password. This needs local accounts, an HTTPS address, and a one-time registration of your Harfang
+with the provider.
+
+| Variable | Purpose |
+|---|---|
+| `PUBLIC_URL` | The address people use to reach Harfang, for example `https://harfang.example.com`. Required for OAuth. |
+| `OAUTH_MICROSOFT_CLIENT_ID` | Application (client) ID from Microsoft. Adds “Outlook.com, Hotmail, Microsoft 365” to the providers. |
+| `OAUTH_MICROSOFT_CLIENT_SECRET` | Client secret, if you registered a “Web” application. |
+| `OAUTH_MICROSOFT_TENANT` | `common` (default) for any Microsoft account, or your organization's tenant ID. |
+| `OAUTH_GOOGLE_CLIENT_ID`, `OAUTH_GOOGLE_CLIENT_SECRET` | From Google. Adds “Gmail (Google sign-in)”. |
+
+**Microsoft**: in the [Microsoft Entra admin center](https://entra.microsoft.com), *App registrations → New
+registration*. Choose the account types you want to allow, and add the redirect URI
+`<PUBLIC_URL>/api/oauth/callback` under the *Web* platform. In *API permissions*, add the delegated
+permissions `IMAP.AccessAsUser.All` and `SMTP.Send` (Office 365 Exchange Online) and `offline_access`. Create
+a client secret in *Certificates & secrets*.
+
+**Google**: in the [Google Cloud console](https://console.cloud.google.com), create a project, configure
+the OAuth consent screen with the scope `https://mail.google.com/`, then create an *OAuth client ID* of type
+*Web application* with the redirect URI `<PUBLIC_URL>/api/oauth/callback`. While the application is in
+“testing”, only the test users you list can sign in, and Google makes them sign in again every seven days.
+
+This path has been checked with a simulated provider only, not yet against Microsoft's or Google's real
+services: expect to adjust a setting on first use, and look at the container log (`compte.refus`) if the
+provider or the mail server refuses.
 
 ### How passwords are kept
 

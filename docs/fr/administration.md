@@ -124,6 +124,7 @@ chaque personne se connecte à Harfang et y rattache plusieurs comptes de courri
 | `SMTP_PORT` | Port d'envoi. | `587` |
 | `SMTP_SECURITY` | `tls`, `starttls` ou `none`. | `tls` sur le port 465, sinon `starttls` |
 | `SMTP_AUTH` | `login` pour se présenter au serveur d'envoi avec les identifiants de la personne, `none` pour un relais local qui n'en demande pas. | `login` |
+| `SIEVE_HOST`, `SIEVE_PORT`, `SIEVE_SECURITY` | Service de règles (ManageSieve). Par défaut : le serveur IMAP, port `4190`, `starttls`. `SIEVE_HOST=off` ne propose jamais les règles. | 
 | `MAIL_DOMAIN` | Domaine ajouté pour former l'adresse d'envoi quand on se connecte avec un simple nom d'utilisateur (`alex` → `alex@example.com`). | — |
 
 Si `JMAP_URL` et `IMAP_HOST` sont définies toutes les deux, JMAP est utilisé. Si aucune ne l'est, Harfang
@@ -143,7 +144,7 @@ Les réglages personnels (thème, signature, règles, etc.) se font dans l'appli
 | Rédaction, brouillons, pièces jointes, envoi | oui | oui |
 | Nouveaux courriels en direct, page ouverte | oui | oui (boîte de réception) |
 | Notifications quand Harfang est fermé | si le serveur offre Web Push (c'est le cas de Stalwart) | non |
-| Règles, expéditeurs bloqués et approuvés | si le serveur offre Sieve | non |
+| Règles, expéditeurs bloqués et approuvés | si le serveur offre Sieve | si le serveur offre ManageSieve (Dovecot, Cyrus, mailcow… — pas Gmail ni iCloud) |
 | Contacts et agenda | si le serveur les offre | non |
 | Réponse automatique d'absence | si le serveur l'offre | non |
 | Espace utilisé | si le serveur l'indique | si le serveur l'indique |
@@ -190,8 +191,9 @@ du compte.
       SMTP_HOST: smtp.mail.me.com
 ```
 
-**Microsoft 365 et Outlook.com** ne sont pas pris en charge : ils n'acceptent plus de mot de passe en IMAP,
-seulement une méthode de connexion (OAuth) que Harfang ne propose pas encore.
+**Microsoft 365, Outlook.com et Hotmail** n'acceptent plus de mot de passe en IMAP. Ils fonctionnent par une
+connexion chez le fournisseur (OAuth), offerte avec les comptes locaux : voir
+[Se connecter par Microsoft ou Google](#se-connecter-par-microsoft-ou-google-oauth).
 
 ### Ce qui a été vérifié
 
@@ -227,6 +229,8 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
     volumes:
       - harfang-data:/data
 ```
+
+![Premier lancement](../images/fr/premier-lancement.jpg)
 
 - **Premier lancement** : la première personne qui ouvre Harfang crée le compte **administrateur**. Faites-le
   dès le démarrage du conteneur.
@@ -274,6 +278,39 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
   Mozilla). Le contenu d'une notification — expéditeur et objet — est chiffré pour l'appareil : ces services
   ne peuvent pas le lire. `PUSH_CONTACT` (une adresse `mailto:` ou `https:`) leur indique qui gère cette
   installation.
+
+![L'administration](../images/fr/administration.jpg)
+
+### Se connecter par Microsoft ou Google (OAuth)
+
+Outlook.com, Hotmail et Microsoft 365 n'acceptent plus de mot de passe en IMAP ; Gmail accepte un mot de
+passe d'application mais offre aussi cette méthode. La personne s'identifie chez le fournisseur, qui remet un
+jeton à Harfang : Harfang ne voit jamais le mot de passe. Il faut pour cela les comptes locaux, une adresse
+en HTTPS, et enregistrer une fois votre Harfang auprès du fournisseur.
+
+| Variable | Rôle |
+|---|---|
+| `PUBLIC_URL` | L'adresse par laquelle on joint Harfang, par exemple `https://harfang.example.com`. Obligatoire pour OAuth. |
+| `OAUTH_MICROSOFT_CLIENT_ID` | Identifiant d'application (client) remis par Microsoft. Ajoute « Outlook.com, Hotmail, Microsoft 365 » aux fournisseurs. |
+| `OAUTH_MICROSOFT_CLIENT_SECRET` | Secret client, si vous avez enregistré une application « Web ». |
+| `OAUTH_MICROSOFT_TENANT` | `common` (par défaut) pour tout compte Microsoft, ou l'identifiant de votre organisation. |
+| `OAUTH_GOOGLE_CLIENT_ID`, `OAUTH_GOOGLE_CLIENT_SECRET` | Remis par Google. Ajoutent « Gmail (connexion Google) ». |
+
+**Microsoft** : dans le [centre d'administration Microsoft Entra](https://entra.microsoft.com), *Inscriptions
+d'applications → Nouvelle inscription*. Choisissez les types de comptes à autoriser, et ajoutez l'URI de
+redirection `<PUBLIC_URL>/api/oauth/callback` sous la plateforme *Web*. Dans *API autorisées*, ajoutez les
+autorisations déléguées `IMAP.AccessAsUser.All` et `SMTP.Send` (Office 365 Exchange Online) et
+`offline_access`. Créez un secret client dans *Certificats et secrets*.
+
+**Google** : dans la [console Google Cloud](https://console.cloud.google.com), créez un projet, configurez
+l'écran de consentement OAuth avec la portée `https://mail.google.com/`, puis créez un *ID client OAuth* de
+type *Application Web* avec l'URI de redirection `<PUBLIC_URL>/api/oauth/callback`. Tant que l'application
+est « en test », seuls les utilisateurs de test que vous listez peuvent se connecter, et Google leur
+redemande de s'identifier tous les sept jours.
+
+Ce parcours n'a été vérifié qu'avec un fournisseur simulé, pas encore avec les vrais services de Microsoft
+ou de Google : attendez-vous à ajuster un réglage au premier essai, et regardez le journal du conteneur
+(`compte.refus`) si le fournisseur ou le serveur de courriel refuse.
 
 ### Comment les mots de passe sont gardés
 

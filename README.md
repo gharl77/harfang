@@ -105,7 +105,7 @@ Versions follow `year.month.number`; see the [changelog](CHANGELOG.md). The `mai
 
 ## Known limits
 
-Microsoft 365 and Outlook.com are not supported (they require OAuth). Recurring calendar events are shown but not edited. Replying to an invitation
+Microsoft 365 and Outlook.com need a provider sign-in (OAuth), available with local accounts and not yet tried against Microsoft's real service. Recurring calendar events are shown but not edited. Replying to an invitation
 (accept or decline) is not offered. Rules go through a Sieve script named `harfang`; if another script is
 active, Harfang asks before replacing it.
 

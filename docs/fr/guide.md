@@ -165,9 +165,15 @@ le modifie. Les événements récurrents s'affichent mais se modifient dans votr
 Si votre Harfang a été installé avec ses propres comptes, vous vous connectez à Harfang lui-même, puis vous
 y rattachez vos comptes de courriel — autant que vous voulez.
 
+![Deux comptes de courriel dans la barre de comptes](../images/fr/comptes.jpg)
+
 - **En ajouter un** : la pastille « + », ou **Réglages → Comptes de courriel**. Choisissez le fournisseur,
   donnez au compte un **titre** et une **couleur de pastille**, puis saisissez son adresse et son mot de
   passe. Gmail et iCloud demandent un mot de passe d'application plutôt que votre mot de passe habituel.
+  Outlook.com, Hotmail et Microsoft 365 vous envoient vous identifier chez Microsoft, si votre administrateur
+  l'a prévu.
+
+  ![L'ajout d'un compte de courriel](../images/fr/ajout-compte.jpg)
 - **Passer de l'un à l'autre** : la barre de gauche montre une pastille par compte, avec son titre et son
   nombre de non-lus. Un clic ouvre ce compte ; celui qui est ouvert est rappelé au-dessus des dossiers. Leur
   ordre se change avec les flèches de **Réglages → Comptes de courriel**.
@@ -176,6 +182,8 @@ y rattachez vos comptes de courriel — autant que vous voulez.
 - **Toutes les boîtes** : la première pastille rassemble les arrivées récentes de tous les comptes, et
   recherche dans tous à la fois. Au survol d'un message : lu / non lu, archiver, supprimer ; un clic l'ouvre
   dans son compte.
+
+  ![Toutes les boîtes](../images/fr/toutes-les-boites.jpg)
 - **Notifications quand Harfang est fermé** : dans **Réglages → Comptes de courriel → Régler**, cochez « Me
   prévenir des nouveaux courriels de ce compte quand Harfang est fermé » pour les comptes voulus, puis
   activez les notifications dans **Réglages → Lecture** sur chaque appareil. Cela vaut aussi pour Gmail.
@@ -189,6 +197,8 @@ y rattachez vos comptes de courriel — autant que vous voulez.
 
 Les signatures et les dossiers favoris sont propres à chaque compte. Sur téléphone, les pastilles sont en
 haut du tiroir des dossiers.
+
+<img src="../images/fr/telephone-comptes.jpg" alt="Les comptes sur téléphone" width="300">
 
 ## Sur téléphone
 

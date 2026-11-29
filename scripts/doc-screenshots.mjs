@@ -66,6 +66,72 @@ const CLOSE = `document.querySelectorAll('dialog[open]').forEach((d) => d.close(
 const TAB = (i) => `document.querySelectorAll('.set-tab')[${i}].click(); ${WAIT(900)}`;
 const PREFS = (lang, theme) => `localStorage.setItem('harfang.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}'), lang: ${JSON.stringify(lang)}, theme: ${JSON.stringify(theme)}, look: 'bd' }));`;
 
+// Mode comptes locaux : compte administrateur, deux comptes de courriel, barre de pastilles.
+async function captureLocal(lang, browser) {
+  const out = path.join(ROOT, 'docs', 'images', lang);
+  const file = (name) => path.join(out, `${name}.jpg`);
+  const en = lang === 'en';
+  const port = en ? 18784 : 18783, mockA = en ? 18794 : 18793, mockB = en ? 18796 : 18795;
+  const base = `http://127.0.0.1:${port}`;
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-doc-local-'));
+  const env = { ...process.env, JMAP_URL: '', IMAP_HOST: '', PORT: String(port), DATA_DIR: data, LOG_LEVEL: 'warn' };
+  const kids = [
+    spawn(process.execPath, ['scripts/mock-jmap.mjs'], { cwd: ROOT, env: { ...process.env, MOCK_LANG: lang, MOCK_PORT: String(mockA) }, stdio: 'ignore' }),
+    spawn(process.execPath, ['scripts/mock-jmap.mjs'], { cwd: ROOT, env: { ...process.env, MOCK_LANG: en ? 'fr' : 'en', MOCK_PORT: String(mockB) }, stdio: 'ignore' }),
+    spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: 'inherit' })];
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch {} await sleep(100); }
+  console.log(`\nCaptures, comptes locaux — ${lang}`);
+  const post = (p, body) => `await fetch(${JSON.stringify(p)}, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harfang': '1' }, body: JSON.stringify(${JSON.stringify(body)}) });`;
+  try {
+    await browser.viewport(1360, 860);
+    browser.at(`${lang} premier lancement`);
+    await browser.open(base + '/', 1200);
+    await browser.run(PREFS(lang, 'dark'));
+    await browser.open(base + '/', 1500);
+    await browser.run(`const f = document.querySelectorAll('.login-card input.field'); f[0].value = 'camille'; f[1].value = 'Camille Tremblay'; f[2].value = f[3].value = '••••••••••••';`);
+    await browser.shot(file('premier-lancement'));
+
+    browser.at(`${lang} comptes`);
+    await browser.run(post('/api/setup', { username: 'camille', display: 'Camille Tremblay', password: 'documentation-harfang' })
+      + post('/api/accounts', { kind: 'jmap', title: en ? 'Home' : 'Maison', color: 'gold', url: `http://127.0.0.1:${mockA}`, username: 'demo@exemple.test', password: 'demo' })
+      + post('/api/accounts', { kind: 'jmap', title: en ? 'Work' : 'Travail', color: 'coral', url: `http://127.0.0.1:${mockB}`, username: 'demo@exemple.test', password: 'demo' }));
+    await browser.open(base + '/', 3200);
+    await browser.run(`${ROW('Hydro')} ${WAIT(1200)}`);
+    await browser.shot(file('comptes'));
+
+    browser.at(`${lang} toutes les boîtes`);
+    await browser.run(`document.querySelector('.rail .acct').click(); ${WAIT(2500)}`);
+    await browser.shot(file('toutes-les-boites'));
+    await browser.run(`document.querySelectorAll('.rail .acct')[1].click(); ${WAIT(1500)}`);
+
+    browser.at(`${lang} ajout d’un compte`);
+    await browser.run(`document.querySelector('.rail .acct.add').click(); ${WAIT(600)} const d = [...document.querySelectorAll('dialog[open]')].pop(); const s = d.querySelector('select'); s.value = 'gmail'; s.onchange(); d.querySelector('input.field').value = 'Gmail'; ${WAIT(300)}`);
+    await browser.shot(file('ajout-compte'));
+    await browser.run(CLOSE);
+
+    browser.at(`${lang} administration`);
+    await browser.run(`document.querySelector('.top-actions .ibtn:nth-child(2)').click(); ${WAIT(600)} [...document.querySelectorAll('.set-tab')].at(-3).click(); ${WAIT(700)}`);
+    await browser.shot(file('comptes-de-courriel'));
+    await browser.run(`[...document.querySelectorAll('.set-tab')].at(-2).click(); ${WAIT(700)}`);
+    await browser.shot(file('profil'));
+    await browser.run(`[...document.querySelectorAll('.set-tab')].at(-1).click(); ${WAIT(1200)}`);
+    await browser.shot(file('administration'));
+    await browser.run(CLOSE);
+
+    browser.at(`${lang} téléphone, comptes`);
+    await browser.viewport(390, 844, true);
+    await browser.open(base + '/', 3000);
+    await browser.run(`document.querySelector('.top .ibtn').click(); ${WAIT(600)}`);
+    await browser.shot(file('telephone-comptes'));
+    await browser.viewport(1360, 860);
+    await browser.run(`await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } });`);
+  } finally {
+    for (const k of kids) k.kill();
+    try { fs.rmSync(data, { recursive: true, force: true }); } catch {}
+    await sleep(400);
+  }
+}
+
 async function capture(lang, browser) {
   const out = path.join(ROOT, 'docs', 'images', lang);
   fs.mkdirSync(out, { recursive: true });
@@ -164,7 +230,7 @@ async function capture(lang, browser) {
 
 const browser = await launchChrome();
 try {
-  for (const lang of ['fr', 'en']) await capture(lang, browser);
+  for (const lang of ['fr', 'en']) { await capture(lang, browser); await captureLocal(lang, browser); }
 } finally {
   await browser.close();
 }

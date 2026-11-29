@@ -107,8 +107,8 @@ propre image.
 
 ## Limites connues
 
-Microsoft 365 et Outlook.com ne sont pas pris en charge (ils exigent OAuth). Les
-événements récurrents de l'agenda s'affichent mais ne se modifient pas.
+Microsoft 365 et Outlook.com demandent une connexion chez le fournisseur (OAuth), offerte avec les comptes
+locaux et pas encore essayée avec le vrai service de Microsoft. Les événements récurrents de l'agenda s'affichent mais ne se modifient pas.
 Répondre à une invitation (accepter ou refuser) n'est pas proposé. Les règles passent par un script Sieve
 nommé `harfang` ; s'il en existe un autre actif, Harfang demande avant de le remplacer.
 

@@ -159,9 +159,14 @@ events are shown but are edited in your calendar application.
 If your Harfang was installed with its own accounts, you sign in to Harfang itself, then attach your mail
 accounts — as many as you like.
 
+![Two mail accounts in the account bar](../images/en/comptes.jpg)
+
 - **Adding one**: the “+” badge, or **Settings → Mail accounts**. Choose the provider, give the account a
   **title** and a **badge color**, then enter its address and password. Gmail and iCloud ask for an app
-  password rather than your usual one.
+  password rather than your usual one. Outlook.com, Hotmail and Microsoft 365 send you to Microsoft to sign
+  in, if your administrator has set this up.
+
+  ![Adding a mail account](../images/en/ajout-compte.jpg)
 - **Switching**: the bar on the left shows one badge per account, with its title and its unread count. A
   click opens that account; the open one is recalled above the folders. Their order is changed with the
   arrows in **Settings → Mail accounts**.
@@ -169,6 +174,8 @@ accounts — as many as you like.
   typed follows.
 - **All inboxes**: the first badge gathers the recent arrivals of every account, and searches all of them at
   once. Hovering a message offers read/unread, archive and delete; a click opens it in its own account.
+
+  ![All inboxes](../images/en/toutes-les-boites.jpg)
 - **Notifications while Harfang is closed**: in **Settings → Mail accounts → Set up**, tick “Notify me of
   new mail on this account while Harfang is closed” for the accounts you want, then turn notifications on in
   **Settings → Reading** on each device. This works for Gmail too.
@@ -180,6 +187,8 @@ accounts — as many as you like.
 
 Signatures and favorite folders belong to each account. On a phone, the badges are at the top of the folder
 drawer.
+
+<img src="../images/en/telephone-comptes.jpg" alt="The accounts on a phone" width="300">
 
 ## On a phone
 
