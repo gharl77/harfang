@@ -156,6 +156,11 @@ Object.assign(EN, { 'Une nouvelle version de Harfang est prête.': 'A new versio
 
 // Débuts de messages du serveur suivis d'un détail variable.
 export const EN_PREFIX = [
+  ['Le serveur de courriel a refusé l’opération : ', 'The mail server refused the operation: '],
+  ['Envoi refusé par le serveur : ', 'Sending refused by the server: '],
+  ['Enregistrement refusé : ', 'Saving refused: '],
+  ['Dossier inaccessible : ', 'Folder unavailable: '],
+  ['Non pris en charge en mode IMAP : ', 'Not supported in IMAP mode: '],
   ['Serveur de courriel injoignable : ', 'Mail server unreachable: '],
   ['Le serveur de courriel a répondu ', 'The mail server answered '],
   ['Erreur ', 'Error '],
@@ -166,4 +171,15 @@ Object.assign(EN, {
   'Notification d’essai : cet appareil sait les afficher.': 'Test notification: this device can display them.',
   'Raccourcis clavier à une touche': 'Single-key keyboard shortcuts', 'Activés': 'On', 'Désactivés': 'Off', 'Par exemple R pour répondre. Les flèches et Échap restent actifs.': 'For example R to reply. Arrow keys and Escape stay active.',
   'Mode débogage': 'Debug mode', 'Écrit le détail de chaque opération dans la console du navigateur. Utile pour chercher une panne.': 'Writes the detail of every operation to the browser console. Useful when troubleshooting.',
+});
+Object.assign(EN, {
+  'Identité d’envoi': 'Sending identity', 'Le nom et l’adresse qui accompagnent les messages que vous envoyez.': 'The name and address that go with the messages you send.',
+  'Nom affiché': 'Display name', 'Adresse': 'Address', 'Prénom Nom': 'First Last', 'Identité enregistrée': 'Identity saved',
+  'Indiquez votre nom pour qu’il accompagne vos messages.': 'Add your name so it goes with your messages.',
+  'Votre serveur de courriel ne sait pas avertir un appareil quand Harfang est fermé. Les notifications arrivent tant qu’une page Harfang reste ouverte.': 'Your mail server cannot notify a device while Harfang is closed. Notifications arrive as long as a Harfang page stays open.',
+  'Le serveur de courriel n’est pas configuré': 'The mail server is not configured', 'Adresse invalide': 'Invalid address', 'Nom de dossier invalide': 'Invalid folder name',
+  'Dossier introuvable': 'Folder not found', 'Message introuvable': 'Message not found', 'Pièce introuvable': 'Attachment not found', 'Aucun destinataire': 'No recipient',
+  'Message à envoyer introuvable': 'Message to send not found', 'Le dossier contient des messages': 'The folder contains messages', 'Le dossier contient des sous-dossiers': 'The folder contains subfolders',
+  'La boîte de réception ne peut pas être renommée': 'The inbox cannot be renamed', 'La boîte de réception ne peut pas être supprimée': 'The inbox cannot be deleted',
+  'Impossible d’enregistrer l’identité': 'Could not save the identity', 'Filtre non pris en charge': 'Unsupported filter', 'Message enregistré mais introuvable': 'Message saved but not found',
 });

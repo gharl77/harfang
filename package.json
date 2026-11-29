@@ -11,5 +11,11 @@
     "test": "node scripts/smoke-test.mjs"
   },
   "license": "MIT",
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "imapflow": "^2.12.2",
+    "nodemailer": "^10.6.1"
+  }
 }

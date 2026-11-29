@@ -50,9 +50,10 @@ export function openSettings(ctx) {
       const pushLine = h('p.muted.push-state');
       const LABEL = { unsupported: 'Cet appareil ou ce navigateur ne reçoit pas de notifications en arrière-plan. Sur iPhone, ouvrez Harfang depuis l’écran d’accueil.',
         denied: 'Les notifications ne sont pas autorisées pour Harfang dans ce navigateur.', none: 'Cet appareil n’est pas abonné.',
-        pending: 'Abonné, en attente de la confirmation du serveur.', ok: 'Abonné et confirmé par le serveur.' };
+        pending: 'Abonné, en attente de la confirmation du serveur.', ok: 'Abonné et confirmé par le serveur.',
+        noserver: 'Votre serveur de courriel ne sait pas avertir un appareil quand Harfang est fermé. Les notifications arrivent tant qu’une page Harfang reste ouverte.' };
       const paintPush = async () => {
-        const st = await pushStatus(ctx.session.vapidKey).catch((e) => ({ state: 'error', message: e.message }));
+        const st = !ctx.session.vapidKey ? { state: 'noserver' } : await pushStatus(ctx.session.vapidKey).catch((e) => ({ state: 'error', message: e.message }));
         pushLine.replaceChildren(h('span', st.state === 'error' ? t('État inconnu : {0}', st.message) : t(LABEL[st.state])),
           st.state !== 'unsupported' && st.state !== 'denied' && h('button.linkbtn', { type: 'button', onclick: () => testNotification().catch((e) => toast(t(e.message), { error: true })) }, t('Afficher un essai')),
           (st.state === 'none' || st.state === 'pending') && prefs.notify && h('button.linkbtn', { type: 'button', onclick: async () => {
@@ -160,6 +161,24 @@ export function openSettings(ctx) {
   // ----- compte : espace utilisé, réponse automatique -----
   function account() {
     const out = [h('p.muted.about', `${ctx.identities.map((i) => i.email).join(', ') || ctx.session.username}`)];
+    // En mode IMAP, le serveur ne connaît ni le nom ni l'adresse d'envoi : on les règle ici.
+    const me = ctx.identities[0];
+    if (ctx.session.backend === 'imap' && me?.id) {
+      const name = h('input.field', { type: 'text', value: me.name || '', maxlength: '200', autocomplete: 'name', placeholder: t('Prénom Nom') });
+      const email = h('input.field', { type: 'email', value: me.email || '', maxlength: '320', autocomplete: 'email', spellcheck: 'false' });
+      const save = h('button.btn.primary', { type: 'button', onclick: async () => {
+        save.disabled = true;
+        try {
+          await jmap([['Identity/set', { accountId: ctx.session.accountId, update: { [me.id]: { name: name.value.trim(), email: email.value.trim() } } }, 's']]);
+          me.name = name.value.trim(); me.email = email.value.trim();
+          out[0].textContent = me.email;
+          toast(t('Identité enregistrée'));
+        } catch (e) { fail(e); }
+        save.disabled = false;
+      } }, t('Enregistrer'));
+      out.push(h('div.setting.col', h('span.setting-label', t('Identité d’envoi'), h('small', t('Le nom et l’adresse qui accompagnent les messages que vous envoyez.'))),
+        h('div.two', h('label.stack', h('span', t('Nom affiché')), name), h('label.stack', h('span', t('Adresse')), email)), h('div', save)));
+    }
     if (has(CAP.quota)) {
       const box = h('div.setting.col', h('span.setting-label', t('Espace utilisé')), h('p.muted', t('Chargement…')));
       out.push(box);

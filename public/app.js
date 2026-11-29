@@ -689,6 +689,8 @@ async function fetchThread(row) {
   catch (err) { if (!S.headersOk || err.auth) throw err; S.headersOk = false; r = await run(FULL_PROPS); }
   const trash = role('trash');
   const inTrash = trash && row.email.mailboxIds[trash.id];
+  // Si la conversation n'est plus connue du serveur (index reconstruit), on lit au moins le message demandé.
+  if (!r.e.list.length && prefs.threads === 'on') r = await jmap([['Email/get', { accountId: S.acc, ids: [row.id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 }, 'e']]);
   let emails = r.e.list.filter((e) => !e.keywords.$draft && (inTrash || !trash || !e.mailboxIds[trash.id] || e.id === row.id));
   if (!emails.length) emails = r.e.list;
   if (!emails.length) throw new Error('Message introuvable');
@@ -1205,6 +1207,11 @@ async function start() {
       .finally(() => setTimeout(() => reportPush(S.session.vapidKey, prefs.notify), 4000));
   } else reportPush(S.session.vapidKey, prefs.notify);
   loadRules().then(() => { if (S.thread && !composer.isOpen()) renderReader(); }).catch(() => {});
+  // Un serveur IMAP ne connaît pas le nom de la personne : on l'invite une fois à l'indiquer.
+  if (S.session.backend === 'imap' && S.identities[0]?.id && !S.identities[0].name && !prefs.nameAsked) {
+    prefs.nameAsked = true; savePrefs();
+    toast(t('Indiquez votre nom pour qu’il accompagne vos messages.'), { timeout: 12000, action: { label: t('Paramètres'), fn: () => openSettings('account') } });
+  }
 }
 function renderLogin(about, message = '') {
   document.title = 'Harfang';

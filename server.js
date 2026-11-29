@@ -1,4 +1,5 @@
-// Harfang — serveur sans dépendance : sert l'interface et relaie JMAP vers Stalwart.
+// Harfang — sert l'interface et relaie ses demandes au serveur de courriel : en JMAP tel quel
+// (Stalwart, Fastmail, Cyrus…), ou traduites en IMAP/SMTP pour les autres (voir lib/imap.js).
 // Le navigateur ne voit jamais le mot de passe après la connexion : il vit, chiffré,
 // dans un témoin HttpOnly que seul ce serveur sait ouvrir.
 import http from 'node:http';
@@ -14,11 +15,16 @@ const PORT = Number(process.env.PORT) || 8080;
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 const JMAP_URL = (process.env.JMAP_URL || process.env.STALWART_URL || '').trim().replace(/\/+$/, '');
 const JMAP_ORIGIN = JMAP_URL ? new URL(JMAP_URL).origin : '';
+// Une adresse sans chemin désigne le serveur (on y cherche /.well-known/jmap) ; avec un chemin, c'est
+// directement la ressource de session (https://api.fastmail.com/jmap/session, par exemple).
+const SESSION_URL = JMAP_URL && new URL(JMAP_URL).pathname.length > 1 ? JMAP_URL : JMAP_URL + '/.well-known/jmap';
+const IMAP_HOST = (process.env.IMAP_HOST || '').trim();
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const COOKIE = 'harfang';
 const DAY = 86400e3;
 
-if (process.env.JMAP_TLS_INSECURE === '1') process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+const TLS_INSECURE = process.env.JMAP_TLS_INSECURE === '1' || process.env.MAIL_TLS_INSECURE === '1';
+if (TLS_INSECURE && JMAP_URL) process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 // ---------- journal ----------
 // Une ligne par événement, lisible avec « docker logs ». LOG_LEVEL : error, warn, info (par défaut) ou debug.
@@ -126,7 +132,11 @@ const clientIp = (req) => (req.headers['x-forwarded-for'] || '').split(',')[0].t
 
 // ---------- session JMAP ----------
 const sessions = new Map(); // empreinte de l'autorisation → { at, s }
-const rebase = (u) => JMAP_ORIGIN + String(u).replace(/^https?:\/\/[^/]+/i, '');
+// Certains serveurs annoncent leurs adresses avec un nom interne : on ramène à l'adresse configurée
+// celles qui partagent l'origine de l'API, et on laisse intactes celles servies ailleurs (téléchargements
+// de Fastmail, par exemple).
+const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
+const rebaser = (apiUrl) => { const o = originOf(apiUrl); return (u) => (!o || originOf(u) === o || !originOf(u) ? JMAP_ORIGIN + String(u).replace(/^https?:\/\/[^/]+/i, '') : String(u)); };
 
 async function jmapSession(authz, fresh = false) {
   const k = crypto.createHash('sha256').update(authz).digest('hex');
@@ -134,7 +144,7 @@ async function jmapSession(authz, fresh = false) {
   if (hit && !fresh && Date.now() - hit.at < 5 * 60e3) return hit.s;
   let r;
   try {
-    r = await fetch(JMAP_URL + '/.well-known/jmap', {
+    r = await fetch(SESSION_URL, {
       headers: { Authorization: authz, Accept: 'application/json' },
       signal: AbortSignal.timeout(15000),
     });
@@ -146,6 +156,7 @@ async function jmapSession(authz, fresh = false) {
   const raw = await r.json().catch(() => null);
   const accountId = raw?.primaryAccounts?.['urn:ietf:params:jmap:mail'];
   if (!raw?.apiUrl || !accountId) throw new HttpError(502, 'Réponse JMAP inattendue (pas de compte courriel)');
+  const rebase = rebaser(raw.apiUrl);
   const s = {
     accountId,
     username: raw.username,
@@ -164,9 +175,18 @@ async function jmapSession(authz, fresh = false) {
   return s;
 }
 const publicSession = (s, user) => ({
-  username: user, accountId: s.accountId, accountName: s.accountName,
+  username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
   maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, caps: s.caps, vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
 });
+
+// ---------- mode IMAP/SMTP ----------
+// Chargé seulement si IMAP_HOST est défini : le mode JMAP ne dépend d'aucune bibliothèque.
+const CONFIGURED = !!(JMAP_URL || IMAP_HOST);
+const imap = IMAP_HOST && !JMAP_URL
+  ? (await import('./lib/imap.js')).createImapBackend({ env: process.env, log, mask, HttpError, dataDir: DATA_DIR, version: VERSION })
+  : null;
+// L'autorisation gardée dans le témoin est de la forme « Basic … » : on y retrouve le nom et le mot de passe.
+const credsOf = (authz) => { const t = Buffer.from(String(authz).replace(/^Basic /, ''), 'base64').toString('utf8'); const i = t.indexOf(':'); return [t.slice(0, i), t.slice(i + 1)]; };
 
 // ---------- limitation des tentatives ----------
 const fails = new Map();
@@ -208,12 +228,12 @@ function pipeBody(r, res) {
 
 async function handleApi(req, res, url) {
   const p = url.pathname;
-  if (p === '/api/about') return json(res, 200, { version: VERSION, build: BUILD, configured: !!JMAP_URL });
+  if (p === '/api/about') return json(res, 200, { version: VERSION, build: BUILD, configured: CONFIGURED, backend: imap ? 'imap' : 'jmap' });
   // Protection contre les requêtes forgées depuis un autre site : en-tête maison obligatoire pour toute
   // écriture, et refus de tout appel que le navigateur signale comme venant d'ailleurs.
   if (req.method !== 'GET' && req.headers['x-harfang'] !== '1') throw new HttpError(403, 'Requête refusée');
   if (req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'Requête refusée');
-  if (!JMAP_URL) throw new HttpError(503, 'JMAP_URL n’est pas configurée');
+  if (!CONFIGURED) throw new HttpError(503, 'Le serveur de courriel n’est pas configuré');
 
   if (p === '/api/login' && req.method === 'POST') {
     const ip = clientIp(req);
@@ -224,9 +244,20 @@ async function handleApi(req, res, url) {
     // Deux compteurs : par adresse IP et par compte visé (l'adresse IP peut être usurpée derrière un proxy).
     const who = 'u:' + user.toLowerCase();
     try { checkRate(ip); checkRate(who); } catch (e) { log('warn', 'connexion.bloquee', { utilisateur: mask(user), ip }); throw e; }
-    const authz = 'Basic ' + Buffer.from(user + ':' + pass, 'utf8').toString('base64');
+    let authz = 'Basic ' + Buffer.from(user + ':' + pass, 'utf8').toString('base64');
     let s;
-    try { s = await jmapSession(authz, true); } catch (e) {
+    try {
+      if (imap) s = await imap.login(user, pass);
+      else {
+        try { s = await jmapSession(authz, true); } catch (e) {
+          // Certains services (Fastmail…) n'acceptent pas le mot de passe mais un jeton d'accès :
+          // ce qui a été saisi comme mot de passe est alors présenté comme jeton.
+          if (e.status !== 401 || !/^[\x21-\x7e]+$/.test(pass)) throw e;
+          authz = 'Bearer ' + pass;
+          s = await jmapSession(authz, true);
+        }
+      }
+    } catch (e) {
       if (e.status === 401) { noteFail(ip); noteFail(who); }
       log(e.status === 401 ? 'warn' : 'error', 'connexion.echec', { utilisateur: mask(user), ip, raison: e.message });
       throw e;
@@ -244,7 +275,8 @@ async function handleApi(req, res, url) {
 
   const auth = authOf(req);
   req.user = mask(auth.u);
-  const s = await jmapSession(auth.a);
+  const creds = imap ? credsOf(auth.a) : null;
+  const s = imap ? await imap.session(...creds) : await jmapSession(auth.a);
 
   if (p === '/api/session') return json(res, 200, publicSession(s, auth.u));
 
@@ -281,6 +313,11 @@ async function handleApi(req, res, url) {
   }
 
   if (p === '/api/jmap' && req.method === 'POST') {
+    if (imap) {
+      const b = await readJson(req, 20e6);
+      if (LOG_LEVEL >= LEVELS.debug) try { req.detail = b.methodCalls.map((c) => c[0]).join(','); } catch {}
+      return json(res, 200, await imap.jmap(...creds, b));
+    }
     const body = await readBody(req, 20e6);
     // En mode débogage, on note le nom des méthodes JMAP appelées (jamais leurs arguments).
     if (LOG_LEVEL >= LEVELS.debug && body.length < 300e3) {
@@ -299,6 +336,7 @@ async function handleApi(req, res, url) {
   if (p === '/api/upload' && req.method === 'POST') {
     const len = Number(req.headers['content-length'] || 0);
     if (len > s.maxSizeUpload) throw new HttpError(413, 'Fichier trop volumineux');
+    if (imap) return json(res, 201, imap.upload(...creds, await readBody(req, s.maxSizeUpload), String(req.headers['content-type'] || 'application/octet-stream').slice(0, 200)));
     const r = await fetch(s.uploadUrl.replace('{accountId}', encodeURIComponent(s.accountId)), {
       method: 'POST', body: Readable.toWeb(req), duplex: 'half',
       headers: { Authorization: auth.a, 'Content-Type': req.headers['content-type'] || 'application/octet-stream' },
@@ -315,12 +353,16 @@ async function handleApi(req, res, url) {
     const name = rawName.replace(/[\r\n"\\/]/g, '_') || 'fichier';
     const asked = url.searchParams.get('type') || '';
     const type = /^[\w.+-]+\/[\w.+-]+$/.test(asked) ? asked.toLowerCase() : 'application/octet-stream';
-    const target = s.downloadUrl
-      .replace('{accountId}', encodeURIComponent(s.accountId)).replace('{blobId}', encodeURIComponent(blobId))
-      .replace('{name}', encodeURIComponent(name)).replace('{type}', encodeURIComponent(type));
-    const r = await fetch(target, { headers: { Authorization: auth.a } });
-    upstreamFailed(r);
-    if (!r.ok) throw new HttpError(r.status === 404 ? 404 : 502, 'Pièce introuvable');
+    let r = null, data = null;
+    if (imap) data = await imap.blob(...creds, blobId);
+    else {
+      const target = s.downloadUrl
+        .replace('{accountId}', encodeURIComponent(s.accountId)).replace('{blobId}', encodeURIComponent(blobId))
+        .replace('{name}', encodeURIComponent(name)).replace('{type}', encodeURIComponent(type));
+      r = await fetch(target, { headers: { Authorization: auth.a } });
+      upstreamFailed(r);
+      if (!r.ok) throw new HttpError(r.status === 404 ? 404 : 502, 'Pièce introuvable');
+    }
     // Jamais de HTML ni de script servi depuis notre origine : tout ce qui n'est pas
     // une image ou un PDF est proposé en téléchargement, et isolé par une CSP.
     const inline = !url.searchParams.has('dl') && /^(image\/(png|jpe?g|gif|webp|avif|bmp)|application\/pdf|text\/plain)$/.test(type);
@@ -331,10 +373,10 @@ async function handleApi(req, res, url) {
       'Cache-Control': 'private, max-age=86400, immutable',
     };
     if (type !== 'application/pdf') headers['Content-Security-Policy'] = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
-    const cl = r.headers.get('content-length');
+    const cl = data ? String(data.length) : r.headers.get('content-length');
     if (cl) headers['Content-Length'] = cl;
     res.writeHead(200, headers);
-    return pipeBody(r, res);
+    return data ? res.end(data) : pipeBody(r, res);
   }
 
   if (p === '/api/events') {
@@ -349,9 +391,12 @@ async function handleApi(req, res, url) {
     res.on('close', () => { clearInterval(beat); ac.abort(); });
     const target = s.eventSourceUrl.replace('{types}', '*').replace('{closeafter}', 'no').replace('{ping}', '30');
     try {
-      const r = await fetch(target, { headers: { Authorization: auth.a, Accept: 'text/event-stream' }, signal: ac.signal });
-      if (!r.ok || !r.body) throw new Error('flux refusé (' + r.status + ')');
-      for await (const chunk of r.body) res.write(chunk);
+      if (imap) await imap.events(...creds, res, ac.signal);
+      else {
+        const r = await fetch(target, { headers: { Authorization: auth.a, Accept: 'text/event-stream' }, signal: ac.signal });
+        if (!r.ok || !r.body) throw new Error('flux refusé (' + r.status + ')');
+        for await (const chunk of r.body) res.write(chunk);
+      }
     } catch (e) {
       if (!ac.signal.aborted) log('warn', 'direct.interrompu', { utilisateur: req.user, raison: e.cause?.code || e.message });
     }
@@ -429,9 +474,10 @@ const server = http.createServer(async (req, res) => {
 server.requestTimeout = 120000;
 server.headersTimeout = 30000;
 server.listen(PORT, () => {
-  log('info', 'demarrage', { version: VERSION, port: PORT, jmap: JMAP_URL || '(JMAP_URL manquante)', donnees: DATA_DIR, journal: Object.keys(LEVELS)[LOG_LEVEL] });
-  if (!JMAP_URL) log('warn', 'configuration', { raison: 'JMAP_URL n’est pas définie : personne ne pourra se connecter' });
-  if (process.env.JMAP_TLS_INSECURE === '1') log('warn', 'configuration', { raison: 'JMAP_TLS_INSECURE=1 : le certificat du serveur de courriel n’est pas vérifié' });
+  log('info', 'demarrage', { version: VERSION, port: PORT, mode: imap ? 'imap' : 'jmap', serveur: imap ? imap.describe() : JMAP_URL || '(aucun)', donnees: DATA_DIR, journal: Object.keys(LEVELS)[LOG_LEVEL] });
+  if (!CONFIGURED) log('warn', 'configuration', { raison: 'ni JMAP_URL ni IMAP_HOST n’est défini : personne ne pourra se connecter' });
+  if (JMAP_URL && IMAP_HOST) log('warn', 'configuration', { raison: 'JMAP_URL et IMAP_HOST sont définis tous les deux : JMAP est utilisé' });
+  if (TLS_INSECURE) log('warn', 'configuration', { raison: 'le certificat du serveur de courriel n’est pas vérifié (MAIL_TLS_INSECURE)' });
 });
 // Une erreur imprévue est notée ; elle ne doit pas faire tomber le service.
 process.on('unhandledRejection', (e) => log('error', 'rejet-non-gere', { raison: e?.stack || String(e) }));
