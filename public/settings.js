@@ -1,8 +1,9 @@
 // Panneau des réglages, organisé par sections comme dans Outlook et Gmail.
-import { h, icon, ibtn, t, toast, dialog, prefs, savePrefs, fmtSize, signatureFor } from './ui.js';
+import { h, icon, ibtn, t, toast, dialog, confirmDialog, prefs, savePrefs, fmtSize, signatureFor } from './ui.js';
+import { richTools } from './richtext.js';
 import { jmap, has, CAP } from './jmap.js';
 import { sanitize } from './mailview.js';
-import { rulesAvailable, loadRules, rules, addSender, removeSender, removeMove, isDomain } from './rules.js';
+import { rulesAvailable, loadRules, rules, addSender, removeSender, saveRule, deleteRule, shiftRule, newId, isDomain } from './rules.js';
 
 export function openSettings(ctx) {
   const fail = (e) => toast(t(e?.message || 'Erreur'), { error: true });
@@ -49,11 +50,12 @@ export function openSettings(ctx) {
     write: [t('Rédaction'), 'compose', () => {
       const sigs = ctx.identities.map((idn) => {
         const key = idn.id || '*';
-        const ed = h('div.field.sig-edit', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': t('Signature pour {0}', idn.email), html: signatureFor(idn.id),
+        const ed = h('div.sig-edit', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': t('Signature pour {0}', idn.email), html: signatureFor(idn.id),
           oninput: () => { prefs.signatures[key] = sanitize(ed.innerHTML); savePrefs(); },
           onkeydown: (e) => { if ((e.ctrlKey || e.metaKey) && ['b', 'i', 'u'].includes(e.key.toLowerCase())) { e.preventDefault(); document.execCommand({ b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()]); } } });
         return h('div.setting.col', h('span.setting-label', ctx.identities.length > 1 ? t('Signature pour {0}', idn.email) : t('Signature'),
-          h('small', t('Ajoutée à vos nouveaux messages et à vos réponses. Ctrl+G, I ou S pour la mise en forme.'))), ed);
+          h('small', t('Ajoutée à vos nouveaux messages et à vos réponses.'))),
+          h('div.sig-box', h('div.comp-tools', { role: 'toolbar', 'aria-label': t('Mise en forme') }, richTools(ed, () => { prefs.signatures[key] = sanitize(ed.innerHTML); savePrefs(); })), ed));
       });
       const tplList = h('div.items');
       const paintTpl = () => tplList.replaceChildren(...(prefs.templates.length ? prefs.templates.map((tp) => h('div.item', icon('template', 16), h('span.item-name', tp.name),
@@ -108,13 +110,21 @@ export function openSettings(ctx) {
   function moveRules() {
     if (!rulesAvailable()) return unavailable();
     const box = h('div.stack-lg', h('p.muted', t('Chargement…')));
+    const act = async (fn) => { try { if (await fn()) paint(); } catch (e) { fail(e); } };
     const paint = () => {
-      const list = rules().moves;
+      const list = rules().rules;
       box.replaceChildren(
-        h('p.muted', t('Pour créer une règle, ouvrez un message, puis « … → Toujours déplacer les messages de… ».')),
-        h('div.items', list.length ? list.map((m) => h('div.item', icon('move', 16),
-          h('span.item-name', t('Les messages de {0} vont dans « {1} »', m.from, ctx.box(m.boxId) ? ctx.boxName(ctx.box(m.boxId)) : t('(dossier supprimé)'))),
-          ibtn('trash', t('Supprimer cette règle'), async () => { try { if (await removeMove(m.from)) paint(); } catch (e) { fail(e); } }))) : h('p.muted', t('Aucune règle.'))));
+        h('div.rules-head', h('p.muted', t('Les règles s’appliquent aux nouveaux messages, dans l’ordre, de haut en bas.')),
+          h('button.btn.primary', { type: 'button', onclick: async () => { if (await editRule(ctx, null)) paint(); } }, icon('plus', 16), h('span', t('Nouvelle règle')))),
+        h('div.items', list.length ? list.map((r, i) => h('div.item.rule', { class: r.enabled === false ? 'is-off' : '' },
+          h('input.switch', { type: 'checkbox', role: 'switch', checked: r.enabled !== false, 'aria-label': t('Activer la règle « {0} »', r.name),
+            onchange: (e) => act(() => saveRule({ ...r, enabled: e.target.checked })) }),
+          h('button.rule-main', { type: 'button', onclick: async () => { if (await editRule(ctx, r)) paint(); } }, h('strong', r.name || t('(sans nom)')), h('span.muted', describe(ctx, r))),
+          ibtn('chevDown', t('Descendre'), () => act(() => shiftRule(r.id, 1)), { disabled: i === list.length - 1 }),
+          h('span.flip', ibtn('chevDown', t('Monter'), () => act(() => shiftRule(r.id, -1)), { disabled: i === 0 })),
+          ibtn('trash', t('Supprimer cette règle'), async () => {
+            if (await confirmDialog(t('Supprimer la règle « {0} » ?', r.name), t('Les messages déjà classés ne bougent pas.'), t('Supprimer'))) act(() => deleteRule(r.id));
+          }))) : h('p.muted', t('Aucune règle. Créez-en une ici, ou depuis un message avec « … → Créer une règle ».'))));
     };
     loadRules().then(paint).catch((e) => box.replaceChildren(h('p.form-error', t(e.message))));
     return [box];
@@ -172,4 +182,61 @@ export function openSettings(ctx) {
   };
   show(current);
   return dialog({ title: t('Paramètres'), ok: t('Fermer'), cancel: null, wide: true, body: h('div.settings2', nav, pane) });
+}
+
+// ----- règles : résumé lisible et éditeur -----
+const FIELDS = [['from', 'De'], ['to', 'À ou Cc'], ['subject', 'Objet'], ['body', 'Corps du message']];
+const OPS = [['contains', 'contient'], ['notcontains', 'ne contient pas'], ['is', 'est exactement']];
+function describe(ctx, r) {
+  const conds = (r.conds || []).filter((c) => c.value).map((c) => `${t(FIELDS.find((f) => f[0] === c.field)?.[1] || c.field)} ${t(OPS.find((o) => o[0] === c.op)?.[1] || c.op)} « ${c.value} »`);
+  const acts = [];
+  if (r.trash) acts.push(t('supprimer'));
+  else if (r.move) acts.push(t('déplacer vers « {0} »', ctx.box(r.move) ? ctx.boxName(ctx.box(r.move)) : t('(dossier supprimé)')));
+  if (r.read) acts.push(t('marquer comme lu'));
+  if (r.flag) acts.push(t('ajouter un indicateur'));
+  if (r.cat) acts.push(t('catégorie « {0} »', ctx.catName(r.cat)));
+  return `${t('Si')} ${conds.join(r.match === 'any' ? ` ${t('ou')} ` : ` ${t('et')} `) || '…'} → ${acts.join(', ') || t('laisser dans la boîte de réception')}`;
+}
+// Ouvre l'éditeur ; renvoie true si la règle a été enregistrée. « fresh » : règle préremplie mais pas encore créée.
+export async function editRule(ctx, rule, fresh = false) {
+  const isNew = !rule || fresh;
+  const r = JSON.parse(JSON.stringify(rule || { id: newId(), name: '', enabled: true, match: 'all', conds: [{ field: 'from', op: 'contains', value: '' }], stop: true }));
+  const fail = (e) => toast(t(e?.message || 'Erreur'), { error: true });
+  const sel = (options, value, onchange, extra = {}) => h('select.field', { onchange: (e) => onchange(e.target.value), ...extra }, options.map(([v, l]) => h('option', { value: v, selected: v === value }, l)));
+  const name = h('input.field', { type: 'text', value: r.name, placeholder: t('Nom de la règle'), maxlength: '80', oninput: () => { r.name = name.value; } });
+  const condsEl = h('div.conds');
+  const paintConds = () => condsEl.replaceChildren(...r.conds.map((c, i) => {
+    const val = h('input.field', { type: 'text', value: c.value, placeholder: c.field === 'from' || c.field === 'to' ? 'nom@exemple.com' : t('texte à trouver'), oninput: () => { c.value = val.value; } });
+    return h('div.cond',
+      sel(FIELDS.map(([v, l]) => [v, t(l)]), c.field, (v) => { c.field = v; if (v === 'body') c.op = 'contains'; paintConds(); }, { 'aria-label': t('Champ') }),
+      sel(OPS.filter(([v]) => c.field !== 'body' || v === 'contains').map(([v, l]) => [v, t(l)]), c.op, (v) => { c.op = v; }, { 'aria-label': t('Comparaison') }),
+      val, ibtn('x', t('Retirer cette condition'), () => { r.conds.splice(i, 1); paintConds(); }, { disabled: r.conds.length === 1 }));
+  }));
+  paintConds();
+  const boxes = ctx.flatBoxes().filter(({ box }) => box.role !== 'drafts');
+  const check = (key, label) => h('label.inline', h('input.check', { type: 'checkbox', checked: !!r[key], onchange: (e) => { r[key] = e.target.checked; sync(); } }), h('span', label));
+  const dest = sel([['', t('Ne pas déplacer')], ...boxes.map(({ box, depth }) => [box.id, '  '.repeat(depth) + ctx.boxName(box)])], r.move || '', (v) => { r.move = v || null; });
+  const cat = sel([['', t('Aucune catégorie')], ...ctx.CATS.map(([key]) => [key, ctx.catName(key)])], r.cat || '', (v) => { r.cat = v || null; });
+  const sync = () => { dest.disabled = !!r.trash; };
+  sync();
+  const ok = await dialog({ title: isNew ? t('Nouvelle règle') : t('Modifier la règle'), ok: t('Enregistrer'), wide: true, onOpen: () => (r.name ? null : name.focus()),
+    body: h('div.form-grid',
+      h('label.stack', h('span', t('Nom')), name),
+      h('div.stack', h('div.rule-when', h('span', t('Quand un message arrive et que')),
+        sel([['all', t('toutes les conditions sont vraies')], ['any', t('au moins une condition est vraie')]], r.match, (v) => { r.match = v; }, { 'aria-label': t('Combinaison des conditions') })),
+        condsEl, h('div', h('button.linkbtn', { type: 'button', onclick: () => { r.conds.push({ field: 'subject', op: 'contains', value: '' }); paintConds(); } }, t('+ Ajouter une condition')))),
+      h('div.stack', h('span', t('Alors')),
+        h('label.stack.thin', h('span.muted', t('Déplacer vers')), dest),
+        h('label.stack.thin', h('span.muted', t('Catégoriser')), cat),
+        h('div.checks', check('read', t('Marquer comme lu')), check('flag', t('Ajouter un indicateur')), check('trash', t('Supprimer (vers les éléments supprimés)')))),
+      h('label.inline', h('input.check', { type: 'checkbox', checked: r.stop !== false, onchange: (e) => { r.stop = e.target.checked; } }), h('span', t('Ne pas appliquer les règles suivantes à ce message')))) });
+  if (!ok) return false;
+  r.conds = r.conds.map((c) => ({ ...c, value: c.value.trim() })).filter((c) => c.value);
+  if (!r.conds.length) { toast(t('Ajoutez au moins une condition avec un texte.'), { error: true }); return false; }
+  if (!r.name.trim()) r.name = r.conds[0].value;
+  try {
+    if (!(await saveRule(r))) return false;
+    toast(t('Règle « {0} » enregistrée', r.name));
+    return true;
+  } catch (e) { fail(e); return false; }
 }

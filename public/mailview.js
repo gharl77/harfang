@@ -48,8 +48,15 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}`;
     const doc = f.contentDocument;
     if (!doc?.body) return;
     const fit = () => {
+      // Sur téléphone, une infolettre plus large que l'écran est réduite pour tenir, comme dans Gmail.
+      doc.body.style.zoom = '';
+      const natural = doc.documentElement.scrollWidth, room = doc.documentElement.clientWidth;
+      const zoomed = innerWidth <= 860 && natural > room + 4 && room > 0;
+      if (zoomed) doc.body.style.zoom = String(Math.max(0.35, room / natural).toFixed(3));
       const wide = doc.documentElement.scrollWidth > doc.documentElement.clientWidth + 1;
-      f.style.height = Math.ceil(Math.max(doc.body.scrollHeight, doc.documentElement.offsetHeight)) + (wide ? 18 : 0) + 'px';
+      // Sous zoom, la hauteur du corps est exprimée dans son propre repère : on lit celle de la page.
+      const height = zoomed ? doc.documentElement.offsetHeight : Math.max(doc.body.scrollHeight, doc.documentElement.offsetHeight);
+      f.style.height = Math.ceil(height) + (wide ? 18 : 0) + 'px';
     };
     fit();
     new ResizeObserver(fit).observe(doc.body);

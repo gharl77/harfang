@@ -2,6 +2,7 @@
 import { h, icon, ibtn, t, toast, menu, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss } from './ui.js';
 import { jmap, upload } from './jmap.js';
 import { bodyOf, sanitize } from './mailview.js';
+import { richTools } from './richtext.js';
 
 
 export function parseAddrs(str) {
@@ -159,13 +160,7 @@ export function createComposer(ctx) {
         row(t('À'), fields.to, 'to', h('span.comp-more', !c.cc.length && reveal('cc'), !c.bcc.length && reveal('bcc'))),
         row(t('Cc'), fields.cc, 'cc'), row(t('Cci'), fields.bcc, 'bcc'),
         h('div.comp-row', subject)),
-      h('div.comp-tools', { role: 'toolbar', 'aria-label': t('Mise en forme') },
-        tool(h('b', t('G')), t('Gras'), cmd('bold')), tool(h('i', 'I'), t('Italique'), cmd('italic')), tool(h('u', t('S')), t('Souligné'), cmd('underline')),
-        h('span.tool-sep'),
-        tool(icon('list', 16), t('Liste à puces'), cmd('insertUnorderedList')), tool('1.', t('Liste numérotée'), cmd('insertOrderedList')),
-        tool(icon('link', 16), t('Insérer un lien'), insertLink),
-        tool('Tx', t('Effacer la mise en forme'), cmd('removeFormat')),
-        h('span.tool-sep'),
+      h('div.comp-tools', { role: 'toolbar', 'aria-label': t('Mise en forme') }, richTools(editor, touch), h('span.tool-sep'),
         h('button.tool.tool-wide', { type: 'button', onclick: tplMenu }, icon('template', 16), h('span', t('Modèles')))),
       editor, c.attsEl,
       h('datalist', { id: 'harfang-contacts' }, ctx.contacts().slice(0, 400).map((a) => h('option', { value: fmtAddr(a) }))));

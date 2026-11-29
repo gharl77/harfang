@@ -2,8 +2,8 @@
 import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs,
   shortDate, fullDate, dateGroup, fmtSize, who, avatar, debounce, locale } from './ui.js';
 import { api, jmap, ref, blobUrl, onUnauthorized, setCaps, has, CAP } from './jmap.js';
-import { initRules, loadRules, rulesAvailable, addSender, addMove, isSafe, isBlocked } from './rules.js';
-import { openSettings as openSettingsDialog } from './settings.js';
+import { initRules, loadRules, rulesAvailable, addSender, isSafe, isBlocked, newId } from './rules.js';
+import { openSettings as openSettingsDialog, editRule } from './settings.js';
 import { mountContacts } from './contacts.js';
 import { mountCalendar } from './calendar.js';
 import { bodyOf, mailFrame } from './mailview.js';
@@ -36,6 +36,7 @@ const S = {
 const els = {};
 let composer;
 const mobile = matchMedia('(max-width: 860px)');
+const canHover = matchMedia('(hover: hover)');
 const onePane = () => mobile.matches || prefs.pane === 'off';
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
 const isDark = () => prefs.theme === 'dark' || (prefs.theme === 'auto' && darkMq.matches);
@@ -401,9 +402,9 @@ function rowEl(row) {
     junk: () => (isJunk(row) ? quick('inbox', t('Non indésirable'), () => notJunk([row])) : quick('junk', t('Indésirable'), () => role('junk') && moveRows([row], role('junk').id))),
   };
   const el = h('div.row', {
-    role: 'option', tabIndex: open || (!S.openId && row === S.rows[0]) ? 0 : -1, 'aria-selected': String(checked || open), 'data-id': row.id, draggable: true,
+    role: 'option', tabIndex: open || (!S.openId && row === S.rows[0]) ? 0 : -1, 'aria-selected': String(checked || open), 'data-id': row.id, draggable: canHover.matches,
     class: [unread && 'is-unread', checked && 'is-checked', open && 'is-open', pinned && 'is-pinned'].filter(Boolean).join(' '),
-    onclick: (ev) => onRowClick(ev, row),
+    onclick: (ev) => { if (el.dataset.held) { delete el.dataset.held; return; } onRowClick(ev, row); },
     onkeydown: (ev) => { if (ev.target === el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.key === ' ' ? toggleSel(row) : openRow(row); } },
     oncontextmenu: (ev) => { ev.preventDefault(); rowMenu({ x: ev.clientX, y: ev.clientY }, S.sel.has(row.id) ? targets() : [row]); },
     ondragstart: (ev) => {
@@ -466,10 +467,12 @@ function step(delta) {
 
 // ---------- barre de commandes ----------
 function cmdBtn(ic, label, fn, { disabled = false, hint = '', title = label, pressed = null } = {}) {
-  return h('button.cmd', { type: 'button', disabled, title: hint ? `${title} (${hint})` : title, 'aria-label': title, 'aria-pressed': pressed == null ? null : String(pressed), onclick: fn }, icon(ic), h('span', label));
+  return h('button.cmd', { type: 'button', disabled, 'data-k': ic, title: hint ? `${title} (${hint})` : title, 'aria-label': title, 'aria-pressed': pressed == null ? null : String(pressed), onclick: fn }, icon(ic), h('span', label));
 }
 function renderCmd() {
   const tg = targets();
+  document.body.classList.toggle('has-sel', S.sel.size > 0);
+  document.body.classList.toggle('composing', !!composer?.isOpen());
   const none = !tg.length || composer?.isOpen() && !S.sel.size;
   const single = !S.sel.size && !!S.thread && !composer?.isOpen();
   const unread = tg.some(rowUnread), flagged = tg.length > 0 && tg.every(rowFlagged);
@@ -513,12 +516,19 @@ function catMenu(anchor, emails) {
 }
 // Balayage sur écran tactile : vers la droite on archive, vers la gauche on supprime.
 function attachSwipe(el, row) {
-  let x0 = null, y0 = 0, dx = 0, active = false;
-  el.addEventListener('touchstart', (e) => { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; active = false; } }, { passive: true });
+  let x0 = null, y0 = 0, dx = 0, active = false, hold = 0;
+  el.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; active = false;
+    // Appui long : le menu du message (iOS n'envoie pas de clic droit).
+    clearTimeout(hold);
+    hold = setTimeout(() => { if (x0 == null || active) return; el.dataset.held = '1'; navigator.vibrate?.(8); rowMenu({ x: x0, y: y0 }, S.sel.has(row.id) ? targets() : [row]); }, 520);
+  }, { passive: true });
   el.addEventListener('touchmove', (e) => {
     if (x0 == null) return;
     dx = e.touches[0].clientX - x0;
     const dy = e.touches[0].clientY - y0;
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) clearTimeout(hold);
     if (!active && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5) active = true;
     if (!active) return;
     el.style.transform = `translateX(${dx}px)`;
@@ -526,6 +536,7 @@ function attachSwipe(el, row) {
     el.classList.toggle('swipe-left', dx < 0);
   }, { passive: true });
   const end = () => {
+    clearTimeout(hold);
     if (x0 == null) return;
     const go = active && Math.abs(dx) > Math.min(140, el.offsetWidth * 0.35);
     el.style.transform = ''; el.classList.remove('swipe-right', 'swipe-left');
@@ -790,7 +801,7 @@ function msgMenu(e, anchor, card) {
     { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, [e]) },
     sender && rulesAvailable() && (isBlocked(sender) ? null : { label: t('Bloquer {0}', sender), icon: 'junk', fn: () => blockSender(e) }),
     sender && rulesAvailable() && !isSafe(sender) && { label: t('Approuver {0}', sender), icon: 'shield', fn: () => senderRule('safe', sender) },
-    sender && rulesAvailable() && { label: t('Toujours déplacer les messages de {0}…', sender), icon: 'move', fn: () => moveMenu(anchor, (id) => moveRule(e, id)) },
+    sender && rulesAvailable() && { label: t('Créer une règle…'), icon: 'move', fn: () => editRule(settingsCtx(), { id: newId(), name: who(e.from[0]), enabled: true, match: 'all', conds: [{ field: 'from', op: 'is', value: sender }], stop: true }, true) },
     '-',
     { label: t('Imprimer'), icon: 'print', fn: () => card.querySelector('iframe')?.contentWindow?.print() },
     e.blobId && { label: t('Télécharger le message (.eml)'), icon: 'download', fn: () => { h('a', { href: blobUrl(e.blobId, (e.subject || 'message').slice(0, 80) + '.eml', 'message/rfc822', true), download: '' }).click(); } },
@@ -805,14 +816,6 @@ async function senderRule(kind, addr) {
 async function blockSender(e) {
   const addr = e.from?.[0]?.email;
   if (await senderRule('blocked', addr) && role('junk') && !isJunk(e)) moveOne(e, role('junk').id);
-}
-async function moveRule(e, boxId) {
-  const addr = e.from?.[0]?.email;
-  try {
-    if (!(await addMove(addr, boxId))) return;
-    toast(t('Les messages de {0} iront dans « {1} »', addr, boxName(S.boxes.get(boxId))));
-    moveOne(e, boxId);
-  } catch (err) { fail(err); }
 }
 async function reportPhishing(e) {
   await setKeyword([e], '$phishing', true, { quiet: true });
@@ -886,13 +889,14 @@ function applyLayout() {
   document.body.dataset.view = S.view;
   document.body.classList.toggle('nav-closed', !prefs.navOpen);
 }
-function openSettings(section) {
-  openSettingsDialog({
+function settingsCtx(section) {
+  return {
     section, session: S.session, identities: S.identities, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
     reload: () => { closeReader(); loadList(); },
-  });
+  };
 }
+const openSettings = (section) => openSettingsDialog(settingsCtx(section));
 // ---------- modules : courriel, contacts, agenda ----------
 function moduleButtons() {
   const btn = (view, ic, label) => h('button.module', { type: 'button', 'aria-pressed': String(S.view === view), title: label, 'aria-label': label, onclick: () => setView(view) }, icon(ic), h('span', label));
@@ -1000,6 +1004,7 @@ function buildShell() {
     onclick: (e) => menu(e.currentTarget, [
       { label: me.name ? `${me.name} — ${me.email}` : me.email, disabled: true },
       '-',
+      { label: t('Actualiser'), icon: 'refresh', fn: () => { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); } },
       { label: t('Paramètres'), icon: 'settings', fn: () => openSettings() },
       { label: t('Raccourcis clavier'), icon: 'keyboard', fn: showShortcuts, hint: '?' },
       { label: t('Se déconnecter'), icon: 'logout', fn: logout },
@@ -1032,7 +1037,7 @@ function buildShell() {
 async function start() {
   S.acc = S.session.accountId;
   setCaps(S.session.caps);
-  initRules({ accountId: () => S.acc, boxPath });
+  initRules({ accountId: () => S.acc, boxPath, catKeyword: catKw });
   const me = { id: null, name: '', email: S.session.username };
   try {
     const r = await jmap([['Identity/get', { accountId: S.acc }, 'i']]);

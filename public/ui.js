@@ -143,9 +143,10 @@ export function menu(anchor, items) {
     : h('button.menu-item', { type: 'button', role: 'menuitem', disabled: !!it.disabled, class: it.danger ? 'is-danger' : '',
         style: it.depth ? `padding-inline-start:${12 + it.depth * 16}px` : null,
         onclick: () => { done(); it.fn?.(); } },
-      it.checked != null ? h('span.menu-check', it.checked ? icon('check', 16) : null) : (it.icon ? icon(it.icon, 16) : null),
+      it.swatch ? h('i.dot', { style: `--c:${it.swatch}` }) : it.checked != null ? h('span.menu-check', it.checked ? icon('check', 16) : null) : (it.icon ? icon(it.icon, 16) : null),
       h('span.menu-label', it.label), it.hint && h('kbd', it.hint)))));
-  document.body.append(el);
+  // Dans un dialogue modal, le menu doit vivre dans le dialogue, sinon il passe derrière.
+  ((anchor instanceof Element && anchor.closest('dialog')) || document.body).append(el);
   const r = anchor instanceof Element ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y };
   const { offsetWidth: w, offsetHeight: ht } = el;
   el.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';

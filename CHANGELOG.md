@@ -10,6 +10,9 @@ Les versions suivent le format `année.mois.numéro`.
 - Expéditeurs bloqués et approuvés, règles « toujours déplacer les messages de… » (script Sieve géré par Harfang).
 - Épingler, catégories de couleur, dossiers favoris, recherche avancée (de: à: objet: avant: après: pj), balayage sur téléphone.
 - Contacts et agenda (vue mensuelle, événements simples).
+- Téléphone : mise en page revue (barre d'actions en bas, menus et dialogues en feuilles, appui long, courriels larges réduits à l'écran, zones sûres de l'iPhone).
+- Règles : éditeur complet (plusieurs conditions, déplacer, catégoriser, marquer comme lu, indicateur, supprimer, ordre, activation).
+- Signature : barre de mise en forme (gras, italique, souligné, couleur, taille, listes, lien).
 
 ## 2026.11.1-beta — 28 novembre 2026
 

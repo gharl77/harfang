@@ -7,13 +7,14 @@ import { jmap, has, CAP, upload, blobText } from './jmap.js';
 
 const NAME = 'harfang';
 const MARK = '# harfang:';
-const state = { loaded: false, loading: null, scriptId: null, other: null, rules: { blocked: [], safe: [], moves: [] } };
+const state = { loaded: false, loading: null, scriptId: null, other: null, rules: { blocked: [], safe: [], rules: [] } };
 let accountId = () => '';
 let boxPath = () => null;
+let catKeyword = (k) => k;
 
 export const rulesAvailable = () => has(CAP.sieve);
 export const rules = () => state.rules;
-export function initRules(ctx) { accountId = ctx.accountId; boxPath = ctx.boxPath; }
+export function initRules(ctx) { accountId = ctx.accountId; boxPath = ctx.boxPath; catKeyword = ctx.catKeyword || catKeyword; }
 
 const enc = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o))));
 const dec = (s) => JSON.parse(decodeURIComponent(escape(atob(s))));
@@ -28,17 +29,50 @@ function test(list) {
   if (doms.length) parts.push(`address :domain :is "from" [${doms.map(q).join(', ')}]`);
   return parts.length > 1 ? `anyof (${parts.join(', ')})` : parts[0];
 }
-export function buildScript(r) {
-  const out = ['# Harfang — script géré automatiquement. Les changements faits à la main seront écrasés.', MARK + enc(r), 'require ["fileinto"];', ''];
-  if (r.safe.length) out.push('# Expéditeurs approuvés', `if ${test(r.safe)} { keep; stop; }`, '');
-  const junk = boxPath('junk');
-  if (r.blocked.length && junk) out.push('# Expéditeurs bloqués', `if ${test(r.blocked)} { fileinto ${q(junk)}; stop; }`, '');
-  for (const m of r.moves) {
-    const path = boxPath(m.boxId);
-    if (path) out.push(`if ${test([m.from])} { fileinto ${q(path)}; stop; }`);
-  }
-  return out.join('\r\n') + '\r\n';
+// Une règle : { id, name, enabled, match: 'all'|'any', conds: [{ field, op, value }], move, read, flag, cat, trash, stop }
+//   field : from | to | subject | body        op : contains | notcontains | is
+function condTest(c) {
+  const v = q(c.value);
+  const how = c.op === 'is' ? ':is' : ':contains';
+  let t;
+  if (c.field === 'from') t = `address ${how} "from" ${v}`;
+  else if (c.field === 'to') t = `address ${how} ["to", "cc"] ${v}`;
+  else if (c.field === 'body') t = `body :text :contains ${v}`;
+  else t = `header ${how} "subject" ${v}`;
+  return c.op === 'notcontains' ? `not ${t}` : t;
 }
+export function buildScript(r) {
+  const need = new Set(['fileinto']);
+  const body = [];
+  if (r.safe.length) body.push('# Expéditeurs approuvés', `if ${test(r.safe)} { keep; stop; }`, '');
+  const junk = boxPath('junk');
+  if (r.blocked.length && junk) body.push('# Expéditeurs bloqués', `if ${test(r.blocked)} { fileinto ${q(junk)}; stop; }`, '');
+  for (const rule of r.rules) {
+    const conds = (rule.conds || []).filter((c) => String(c.value || '').trim());
+    if (rule.enabled === false || !conds.length) continue;
+    if (conds.some((c) => c.field === 'body')) need.add('body');
+    const tests = conds.map(condTest);
+    const acts = [];
+    if (rule.read) acts.push('addflag "\\\\Seen";');
+    if (rule.flag) acts.push('addflag "\\\\Flagged";');
+    if (rule.cat) acts.push(`addflag ${q(catKeyword(rule.cat))};`);
+    if (acts.length) need.add('imap4flags');
+    const dest = rule.trash ? boxPath('trash') : rule.move ? boxPath(rule.move) : null;
+    acts.push(dest ? `fileinto ${q(dest)};` : 'keep;');
+    if (rule.stop !== false) acts.push('stop;');
+    body.push(`# ${String(rule.name || '').replace(/[\r\n]/g, ' ')}`,
+      `if ${tests.length > 1 ? `${rule.match === 'any' ? 'anyof' : 'allof'} (${tests.join(', ')})` : tests[0]} { ${acts.join(' ')} }`, '');
+  }
+  return ['# Harfang — script géré automatiquement. Les changements faits à la main seront écrasés.', MARK + enc(r),
+    `require [${[...need].map(q).join(', ')}];`, '', ...body].join('\r\n') + '\r\n';
+}
+// Anciennes règles « déplacer les messages de X » → nouveau format.
+function migrate(r) {
+  const out = { blocked: r.blocked || [], safe: r.safe || [], rules: r.rules || [] };
+  for (const m of r.moves || []) out.rules.push({ id: newId(), name: m.from, enabled: true, match: 'all', conds: [{ field: 'from', op: 'is', value: m.from }], move: m.boxId, stop: true });
+  return out;
+}
+export const newId = () => 'r' + Math.random().toString(36).slice(2, 9);
 
 export function loadRules(force = false) {
   if (!rulesAvailable()) return Promise.resolve(state.rules);
@@ -50,7 +84,7 @@ export function loadRules(force = false) {
     state.scriptId = mine?.id || null;
     if (mine?.blobId) {
       const line = (await blobText(mine.blobId)).split(/\r?\n/).find((l) => l.startsWith(MARK));
-      try { if (line) state.rules = { blocked: [], safe: [], moves: [], ...dec(line.slice(MARK.length)) }; } catch {}
+      try { if (line) state.rules = migrate(dec(line.slice(MARK.length))); } catch {}
     }
     state.loaded = true;
     return state.rules;
@@ -95,16 +129,25 @@ export async function removeSender(kind, addr) {
   next[kind] = next[kind].filter((x) => x !== norm(addr));
   return save(next);
 }
-export async function addMove(from, boxId) {
+export async function saveRule(rule) {
   await loadRules();
   const next = copy();
-  next.moves = next.moves.filter((m) => m.from !== norm(from));
-  next.moves.push({ from: norm(from), boxId });
+  const i = next.rules.findIndex((x) => x.id === rule.id);
+  if (i >= 0) next.rules[i] = rule; else next.rules.push(rule);
   return save(next);
 }
-export async function removeMove(from) {
+export async function deleteRule(id) {
   await loadRules();
   const next = copy();
-  next.moves = next.moves.filter((m) => m.from !== norm(from));
+  next.rules = next.rules.filter((x) => x.id !== id);
+  return save(next);
+}
+// Les règles s'appliquent dans l'ordre : dir = -1 pour monter, +1 pour descendre.
+export async function shiftRule(id, dir) {
+  await loadRules();
+  const next = copy();
+  const i = next.rules.findIndex((x) => x.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= next.rules.length) return false;
+  [next.rules[i], next.rules[j]] = [next.rules[j], next.rules[i]];
   return save(next);
 }

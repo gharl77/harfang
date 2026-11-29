@@ -108,3 +108,21 @@ Object.assign(EN, {
   'Réponse automatique d’absence': 'Automatic out-of-office reply', 'Envoyée une fois à chaque personne qui vous écrit pendant la période.': 'Sent once to each person who writes to you during the period.',
   'Activer la réponse automatique': 'Turn on automatic replies', 'Du': 'From', 'Au': 'To',
 });
+
+// Éditeur de règles, mise en forme.
+Object.assign(EN, {
+  'Créer une règle…': 'Create a rule…', 'Couleur du texte': 'Text color', 'Ajoutée à vos nouveaux messages et à vos réponses.': 'Added to your new messages and replies.',
+  'Les règles s’appliquent aux nouveaux messages, dans l’ordre, de haut en bas.': 'Rules apply to new messages, in order, from top to bottom.', 'Nouvelle règle': 'New rule',
+  'Activer la règle « {0} »': 'Turn on rule “{0}”', 'Descendre': 'Move down', 'Monter': 'Move up', 'Supprimer la règle « {0} » ?': 'Delete rule “{0}”?',
+  'Les messages déjà classés ne bougent pas.': 'Messages already filed stay where they are.',
+  'Aucune règle. Créez-en une ici, ou depuis un message avec « … → Créer une règle ».': 'No rules. Create one here, or from a message with “… → Create a rule”.',
+  'supprimer': 'delete', 'déplacer vers « {0} »': 'move to “{0}”', 'marquer comme lu': 'mark as read', 'ajouter un indicateur': 'flag', 'catégorie « {0} »': 'category “{0}”',
+  'Si': 'If', 'ou': 'or', 'et': 'and', 'laisser dans la boîte de réception': 'keep in the Inbox', 'Nom de la règle': 'Rule name', 'texte à trouver': 'text to find',
+  'Champ': 'Field', 'Comparaison': 'Comparison', 'Retirer cette condition': 'Remove this condition', 'Ne pas déplacer': 'Do not move', 'Aucune catégorie': 'No category',
+  'Modifier la règle': 'Edit rule', 'Nom': 'Name', 'Quand un message arrive et que': 'When a message arrives and', 'toutes les conditions sont vraies': 'all conditions are true',
+  'au moins une condition est vraie': 'at least one condition is true', 'Combinaison des conditions': 'How conditions combine', '+ Ajouter une condition': '+ Add a condition',
+  'Alors': 'Then', 'Déplacer vers': 'Move to', 'Supprimer (vers les éléments supprimés)': 'Delete (to Deleted Items)',
+  'Ne pas appliquer les règles suivantes à ce message': 'Do not apply later rules to this message', 'Ajoutez au moins une condition avec un texte.': 'Add at least one condition with some text.',
+  'Règle « {0} » enregistrée': 'Rule “{0}” saved', 'À ou Cc': 'To or Cc', 'contient': 'contains', 'ne contient pas': 'does not contain', 'est exactement': 'is exactly',
+  'Noir': 'Black', 'Gris': 'Gray', 'Petit': 'Small', 'Normal': 'Normal', 'Grand': 'Large', 'Très grand': 'Extra large',
+});
