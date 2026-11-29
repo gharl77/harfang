@@ -1,0 +1,14 @@
+{
+  "name": "harfang",
+  "version": "2026.11.1-beta",
+  "private": true,
+  "type": "module",
+  "description": "Harfang — self-hosted webmail for Stalwart (JMAP), three-pane reading experience.",
+  "scripts": {
+    "start": "node server.js",
+    "mock": "node scripts/mock-jmap.mjs",
+    "demo": "node scripts/demo.mjs",
+    "test": "node scripts/smoke-test.mjs"
+  },
+  "engines": { "node": ">=22" }
+}

@@ -1,0 +1,7 @@
+.git
+.github
+data
+scripts
+*.md
+compose.yaml
+.env

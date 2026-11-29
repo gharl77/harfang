@@ -1,0 +1,324 @@
+// Faux serveur JMAP (sous-ensemble de ce que Harfang utilise) pour la démo et les tests.
+// Compte : demo@exemple.test / demo. Rien n'est conservé à l'arrêt.
+import http from 'node:http';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+
+const PORT = Number(process.env.MOCK_PORT) || 8790;
+const ACC = 'a1';
+const ME = { name: 'Camille Tremblay', email: 'demo@exemple.test' };
+const AUTH = 'Basic ' + Buffer.from('demo@exemple.test:demo').toString('base64');
+
+let state = 1;
+const listeners = new Set();
+function bump() {
+  state += 1;
+  const data = JSON.stringify({ '@type': 'StateChange', changed: { [ACC]: { Email: String(state), Mailbox: String(state), Thread: String(state) } } });
+  for (const res of listeners) res.write(`event: state\ndata: ${data}\n\n`);
+}
+
+const mailboxes = [
+  { id: 'm-inbox', name: 'Inbox', role: 'inbox', parentId: null, sortOrder: 1 },
+  { id: 'm-drafts', name: 'Drafts', role: 'drafts', parentId: null, sortOrder: 2 },
+  { id: 'm-sent', name: 'Sent Items', role: 'sent', parentId: null, sortOrder: 3 },
+  { id: 'm-archive', name: 'Archive', role: 'archive', parentId: null, sortOrder: 4 },
+  { id: 'm-junk', name: 'Junk Mail', role: 'junk', parentId: null, sortOrder: 5 },
+  { id: 'm-trash', name: 'Deleted Items', role: 'trash', parentId: null, sortOrder: 6 },
+  { id: 'm-proj', name: 'Projets', role: null, parentId: null, sortOrder: 10 },
+  { id: 'm-chalet', name: 'Chalet', role: null, parentId: 'm-proj', sortOrder: 10 },
+  { id: 'm-fact', name: 'Factures', role: null, parentId: null, sortOrder: 10 },
+];
+const blobs = new Map();
+const emails = new Map();
+let seq = 0;
+const nid = (p) => p + (++seq).toString(36);
+
+function addBlob(type, data) {
+  const id = 'b' + crypto.randomBytes(6).toString('hex');
+  blobs.set(id, { type, data: Buffer.isBuffer(data) ? data : Buffer.from(data) });
+  return id;
+}
+// Petite image PNG fabriquée sur place (dégradé), pour éviter un fichier binaire dans le dépôt.
+function makePng(w, hgt) {
+  const raw = Buffer.alloc((w * 3 + 1) * hgt);
+  for (let y = 0; y < hgt; y++) for (let x = 0; x < w; x++) {
+    const o = y * (w * 3 + 1) + 1 + x * 3;
+    raw[o] = 40 + Math.round((x / w) * 60); raw[o + 1] = 110 + Math.round((y / hgt) * 90); raw[o + 2] = 190;
+  }
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(hgt, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const PNG = makePng(192, 120);
+const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 144]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 44>>stream\nBT /F1 18 Tf 30 80 Td (Facture de demo) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF';
+
+const strip = (h) => h.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+
+function addEmail(o) {
+  const id = o.id || nid('e');
+  const text = o.text ?? (o.html ? strip(o.html) : '');
+  const e = {
+    id, blobId: addBlob('message/rfc822', `Subject: ${o.subject}\r\n\r\n${text}`), threadId: o.threadId || nid('t'),
+    mailboxIds: o.mailboxIds || { 'm-inbox': true }, keywords: o.keywords || {},
+    from: o.from || [ME], to: o.to || [ME], cc: o.cc || null, bcc: o.bcc || null, replyTo: o.replyTo || null,
+    subject: o.subject || '', receivedAt: o.receivedAt || new Date().toISOString(), sentAt: o.receivedAt || new Date().toISOString(),
+    messageId: [id + '@exemple.test'], inReplyTo: o.inReplyTo || null, references: o.references || null,
+    html: o.html || null, text, attachments: o.attachments || [],
+    hasAttachment: (o.attachments || []).some((a) => a.disposition !== 'inline'),
+    size: 1200 + text.length + (o.html || '').length, preview: text.slice(0, 200),
+  };
+  emails.set(id, e);
+  return e;
+}
+
+function seed() {
+  const ago = (min) => new Date(Date.now() - min * 60e3).toISOString();
+  const P = (name, email) => [{ name, email }];
+  const imgBlob = addBlob('image/png', PNG);
+  const pdfBlob = addBlob('application/pdf', PDF);
+  const txtBlob = addBlob('text/plain', 'Liste de matériel\n- Vis 3 po\n- Colle\n- Lasure\n');
+
+  const t1 = 't-chalet';
+  const a = addEmail({ threadId: t1, mailboxIds: { 'm-inbox': true }, keywords: { $seen: true }, from: P('Maude Gagnon', 'maude@exemple.test'),
+    subject: 'Fin de semaine au chalet', receivedAt: ago(60 * 26),
+    html: '<p>Salut Camille,</p><p>On monte toujours au chalet samedi ? Je peux apporter le souper du premier soir.</p><p>Maude</p>' });
+  const b = addEmail({ threadId: t1, mailboxIds: { 'm-sent': true }, keywords: { $seen: true }, from: [ME], to: P('Maude Gagnon', 'maude@exemple.test'),
+    subject: 'RE: Fin de semaine au chalet', receivedAt: ago(60 * 22), inReplyTo: a.messageId, references: a.messageId,
+    html: '<p>Oui ! Départ vers 9 h. Je m’occupe du bois et du déjeuner.</p>' });
+  addEmail({ threadId: t1, mailboxIds: { 'm-inbox': true }, from: P('Maude Gagnon', 'maude@exemple.test'), cc: P('Olivier Roy', 'olivier@exemple.test'),
+    subject: 'RE: Fin de semaine au chalet', receivedAt: ago(35), inReplyTo: b.messageId, references: [...a.messageId, ...b.messageId],
+    html: '<p>Parfait. Voici la liste de ce qu’il manque, et une photo du quai après la tempête.</p><p><img src="cid:quai" alt="Le quai" width="96"></p><p>À samedi !</p>',
+    attachments: [
+      { blobId: imgBlob, name: 'quai.png', type: 'image/png', size: PNG.length, cid: 'quai', disposition: 'inline' },
+      { blobId: txtBlob, name: 'materiel.txt', type: 'text/plain', size: 52, cid: null, disposition: 'attachment' },
+    ] });
+
+  addEmail({ from: P('Hydro Service', 'factures@hydro.exemple.test'), subject: 'Votre facture de novembre est disponible', receivedAt: ago(8),
+    keywords: { $flagged: true },
+    html: `<table width="100%" cellpadding="0" cellspacing="0" style="background:#f2f6f9;padding:24px;font-family:Arial,sans-serif"><tr><td align="center">
+<table width="520" style="background:#ffffff;border-radius:8px;padding:28px;text-align:left"><tr><td>
+<img src="https://picsum.photos/seed/harfang/520/120" alt="Bannière" width="464" style="border-radius:6px">
+<h2 style="color:#0b5cab;margin:18px 0 6px">Votre facture est prête</h2>
+<p style="color:#333;line-height:1.5">Bonjour Camille, le montant de <b>128,46 $</b> sera prélevé le 12 décembre.</p>
+<p><a href="https://exemple.test/facture" style="display:inline-block;background:#0b5cab;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Voir la facture</a></p>
+<p style="color:#777;font-size:12px">Ceci est un message automatique. <a href="mailto:aide@hydro.exemple.test">Nous écrire</a></p>
+</td></tr></table></td></tr></table><script>document.title='pirate'</script>`,
+    attachments: [{ blobId: pdfBlob, name: 'facture-2026-11.pdf', type: 'application/pdf', size: PDF.length, cid: null, disposition: 'attachment' }] });
+
+  addEmail({ from: P('Olivier Roy', 'olivier@exemple.test'), subject: 'Plan de la terrasse — version 3', receivedAt: ago(95),
+    text: 'Bonjour,\n\nVoici la version 3 du plan. Les changements :\n  - poutres de 2x10 au lieu de 2x8\n  - escalier déplacé côté jardin\n\nDétails : https://exemple.test/plans/terrasse-v3\n\nOlivier' });
+  addEmail({ from: P('Bibliothèque municipale', 'avis@biblio.exemple.test'), subject: 'Rappel : 2 documents à rendre vendredi', receivedAt: ago(60 * 5), keywords: { $seen: true },
+    html: '<p>Bonjour,</p><p>Les documents suivants sont à rendre <b>vendredi</b> :</p><ul><li>Le guide du jardinier nordique</li><li>Menuiserie pour tous</li></ul>' });
+  addEmail({ from: P('Léa Fortin', 'lea@exemple.test'), subject: 'Compte rendu de la réunion du comité', receivedAt: ago(60 * 30), keywords: { $seen: true, $answered: true },
+    html: '<p>Bonjour à tous,</p><p>Vous trouverez ci-dessous les décisions prises hier soir.</p><ol><li>Budget adopté</li><li>Corvée de nettoyage le 6 décembre</li><li>Prochaine rencontre en janvier</li></ol><blockquote>Merci à Camille pour le café !</blockquote>' });
+  const names = [['Marc Pelletier', 'marc'], ['Sophie Lavoie', 'sophie'], ['Garage Bélanger', 'service'], ['Julie Côté', 'julie'], ['Club de vélo', 'info'], ['Antoine Bouchard', 'antoine']];
+  const subjects = ['Photos de la randonnée', 'Votre rendez-vous est confirmé', 'Question rapide sur le devis', 'Souper jeudi ?', 'Infolettre de novembre', 'Reçu de votre don',
+    'Mise à jour du calendrier', 'Documents signés', 'Idées pour le cadeau', 'Changement d’horaire', 'Suivi de votre commande', 'Merci pour hier'];
+  for (let i = 0; i < 64; i++) {
+    const [n, u] = names[i % names.length];
+    const s = subjects[i % subjects.length];
+    addEmail({ from: P(n, `${u}@exemple.test`), subject: i >= subjects.length ? `${s} (${Math.floor(i / subjects.length) + 1})` : s,
+      receivedAt: ago(60 * 24 * (2 + i * 1.7)), keywords: i % 5 === 0 ? {} : { $seen: true },
+      mailboxIds: i % 9 === 4 ? { 'm-proj': true } : i % 11 === 7 ? { 'm-archive': true } : { 'm-inbox': true },
+      html: `<p>Bonjour Camille,</p><p>${s}. Voici quelques détails supplémentaires pour le message numéro ${i + 1}, afin de donner un aperçu réaliste dans la liste.</p><p>${n}</p>` });
+  }
+  addEmail({ mailboxIds: { 'm-junk': true }, from: P('Grand Prix', 'gagnant@loterie.exemple.test'), subject: 'Vous avez gagné !!!', receivedAt: ago(60 * 50),
+    html: '<p>Cliquez <a href="https://exemple.test/piege">ici</a> pour réclamer votre prix.</p>' });
+  addEmail({ mailboxIds: { 'm-drafts': true }, keywords: { $draft: true, $seen: true }, from: [ME], to: P('Olivier Roy', 'olivier@exemple.test'),
+    subject: 'Commande de bois', receivedAt: ago(60 * 3), html: '<p>Salut Olivier, pour la commande de bois je pensais à…</p>' });
+  addEmail({ mailboxIds: { 'm-fact': true }, keywords: { $seen: true }, from: P('Télécom Nord', 'facturation@telecom.exemple.test'), subject: 'Facture d’octobre', receivedAt: ago(60 * 24 * 31),
+    html: '<p>Votre facture d’octobre est jointe.</p>', attachments: [{ blobId: pdfBlob, name: 'facture-2026-10.pdf', type: 'application/pdf', size: PDF.length, cid: null, disposition: 'attachment' }] });
+}
+seed();
+
+// ---------- méthodes JMAP ----------
+function mailboxOut(m) {
+  const mine = [...emails.values()].filter((e) => e.mailboxIds[m.id]);
+  const unread = mine.filter((e) => !e.keywords.$seen);
+  return { ...m, totalEmails: mine.length, unreadEmails: unread.length,
+    totalThreads: new Set(mine.map((e) => e.threadId)).size, unreadThreads: new Set(unread.map((e) => e.threadId)).size,
+    isSubscribed: true, myRights: { mayReadItems: true, mayAddItems: true, mayRemoveItems: true, maySetSeen: true, maySetKeywords: true, mayCreateChild: true, mayRename: !m.role, mayDelete: !m.role, maySubmit: true } };
+}
+function emailOut(e, props) {
+  const full = { ...e,
+    bodyValues: { t: { value: e.text, isTruncated: false }, ...(e.html ? { h: { value: e.html, isTruncated: false } } : {}) },
+    textBody: [{ partId: 't', type: 'text/plain' }],
+    htmlBody: [e.html ? { partId: 'h', type: 'text/html' } : { partId: 't', type: 'text/plain' }] };
+  delete full.html; delete full.text;
+  if (!props) return full;
+  const out = { id: e.id };
+  for (const p of props) if (p in full) out[p] = full[p];
+  return out;
+}
+function matches(e, f) {
+  if (!f) return true;
+  if (f.operator) {
+    const r = f.conditions.map((c) => matches(e, c));
+    return f.operator === 'AND' ? r.every(Boolean) : f.operator === 'OR' ? r.some(Boolean) : !r.some(Boolean);
+  }
+  if (f.inMailbox && !e.mailboxIds[f.inMailbox]) return false;
+  if (f.inMailboxOtherThan && !Object.keys(e.mailboxIds).some((id) => !f.inMailboxOtherThan.includes(id))) return false;
+  if (f.hasKeyword && !e.keywords[f.hasKeyword]) return false;
+  if (f.notKeyword && e.keywords[f.notKeyword]) return false;
+  if (f.hasAttachment != null && e.hasAttachment !== f.hasAttachment) return false;
+  if (f.text) {
+    const hay = [e.subject, e.text, ...[...e.from, ...(e.to || [])].flatMap((x) => [x.name, x.email])].join(' ').toLowerCase();
+    if (!hay.includes(f.text.toLowerCase())) return false;
+  }
+  return true;
+}
+function resolveRefs(args, done) {
+  const out = {};
+  for (const [k, v] of Object.entries(args)) {
+    if (!k.startsWith('#')) { out[k] = v; continue; }
+    const src = done.find((d) => d[2] === v.resultOf && d[0] === v.name);
+    let cur = [src ? src[1] : null];
+    for (const part of v.path.split('/').slice(1)) {
+      cur = cur.flatMap((c) => (c == null ? [] : part === '*' ? c : [c[part]]));
+    }
+    out[k.slice(1)] = cur.flat();
+  }
+  return out;
+}
+function createEmail(o) {
+  const bv = o.bodyValues || {};
+  const val = (parts) => (parts || []).map((p) => bv[p.partId]?.value || '').join('');
+  return addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords, from: o.from, to: o.to || [], cc: o.cc, bcc: o.bcc, subject: o.subject,
+    inReplyTo: o.inReplyTo, references: o.references, html: val(o.htmlBody) || null, text: val(o.textBody) || undefined,
+    threadId: o.inReplyTo ? [...emails.values()].find((e) => o.inReplyTo.includes(e.messageId[0]))?.threadId : undefined,
+    attachments: (o.attachments || []).map((a) => ({ cid: null, disposition: 'attachment', size: blobs.get(a.blobId)?.data.length || 0, ...a })) });
+}
+function patch(obj, upd) {
+  for (const [k, v] of Object.entries(upd)) {
+    const parts = k.split('/');
+    let cur = obj;
+    for (const p of parts.slice(0, -1)) cur = cur[p] ??= {};
+    const last = parts.at(-1);
+    if (v === null && parts.length > 1) delete cur[last]; else cur[last] = v;
+  }
+}
+const methods = {
+  'Mailbox/get': () => ({ accountId: ACC, state: String(state), list: mailboxes.map(mailboxOut), notFound: [] }),
+  'Mailbox/set': (a) => {
+    const created = {}, updated = {}, destroyed = [];
+    for (const [k, o] of Object.entries(a.create || {})) {
+      const m = { id: nid('m'), name: o.name, role: null, parentId: o.parentId || null, sortOrder: 10 };
+      mailboxes.push(m); created[k] = { id: m.id };
+    }
+    for (const [id, u] of Object.entries(a.update || {})) { patch(mailboxes.find((m) => m.id === id), u); updated[id] = null; }
+    for (const id of a.destroy || []) {
+      mailboxes.splice(mailboxes.findIndex((m) => m.id === id), 1);
+      for (const e of [...emails.values()]) if (e.mailboxIds[id]) emails.delete(e.id);
+      destroyed.push(id);
+    }
+    bump();
+    return { accountId: ACC, created, updated, destroyed };
+  },
+  'Identity/get': () => ({ accountId: ACC, state: '1', list: [{ id: 'i1', name: ME.name, email: ME.email, replyTo: null, bcc: null, textSignature: '', htmlSignature: '', mayDelete: false }] }),
+  'Email/query': (a) => {
+    let list = [...emails.values()].filter((e) => matches(e, a.filter)).sort((x, y) => (x.receivedAt < y.receivedAt ? 1 : -1));
+    if (a.collapseThreads) { const seen = new Set(); list = list.filter((e) => !seen.has(e.threadId) && seen.add(e.threadId)); }
+    const pos = a.position || 0;
+    return { accountId: ACC, queryState: String(state), canCalculateChanges: false, position: pos, total: list.length,
+      ids: list.slice(pos, pos + (a.limit || 50)).map((e) => e.id) };
+  },
+  'Email/get': (a) => ({ accountId: ACC, state: String(state),
+    list: (a.ids || []).map((id) => emails.get(id)).filter(Boolean).map((e) => emailOut(e, a.properties)),
+    notFound: (a.ids || []).filter((id) => !emails.has(id)) }),
+  'Thread/get': (a) => ({ accountId: ACC, state: String(state), notFound: [],
+    list: [...new Set(a.ids || [])].map((id) => ({ id,
+      emailIds: [...emails.values()].filter((e) => e.threadId === id).sort((x, y) => (x.receivedAt < y.receivedAt ? -1 : 1)).map((e) => e.id) })) }),
+  'Email/set': (a) => {
+    const created = {}, updated = {}, destroyed = [], notUpdated = {};
+    for (const [k, o] of Object.entries(a.create || {})) { const e = createEmail(o); created[k] = { id: e.id, blobId: e.blobId, threadId: e.threadId, size: e.size }; }
+    for (const [id, u] of Object.entries(a.update || {})) {
+      const e = emails.get(id);
+      if (!e) { notUpdated[id] = { type: 'notFound' }; continue; }
+      patch(e, u); updated[id] = null;
+    }
+    for (const id of a.destroy || []) { emails.delete(id); destroyed.push(id); }
+    bump();
+    return { accountId: ACC, created, updated, destroyed, ...(Object.keys(notUpdated).length ? { notUpdated } : {}) };
+  },
+  'EmailSubmission/set': (a, ctx) => {
+    const created = {};
+    for (const [k, o] of Object.entries(a.create || {})) {
+      const emailId = o.emailId.startsWith('#') ? ctx.created[o.emailId.slice(1)] : o.emailId;
+      created[k] = { id: nid('s'), emailId };
+      const upd = a.onSuccessUpdateEmail?.['#' + k];
+      if (upd && emails.get(emailId)) patch(emails.get(emailId), upd);
+      console.log('[mock] envoi de', emailId, '→', (emails.get(emailId)?.to || []).map((x) => x.email).join(', '));
+    }
+    bump();
+    return { accountId: ACC, created };
+  },
+};
+
+function body(req) {
+  return new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });
+}
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  if (req.headers.authorization !== AUTH) { res.writeHead(401, { 'WWW-Authenticate': 'Basic' }); return res.end(); }
+  const j = (o, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  // Adresses volontairement « publiques » : Harfang doit les ramener vers JMAP_URL.
+  const base = 'https://courriel.public.invalid';
+  if (url.pathname === '/.well-known/jmap') {
+    return j({ username: ME.email, apiUrl: base + '/jmap/', downloadUrl: base + '/jmap/download/{accountId}/{blobId}/{name}?accept={type}',
+      uploadUrl: base + '/jmap/upload/{accountId}/', eventSourceUrl: base + '/jmap/eventsource/?types={types}&closeafter={closeafter}&ping={ping}',
+      state: '1', primaryAccounts: { 'urn:ietf:params:jmap:mail': ACC, 'urn:ietf:params:jmap:submission': ACC },
+      accounts: { [ACC]: { name: ME.email, isPersonal: true, isReadOnly: false, accountCapabilities: {} } },
+      capabilities: { 'urn:ietf:params:jmap:core': { maxSizeUpload: 5e6 }, 'urn:ietf:params:jmap:mail': {}, 'urn:ietf:params:jmap:submission': {} } });
+  }
+  if (url.pathname === '/jmap/' && req.method === 'POST') {
+    const reqBody = JSON.parse((await body(req)).toString('utf8'));
+    const done = [];
+    const ctx = { created: {} };
+    for (const [name, args, id] of reqBody.methodCalls) {
+      try {
+        if (!methods[name]) { done.push(['error', { type: 'unknownMethod' }, id]); continue; }
+        const out = methods[name](resolveRefs(args, done), ctx);
+        for (const [k, v] of Object.entries(out.created || {})) ctx.created[k] = v.id;
+        done.push([name, out, id]);
+      } catch (e) {
+        done.push(['error', { type: 'serverFail', description: e.message }, id]);
+      }
+    }
+    return j({ methodResponses: done, sessionState: '1' });
+  }
+  if (url.pathname.startsWith('/jmap/download/')) {
+    const blob = blobs.get(decodeURIComponent(url.pathname.split('/')[4]));
+    if (!blob) return j({ type: 'notFound' }, 404);
+    res.writeHead(200, { 'Content-Type': url.searchParams.get('accept') || blob.type, 'Content-Length': blob.data.length });
+    return res.end(blob.data);
+  }
+  if (url.pathname.startsWith('/jmap/upload/') && req.method === 'POST') {
+    const data = await body(req);
+    const type = req.headers['content-type'] || 'application/octet-stream';
+    return j({ accountId: ACC, blobId: addBlob(type, data), type, size: data.length }, 201);
+  }
+  if (url.pathname.startsWith('/jmap/eventsource/')) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+    res.write(': bienvenue\n\n');
+    listeners.add(res);
+    const ping = setInterval(() => res.write('event: ping\ndata: {"interval":30}\n\n'), 30e3);
+    return req.on('close', () => { clearInterval(ping); listeners.delete(res); });
+  }
+  j({ type: 'notFound' }, 404);
+});
+server.listen(PORT, '127.0.0.1', () => console.log(`[mock] JMAP factice sur http://127.0.0.1:${PORT} (demo@exemple.test / demo)`));
+
+if (process.env.MOCK_INCOMING) {
+  let n = 0;
+  setInterval(() => {
+    n += 1;
+    addEmail({ from: [{ name: 'Sophie Lavoie', email: 'sophie@exemple.test' }], subject: `Nouveau message en direct nº ${n}`,
+      html: `<p>Ce message est arrivé pendant que la page était ouverte (${new Date().toLocaleTimeString('fr-CA')}).</p>` });
+    bump();
+  }, Number(process.env.MOCK_INCOMING) * 1000 || 30e3);
+}

@@ -1,0 +1,67 @@
+// Test de bout en bout : faux JMAP + Harfang, puis les parcours essentiels par HTTP.
+import { spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const data = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-'));
+const env = { ...process.env, MOCK_PORT: '18790', PORT: '18780', JMAP_URL: 'http://127.0.0.1:18790', DATA_DIR: data };
+const kids = [spawn(process.execPath, ['scripts/mock-jmap.mjs'], { cwd: root, env, stdio: 'ignore' }), spawn(process.execPath, ['server.js'], { cwd: root, env, stdio: 'ignore' })];
+const base = 'http://127.0.0.1:18780';
+const H = { 'X-Harfang': '1', 'Content-Type': 'application/json' };
+let cookie = '';
+const call = (p, opts = {}) => fetch(base + p, { ...opts, headers: { ...H, Cookie: cookie, ...opts.headers } });
+const jmap = async (calls) => (await (await call('/api/jmap', { method: 'POST', body: JSON.stringify({ using: [], methodCalls: calls }) })).json()).methodResponses;
+
+try {
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch {} await new Promise((r) => setTimeout(r, 100)); }
+  const home = await fetch(base + '/');
+  assert.match(home.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.match(await home.text(), /\/v\/[0-9a-f]+\/app\.js/);
+  assert.equal((await call('/api/session')).status, 401, 'session sans témoin');
+  assert.equal((await fetch(base + '/api/login', { method: 'POST', body: '{}' })).status, 403, 'en-tête anti-CSRF exigé');
+  assert.equal((await call('/api/login', { method: 'POST', body: JSON.stringify({ username: 'demo@exemple.test', password: 'faux' }) })).status, 401);
+  const login = await call('/api/login', { method: 'POST', body: JSON.stringify({ username: 'demo@exemple.test', password: 'demo', remember: true }) });
+  assert.equal(login.status, 200);
+  const set = login.headers.get('set-cookie');
+  assert.match(set, /HttpOnly; SameSite=Strict/);
+  assert.ok(!set.includes('demo'), 'le témoin ne contient rien en clair');
+  cookie = set.split(';')[0];
+  assert.equal((await (await call('/api/session')).json()).accountId, 'a1');
+
+  const r = await jmap([
+    ['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-inbox', hasAttachment: true }, limit: 5 }, 'q'],
+    ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['attachments', 'subject'] }, 'e'],
+  ]);
+  const att = r[1][1].list.flatMap((e) => e.attachments).find((a) => a.type === 'application/pdf');
+  const txt = r[1][1].list.flatMap((e) => e.attachments).find((a) => a.type === 'text/plain');
+  const pdf = await call(`/api/blob/${att.blobId}/${encodeURIComponent(att.name)}?type=application/pdf`);
+  assert.equal(pdf.status, 200);
+  assert.match(pdf.headers.get('content-disposition'), /^inline/);
+  assert.ok((await pdf.text()).startsWith('%PDF'));
+  const html = await call(`/api/blob/${txt.blobId}/x.html?type=text/html`);
+  assert.match(html.headers.get('content-disposition'), /^attachment/, 'le HTML n’est jamais affiché depuis notre origine');
+  assert.match(html.headers.get('content-security-policy'), /sandbox/);
+
+  const up = await (await call('/api/upload', { method: 'POST', body: 'bonjour', headers: { 'Content-Type': 'text/plain' } })).json();
+  assert.equal(up.size, 7);
+  const sent = await jmap([
+    ['Email/set', { accountId: 'a1', create: { d: { mailboxIds: { 'm-drafts': true }, keywords: { $draft: true }, to: [{ email: 'x@exemple.test' }], subject: 'Essai',
+      bodyValues: { t: { value: 'Allo' } }, textBody: [{ partId: 't', type: 'text/plain' }], attachments: [{ blobId: up.blobId, name: 'a.txt', type: 'text/plain' }] } } }, 's'],
+    ['EmailSubmission/set', { accountId: 'a1', create: { sub: { identityId: 'i1', emailId: '#d' } }, onSuccessUpdateEmail: { '#sub': { 'mailboxIds/m-drafts': null, 'mailboxIds/m-sent': true, 'keywords/$draft': null } } }, 'x'],
+    ['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-sent', text: 'Essai' } }, 'q'],
+  ]);
+  assert.equal(sent[2][1].ids.length, 1, 'le message envoyé est dans Éléments envoyés');
+
+  const es = await call('/api/events');
+  assert.match(es.headers.get('content-type'), /event-stream/);
+  await es.body.cancel();
+  assert.equal((await call('/api/logout', { method: 'POST' })).status, 200);
+  console.log('OK — tous les contrôles passent');
+} finally {
+  for (const k of kids) k.kill();
+  fs.rmSync(data, { recursive: true, force: true });
+}

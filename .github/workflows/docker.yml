@@ -1,0 +1,92 @@
+name: Image Docker
+
+on:
+  push:
+    # main publie « latest » ; la branche de développement publie « test ».
+    branches: [main, dev]
+    # Versions au format année.mois.numéro (ex. 2026.11.1, 2026.11.1-beta).
+    tags: ['20[0-9][0-9].*']
+    paths-ignore: ['**.md', 'compose.yaml']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier qu'aucune donnée n'est suivie par git
+        run: |
+          if git ls-files | grep -E '(^|/)data/|(^|/)\.env$|session\.key$'; then
+            echo "::error::Des fichiers de données ou de secrets sont suivis par git."
+            exit 1
+          fi
+
+      # Parcours complets (connexion, lecture, pièces jointes, envoi) sur le faux serveur JMAP.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Tests de bout en bout
+        run: npm test
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Construire l'image de test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: harfang:test
+
+      - name: Vérifier le contenu de l'image
+        run: |
+          docker run --rm --entrypoint sh harfang:test -c 'find /app /data -type f | sort' | tee files.txt
+          if grep -E '/data/.|\.env$|/scripts/|\.git' files.txt; then
+            echo "::error::L'image contient des fichiers qui ne devraient pas y être."
+            exit 1
+          fi
+
+      # Le conteneur réel, en lecture seule, branché sur le faux serveur JMAP de l'hôte.
+      - name: Conteneur renforcé (lecture seule) contre le faux JMAP
+        run: |
+          MOCK_PORT=8790 node scripts/mock-jmap.mjs &
+          docker run -d --name harfang --network host --read-only --cap-drop ALL \
+            --security-opt no-new-privileges:true -e JMAP_URL=http://127.0.0.1:8790 harfang:test
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:8080/healthz && break; sleep 1; done
+          curl -fs http://127.0.0.1:8080/api/about | grep -q '"configured":true'
+          curl -fs -c jar -H 'X-Harfang: 1' -H 'Content-Type: application/json' \
+            -d '{"username":"demo@exemple.test","password":"demo"}' http://127.0.0.1:8080/api/login | grep -q '"accountId":"a1"'
+          curl -fs -b jar http://127.0.0.1:8080/api/session | grep -q '"accountId":"a1"'
+          test "$(docker inspect -f '{{.State.Health.Status}}' harfang)" != "unhealthy"
+          docker logs harfang
+          docker rm -f harfang
+
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=test,enable=${{ github.ref == 'refs/heads/dev' }}
+            type=ref,event=tag
+      - name: Publier l'image (amd64 et arm64)
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
