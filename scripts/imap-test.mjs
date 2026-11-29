@@ -22,7 +22,7 @@ process.on('exit', stop);
 start('scripts/dev/smtp-sink.mjs', { SINK_PORT: String(SINK), IMAP_TEST_PORT: String(IMAP) });
 await seed();
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-imap-'));
-start('server.js', { PORT, DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '127.0.0.1', IMAP_PORT: String(IMAP), IMAP_SECURITY: 'none', SMTP_PORT: String(SINK), SMTP_SECURITY: 'none', LOG_LEVEL: process.env.VERBOSE ? 'debug' : 'warn' });
+start('server.js', { PORT, DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '127.0.0.1', IMAP_PORT: String(IMAP), IMAP_SECURITY: 'none', SMTP_PORT: String(SINK), SIEVE_PORT: String(IMAP + 3047), SMTP_SECURITY: 'none', LOG_LEVEL: process.env.VERBOSE ? 'debug' : 'warn' });
 for (let i = 0; i < 50 && !(await reachable(PORT)); i++) await new Promise((r) => setTimeout(r, 100));
 
 let cookie = '', failed = 0, passed = 0;
@@ -193,6 +193,19 @@ try {
   r = await jmap([['Email/query', { filter: { inMailbox: role('junk').id } }, 'q']]);
   r = await jmap([['Email/set', { destroy: r.q.ids }, 's'], ['Mailbox/get', {}, 'm']]);
   ok(r.s.destroyed.length === 1 && r.m.list.find((x) => x.role === 'junk').totalEmails === 0, 'suppression définitive');
+
+  // Règles : le script de Harfang est déposé, relu et activé par ManageSieve
+  ok(session.caps.includes('urn:ietf:params:jmap:sieve'), 'service de règles détecté', session.caps.join());
+  const script = '# harfang:e30=\nrequire ["fileinto"];\nif address :is "from" "promo@pourriel.exemple.test" { fileinto "Junk"; stop; }\n';
+  const sv = await up(script, 'application/sieve');
+  r = await jmap([['SieveScript/set', { create: { n: { name: 'harfang', blobId: sv.blobId } }, onSuccessActivateScript: '#n' }, 's'], ['SieveScript/get', {}, 'g']]);
+  const mine = r.g.list?.find((x) => x.name === 'harfang');
+  ok(r.s.created?.n?.id && mine?.isActive, 'règles déposées et activées', JSON.stringify(r));
+  b = await fetch(`${BASE}/api/blob/${encodeURIComponent(mine.blobId)}/texte.txt?type=text/plain`, { headers: H() });
+  ok((await b.text()).replace(/\r/g, '') === script, 'règles relues à l’identique');
+  const bad = await up('ceci n’est pas du sieve {', 'application/sieve');
+  r = await jmap([['SieveScript/set', { update: { [mine.id]: { blobId: bad.blobId } }, onSuccessActivateScript: mine.id }, 's']]);
+  ok(r.s.notUpdated?.[mine.id]?.description, 'script invalide refusé par le serveur, avec son explication', JSON.stringify(r.s));
 
   // Flux en direct : un message qui arrive est signalé
   const ac = new AbortController();

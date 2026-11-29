@@ -15,7 +15,7 @@ dovecot_storage_version = 2.4.0
 base_dir = $DIR/run
 state_dir = $DIR/state
 log_path = $DIR/dovecot.log
-protocols = imap
+protocols = imap sieve
 $CAPS
 default_vsz_limit = 9223372036854775807B
 default_process_limit = 50
@@ -46,6 +46,16 @@ service imap-login {
   inet_listener imaps {
     port = 0
   }
+}
+service managesieve-login {
+  chroot =
+  inet_listener sieve {
+    port = $((PORT + 3047))
+  }
+}
+sieve_script personal {
+  path = ~/sieve
+  active_path = ~/.dovecot.sieve
 }
 service anvil {
   chroot =
