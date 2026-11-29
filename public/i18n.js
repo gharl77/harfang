@@ -111,6 +111,7 @@ Object.assign(EN, {
 
 // Éditeur de règles, mise en forme.
 Object.assign(EN, {
+  'Style': 'Style', 'BD nocturne (sombre)': 'Night comic (dark)', 'Ligne claire (clair)': 'Clear line (light)',
   'Créer une règle…': 'Create a rule…', 'Couleur du texte': 'Text color', 'Ajoutée à vos nouveaux messages et à vos réponses.': 'Added to your new messages and replies.',
   'Les règles s’appliquent aux nouveaux messages, dans l’ordre, de haut en bas.': 'Rules apply to new messages, in order, from top to bottom.', 'Nouvelle règle': 'New rule',
   'Activer la règle « {0} »': 'Turn on rule “{0}”', 'Descendre': 'Move down', 'Monter': 'Move up', 'Supprimer la règle « {0} » ?': 'Delete rule “{0}”?',

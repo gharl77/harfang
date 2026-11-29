@@ -3,7 +3,7 @@
   "short_name": "Harfang",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#101216",
+  "background_color": "#1b2340",
   "theme_color": "#6f86b3",
   "icons": [
     { "src": "/harfang-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },

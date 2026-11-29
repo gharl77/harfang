@@ -12,6 +12,7 @@ Les versions suivent le format `année.mois.numéro`.
 - Contacts et agenda (vue mensuelle, événements simples).
 - Téléphone : mise en page revue (barre d'actions en bas, menus et dialogues en feuilles, appui long, courriels larges réduits à l'écran, zones sûres de l'iPhone).
 - Règles : éditeur complet (plusieurs conditions, déplacer, catégoriser, marquer comme lu, indicateur, supprimer, ordre, activation).
+- Look BD : style « BD nocturne » (bleu nuit et or, contours à l'encre, lettrage de bande dessinée) et son pendant clair « ligne claire » ; le harfang apparaît dans le volet de lecture vide. Le contenu des courriels reçus n'est pas modifié.
 - Signature : barre de mise en forme (gras, italique, souligné, couleur, taille, listes, lien).
 
 ## 2026.11.1-beta — 28 novembre 2026

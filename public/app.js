@@ -714,7 +714,7 @@ function renderReader() {
   }
   if (S.thread) return renderThread();
   if (S.openId) return;
-  els.reader.replaceChildren(h('div.empty', icon('mailOpen', 56), h('p.big', t('Sélectionnez un élément à lire')), h('p', t('Rien n’est sélectionné'))));
+  els.reader.replaceChildren(h('div.empty', h('img.logo', { src: LOGO, alt: '' }), h('p.big', t('Sélectionnez un élément à lire')), h('p', t('Rien n’est sélectionné'))));
 }
 function renderThread() {
   const { emails, row } = S.thread;

@@ -3,7 +3,7 @@ import { EN } from './i18n.js';
 
 // ---------- préférences (par appareil) ----------
 const DEFAULTS = {
-  theme: 'auto', density: 'cozy', pane: 'right', lang: '', images: 'ask', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [],
+  theme: 'dark', density: 'cozy', pane: 'right', lang: '', images: 'ask', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [],
   preview: '1', avatars: 'on', threads: 'on', sort: 'date', convOrder: 'newest', markRead: 'now', afterDelete: 'next',
   signatures: {}, font: 'system', fontSize: '11', undoSend: '0', replyAll: 'off', quick: ['archive', 'trash', 'read', 'flag'],
   favs: [], catNames: {}, templates: [],
@@ -11,6 +11,8 @@ const DEFAULTS = {
 export const prefs = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}') }; } catch { return { ...DEFAULTS }; }
 })();
+// Passage au look BD : le style nocturne devient le choix de départ, une seule fois.
+if (prefs.look !== 'bd') { prefs.look = 'bd'; prefs.theme = 'dark'; try { localStorage.setItem('harfang.prefs', JSON.stringify(prefs)); } catch {} }
 export function savePrefs() {
   try { localStorage.setItem('harfang.prefs', JSON.stringify(prefs)); } catch {}
 }

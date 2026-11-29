@@ -14,7 +14,7 @@ export function openSettings(ctx) {
 
   const sections = {
     look: [t('Apparence'), 'image', () => [
-      field(t('Thème'), select('theme', [['auto', t('Selon le système')], ['light', t('Clair')], ['dark', t('Sombre')]])),
+      field(t('Style'), select('theme', [['dark', t('BD nocturne (sombre)')], ['light', t('Ligne claire (clair)')], ['auto', t('Selon le système')]])),
       field(t('Densité de la liste'), select('density', [['roomy', t('Aérée')], ['cozy', t('Confortable')], ['compact', t('Compacte')]])),
       field(t('Langue'), select('lang', [['', t('Selon le navigateur')], ['fr', 'Français'], ['en', 'English']], () => location.reload())),
       h('p.muted.about', `Harfang ${ctx.session.version} · ${ctx.session.username}`),
