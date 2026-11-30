@@ -46,27 +46,47 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}`;
   const srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${img}; font-src data:"><base target="_blank"><style>${css}</style></head><body>${body.html.replace(/<meta[^>]+http-equiv\s*=\s*["']?refresh[^>]*>/gi, '')}</body></html>`;
   const f = h('iframe.mailframe', { sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox', title: t('Contenu du message'), class: body.isHtml && dark ? 'on-paper' : '' });
   f.srcdoc = srcdoc;
-  f.addEventListener('load', () => {
-    const doc = f.contentDocument;
-    if (!doc?.body) return;
+  const setup = (doc) => {
+    const page = doc.documentElement;
+    // Un gabarit peut imposer sa hauteur avec « !important », jusque dans ses balises : seule une règle posée
+    // ici, en ligne, passe devant. La page garde la hauteur de son contenu.
+    for (const n of [page, doc.body]) for (const [k, v] of [['height', 'auto'], ['min-height', '0'], ['max-height', 'none']]) n.style.setProperty(k, v, 'important');
     // Ajuste la hauteur du cadre à son contenu. La mesure est regroupée par image d'animation et
     // n'écrit que si la valeur change : sans cela, l'observateur de taille se relance sans fin.
-    let lastHeight = -1, lastWidth = -1, zoomed = false, pending = 0;
+    let last = -1, lastWidth = -1, zoomed = false, elastic = false, pending = 0;
+    const set = (n) => { if (Math.abs(n - last) > 1) { last = n; f.style.height = n + 'px'; } };
+    const restart = () => { last = -1; f.style.height = ''; };
+    // Place pour la barre de défilement horizontale, quand le message est plus large que le cadre.
+    const bar = () => (page.scrollWidth > page.clientWidth + 1 ? 18 : 0);
+    // Sous zoom, la hauteur du corps est exprimée dans son propre repère : on lit celle de la page.
+    const box = () => Math.ceil(zoomed ? page.offsetHeight : Math.max(doc.body.scrollHeight, page.offsetHeight)) + bar();
     const measure = () => {
       pending = 0;
-      const room = doc.documentElement.clientWidth;
-      if (room !== lastWidth) {
+      const room = page.clientWidth;
+      if (!room) return; // cadre masqué : il sera mesuré en paraissant
+      const narrow = innerWidth <= 860;
+      if (room !== lastWidth || (narrow && page.scrollWidth > room + 4)) {
         // Sur téléphone, une infolettre plus large que l'écran est réduite pour tenir, comme dans Gmail.
+        // Une image reçue après coup peut l'élargir encore : la réduction est alors recalculée.
         lastWidth = room;
         doc.body.style.zoom = '';
-        const natural = doc.documentElement.scrollWidth;
-        zoomed = innerWidth <= 860 && natural > room + 4 && room > 0;
+        const natural = page.scrollWidth;
+        zoomed = narrow && natural > room + 4;
         if (zoomed) doc.body.style.zoom = String(Math.max(0.35, room / natural).toFixed(3));
       }
-      const wide = doc.documentElement.scrollWidth > doc.documentElement.clientWidth + 1;
-      // Sous zoom, la hauteur du corps est exprimée dans son propre repère : on lit celle de la page.
-      const height = Math.ceil(zoomed ? doc.documentElement.offsetHeight : Math.max(doc.body.scrollHeight, doc.documentElement.offsetHeight)) + (wide ? 18 : 0);
-      if (Math.abs(height - lastHeight) > 1) { lastHeight = height; f.style.height = height + 'px'; }
+      const scroller = elastic ? f.closest('.rd-scroll') : null, top = scroller?.scrollTop;
+      if (elastic) restart();
+      set(box());
+      // Une barre de défilement qui disparaît change un peu la mesure : quelques reprises suffisent. Si la
+      // page grandit à chaque fois, c'est qu'elle suit la hauteur du cadre (« 100vh ») : elle s'allongerait
+      // sans fin. On s'en tient alors à ce qu'elle demande dans un cadre à sa hauteur de départ.
+      for (let i = 0; !elastic && Math.abs(box() - last) > 1; i++) {
+        if (i === 4) { elastic = true; restart(); }
+        set(box());
+      }
+      // Contenu flottant ou positionné, qui sort de la page sans l'agrandir.
+      if (!elastic && page.scrollHeight > page.clientHeight + 1) set(page.scrollHeight + bar());
+      if (scroller && scroller.scrollTop !== top) scroller.scrollTop = top;
     };
     const fit = () => { if (!pending) pending = requestAnimationFrame(measure); };
     // Facultatif : replier l'historique cité, comme les « … » de Gmail. Rien n'est retiré du message.
@@ -86,7 +106,10 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}`;
       }
     }
     measure();
-    new ResizeObserver(fit).observe(doc.body);
+    const watch = new ResizeObserver(fit);
+    watch.observe(page); watch.observe(doc.body);
+    // Chaque image reçue (ou refusée) peut changer la hauteur.
+    for (const ev of ['load', 'error']) doc.addEventListener(ev, fit, true);
     doc.addEventListener('click', (ev) => {
       const a = ev.target.closest?.('a[href]');
       if (!a) return;
@@ -97,7 +120,20 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}`;
     });
     // Les raccourcis clavier doivent fonctionner même quand le cadre a le focus.
     doc.addEventListener('keydown', (ev) => { document.dispatchEvent(new KeyboardEvent('keydown', { key: ev.key, shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey, bubbles: true })); });
-  });
+    return () => { lastWidth = -1; measure(); };
+  };
+  // Le message est préparé dès que son texte est là. L'événement « load » n'arrive qu'une fois toutes les
+  // images reçues : une seule image externe lente ou muette le laisserait coupé à la hauteur de départ.
+  let ready = null, refit = null, tries = 0;
+  const prepare = (loaded) => {
+    const doc = f.contentDocument;
+    if (!doc?.body || (!loaded && (doc.URL !== 'about:srcdoc' || doc.readyState === 'loading'))) return false;
+    if (doc !== ready) { ready = doc; refit = setup(doc); }
+    return true;
+  };
+  const early = () => { if (!prepare(false) && ++tries < 150) setTimeout(early, tries < 25 ? 16 : 100); };
+  early();
+  f.addEventListener('load', () => { if (prepare(true)) refit(); });
   return f;
 }
 

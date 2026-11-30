@@ -103,10 +103,21 @@ function seed() {
       { blobId: txtBlob, name: L('materiel.txt', 'supplies.txt'), type: 'text/plain', size: 52, cid: null, disposition: 'attachment' },
     ] });
 
-  // Gabarit courant des avis bancaires : page et corps « à 100 % de hauteur », tableau plus large qu'un téléphone.
-  addEmail({ from: P('Caisse Boréale', 'avis@caisse.exemple.test'), subject: L('Avis de dépôt', 'Deposit notice'), receivedAt: ago(24 * 45), keywords: { $seen: true },
-    html: `<style>html,body{height:100%;margin:0}</style><table width="640" height="100%" cellpadding="0" cellspacing="0" style="background:#000;color:#fff"><tr><td height="90">${L('Vue navigateur', 'Browser view')}</td></tr></table>
-<table width="640" cellpadding="0" cellspacing="0"><tr><td style="padding:24px;font-family:Arial,sans-serif"><p>${L('Bonjour Camille,', 'Hello Camille,')}</p>` + '<p>Ligne du relevé.</p>'.repeat(30) + `<p id="fin">${L('Fin de l’avis', 'End of notice')}</p></td></tr></table>` });
+  // Messages réservés aux essais de l'interface : des gabarits qui ont déjà fait afficher un message coupé.
+  if (process.env.MOCK_TESTS) {
+    const lines = '<p>Ligne du relevé.</p>'.repeat(30) + '<p id="fin">Fin de l’avis</p>';
+    const bandeau = '<tr><td height="80" style="background:#000;color:#fff">Vue navigateur</td></tr>';
+    const large = `<table style="width:640px;min-width:640px;max-width:none">${bandeau}<tr><td>${lines}</td></tr></table>`;
+    // Page « à 100 % de hauteur », imposée jusque dans ses balises, et plus large qu'un téléphone.
+    addEmail({ from: P('Caisse Boréale', 'avis@caisse.exemple.test'), subject: 'Avis de dépôt', receivedAt: ago(40), keywords: { $seen: true },
+      html: `<html style="height:100%!important"><head><style>html,body{height:100%!important;margin:0}</style></head><body style="height:100%!important">${large}</body></html>` });
+    // Image externe qui ne répond jamais : l'événement « load » du cadre n'arrive pas.
+    addEmail({ from: P('Caisse Muette', 'avis@muette.exemple.test'), subject: 'Avis de retrait', receivedAt: ago(41), keywords: { $seen: true },
+      html: `<img src="http://127.0.0.1:${PORT}/muet.png" width="1" height="1" alt="">${large}` });
+    // Page qui suit la hauteur de l'écran : le cadre ne doit pas grandir sans fin.
+    addEmail({ from: P('Caisse Élastique', 'avis@elastique.exemple.test'), subject: 'Avis de virement', receivedAt: ago(42), keywords: { $seen: true },
+      html: `<div style="min-height:100vh">${lines}</div>` });
+  }
 
   addEmail({ from: P('Hydro Service', 'factures@hydro.exemple.test'), subject: L('Votre facture de novembre est disponible', 'Your November bill is ready'), receivedAt: ago(8),
     keywords: { $flagged: true },
@@ -365,6 +376,7 @@ function body(req) {
 }
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (process.env.MOCK_TESTS && url.pathname === '/muet.png') return; // ne répond jamais
   // « Bearer jeton-demo » : pour éprouver la connexion par jeton d'accès (Fastmail et consorts).
   if (req.headers.authorization !== AUTH && req.headers.authorization !== 'Bearer jeton-demo') { res.writeHead(401, { 'WWW-Authenticate': 'Basic' }); return res.end(); }
   const j = (o, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };

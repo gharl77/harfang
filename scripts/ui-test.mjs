@@ -49,7 +49,7 @@ try {
   // =====================================================================================================
   // Mode à serveur fixé (JMAP), sur le faux serveur
   // =====================================================================================================
-  start('scripts/mock-jmap.mjs', { MOCK_PORT: '18871', MOCK_LANG: 'fr' });
+  start('scripts/mock-jmap.mjs', { MOCK_PORT: '18871', MOCK_LANG: 'fr', MOCK_TESTS: '1' });
   start('server.js', { PORT: '18870', JMAP_URL: 'http://127.0.0.1:18871', IMAP_HOST: '', DATA_DIR: tmp('harfang-ui-'), LOG_LEVEL: 'error' });
   await up(18870); await up(18871);
   const A = 'http://127.0.0.1:18870';
@@ -68,8 +68,9 @@ try {
     const f = $$('.login-card input.field'); type(f[1], 'demo');
     $('.login-card button[type=submit]').click();
     await until(() => rows() > 3);
-    return { rows: rows(), title: document.title };`);
+    return { rows: rows(), title: document.title, subject: row('Hydro').querySelector('.row-subj').textContent };`);
   ok(r?.rows > 3 && /Boîte de réception/.test(r.title), 'connexion par le formulaire, liste affichée', r);
+  ok(r?.subject === 'Votre facture de novembre est disponible', 'liste : l’objet s’affiche seul, sans caractère en trop', r?.subject);
 
   r = await step('lecture', `
     (await until(() => row('Hydro'))).click();
@@ -224,14 +225,22 @@ try {
     const overflow = document.documentElement.scrollWidth > innerWidth + 1;
     return { list, reading, overflow, fab: !!$('.fab') };`);
   ok(r?.list > 3 && r.reading && !r.overflow, 'téléphone : liste, lecture plein écran, pas de défilement horizontal', r);
-  r = await step('téléphone, message entier', `
+  // Un message ne doit jamais être coupé : on ouvre des gabarits fautifs et on compare la page du message à son cadre.
+  const whole = (label, name, before = '') => step(label, `
     $('.rd-head .ibtn').click(); await wait(300);
-    $('.rows').scrollTop = 1e6; await wait(400);
-    (await until(() => row('Caisse'))).click();
+    (await until(() => row('${name}'))).click();
+    await until(() => $('.reader iframe.mailframe')?.contentDocument?.getElementById('fin')); await wait(300);
+    ${before}
     const f = await until(() => $('.reader iframe.mailframe')); await wait(900);
-    const d = f.contentDocument, end = d.getElementById('fin').getBoundingClientRect();
-    return { frame: f.clientHeight, content: d.documentElement.scrollHeight, end: Math.round(end.bottom), zoom: d.body.style.zoom };`);
-  ok(r && r.frame > 400 && r.end <= r.frame + 2 && r.content <= r.frame + 2, 'téléphone : un message « pleine hauteur » plus large que l’écran s’affiche en entier', r);
+    const d = f.contentDocument, p = d.documentElement, first = f.clientHeight;
+    await wait(700);
+    return { frame: f.clientHeight, grows: f.clientHeight - first, over: p.scrollHeight - p.clientHeight, zoom: d.body.style.zoom, state: d.readyState };`);
+  r = await whole('téléphone, hauteur imposée', 'Caisse Boréale');
+  ok(r && r.zoom && r.frame > 400 && r.over <= 2 && Math.abs(r.grows) <= 2, 'téléphone : un message qui impose sa hauteur, plus large que l’écran, s’affiche en entier', r);
+  r = await whole('téléphone, image muette', 'Caisse Muette', "byText('.reader .banner button', 'Afficher les images').click(); await wait(200); await until(() => $('.reader iframe.mailframe')?.contentDocument?.getElementById('fin'));");
+  ok(r && r.state !== 'complete' && r.zoom && r.frame > 400 && r.over <= 2, 'téléphone : un message s’affiche en entier sans attendre une image qui ne répond pas', r);
+  r = await whole('téléphone, hauteur élastique', 'Caisse Élastique');
+  ok(r && r.frame > 400 && r.frame < 4000 && Math.abs(r.grows) <= 2, 'téléphone : un message qui suit la hauteur de l’écran ne s’allonge pas sans fin', r);
   await browser.run(`await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } });`);
 
   // =====================================================================================================

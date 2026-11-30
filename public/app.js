@@ -438,7 +438,7 @@ function rowEl(row) {
         flagged && h('span.flagged', { title: t('Avec indicateur') }, icon('flag', 14))),
       h('time.row-date', { datetime: e.receivedAt, title: fullDate(e.receivedAt) }, shortDate(e.receivedAt))),
     h('div.row-subj', h('span', e.subject || t('(sans objet)')), cats.map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
-      snoozedUntil(e) && h('span.cat.snooze', { title: t('Reviendra dans la boîte de réception') }, icon('clock', 12), new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(snoozedUntil(e))))),
+      snoozedUntil(e) > 0 && h('span.cat.snooze', { title: t('Reviendra dans la boîte de réception') }, icon('clock', 12), new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(snoozedUntil(e))))),
     h('div.row-prev', e.preview || ' ')),
   h('div.row-actions', prefs.quick.filter((k) => QUICK[k]).map((k) => QUICK[k]())));
   attachSwipe(el, row);

@@ -2,6 +2,22 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+La correction de la 2026.11.6 était incomplète : elle ne traitait qu'une partie des messages coupés.
+
+- **Message coupé** : un courriel s'affiche maintenant en entier même si son gabarit impose sa hauteur avec « !important », ou si une de ses images externes tarde ou ne répond jamais (Harfang attendait toutes les images avant d'ajuster le message). Une image reçue après coup est prise en compte aussitôt.
+- **Message sans fin** : un courriel qui suit la hauteur de l'écran (« 100vh ») ne s'allonge plus indéfiniment.
+- **Liste des messages** : un « 0 » apparaissait à la fin de chaque objet depuis la 2026.11.4 ; il a disparu, aussi des captures de la documentation.
+- **Essais** : quatre contrôles ajoutés (38), joués sur les gabarits fautifs ; les messages qui leur servent ne paraissent pas dans la démonstration.
+
+The fix in 2026.11.6 was incomplete: it only handled some of the messages that were cut off.
+
+- **Message cut off**: an email is now shown in full even when its template forces its height with "!important", or when one of its external images is slow or never answers (Harfang waited for every image before sizing the message). An image that arrives later is taken into account at once.
+- **Endless message**: an email that follows the height of the screen ("100vh") no longer grows forever.
+- **Message list**: a "0" had been showing at the end of every subject since 2026.11.4; it is gone, from the documentation screenshots too.
+- **Tests**: four checks added (38), run on the faulty templates; the messages they use do not appear in the demo.
+
 ## 2026.11.6 — 29 novembre 2026
 
 - **Message coupé sur téléphone** : un courriel dont le gabarit impose une hauteur de 100 % à la page (avis bancaires, infolettres) s'affichait tronqué après son bandeau, ou s'allongeait sans fin. Il s'affiche maintenant en entier.
