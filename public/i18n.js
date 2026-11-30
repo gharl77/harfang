@@ -318,3 +318,26 @@ Object.assign(EN, {
   'Choisissez un moment à venir.': 'Choose a time in the future.',
   'Le dossier des messages reportés n’a pas pu être créé': 'The folder for snoozed messages could not be created',
 });
+Object.assign(EN, {
+  'Suppr': 'Del', 'Ctrl + Entrée': 'Ctrl + Enter', 'Échap': 'Esc',
+  'Or': 'Gold', 'Corail': 'Coral', 'Turquoise': 'Teal', 'Rose': 'Pink',
+  'Ouverture de « {0} »…': 'Opening “{0}”…', '{0} : chargement…': '{0}: loading…',
+  'Créer un dossier « Archives » ?': 'Create an “Archive” folder?',
+  'Ce compte n’a pas de dossier d’archives. Harfang peut en créer un, puis y ranger ce que vous archivez.': 'This account has no archive folder. Harfang can create one, then file there what you archive.',
+  'Il ira dans les éléments supprimés.': 'It will go to Deleted Items.', 'Votre texte reste ouvert ici.': 'Your text stays open here.',
+  'Message envoyé, mais il n’a pas pu être classé dans les éléments envoyés.': 'Message sent, but it could not be filed in Sent Items.',
+  'Une image du texte n’a pas pu être reprise.': 'An image in the text could not be carried over.',
+  'Conversation archivée': 'Conversation archived', 'Conversation supprimée': 'Conversation deleted',
+  'Réessayer': 'Try again', 'Vous êtes toujours connecté. Harfang réessaie de lui-même toutes les quinze secondes.': 'You are still signed in. Harfang tries again by itself every fifteen seconds.',
+  'Ajouter un autre compte': 'Add another account',
+  'Prénom': 'First name', 'Nom de famille': 'Last name', '+ Ajouter un courriel': '+ Add an email', '+ Ajouter un téléphone': '+ Add a phone',
+  'Indiquez au moins un nom, une entreprise ou une adresse.': 'Enter at least a name, a company or an address.',
+  'Une série d’événements se modifie dans votre application d’agenda': 'A series of events is edited in your calendar app',
+  'Une copie de la base de Harfang : personnes, comptes de courriel et réglages de sécurité. Les mots de passe y restent chiffrés. « Restaurer » remplace la base actuelle par celle d’un fichier.': 'A copy of Harfang’s database: people, mail accounts and security settings. Passwords stay encrypted in it. “Restore” replaces the current database with one from a file.',
+});
+Object.assign(EN, {
+  'Cet élément n’existe plus sur le serveur': 'This item no longer exists on the server', 'Opération refusée par le serveur': 'The server refused the operation',
+  'L’espace de stockage est plein': 'Storage is full', 'Trop volumineux pour le serveur': 'Too large for the server',
+  'Trop de demandes : réessayez dans un instant': 'Too many requests: try again in a moment', 'Trop d’éléments à la fois pour le serveur': 'Too many items at once for the server',
+});
+Object.assign(EN, { 'Enregistrement…': 'Saving…' });

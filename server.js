@@ -232,6 +232,10 @@ function authOf(req) {
   if (!o) throw new HttpError(401, 'Session expirée');
   return o;
 }
+// Un serveur de courriel qui ne répond pas donne un message clair, pas une « erreur interne ».
+async function upstream(url, opts) {
+  try { return await fetch(url, opts); } catch (e) { throw new HttpError(502, 'Serveur de courriel injoignable : ' + (e.cause?.code || e.cause?.message || e.message)); }
+}
 function upstreamFailed(r) {
   if (r.status === 401) throw new HttpError(401, 'Session expirée');
 }
@@ -352,7 +356,7 @@ async function handleMail(req, res, url, p, ctx) {
     if (LOG_LEVEL >= LEVELS.debug && body.length < 300e3) {
       try { req.detail = JSON.parse(body.toString('utf8')).methodCalls.map((c) => c[0]).join(','); } catch {}
     }
-    const r = await fetch(s.apiUrl, {
+    const r = await upstream(s.apiUrl, {
       method: 'POST', body,
       headers: { Authorization: auth.a, 'Content-Type': 'application/json', Accept: 'application/json' },
     });
@@ -366,7 +370,7 @@ async function handleMail(req, res, url, p, ctx) {
     const len = Number(req.headers['content-length'] || 0);
     if (len > s.maxSizeUpload) throw new HttpError(413, 'Fichier trop volumineux');
     if (imap) return json(res, 201, imap.upload(...creds, await readBody(req, s.maxSizeUpload), String(req.headers['content-type'] || 'application/octet-stream').slice(0, 200)));
-    const r = await fetch(s.uploadUrl.replace('{accountId}', encodeURIComponent(s.accountId)), {
+    const r = await upstream(s.uploadUrl.replace('{accountId}', encodeURIComponent(s.accountId)), {
       method: 'POST', body: Readable.toWeb(req), duplex: 'half',
       headers: { Authorization: auth.a, 'Content-Type': req.headers['content-type'] || 'application/octet-stream' },
     });
@@ -388,7 +392,7 @@ async function handleMail(req, res, url, p, ctx) {
       const target = s.downloadUrl
         .replace('{accountId}', encodeURIComponent(s.accountId)).replace('{blobId}', encodeURIComponent(blobId))
         .replace('{name}', encodeURIComponent(name)).replace('{type}', encodeURIComponent(type));
-      r = await fetch(target, { headers: { Authorization: auth.a } });
+      r = await upstream(target, { headers: { Authorization: auth.a } });
       upstreamFailed(r);
       if (!r.ok) throw new HttpError(r.status === 404 ? 404 : 502, 'Pièce introuvable');
     }

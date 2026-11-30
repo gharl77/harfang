@@ -3,18 +3,21 @@
 // petite liste de règles ; cette liste voyage dans le script lui-même (ligne « # harfang: »),
 // de sorte que le serveur reste la seule source de vérité.
 import { t, confirmDialog } from './ui.js';
-import { jmap, has, CAP, upload, blobText } from './jmap.js';
+import { bind, has, CAP, upload, blobText } from './jmap.js';
 
 const NAME = 'harfang';
 const MARK = '# harfang:';
-const state = { loaded: false, loading: null, scriptId: null, other: null, rules: { blocked: [], safe: [], rules: [] } };
+const blank = () => ({ loaded: false, loading: null, scriptId: null, other: null, rules: { blocked: [], safe: [], rules: [] } });
+let state = blank();
 let accountId = () => '';
 let boxPath = () => null;
 let catKeyword = (k) => k;
 
 export const rulesAvailable = () => has(CAP.sieve);
 export const rules = () => state.rules;
-export function initRules(ctx) { accountId = ctx.accountId; boxPath = ctx.boxPath; catKeyword = ctx.catKeyword || catKeyword; }
+// Un compte s'ouvre : on repart de zéro. Les règles, les expéditeurs bloqués et approuvés du compte précédent ne
+// valent rien ici ; une réponse qui le concerne encore finira dans son ancien état, et nulle part ailleurs.
+export function initRules(ctx) { state = blank(); accountId = ctx.accountId; boxPath = ctx.boxPath; catKeyword = ctx.catKeyword || catKeyword; }
 
 const enc = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o))));
 const dec = (s) => JSON.parse(decodeURIComponent(escape(atob(s))));
@@ -76,38 +79,44 @@ export const newId = () => 'r' + Math.random().toString(36).slice(2, 9);
 
 export function loadRules(force = false) {
   if (!rulesAvailable()) return Promise.resolve(state.rules);
-  if (state.loading && !force) return state.loading;
-  state.loading = (async () => {
-    const r = await jmap([['SieveScript/get', { accountId: accountId() }, 's']], [CAP.sieve]);
+  const st = state, run = bind(), acc = accountId();
+  if (st.loading && !force) return st.loading;
+  st.loading = (async () => {
+    const r = await run([['SieveScript/get', { accountId: acc }, 's']], [CAP.sieve]);
     const mine = r.s.list.find((x) => x.name === NAME);
-    state.other = r.s.list.find((x) => x.isActive && x.name !== NAME) || null;
-    state.scriptId = mine?.id || null;
+    st.other = r.s.list.find((x) => x.isActive && x.name !== NAME) || null;
+    st.scriptId = mine?.id || null;
     if (mine?.blobId) {
-      const line = (await blobText(mine.blobId)).split(/\r?\n/).find((l) => l.startsWith(MARK));
-      try { if (line) state.rules = migrate(dec(line.slice(MARK.length))); } catch {}
+      const line = (await blobText(mine.blobId, run.base)).split(/\r?\n/).find((l) => l.startsWith(MARK));
+      try { if (line) st.rules = migrate(dec(line.slice(MARK.length))); } catch {}
     }
-    state.loaded = true;
-    return state.rules;
+    st.loaded = true;
+    return st.rules;
   })();
-  state.loading.catch(() => { state.loading = null; });
-  return state.loading;
+  st.loading.catch(() => { st.loading = null; });
+  return st.loading;
 }
 
-async function save(next) {
+// Modifie les règles du compte ouvert. « change » retouche une copie ; s'il renvoie false, rien n'est enregistré.
+async function edit(change) {
+  const st = state, run = bind(), acc = accountId();
   await loadRules();
-  if (state.other && !(await confirmDialog(t('Remplacer le script actif ?'),
-    t('Un autre script de filtrage (« {0} ») est actif sur le serveur. Harfang activera le sien à la place ; l’autre n’est pas supprimé.', state.other.name), t('Remplacer'), false))) return false;
-  const blob = await upload(new Blob([buildScript(next)], { type: 'application/sieve' }));
-  const args = { accountId: accountId() };
-  if (state.scriptId) { args.update = { [state.scriptId]: { blobId: blob.blobId } }; args.onSuccessActivateScript = state.scriptId; }
+  if (st !== state) return false; // on est passé à un autre compte entre-temps
+  const next = JSON.parse(JSON.stringify(st.rules));
+  if (change(next) === false) return false;
+  const script = buildScript(next);
+  if (st.other && !(await confirmDialog(t('Remplacer le script actif ?'),
+    t('Un autre script de filtrage (« {0} ») est actif sur le serveur. Harfang activera le sien à la place ; l’autre n’est pas supprimé.', st.other.name), t('Remplacer'), false))) return false;
+  const blob = await upload(new Blob([script], { type: 'application/sieve' }), run.base);
+  const args = { accountId: acc };
+  if (st.scriptId) { args.update = { [st.scriptId]: { blobId: blob.blobId } }; args.onSuccessActivateScript = st.scriptId; }
   else { args.create = { n: { name: NAME, blobId: blob.blobId } }; args.onSuccessActivateScript = '#n'; }
-  const r = await jmap([['SieveScript/set', args, 's']], [CAP.sieve]);
-  state.scriptId = state.scriptId || r.s.created?.n?.id;
-  state.other = null;
-  state.rules = next;
+  const r = await run([['SieveScript/set', args, 's']], [CAP.sieve]);
+  st.scriptId = st.scriptId || r.s.created?.n?.id;
+  st.other = null;
+  st.rules = next;
   return true;
 }
-const copy = () => JSON.parse(JSON.stringify(state.rules));
 
 export const isBlocked = (email) => { const a = norm(email); return state.rules.blocked.some((x) => x === a || (isDomain(x) && a.endsWith(x))); };
 export const isSafe = (email) => { const a = norm(email); return state.rules.safe.some((x) => x === a || (isDomain(x) && a.endsWith(x))); };
@@ -116,38 +125,21 @@ export const isSafe = (email) => { const a = norm(email); return state.rules.saf
 export async function addSender(kind, addr) {
   const a = norm(addr);
   if (!a) return false;
-  await loadRules();
-  const next = copy();
-  next.blocked = next.blocked.filter((x) => x !== a);
-  next.safe = next.safe.filter((x) => x !== a);
-  next[kind].push(a);
-  return save(next);
+  return edit((next) => {
+    next.blocked = next.blocked.filter((x) => x !== a);
+    next.safe = next.safe.filter((x) => x !== a);
+    next[kind].push(a);
+  });
 }
-export async function removeSender(kind, addr) {
-  await loadRules();
-  const next = copy();
-  next[kind] = next[kind].filter((x) => x !== norm(addr));
-  return save(next);
-}
-export async function saveRule(rule) {
-  await loadRules();
-  const next = copy();
+export const removeSender = (kind, addr) => edit((next) => { next[kind] = next[kind].filter((x) => x !== norm(addr)); });
+export const saveRule = (rule) => edit((next) => {
   const i = next.rules.findIndex((x) => x.id === rule.id);
   if (i >= 0) next.rules[i] = rule; else next.rules.push(rule);
-  return save(next);
-}
-export async function deleteRule(id) {
-  await loadRules();
-  const next = copy();
-  next.rules = next.rules.filter((x) => x.id !== id);
-  return save(next);
-}
+});
+export const deleteRule = (id) => edit((next) => { next.rules = next.rules.filter((x) => x.id !== id); });
 // Les règles s'appliquent dans l'ordre : dir = -1 pour monter, +1 pour descendre.
-export async function shiftRule(id, dir) {
-  await loadRules();
-  const next = copy();
+export const shiftRule = (id, dir) => edit((next) => {
   const i = next.rules.findIndex((x) => x.id === id), j = i + dir;
   if (i < 0 || j < 0 || j >= next.rules.length) return false;
   [next.rules[i], next.rules[j]] = [next.rules[j], next.rules[i]];
-  return save(next);
-}
+});

@@ -1,6 +1,6 @@
 // Report d'un message : il quitte la boîte de réception et y revient à l'heure choisie.
 import { S, dropRows, fail, loadBoxes, refreshBoxes, role, scope, sync, syncSoon } from './app.js';
-import { jmap, ref } from './jmap.js';
+import { bind, ref, setEmails } from './jmap.js';
 import { dialog, fullDate, h, lang, menu, t, toast } from './ui.js';
 
 // ---------- report d'un message ----------
@@ -14,20 +14,23 @@ export const snoozedUntil = (e) => { const k = Object.keys(e.keywords || {}).fin
 async function snoozeRows(rows, date) {
   if (!rows.length) return;
   if (!(date > Date.now())) return toast(t('Choisissez un moment à venir.'), { error: true });
+  const run = bind(), acc = S.acc, gen = S.gen;
   try {
     let box = snoozeBox();
     if (!box) {
-      const made = await jmap([['Mailbox/set', { accountId: S.acc, create: { n: { name: lang() === 'fr' ? 'Reportés' : 'Snoozed', parentId: null } } }, 's']]);
-      await loadBoxes(); box = S.boxes.get(made.s.created?.n?.id) || snoozeBox();
+      const made = await run([['Mailbox/set', { accountId: acc, create: { n: { name: lang() === 'fr' ? 'Reportés' : 'Snoozed', parentId: null } } }, 's']]);
+      await loadBoxes();
+      if (gen !== S.gen) return;
+      box = S.boxes.get(made.s.created?.n?.id) || snoozeBox();
       if (!box) throw new Error('Le dossier des messages reportés n’a pas pu être créé');
     }
     const kw = SNOOZE + Math.floor(date.getTime() / 1000);
     const emails = rows.flatMap(scope);
     dropRows(rows);
-    await jmap([['Email/set', { accountId: S.acc, update: Object.fromEntries(emails.map((m) => [m.id, { mailboxIds: { [box.id]: true }, ['keywords/' + kw]: true }])) }, 's']]);
+    await setEmails(run, acc, { update: Object.fromEntries(emails.map((m) => [m.id, { mailboxIds: { [box.id]: true }, ['keywords/' + kw]: true }])) });
     refreshBoxes();
     toast(t('Reporté : de retour {0}', fullDate(date.toISOString())));
-  } catch (e) { fail(e); sync(); }
+  } catch (e) { fail(e); if (gen === S.gen) sync(); }
 }
 export function snoozeMenu(anchor, rows) {
   const at = (d, hh) => { const x = new Date(); x.setDate(x.getDate() + d); x.setHours(hh, 0, 0, 0); return x; };
@@ -50,11 +53,12 @@ export async function wakeSnoozed() {
   const box = snoozeBox(), inbox = role('inbox');
   if (!box || !inbox || !box.totalEmails || Date.now() - wokeAt < 45000) return;
   wokeAt = Date.now();
+  const run = bind(), acc = S.acc;
   try {
-    const r = await jmap([['Email/query', { accountId: S.acc, filter: { inMailbox: box.id }, limit: 200 }, 'q'], ['Email/get', { accountId: S.acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['keywords', 'subject'] }, 'e']]);
+    const r = await run([['Email/query', { accountId: acc, filter: { inMailbox: box.id }, limit: 200 }, 'q'], ['Email/get', { accountId: acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['keywords', 'subject'] }, 'e']]);
     const due = r.e.list.filter((e) => { const u = snoozedUntil(e); return u && u <= Date.now(); });
     if (!due.length) return;
-    await jmap([['Email/set', { accountId: S.acc, update: Object.fromEntries(due.map((e) => [e.id, { mailboxIds: { [inbox.id]: true }, 'keywords/$seen': null, ['keywords/' + Object.keys(e.keywords).find((k) => k.startsWith(SNOOZE))]: null }])) }, 's']]);
+    await run([['Email/set', { accountId: acc, update: Object.fromEntries(due.map((e) => [e.id, { mailboxIds: { [inbox.id]: true }, 'keywords/$seen': null, ['keywords/' + Object.keys(e.keywords).find((k) => k.startsWith(SNOOZE))]: null }])) }, 's']]);
     toast(due.length > 1 ? t('{0} messages reportés sont de retour dans la boîte de réception', due.length) : t('De retour : {0}', due[0].subject || t('(sans objet)')), { timeout: 10000 });
     syncSoon();
   } catch { /* on réessaiera à la prochaine actualisation */ }

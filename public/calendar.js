@@ -1,11 +1,12 @@
 // Agenda : vue mensuelle et liste, création et modification d'événements simples
 // (JMAP pour les calendriers, format JSCalendar). Les événements récurrents sont affichés, pas modifiés.
-import { h, icon, ibtn, t, toast, dialog, locale } from './ui.js';
+import { h, icon, ibtn, t, toast, dialog, confirmDialog, locale } from './ui.js';
 import { jmap, ref, CAP } from './jmap.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const upFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const LOCAL_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -147,7 +148,7 @@ export async function mountCalendar(host, ctx) {
       h('span.cal-num', String(day.getDate())), evs.slice(0, weekly ? 40 : 3).map(chip), !weekly && evs.length > 3 && h('span.cal-more', t('+{0} autres', evs.length - 3))));
     }
     grid.replaceChildren(...cells);
-    agenda.replaceChildren(...(days.length ? days.map(([day, evs]) => h('section.cal-agenda-day', { class: ymd(day) === today ? 'is-today' : '' }, h('h3', fmtDay.format(day)), evs.map(chip)))
+    agenda.replaceChildren(...(days.length ? days.map(([day, evs]) => h('section.cal-agenda-day', { class: ymd(day) === today ? 'is-today' : '' }, h('h3', upFirst(fmtDay.format(day))), evs.map(chip)))
       : [h('div.empty', icon('calendar', 44), h('p', weekly ? t('Aucun événement cette semaine') : t('Aucun événement ce mois-ci')))]));
   }
 
@@ -162,10 +163,12 @@ export async function mountCalendar(host, ctx) {
     t1.hidden = t2.hidden = allDay.checked;
     const desc = h('textarea.field', { rows: 3, disabled: recurring }, e?.description || '');
     const cal = h('select.field', { disabled: recurring }, st.cals.map((c) => h('option', { value: c.id, selected: e ? !!e.calendarIds?.[c.id] : !!c.isDefault }, c.name)));
+    const when = () => JSON.stringify([allDay.checked, d1.value, d2.value, ...(allDay.checked ? [] : [t1.value, t2.value])]), asOpened = when();
     name.required = true; name.placeholder = t('Ajouter un titre');
     const row = (label, ...el) => h('label.stack', h('span', label), h('div.two', el));
     let dlg;
     const del = e && !recurring && h('button.btn.danger-text', { type: 'button', onclick: async () => {
+      if (!(await confirmDialog(t('Supprimer « {0} » ?', e.title || t('(sans titre)')), t('Cette action est irréversible.'), t('Supprimer')))) return;
       try { await jmap([['CalendarEvent/set', { accountId: ctx.accountId(), destroy: [e.id] }, 's']], [CAP.calendars]); dlg.close(); toast(t('Événement supprimé')); load(); } catch (err) { ctx.fail(err); }
     } }, icon('trash', 16), t('Supprimer'));
     const ok = await dialog({ title: e ? t('Événement') : t('Nouvel événement'), ok: recurring ? null : t('Enregistrer'), cancel: recurring ? t('Fermer') : t('Annuler'),
@@ -180,12 +183,23 @@ export async function mountCalendar(host, ctx) {
     let end = new Date(`${d2.value || d1.value}T${full ? '00:00' : t2.value || t1.value || '10:00'}:00`);
     if (full) end = addDays(end, 1);
     if (end <= start) end = new Date(start.getTime() + (full ? 86400e3 : 3600e3));
+    const at = place.value.trim(), [spot = 'l1'] = Object.keys(e?.locations || {}), { [spot]: here, ...others } = e?.locations || {};
+    const locations = { ...(at ? { [spot]: { '@type': 'Location', ...here, name: at } } : {}), ...others };
     const props = {
       title: name.value.trim(), start: `${ymd(start)}T${full ? '00:00' : hm(start)}:00`, timeZone: full ? null : LOCAL_TZ, showWithoutTime: full,
       duration: full ? `P${Math.round((end - start) / 86400e3)}D` : durationIso(end - start), description: desc.value.trim(),
-      locations: place.value.trim() ? { l1: { '@type': 'Location', name: place.value.trim() } } : null,
+      locations: Object.keys(locations).length ? locations : null,
       calendarIds: { [cal.value || st.cals[0]?.id]: true },
     };
+    // Un événement existant ne reçoit que ce qui a changé : son fuseau, ses lieux, ses autres détails sont gardés.
+    if (e) {
+      if (when() === asOpened) for (const k of ['start', 'timeZone', 'showWithoutTime', 'duration']) delete props[k];
+      if (props.title === (e.title || '')) delete props.title;
+      if (props.description === (e.description || '').trim()) delete props.description;
+      if (at === (here?.name || '')) delete props.locations;
+      if (e.calendarIds?.[cal.value || st.cals[0]?.id]) delete props.calendarIds;
+      if (!Object.keys(props).length) return;
+    }
     try {
       await jmap([['CalendarEvent/set', { accountId: ctx.accountId(), ...(e ? { update: { [e.id]: props } } : { create: { n: { '@type': 'Event', ...props } } }) }, 's']], [CAP.calendars]);
       toast(t('Événement enregistré'));

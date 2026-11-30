@@ -20,31 +20,37 @@ const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 
 // Avec plusieurs comptes de courriel, signatures et dossiers favoris sont propres à chaque compte ; le
 // reste suit la personne. « accountPath » est l'adresse des réglages du compte ouvert.
 const PER_ACCOUNT = ['signatures', 'favs'];
-let syncOn = false, pushTimer = 0, accountPath = '';
-export const scopePrefs = (path) => { accountPath = path; };
+let syncOn = false, pushTimer = 0, accountPath = '', accountReady = false;
+// Avant de passer à un autre compte, ce qui attend d'être enregistré part tout de suite, à sa place ; et rien
+// n'est écrit dans le nouveau compte tant que ses propres réglages n'ont pas été lus.
+export const scopePrefs = (path) => { if (pushTimer) flushPrefs(); accountPath = path; accountReady = false; };
 const pick = (o, keys = SYNCED) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 const shared = () => (accountPath ? SYNCED.filter((k) => !PER_ACCOUNT.includes(k)) : SYNCED);
+function flushPrefs() {
+  clearTimeout(pushTimer); pushTimer = 0;
+  api('/api/prefs', { method: 'PUT', body: JSON.stringify(pick(prefs, shared())) }).catch(() => {});
+  if (accountPath && accountReady) api(accountPath, { method: 'PUT', body: JSON.stringify(pick(prefs, PER_ACCOUNT)) }).catch(() => {});
+}
 function pushPrefs() {
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(() => {
-    api('/api/prefs', { method: 'PUT', body: JSON.stringify(pick(prefs, shared())) }).catch(() => {});
-    if (accountPath) api(accountPath, { method: 'PUT', body: JSON.stringify(pick(prefs, PER_ACCOUNT)) }).catch(() => {});
-  }, 1200);
+  pushTimer = setTimeout(flushPrefs, 1200);
 }
 export async function pullPrefs() {
+  const path = accountPath;
   try {
     const { prefs: remote } = await api('/api/prefs');
-    let mine = null;
-    if (accountPath) {
+    const mine = path ? (await api(path)).prefs : null;
+    if (path !== accountPath) return; // on est passé à un autre compte entre-temps
+    if (path) {
       // Ce que l'appareil a gardé vient peut-être d'un autre compte : on repart des valeurs de celui-ci.
       for (const k of PER_ACCOUNT) prefs[k] = structuredClone(DEFAULTS[k]);
-      mine = (await api(accountPath)).prefs;
       if (mine) Object.assign(prefs, pick(mine, PER_ACCOUNT));
+      accountReady = true;
     }
     syncOn = true;
     if (remote) Object.assign(prefs, pick(remote, shared()));
     try { localStorage.setItem('harfang.prefs', JSON.stringify(prefs)); } catch {}
-    if (!remote || (accountPath && !mine)) pushPrefs(); // premier appareil : il sert de point de départ
+    if (!remote || (path && !mine)) pushPrefs(); // premier appareil : il sert de point de départ
   } catch {}
 }
 export function savePrefs() {
@@ -235,7 +241,12 @@ export function dialog({ title, body, ok = t('OK'), cancel = t('Annuler'), dange
         cancel && h('button.btn', { type: 'button', onclick: () => dlg.close() }, cancel),
         ok && h('button.btn.primary', { type: 'submit', class: danger ? 'danger' : '' }, ok)));
     const dlg = h('dialog.dlg', { class: wide ? 'wide' : '', 'aria-label': typeof title === 'string' ? title : null, onclose: () => { dlg.remove(); resolve(result); } }, form);
-    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    // Un clic à côté ferme la fenêtre, s'il a vraiment commencé et fini à côté (sélectionner le texte d'un champ
+    // en débordant n'est pas un clic à côté) et si rien n'a été saisi dans un formulaire.
+    let outside = false, typed = false;
+    dlg.addEventListener('pointerdown', (e) => { outside = e.target === dlg; });
+    if (ok && cancel) dlg.addEventListener('input', () => { typed = true; });
+    dlg.addEventListener('click', (e) => { if (e.target === dlg && outside && !typed) dlg.close(); });
     document.body.append(dlg);
     dlg.showModal();
     onOpen?.(dlg);
@@ -290,5 +301,20 @@ export function avatar(a, size = '') {
   let hue = 0;
   for (const c of (a?.email || who(a) || '?').toLowerCase()) hue = (hue * 31 + c.charCodeAt(0)) % 360;
   return h('span.avatar', { class: size, style: `--hue:${hue}`, 'aria-hidden': 'true' }, initials(a));
+}
+// Une date saisie (« 2026-11-29 ») commence à minuit, heure locale ; le serveur veut un instant universel.
+export const dayToUtc = (day) => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d).toISOString().slice(0, 19) + 'Z'; };
+// Redessine un panneau sans faire perdre sa place au clavier : l'élément équivalent retrouve le curseur.
+// Chaque élément se reconnaît à « data-f », sinon à son nom et à son texte.
+const marks = (el) => [el.dataset.f || el.dataset.id || el.dataset.key || '', el.tagName, el.getAttribute('aria-label') || '', el.dataset.f ? '' : el.textContent.slice(0, 60)].join('|');
+export function keepFocus(root, draw) {
+  const el = document.activeElement;
+  if (!root || !el || el === document.body || !root.contains(el)) return draw();
+  const host = el.closest('[data-f], [data-id], [data-key]'), own = marks(el), around = host && root.contains(host) ? host.dataset.f || host.dataset.id || host.dataset.key : '';
+  draw();
+  if (document.activeElement && document.activeElement !== document.body && root.contains(document.activeElement)) return;
+  const all = [...root.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')].filter((x) => !x.disabled);
+  const next = all.find((x) => marks(x) === own) || (around && all.find((x) => [x.dataset.f, x.dataset.id, x.dataset.key].includes(around))) || all.find((x) => x.tabIndex === 0);
+  next?.focus({ preventScroll: true });
 }
 export const debounce = (fn, ms) => { let tm; return (...a) => { clearTimeout(tm); tm = setTimeout(() => fn(...a), ms); }; };

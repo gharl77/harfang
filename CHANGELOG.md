@@ -4,19 +4,63 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 
 ## À venir · Unreleased
 
-La correction de la 2026.11.6 était incomplète : elle ne traitait qu'une partie des messages coupés.
+Version de corrections : la relecture de l'interface, annoncée terminée dans la 2026.11.5, ne l'était pas. Elle l'est
+maintenant, et la plupart des défauts trouvés ont leur essai automatique.
 
-- **Message coupé** : un courriel s'affiche maintenant en entier même si son gabarit impose sa hauteur avec « !important », ou si une de ses images externes tarde ou ne répond jamais (Harfang attendait toutes les images avant d'ajuster le message). Une image reçue après coup est prise en compte aussitôt.
-- **Message sans fin** : un courriel qui suit la hauteur de l'écran (« 100vh ») ne s'allonge plus indéfiniment.
-- **Liste des messages** : un « 0 » apparaissait à la fin de chaque objet depuis la 2026.11.4 ; il a disparu, aussi des captures de la documentation.
-- **Essais** : quatre contrôles ajoutés (38), joués sur les gabarits fautifs ; les messages qui leur servent ne paraissent pas dans la démonstration.
+**Vos données**
 
-The fix in 2026.11.6 was incomplete: it only handled some of the messages that were cut off.
+- **Brouillon** : la corbeille de la rédaction demande confirmation et range le brouillon dans les éléments supprimés (elle l'effaçait aussitôt). Réseau coupé : votre texte reste à l'écran quand vous ouvrez un autre message, et Harfang réessaie. Un brouillon supprimé d'un autre appareil ne se multiplie plus. Les dernières frappes avant de fermer sont toujours enregistrées.
+- **Clavier** : pendant une rédaction, aucune touche n'agit plus sur les messages (Retour arrière envoyait l'original à la corbeille).
+- **Contacts et agenda** : modifier une fiche garde tous ses courriels, téléphones, étiquettes et le nom en parties ; modifier un événement garde ses invités, ses rappels, son fuseau et ses lieux, aussi par CardDAV et CalDAV (iCloud…). Supprimer un événement demande confirmation.
+- **Signatures et favoris** : changer vite de compte n'écrase plus ceux de l'autre.
+- **Envoi** : choisir « De » un compte en panne ne fait plus perdre le message ; se déconnecter pendant le délai d'annulation fait partir le message ; « Envoi impossible » ne s'affiche plus quand le message est parti.
 
-- **Message cut off**: an email is now shown in full even when its template forces its height with "!important", or when one of its external images is slow or never answers (Harfang waited for every image before sizing the message). An image that arrives later is taken into account at once.
-- **Endless message**: an email that follows the height of the screen ("100vh") no longer grows forever.
-- **Message list**: a "0" had been showing at the end of every subject since 2026.11.4; it is gone, from the documentation screenshots too.
-- **Tests**: four checks added (38), run on the faulty templates; the messages they use do not appear in the demo.
+**Comptes**
+
+- Pendant l'ouverture d'un compte, l'ancien courrier disparaît aussitôt et aucun geste ne peut viser le mauvais compte ; on peut en choisir un autre sans attendre. « Annuler », « Vider le dossier » et les autres actions restent dans le compte où elles ont commencé. Les règles, les expéditeurs bloqués et approuvés restent propres à chaque compte.
+- **Toutes les boîtes** : une action vaut pour toute la conversation, un refus du serveur est signalé, et chaque compte s'affiche dès qu'il répond.
+- **Panne** : un serveur de courriel arrêté est annoncé clairement, avec « Réessayer » (et un nouvel essai automatique), sans redemander le mot de passe ; un compte en panne peut toujours être réglé, retiré ou remplacé.
+
+**Lecture et écriture**
+
+- **Message coupé** : un courriel s'affiche en entier même si son gabarit impose sa hauteur avec « !important », ou si une de ses images externes tarde ou ne répond jamais (la correction de la 2026.11.6 était incomplète). Un courriel qui suit la hauteur de l'écran (« 100vh ») ne s'allonge plus indéfiniment.
+- **Imprimer** fonctionne, avec l'objet, l'expéditeur, les destinataires et la date en tête. Les numéros de téléphone et les liens internes d'un courriel fonctionnent ; un lien d'écriture reprend objet, copies et texte.
+- **Répondre et transférer** gardent les images externes du message, sans les charger si vous ne les avez pas affichées ; les mouchards d'un pixel sont retirés.
+- **Destinataires** « Nom, Prénom » acceptés. **Recherche par date** à l'heure locale (elle était décalée). **Archiver** est offert chez Gmail (vers « Tous les messages ») et, ailleurs, propose de créer le dossier qui manque.
+- **Grandes listes** : elles s'actualisent sans perdre leur place, et les actions groupées valent pour autant de messages qu'il faut.
+- **Fenêtres** : sélectionner du texte en débordant, ou cliquer à côté après une saisie, ne les ferme plus. Poser un indicateur ne déplace plus la lecture. Le clavier garde sa place après une action.
+- **Téléphone** : le bouton « Joindre » montre son icône, le message cité tient dans l'écran, et le toucher qui suit un appui long n'est plus ignoré.
+- **Liste** : le « 0 » affiché à la fin de chaque objet depuis la 2026.11.4 a disparu. En anglais, les touches portent leur nom anglais ; en français, les couleurs des pastilles leur nom français.
+- **Essais** : 82 parcours de l'interface (38, plus 44 garde-fous), 71 essais IMAP, CardDAV et CalDAV.
+
+Fixes release: the interface review announced as finished in 2026.11.5 was not. It now is, and most of the defects found
+have their own automatic test.
+
+**Your data**
+
+- **Draft**: the editor's bin asks for confirmation and puts the draft in Deleted Items (it used to erase it at once). Without a network, your text stays on screen when you open another message, and Harfang tries again. A draft deleted from another device no longer multiplies. The last keystrokes before closing are always saved.
+- **Keyboard**: while writing, no key acts on messages any more (Backspace sent the original to the bin).
+- **Contacts and calendar**: editing a card keeps all its emails, phones, labels and structured name; editing an event keeps its guests, reminders, time zone and places, over CardDAV and CalDAV too (iCloud…). Deleting an event asks for confirmation.
+- **Signatures and favorites**: switching accounts quickly no longer overwrites the other account's.
+- **Sending**: choosing a “From” account that is down no longer loses the message; signing out during the undo delay sends it; “Sending failed” no longer shows when the message has left.
+
+**Accounts**
+
+- While an account opens, the previous mail disappears at once and no gesture can hit the wrong account; you can pick another one without waiting. “Undo”, “Empty folder” and the other actions stay in the account where they began. Rules, blocked and safe senders stay with their own account.
+- **All inboxes**: an action covers the whole conversation, a refusal from the server is reported, and each account shows as soon as it answers.
+- **Outage**: a mail server that is down is announced clearly, with “Try again” (and an automatic retry), without asking for the password; an account that is down can still be set up, removed or replaced.
+
+**Reading and writing**
+
+- **Message cut off**: an email is shown in full even when its template forces its height with "!important", or when one of its external images is slow or never answers (the fix in 2026.11.6 was incomplete). An email that follows the height of the screen ("100vh") no longer grows forever.
+- **Print** works, with the subject, sender, recipients and date on top. Phone numbers and in-message links work; a “mailto:” link carries over subject, copies and text.
+- **Reply and forward** keep the message's external images, without loading them if you have not shown them; one-pixel trackers are removed.
+- **“Last, First” recipients** are accepted. **Date search** uses local time (it was shifted). **Archive** is available with Gmail (into “All Mail”) and, elsewhere, offers to create the missing folder.
+- **Long lists** refresh without losing their place, and group actions cover as many messages as needed.
+- **Dialogs**: selecting text past the edge, or clicking beside after typing, no longer closes them. Setting a flag no longer moves the reading position. The keyboard keeps its place after an action.
+- **Phone**: the “Attach” button shows its icon, the quoted message fits the screen, and the tap after a long press is no longer ignored.
+- **List**: the "0" shown at the end of every subject since 2026.11.4 is gone. In English, keys have their English names; in French, badge colors have French names.
+- **Tests**: 82 interface flows (38, plus 44 safeguards), 71 IMAP, CardDAV and CalDAV tests.
 
 ## 2026.11.6 — 29 novembre 2026
 

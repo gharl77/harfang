@@ -27,7 +27,7 @@ export async function api(path, opts = {}) {
     e.auth = true; e.data = data;
     throw e;
   }
-  if (!r.ok) { trace.warn(`${opts.method || 'GET'} ${path} → ${r.status}`, data?.error || ''); throw new Error(data?.error || data?.detail || 'Erreur ' + r.status); }
+  if (!r.ok) { trace.warn(`${opts.method || 'GET'} ${path} → ${r.status}`, data?.error || ''); throw Object.assign(new Error(data?.error || data?.detail || 'Erreur ' + r.status), { status: r.status }); }
   return data;
 }
 
@@ -46,21 +46,26 @@ export const CAP = { sieve: P + 'sieve', vacation: P + 'vacationresponse', quota
 let serverCaps = new Set();
 export const setCaps = (list) => { serverCaps = new Set(list || []); };
 export const has = (cap) => serverCaps.has(cap);
+// Les refus les plus courants, quand le serveur n'en donne que le code.
+const REASONS = { notFound: 'Cet élément n’existe plus sur le serveur', forbidden: 'Opération refusée par le serveur', overQuota: 'L’espace de stockage est plein', tooLarge: 'Trop volumineux pour le serveur', rateLimit: 'Trop de demandes : réessayez dans un instant', requestTooLarge: 'Trop d’éléments à la fois pour le serveur' };
 // Renvoie les réponses indexées par identifiant d'appel ; lève une erreur au premier échec.
 // « extra » : capacités supplémentaires à déclarer pour cet appel (carnet, agenda, règles…).
-export async function jmap(calls, extra = []) {
-  const using = [P + 'core', P + 'mail', ...(serverCaps.size === 0 || serverCaps.has(P + 'submission') ? [P + 'submission'] : []), ...extra];
+// « base » : le compte visé (par défaut, celui qui est ouvert). « soft » : identifiants d'appel dont l'échec
+// n'empêche pas le reste (supprimer un ancien brouillon déjà disparu, par exemple).
+export async function jmap(calls, extra = [], { base = mailBase, caps = serverCaps, soft = [] } = {}) {
+  const using = [P + 'core', P + 'mail', ...(caps.size === 0 || caps.has(P + 'submission') ? [P + 'submission'] : []), ...extra];
   trace.debug('JMAP →', calls.map((c) => c[0]).join(', '));
-  const out = await api(mailBase + '/jmap', { method: 'POST', body: JSON.stringify({ using, methodCalls: calls }) });
+  const out = await api(base + '/jmap', { method: 'POST', body: JSON.stringify({ using, methodCalls: calls }) });
   const map = {};
   for (const [name, args, id] of out.methodResponses || []) {
-    if (name === 'error') { trace.warn('JMAP : erreur', args.type, args.description || ''); throw new Error(args.description || args.type || 'Erreur JMAP'); }
+    if (soft.includes(id)) { if (name !== 'error' && !(id in map)) map[id] = args; continue; }
+    if (name === 'error') { trace.warn('JMAP : erreur', args.type, args.description || ''); throw Object.assign(new Error(args.description || REASONS[args.type] || args.type || 'Erreur JMAP'), { type: args.type || 'serverFail' }); }
     for (const k of ['notCreated', 'notUpdated', 'notDestroyed']) {
       const bad = args[k] && Object.values(args[k])[0];
       if (!bad) continue;
       // Le serveur nomme souvent la propriété fautive : on la montre, avec la méthode concernée.
       const props = Array.isArray(bad.properties) && bad.properties.length ? ` (${bad.properties.join(', ')})` : '';
-      const err = new Error(`${bad.description || bad.type || 'Opération refusée'}${props} — ${name}`);
+      const err = new Error(!bad.description && REASONS[bad.type] ? REASONS[bad.type] : `${bad.description || bad.type || 'Opération refusée'}${props} — ${name}`);
       err.jmap = { method: name, type: bad.type, properties: bad.properties || [] };
       trace.warn(`JMAP : ${name} refusé`, bad.type, bad.description || '', bad.properties || '');
       throw err;
@@ -70,15 +75,30 @@ export async function jmap(calls, extra = []) {
   return map;
 }
 export const ref = (resultOf, name, path) => ({ resultOf, name, path });
+// Un appel lié au compte ouvert en ce moment : une action en plusieurs temps (annuler, vider un dossier,
+// enregistrer un brouillon) vise jusqu'au bout le compte où elle a commencé, même si on en change entre-temps.
+export function bind() {
+  const base = mailBase, caps = serverCaps;
+  return Object.assign((calls, extra, opts) => jmap(calls, extra, { base, caps, ...opts }), { base });
+}
+// Modifie ou supprime autant de messages qu'il faut, par lots : bien des serveurs refusent plus de 500
+// messages par demande.
+const LOT = 250;
+export async function setEmails(run, accountId, { update = {}, destroy = [] }) {
+  const calls = [], ids = Object.keys(update);
+  for (let i = 0; i < ids.length; i += LOT) calls.push(['Email/set', { accountId, update: Object.fromEntries(ids.slice(i, i + LOT).map((id) => [id, update[id]])) }, 'u' + i]);
+  for (let i = 0; i < destroy.length; i += LOT) calls.push(['Email/set', { accountId, destroy: destroy.slice(i, i + LOT) }, 'd' + i]);
+  for (let i = 0; i < calls.length; i += 4) await run(calls.slice(i, i + 4));
+}
 
-export function blobUrl(blobId, name = 'fichier', type = '', download = false) {
-  return `${mailBase}/blob/${encodeURIComponent(blobId)}/${encodeURIComponent(name || 'fichier')}?type=${encodeURIComponent(type || '')}${download ? '&dl=1' : ''}`;
+export function blobUrl(blobId, name = 'fichier', type = '', download = false, base = mailBase) {
+  return `${base}/blob/${encodeURIComponent(blobId)}/${encodeURIComponent(name || 'fichier')}?type=${encodeURIComponent(type || '')}${download ? '&dl=1' : ''}`;
 }
-export async function upload(file) {
-  return api(mailBase + '/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
+export async function upload(file, base = mailBase) {
+  return api(base + '/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
 }
-export async function blobText(blobId) {
-  const r = await fetch(blobUrl(blobId, 'texte.txt', 'text/plain'));
+export async function blobText(blobId, base = mailBase) {
+  const r = await fetch(blobUrl(blobId, 'texte.txt', 'text/plain', false, base));
   if (!r.ok) throw new Error('Pièce introuvable');
   return r.text();
 }

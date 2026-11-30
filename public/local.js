@@ -1,10 +1,11 @@
 // Mode comptes locaux : la personne se connecte à Harfang, puis passe d'un compte de courriel à l'autre.
 // Barre de comptes (pastilles), ajout et réglage d'un compte, profil, administration.
-import { h, t, icon, toast, confirmDialog, fullDate, shortDate, who, undoLabel } from './ui.js';
-import { api } from './jmap.js';
+import { h, t, icon, toast, confirmDialog, fullDate, shortDate, who, undoLabel, prefs, keepFocus, dayToUtc, fmtSize } from './ui.js';
+import { api, jmap, ref, setEmails } from './jmap.js';
 import { qrSvg } from './qr.js';
 
 export const COLORS = { gold: '#f0b840', coral: '#f0997b', teal: '#5dcaa5', purple: '#afa9ec', green: '#97c459', blue: '#85b7eb', pink: '#ed93b1', gray: '#b4b2a9' };
+const COLOR_NAMES = { gold: 'Or', coral: 'Corail', teal: 'Turquoise', purple: 'Violet', green: 'Vert', blue: 'Bleu', pink: 'Rose', gray: 'Gris' };
 export const L = { on: false, user: null, accounts: [], active: null, unread: new Map(), showAll: null, switch: null, allOn: false };
 const OPEN = 'harfang.ouvrir';
 const KEY = 'harfang.account';
@@ -86,21 +87,17 @@ export function takePendingOpen() {
     return o && o.a === L.active?.id ? o.id : null;
   } catch { return null; }
 }
-const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'];
+const NO_CAPS = new Set(['courriel']); // ni envoi ni autre capacité : seulement la lecture et le classement
 // Ce qu'il faut pour interroger un compte sans l'ouvrir : son adresse d'API, son identifiant, ses dossiers.
+// Un refus du serveur (message disparu, dossier absent…) lève une erreur, comme dans une boîte.
 async function reach(a) {
   const base = `/api/a/${a.id}`;
   const s = await api(base + '/session');
-  const call = async (methodCalls) => {
-    const r = await api(base + '/jmap', { method: 'POST', body: JSON.stringify({ using: USING, methodCalls }) });
-    const bad = r.methodResponses.find((x) => x[0] === 'error');
-    if (bad) throw new Error(bad[1].description || bad[1].type);
-    return r.methodResponses;
-  };
-  const boxes = (await call([['Mailbox/get', { accountId: s.accountId, properties: ['role', 'unreadEmails'] }, 'm']]))[0][1].list;
+  const run = (calls, extra = [], opts = {}) => jmap(calls, extra, { base, caps: NO_CAPS, ...opts });
+  const boxes = (await run([['Mailbox/get', { accountId: s.accountId, properties: ['name', 'parentId', 'role', 'unreadEmails'] }, 'm']])).m.list;
   const role = (r) => boxes.find((b) => b.role === r);
   if (role('inbox')) L.unread.set(a.id, role('inbox').unreadEmails || 0);
-  return { a, accountId: s.accountId, call, role };
+  return { a, accountId: s.accountId, run, role, archive: role('archive') || role('all') || boxes.find((b) => !b.role && /^archives?$/i.test(b.name) && (!b.parentId || b.parentId === role('inbox')?.id)) };
 }
 async function listOf(a, query, parse) {
   const c = await reach(a);
@@ -113,15 +110,22 @@ async function listOf(a, query, parse) {
     const q = parse(query);
     if (q.text) conds.push({ text: q.text });
     for (const k of ['from', 'to', 'subject']) if (q[k]) conds.push({ [k]: q[k] });
-    if (q.before) conds.push({ before: q.before + 'T00:00:00Z' });
-    if (q.after) conds.push({ after: q.after + 'T00:00:00Z' });
+    if (q.before) conds.push({ before: dayToUtc(q.before) });
+    if (q.after) conds.push({ after: dayToUtc(q.after) });
     if (q.attach) conds.push({ hasAttachment: true });
   }
   const filter = query ? { operator: 'AND', conditions: [...(skip.length ? [{ inMailboxOtherThan: skip }] : []), ...conds] } : { inMailbox: inbox.id };
-  const r = await c.call([
-    ['Email/query', { accountId: c.accountId, filter, sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: true, limit: 40 }, 'q'],
-    ['Email/get', { accountId: c.accountId, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['from', 'subject', 'receivedAt', 'preview', 'keywords', 'hasAttachment', 'mailboxIds'] }, 'e']]);
-  return (r[1][1].list || []).map((e) => ({ a, c, e }));
+  const threads = prefs.threads === 'on';
+  const r = await c.run([
+    ['Email/query', { accountId: c.accountId, filter, sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: threads, limit: 40 }, 'q'],
+    ['Email/get', { accountId: c.accountId, '#ids': ref('q', 'Email/query', '/ids'), properties: ['threadId', 'from', 'subject', 'receivedAt', 'preview', 'keywords', 'hasAttachment', 'mailboxIds'] }, 'e'],
+    ...(threads ? [['Thread/get', { accountId: c.accountId, '#ids': ref('e', 'Email/get', '/list/*/threadId') }, 't'],
+      ['Email/get', { accountId: c.accountId, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), properties: ['threadId', 'keywords', 'mailboxIds'] }, 'm']] : [])], [], { soft: ['t', 'm'] });
+  // Une ligne vaut pour les messages de la conversation qui partagent un dossier avec elle, comme dans une boîte.
+  return (r.e.list || []).map((e) => {
+    const mates = (r.m?.list || []).filter((m) => m.threadId === e.threadId && Object.keys(e.mailboxIds).some((id) => m.mailboxIds[id]));
+    return { a, c, e, members: mates.length ? mates : [e] };
+  });
 }
 export function mountUnified(host, openHere, parse = (q) => ({ text: q })) {
   const list = h('div.all-rows', { role: 'list', 'aria-label': t('Toutes les boîtes') }, h('p.muted.pad', t('Chargement…')));
@@ -132,44 +136,59 @@ export function mountUnified(host, openHere, parse = (q) => ({ text: q })) {
     h('form.all-form', { role: 'search', onsubmit: (e) => { e.preventDefault(); query = search.value.trim(); load(); } }, search),
     ibtn2('refresh', t('Actualiser'), () => load())), list));
   search.addEventListener('search', () => { if (!search.value && query) { query = ''; load(); } });
-  // Une action sur une ligne s'adresse au compte du message, sans l'ouvrir.
-  const act = async (x, el, patch, gone) => {
+  // Une action sur une ligne s'adresse au compte du message, sans l'ouvrir, et à toute la conversation.
+  const unread = (x) => x.members.some((m) => !m.keywords?.$seen);
+  const act = async (x, patch, gone) => {
+    const all = (value) => Object.fromEntries(x.members.map((m) => [m.id, value(m)]));
+    const before = all((m) => ({ mailboxIds: { ...m.mailboxIds } }));
     try {
-      const before = { mailboxIds: { ...x.e.mailboxIds } };
-      await x.c.call([['Email/set', { accountId: x.c.accountId, update: { [x.e.id]: patch } }, 's']]);
+      await setEmails(x.c.run, x.c.accountId, { update: all(() => patch) });
       if (gone) {
-        el.remove();
+        const mine = results.get(x.a.id);
+        if (mine?.rows) mine.rows = mine.rows.filter((y) => y !== x);
+        paint();
         // Comme dans une boîte : quelques secondes pour revenir en arrière.
-        toast(gone, { action: { label: undoLabel(), fn: async () => { try { await x.c.call([['Email/set', { accountId: x.c.accountId, update: { [x.e.id]: before } }, 's']]); } catch (e) { fail(e); } load(true); } } });
-      } else { x.e.keywords = { ...x.e.keywords, $seen: !x.e.keywords?.$seen || undefined }; el.classList.toggle('is-unread'); }
+        toast(gone, { action: { label: undoLabel(), fn: async () => { try { await setEmails(x.c.run, x.c.accountId, { update: before }); } catch (e) { fail(e); } load(true); } } });
+      } else { for (const m of x.members) m.keywords = { ...m.keywords, $seen: patch['keywords/$seen'] || undefined }; paint(); }
       refreshUnread().catch(() => {});
-    } catch (e) { fail(e); }
+    } catch (e) { fail(e); load(true); }
   };
   const row = (x) => {
     const { a, c, e } = x;
     const open = () => { if (a.id === L.active?.id) return openHere(e.id); try { sessionStorage.setItem(OPEN, JSON.stringify({ a: a.id, id: e.id })); } catch {} switchTo(a.id); };
-    const archive = c.role('archive'), trash = c.role('trash');
-    const el = h('div.all-row', { role: 'listitem', class: e.keywords?.$seen ? '' : 'is-unread' },
-      h('button.all-open', { type: 'button', onclick: open }, pastille(a, { count: false }),
-        h('span.all-text', h('span.all-top', h('b', who(e.from?.[0]) || t('(expéditeur inconnu)')), h('small', a.title), h('time', shortDate(e.receivedAt))),
+    const archive = c.archive, trash = c.role('trash'), f = a.id + ':' + e.id;
+    return h('div.all-row', { role: 'listitem', class: unread(x) ? 'is-unread' : '', 'data-id': f },
+      h('button.all-open', { type: 'button', 'data-f': f, onclick: open }, pastille(a, { count: false }),
+        h('span.all-text', h('span.all-top', h('b', who(e.from?.[0]) || t('(expéditeur inconnu)')), x.members.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', x.members.length) }, String(x.members.length)), h('small', a.title), h('time', shortDate(e.receivedAt))),
           h('span.all-subject', e.subject || t('(sans objet)')), h('span.all-preview', e.preview || ''))),
       h('span.all-actions',
-        ibtn2('mailOpen', t('Lu / non lu'), () => act(x, el, { 'keywords/$seen': e.keywords?.$seen ? null : true }, false)),
-        archive && ibtn2('archive', t('Archiver'), () => act(x, el, { mailboxIds: { [archive.id]: true } }, t('Message archivé'))),
-        trash && ibtn2('trash', t('Supprimer'), () => act(x, el, { mailboxIds: { [trash.id]: true } }, t('Message supprimé')))));
-    return el;
+        ibtn2('mailOpen', t('Lu / non lu'), () => act(x, { 'keywords/$seen': unread(x) ? true : null }, '')),
+        archive && ibtn2('archive', t('Archiver'), () => act(x, { mailboxIds: { [archive.id]: true } }, x.members.length > 1 ? t('Conversation archivée') : t('Message archivé'))),
+        trash && ibtn2('trash', t('Supprimer'), () => act(x, { mailboxIds: { [trash.id]: true } }, x.members.length > 1 ? t('Conversation supprimée') : t('Message supprimé')))));
   };
   // La vue se tient à jour seule tant qu'elle est à l'écran ; une actualisation silencieuse ne vide pas la liste.
   const timer = setInterval(() => { if (!list.isConnected) return clearInterval(timer); if (!document.hidden && !query) load(true); }, 60000);
+  // Chaque compte s'affiche dès qu'il répond : un serveur lent ou en panne ne retient pas les autres.
+  const results = new Map(); // compte → { rows } ou { error }
+  let turn = 0;
+  function paint(waiting = []) {
+    const items = [...results.values()], rows = items.flatMap((x) => x.rows || []).sort((x, y) => (x.e.receivedAt < y.e.receivedAt ? 1 : -1));
+    keepFocus(list, () => list.replaceChildren(
+      ...items.filter((x) => x.error).map((x) => h('p.form-error.pad', `${x.a.title} : ${x.error}`)),
+      ...waiting.map((a) => h('p.muted.pad', t('{0} : chargement…', a.title))),
+      ...(rows.length || waiting.length ? rows.map(row) : [h('p.muted.pad', query ? t('Aucun résultat') : t('Aucun message dans vos boîtes de réception.'))])));
+  }
   async function load(quiet = false) {
+    const mine = ++turn, accounts = L.accounts.filter((a) => !a.needsPassword), left = new Set(accounts);
     title.textContent = query ? t('Résultats pour « {0} »', query) : t('Toutes les boîtes');
-    if (!quiet) list.replaceChildren(h('p.muted.pad', t('Chargement…')));
-    const out = await Promise.all(L.accounts.filter((a) => !a.needsPassword).map((a) => listOf(a, query, parse).catch((e) => [{ a, error: t(e.message) }])));
-    const items = out.flat();
-    const rows = items.filter((x) => x.e).sort((x, y) => (x.e.receivedAt < y.e.receivedAt ? 1 : -1));
-    repaintBars();
-    list.replaceChildren(...items.filter((x) => x.error).map((x) => h('p.form-error.pad', `${x.a.title} : ${x.error}`)),
-      ...(rows.length ? rows.map(row) : [h('p.muted.pad', query ? t('Aucun résultat') : t('Aucun message dans vos boîtes de réception.'))]));
+    if (!quiet) { results.clear(); paint([...left]); }
+    await Promise.all(accounts.map(async (a) => {
+      const r = await listOf(a, query, parse).then((rows) => ({ a, rows }), (e) => ({ a, error: t(e.message) }));
+      if (mine !== turn || !list.isConnected) return; // une recherche plus récente a pris le relais
+      left.delete(a); results.set(a.id, r);
+      paint(quiet ? [] : [...left]);
+      repaintBars();
+    }));
   }
   load();
 }
@@ -187,7 +206,7 @@ function swatches(value) {
   const box = h('div.swatches', { role: 'radiogroup', 'aria-label': t('Couleur de la pastille') });
   let cur = value;
   const keys = Object.keys(COLORS);
-  const paint = () => box.replaceChildren(...Object.entries(COLORS).map(([k, c]) => h('button.swatch-btn', { type: 'button', role: 'radio', 'aria-checked': String(k === cur), tabIndex: k === cur ? 0 : -1, 'aria-label': t(k), title: t(k), style: `--pc:${c}`, onclick: () => { cur = k; paint(); } })));
+  const paint = () => box.replaceChildren(...Object.entries(COLORS).map(([k, c]) => h('button.swatch-btn', { type: 'button', role: 'radio', 'aria-checked': String(k === cur), tabIndex: k === cur ? 0 : -1, 'aria-label': t(COLOR_NAMES[k]), title: t(COLOR_NAMES[k]), style: `--pc:${c}`, onclick: () => { cur = k; paint(); } })));
   // Un groupe de boutons radio se parcourt aux flèches ; Tab en sort.
   box.addEventListener('keydown', (e) => {
     const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
@@ -330,17 +349,23 @@ export async function finishOauth() {
     return '';
   } catch (e) { return t(e.message); }
 }
+// Accueil sans boîte ouverte : aucun compte encore, ou un compte qui ne s'ouvre pas. Dans ce cas, on distingue un
+// mot de passe refusé (il suffit de le saisir) d'une panne (il suffit d'attendre), et on peut toujours régler ou
+// retirer ce compte, en ouvrir un autre, en ajouter un.
 export function renderWelcome(app, logo, logout, problem = null) {
-  const a = problem?.account;
+  const a = problem?.account, denied = problem?.status === 409;
   const pass = h('input.field', { type: 'password', autocomplete: 'off', required: true });
   const err = h('p.form-error', { role: 'alert' }, problem?.message || '');
   app.replaceChildren(h('main.login', h('form.login-card', { onsubmit: async (e) => {
     e.preventDefault();
     if (!a) return accountDialog();
+    if (!denied) return problem.retry();
     try { await api(`/api/accounts/${a.id}`, { method: 'PATCH', body: JSON.stringify({ password: pass.value }) }); location.reload(); } catch (ex) { err.textContent = t(ex.message); }
   } },
   h('img', { src: logo, alt: '', width: '96', height: '96' }),
-  a ? [h('h1', a.title), err, h('label.stack', h('span', t('Mot de passe du compte de courriel')), pass), h('button.btn.primary.block', { type: 'submit' }, t('Enregistrer et ouvrir'))]
+  a ? [h('h1', a.title), err, denied && h('label.stack', h('span', t('Mot de passe du compte de courriel')), pass),
+    h('button.btn.primary.block', { type: 'submit' }, denied ? t('Enregistrer et ouvrir') : t('Réessayer')),
+    h('div.btn-row', h('button.btn', { type: 'button', onclick: () => accountDialog(a) }, t('Régler ce compte')), h('button.btn', { type: 'button', onclick: () => accountDialog() }, t('Ajouter un autre compte')))]
     : [h('h1', t('Bienvenue, {0}', L.user.display || L.user.name)), h('p.muted', t('Ajoutez un premier compte de courriel pour commencer. Vous pourrez en ajouter d’autres ensuite.')),
       h('button.btn.primary.block', { type: 'submit' }, t('Ajouter un compte de courriel'))],
   L.accounts.length > (a ? 1 : 0) && h('div.acct-strip.always', L.accounts.filter((x) => x.id !== a?.id).map(accountButton)),
@@ -472,7 +497,7 @@ function adminSection() {
     inviteSetting(load),
     h('div.setting.col', h('span.setting-label', t('Serveurs de courriel permis'), h('small', t('S’applique aux personnes qui ne sont pas administrateurs. Un nom de serveur par ligne ; pour Gmail ou iCloud, indiquez le serveur de réception et celui d’envoi.'))),
       mode, hosts, h('div', save)),
-    h('div.setting.col', h('span.setting-label', t('Sauvegarde'), h('small', t('Une copie de la base de Harfang : personnes, comptes de courriel et réglages de sécurité. Les mots de passe y restent chiffrés. Pour la restaurer, remplacez le fichier harfang.db du volume, conteneur arrêté.'))),
+    h('div.setting.col', h('span.setting-label', t('Sauvegarde'), h('small', t('Une copie de la base de Harfang : personnes, comptes de courriel et réglages de sécurité. Les mots de passe y restent chiffrés. « Restaurer » remplace la base actuelle par celle d’un fichier.'))),
       h('div.btn-row', h('a.btn', { href: '/api/admin/backup', download: '' }, icon('download', 16), t('Télécharger la sauvegarde')),
         h('button.btn', { type: 'button', onclick: restoreDialog }, t('Restaurer une sauvegarde…')))),
     loginLog(),
@@ -485,7 +510,7 @@ function statusPanel() {
   api('/api/admin/status').then((s) => {
     const tile = (label, value) => h('div.stat', h('small', label), h('b', String(value)));
     box.replaceChildren(h('span.setting-label', t('État du service')),
-      h('div.stats', tile(t('Version'), s.version), tile(t('En marche depuis'), since(s.started)), tile(t('Mémoire'), `${Math.round(s.memory / 1048576)} Mo`),
+      h('div.stats', tile(t('Version'), s.version), tile(t('En marche depuis'), since(s.started)), tile(t('Mémoire'), fmtSize(s.memory)),
         tile(t('Personnes'), s.people), tile(t('Comptes à l’écoute'), s.listening), tile(t('Appareils abonnés'), s.devices)),
       h('details', h('summary', t('Dernières notifications envoyées ({0})', s.pushes.length)),
         h('div.log-list', s.pushes.length ? s.pushes.map((p) => h('div.log-row', h('time', fullDate(new Date(p.at).toISOString())), h('b', p.who), h('span', t('{0} appareil(s)', p.devices)), h('small', ''))) : h('p.muted', t('Aucune depuis le démarrage.')))),

@@ -582,8 +582,9 @@ npm run test:ui
 ```
 
 plays the interface in a real browser (Chrome, without a window): signing in, reading, writing and sending,
-undoing, searching, switching accounts, the settings, the phone layout. Set `CHROME` to the browser's path if
-it is not found.
+undoing, searching, switching accounts, the settings, the phone layout. A second part
+(`scripts/ui-gardefous.mjs`) replays every situation that once lost data, mixed two accounts or left a feature
+without effect. Set `CHROME` to the browser's path if it is not found; `UI_SLOW=6` imitates a slow machine.
 
 The code is organized so that each file has one subject: `server.js` serves the pages and relays mail;
 `lib/` holds the IMAP/SMTP translation (`imap.js`, `threads.js`, `mime.js`, `sieve.js`, `dav.js`), local

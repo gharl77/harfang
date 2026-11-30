@@ -21,7 +21,8 @@ const mailboxes = [
   { id: 'm-inbox', name: 'Inbox', role: 'inbox', parentId: null, sortOrder: 1 },
   { id: 'm-drafts', name: 'Drafts', role: 'drafts', parentId: null, sortOrder: 2 },
   { id: 'm-sent', name: 'Sent Items', role: 'sent', parentId: null, sortOrder: 3 },
-  { id: 'm-archive', name: 'Archive', role: 'archive', parentId: null, sortOrder: 4 },
+  // MOCK_ARCHIVE=all : comme Gmail, « Tous les messages » tient lieu d'archives ; MOCK_ARCHIVE=none : pas d'archives du tout.
+  ...(process.env.MOCK_ARCHIVE === 'none' ? [] : [{ id: 'm-archive', name: process.env.MOCK_ARCHIVE === 'all' ? 'Tous les messages' : 'Archive', role: process.env.MOCK_ARCHIVE || 'archive', parentId: null, sortOrder: 4 }]),
   { id: 'm-junk', name: 'Junk Mail', role: 'junk', parentId: null, sortOrder: 5 },
   { id: 'm-trash', name: 'Deleted Items', role: 'trash', parentId: null, sortOrder: 6 },
   { id: 'm-proj', name: process.env.MOCK_LANG === 'en' ? 'Projects' : 'Projets', role: null, parentId: null, sortOrder: 10 },
@@ -297,16 +298,16 @@ const methods = {
     list: [...new Set(a.ids || [])].map((id) => ({ id,
       emailIds: [...emails.values()].filter((e) => e.threadId === id).sort((x, y) => (x.receivedAt < y.receivedAt ? -1 : 1)).map((e) => e.id) })) }),
   'Email/set': (a) => {
-    const created = {}, updated = {}, destroyed = [], notUpdated = {};
+    const created = {}, updated = {}, destroyed = [], notUpdated = {}, notDestroyed = {};
     for (const [k, o] of Object.entries(a.create || {})) { const e = createEmail(o); created[k] = { id: e.id, blobId: e.blobId, threadId: e.threadId, size: e.size }; }
     for (const [id, u] of Object.entries(a.update || {})) {
       const e = emails.get(id);
       if (!e) { notUpdated[id] = { type: 'notFound' }; continue; }
       patch(e, u); updated[id] = null;
     }
-    for (const id of a.destroy || []) { emails.delete(id); destroyed.push(id); }
+    for (const id of a.destroy || []) { if (emails.delete(id)) destroyed.push(id); else notDestroyed[id] = { type: 'notFound' }; }
     bump();
-    return { accountId: ACC, created, updated, destroyed, ...(Object.keys(notUpdated).length ? { notUpdated } : {}) };
+    return { accountId: ACC, created, updated, destroyed, ...(Object.keys(notUpdated).length ? { notUpdated } : {}), ...(Object.keys(notDestroyed).length ? { notDestroyed } : {}) };
   },
   // ----- règles Sieve, absence, quota -----
   'SieveScript/get': () => ({ accountId: ACC, state: '1', list: sieve.map((x) => ({ ...x })), notFound: [] }),
@@ -370,6 +371,14 @@ const methods = {
   'EmailSubmission/get': (a) => ({ accountId: ACC, list: (a.ids || [...submissions.keys()]).map((id) => submissions.get(id)).filter(Boolean), notFound: [] }),
 };
 const submissions = new Map();
+// Essais : une grosse boîte (700 messages en 350 conversations), et un serveur qui refuse plus de 500 objets par demande.
+if (process.env.MOCK_BIG) for (let i = 0; i < 350; i++) for (let k = 0; k < 2; k++) {
+  addEmail({ threadId: 'gros' + i, from: [{ name: 'Expéditeur ' + i, email: `e${i}@exemple.test` }], subject: 'Conversation ' + String(i).padStart(3, '0'), text: 'Texte', receivedAt: new Date(Date.now() - (i * 10 + k + 600) * 60e3).toISOString(), keywords: { $seen: true } });
+}
+if (process.env.MOCK_LIMIT) for (const m of ['Email/get', 'Email/set', 'Thread/get']) {
+  const real = methods[m];
+  methods[m] = (a, ctx) => { if ((a.ids || []).length + Object.keys(a.update || {}).length + (a.destroy || []).length > 500) throw Object.assign(new Error('requestTooLarge'), { type: 'requestTooLarge' }); return real(a, ctx); };
+}
 
 function body(req) {
   return new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });
@@ -400,7 +409,7 @@ const server = http.createServer(async (req, res) => {
         for (const [k, v] of Object.entries(out.created || {})) ctx.created[k] = v.id;
         done.push([name, out, id]);
       } catch (e) {
-        done.push(['error', { type: 'serverFail', description: e.message }, id]);
+        done.push(['error', e.type ? { type: e.type } : { type: 'serverFail', description: e.message }, id]);
       }
     }
     return j({ methodResponses: done, sessionState: '1' });

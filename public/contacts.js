@@ -89,24 +89,67 @@ export async function mountContacts(host, ctx) {
         phonesOf(c).map((n) => line('phone', h('a', { href: 'tel:' + n.replace(/[^\d+]/g, '') }, n))),
         org && line('users', h('span', org)), note && line('draft', h('p.c-note', note))));
   }
+  // Plusieurs courriels ou téléphones : un champ chacun. Ce que Harfang ne montre pas (étiquettes, usage…) reste
+  // attaché à chaque valeur.
+  function many(map, prefix, field, type, placeholder, label, addLabel) {
+    const rows = Object.entries(map || {}).map(([key, o]) => ({ key, o }));
+    if (!rows.length) rows.push({ key: null, o: {} });
+    const box = h('div.multi', { role: 'group', 'aria-label': label });
+    const input = (r) => (r.input ||= h('input.field', { type, value: r.o[field] || '', placeholder, 'aria-label': label, autocomplete: 'off' }));
+    const paint = () => box.replaceChildren(
+      ...rows.map((r, i) => h('div.add-row', input(r), rows.length > 1 && ibtn('x', t('Retirer {0}', input(r).value || label), () => { rows.splice(i, 1); paint(); }))),
+      h('button.linkbtn', { type: 'button', onclick: () => { rows.push({ key: null, o: {} }); paint(); rows.at(-1).input.focus(); } }, addLabel));
+    paint();
+    return { el: h('div.stack', h('span', label), box), value: () => {
+      const out = {};
+      for (const r of rows) {
+        const v = r.input.value.trim();
+        if (!v) continue;
+        let key = r.key;
+        for (let n = 1; !key; n++) if (!(prefix + n in (map || {})) && !(prefix + n in out)) key = prefix + n;
+        out[key] = { ...r.o, [field]: v };
+      }
+      return Object.keys(out).length ? out : null;
+    } };
+  }
+  // Une seule valeur affichée (entreprise, note) : les autres, et ses détails, sont gardés.
+  const one = (map, prefix, field, v) => {
+    const key = Object.keys(map || {})[0] || prefix + 1, { [key]: cur, ...rest } = map || {};
+    const out = v ? { [key]: { ...cur, [field]: v }, ...rest } : rest;
+    return Object.keys(out).length ? out : null;
+  };
+  const ORDER = ['title', 'given', 'given2', 'surname', 'surname2', 'generation', 'credential'];
   async function edit(c) {
     const f = (type, value = '', ph = '') => h('input.field', { type, value, placeholder: ph, autocomplete: 'off' });
-    const name = f('text', c ? nameOf(c) : ''), e1 = f('email', c ? emailsOf(c)[0] : '', 'nom@exemple.com'), e2 = f('email', c ? emailsOf(c)[1] : ''), phone = f('tel', c ? phonesOf(c)[0] : ''),
-      org = f('text', c ? vals(c.organizations)[0]?.name : '');
+    const parts = c?.name?.components || [], part = (kind) => parts.find((x) => x.kind === kind)?.value || '';
+    // Un nom rangé en prénom et nom le reste ; une fiche qui n'a qu'un nom complet aussi.
+    const split = !c || parts.some((x) => x.kind === 'given' || x.kind === 'surname');
+    const given = f('text', part('given')), surname = f('text', part('surname')), full = f('text', c ? nameOf(c) : '');
+    const emails = many(c?.emails, 'e', 'address', 'email', 'nom@exemple.com', t('Courriel'), t('+ Ajouter un courriel'));
+    const phones = many(c?.phones, 'p', 'number', 'tel', '', t('Téléphone'), t('+ Ajouter un téléphone'));
+    const org = f('text', c ? vals(c.organizations)[0]?.name : '');
     const note = h('textarea.field', { rows: 3 }, c ? vals(c.notes)[0]?.note || '' : '');
-    name.required = true;
+    full.required = !split;
     const row = (label, el) => h('label.stack', h('span', label), el);
-    const ok = await dialog({ title: c ? t('Modifier le contact') : t('Nouveau contact'), ok: t('Enregistrer'), onOpen: () => name.focus(),
-      body: h('div.form-grid', row(t('Nom complet'), name), row(t('Courriel'), e1), row(t('Autre courriel'), e2), row(t('Téléphone'), phone), row(t('Entreprise'), org), row(t('Notes'), note)) });
-    if (!ok || !name.value.trim()) return;
-    const emails = [e1.value.trim(), e2.value.trim()].filter(Boolean);
-    const props = {
-      name: { full: name.value.trim() },
-      emails: emails.length ? Object.fromEntries(emails.map((address, i) => ['e' + (i + 1), { address }])) : null,
-      phones: phone.value.trim() ? { p1: { number: phone.value.trim() } } : null,
-      organizations: org.value.trim() ? { o1: { name: org.value.trim() } } : null,
-      notes: note.value.trim() ? { n1: { note: note.value.trim() } } : null,
-    };
+    const ok = await dialog({ title: c ? t('Modifier le contact') : t('Nouveau contact'), ok: t('Enregistrer'), onOpen: () => (split ? given : full).focus(),
+      body: h('div.form-grid', split ? h('div.two', row(t('Prénom'), given), row(t('Nom de famille'), surname)) : row(t('Nom complet'), full), emails.el, phones.el, row(t('Entreprise'), org), row(t('Notes'), note)) });
+    if (!ok) return;
+    const g = given.value.trim(), s = surname.value.trim(), o = org.value.trim(), props = { emails: emails.value(), phones: phones.value() };
+    if (o !== (c ? vals(c.organizations)[0]?.name || '' : '')) props.organizations = one(c?.organizations, 'o', 'name', o);
+    if (note.value.trim() !== (c ? vals(c.notes)[0]?.note || '' : '').trim()) props.notes = one(c?.notes, 'n', 'note', note.value.trim());
+    if (split && (!c || g !== part('given') || s !== part('surname'))) {
+      const next = parts.filter((x) => x.kind !== 'given' && x.kind !== 'surname');
+      if (g) next.push({ ...parts.find((x) => x.kind === 'given'), kind: 'given', value: g });
+      if (s) next.push({ ...parts.find((x) => x.kind === 'surname'), kind: 'surname', value: s });
+      next.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+      const said = next.filter((x) => ORDER.includes(x.kind)).map((x) => x.value).join(' ') || o || vals(props.emails)[0]?.address || '';
+      if (!said) return toast(t('Indiquez au moins un nom, une entreprise ou une adresse.'), { error: true });
+      props.name = { ...c?.name, full: said, ...(next.length ? { components: next } : {}) };
+      if (!next.length) delete props.name.components;
+    } else if (!split && full.value.trim() && full.value.trim() !== nameOf(c)) props.name = { ...c.name, full: full.value.trim() };
+    // On n'envoie que ce qui a changé : rien d'autre ne peut se perdre.
+    if (c) for (const k of ['emails', 'phones']) if (JSON.stringify(props[k] || {}) === JSON.stringify(c[k] || {})) delete props[k];
+    if (c && !Object.keys(props).length) return;
     try {
       const args = c ? { update: { [c.id]: props } }
         : { create: { n: { '@type': 'Card', version: '1.0', kind: 'individual', ...(st.book ? { addressBookIds: { [st.book]: true } } : {}), ...Object.fromEntries(Object.entries(props).filter(([, v]) => v != null)) } } };

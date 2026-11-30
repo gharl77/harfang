@@ -234,6 +234,25 @@ try {
     ok(r.c.list[0].name.full === 'Zoé Côté' && !Object.keys(r.c.list[0].phones).length && r.c.list[0].emails.e1, 'contact modifié', JSON.stringify(r.c.list[0]));
     r = await jmap([['ContactCard/set', { destroy: [card.id] }, 's'], ['ContactCard/query', {}, 'q']]);
     ok(r.s.destroyed[0] === card.id && r.q.total === 0, 'contact supprimé');
+    // Une fiche riche, créée ailleurs (téléphone) : la modifier ne doit rien faire perdre de ce qu'on n'a pas touché.
+    const davAuth = { Authorization: 'Basic ' + Buffer.from('demo@exemple.test:demo').toString('base64') };
+    const put = (p, type, lines) => fetch(DAV + 'demo@exemple.test/' + p, { method: 'PUT', headers: { ...davAuth, 'Content-Type': type }, body: lines.join('\r\n') + '\r\n' });
+    const rawLines = async (p) => (await (await fetch(DAV + 'demo@exemple.test/' + p, { headers: davAuth })).text()).replace(/\r?\n[ \t]/g, '').split(/\r?\n/).filter(Boolean);
+    const lost = (before, after, changed) => before.filter((l) => !after.includes(l) && !changed.test(l));
+    await put('carnet/riche.vcf', 'text/vcard', ['BEGIN:VCARD', 'VERSION:3.0', 'UID:riche-1', 'N:Tremblay;Marie;Lou;Dre;M.D.', 'FN:Dre Marie Lou Tremblay', 'item1.EMAIL;type=INTERNET;type=pref:marie@travail.test', 'item1.X-ABLabel:Clinique',
+      'EMAIL;type=INTERNET;type=HOME:marie@maison.test', 'TEL;type=CELL:+1 514 555-0100', 'TEL;type=WORK:+1 514 555-0199', 'ORG:Clinique;Cardiologie', 'NOTE:Une note', 'BDAY:1980-01-02', 'END:VCARD']);
+    const cardBefore = await rawLines('carnet/riche.vcf');
+    r = await jmap([['ContactCard/query', {}, 'q'], ['ContactCard/get', { '#ids': ref('q', 'ContactCard/query', '/ids') }, 'c']]);
+    const rich = r.c.list[0];
+    ok(rich.name.components?.map((x) => x.kind).join() === 'title,given,given2,surname,credential' && Object.keys(rich.emails).length === 2 && Object.keys(rich.phones).length === 2, 'fiche riche : nom en parties, deux courriels, deux téléphones', JSON.stringify(rich));
+    const work = Object.keys(rich.phones).find((k) => rich.phones[k].number.endsWith('0199'));
+    r = await jmap([['ContactCard/set', { update: { [rich.id]: { phones: { ...rich.phones, [work]: { ...rich.phones[work], number: '+1 418 555-0199' } } } } }, 's']]);
+    let after = await rawLines('carnet/riche.vcf');
+    ok(r.s.updated && rich.id in r.s.updated && !lost(cardBefore, after, /0199|^REV|^PRODID/).length && after.some((l) => /^TEL;.*WORK.*:\+1 418 555-0199$/i.test(l)), 'modifier un téléphone garde étiquettes, anniversaire, service et nom', JSON.stringify(lost(cardBefore, after, /0199|^REV|^PRODID/)));
+    r = await jmap([['ContactCard/set', { update: { [rich.id]: { name: { full: 'Dre Marie Lou Côté M.D.', components: rich.name.components.map((x) => (x.kind === 'surname' ? { ...x, value: 'Côté' } : x)) }, organizations: { o1: { name: 'Hôpital' } } } } }, 's']]);
+    after = await rawLines('carnet/riche.vcf');
+    ok(after.some((l) => /^N:Côté;Marie;Lou;Dre;M\.D\.$/.test(l)) && after.some((l) => /^ORG:Hôpital;Cardiologie$/.test(l)) && after.some((l) => /^EMAIL;.*HOME.*:marie@maison\.test$/i.test(l)), 'changer le nom ou l’entreprise ne touche pas au reste', JSON.stringify(after));
+    await jmap([['ContactCard/set', { destroy: [rich.id] }, 's']]);
 
     r = await jmap([['Calendar/get', {}, 'c']]);
     const cal = r.c.list?.[0];
@@ -257,6 +276,19 @@ try {
     r = await jmap([['CalendarEvent/query', { filter: win }, 'q'], ['CalendarEvent/get', { '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e']]);
     const piano = r.e.list.filter((x) => x.title === 'Cours de piano');
     ok(piano.length === 3 && piano.every((x) => x.recurrenceId || x.recurrenceRules) && new Set(piano.map((x) => x.utcStart)).size === 3, 'événement récurrent déplié en trois occurrences', JSON.stringify(piano.map((x) => x.utcStart)));
+    const seriesId = piano[0].id.split('~')[0];
+    r = await jmap([['CalendarEvent/set', { update: { [seriesId]: { title: 'Autre' } } }, 's']]);
+    ok(/série/.test(r.s.notUpdated?.[seriesId]?.description || ''), 'une série d’événements n’est pas réécrite', JSON.stringify(r.s));
+    // Un événement créé ailleurs, avec invités et rappel : renommer ne doit toucher qu'au titre.
+    await put('agenda/riche.ics', 'text/calendar', ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:essai', 'BEGIN:VEVENT', 'UID:evenement-riche', 'DTSTAMP:20261101T000000Z', 'DTSTART;TZID=America/Toronto:20261215T090000', 'DTEND;TZID=America/Toronto:20261215T100000', 'SUMMARY:Réunion',
+      'LOCATION:Salle 2', 'ORGANIZER;CN=Léa:mailto:lea@exemple.test', 'ATTENDEE;CN=Marc;PARTSTAT=ACCEPTED:mailto:marc@exemple.test', 'CATEGORIES:Travail', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Rappel', 'TRIGGER:-PT15M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR']);
+    const eventBefore = await rawLines('agenda/riche.ics');
+    r = await jmap([['CalendarEvent/query', { filter: win }, 'q'], ['CalendarEvent/get', { '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e']]);
+    const meeting = r.e.list.find((x) => x.title === 'Réunion');
+    r = await jmap([['CalendarEvent/set', { update: { [meeting.id]: { title: 'Réunion reportée' } } }, 's']]);
+    const eventAfter = await rawLines('agenda/riche.ics'), gone = lost(eventBefore, eventAfter, /^SUMMARY|^DTSTAMP|^SEQUENCE|^PRODID|^LAST-MOD/);
+    ok(!gone.length && eventAfter.includes('SUMMARY:Réunion reportée'), 'renommer un événement garde invités, rappel, lieu et fuseau', JSON.stringify(gone));
+    await jmap([['CalendarEvent/set', { destroy: [meeting.id] }, 's']]);
     r = await jmap([['CalendarEvent/set', { destroy: [moved.id, off.id] }, 's'], ['CalendarEvent/query', { filter: win }, 'q']]);
     ok(r.s.destroyed.length === 2 && r.q.total === 3, 'événements supprimés');
   } else console.log('  (Radicale absent : contacts et agenda non essayés)');

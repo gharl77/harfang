@@ -1,49 +1,11 @@
 // Essais de l'interface dans un vrai navigateur (Chrome sans fenêtre) : on clique, on tape, on vérifie ce
 // qui s'affiche et ce que le serveur a reçu. Complète les essais du serveur, qui ne voient pas l'écran.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, CHROME=/chemin/vers/chrome au besoin)
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-const VERSION = JSON.parse((await import('node:fs')).readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-import { launchChrome, problems, sleep, CHROME } from './dev/chrome.mjs';
+import { pilot, PREFS } from './dev/pilote.mjs';
 
-const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-if (!CHROME) { console.error('Chrome introuvable : indiquez son chemin dans la variable CHROME.'); process.exit(2); }
-
-const kids = [];
-const start = (file, env) => { const k = spawn(process.execPath, [path.join(ROOT, file)], { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] }); kids.push(k); return k; };
-const up = async (port) => { for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/`)).status) return; } catch {} await sleep(100); } };
-const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), name));
-process.on('exit', () => kids.forEach((k) => k.kill()));
-
-let passed = 0, failed = 0;
-const ok = (cond, label, extra = '') => { if (cond) { passed++; if (process.env.VERBOSE) console.log('  ok  ' + label); } else { failed++; console.error('ÉCHEC ' + label, typeof extra === 'string' ? extra : JSON.stringify(extra)); } };
-
-// Petits outils disponibles dans la page pour chaque étape.
-const HELP = `
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const until = async (fn, ms = 7000) => { const t = Date.now(); for (;;) { let v; try { v = fn(); } catch { v = null; } if (v) return v; if (Date.now() - t > ms) return null; await wait(60); } };
-  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  const byText = (sel, text, r = document) => $$(sel, r).find((e) => e.textContent.includes(text));
-  const type = (el, v) => { el.focus(); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
-  const key = (k, o = {}) => (document.activeElement && document.activeElement !== document.body ? document.activeElement : document).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...o }));
-  const toasts = () => $$('.toast').map((t) => t.textContent).join(' | ');
-  const clearToasts = () => $$('.toast').forEach((t) => t.remove());
-  const item = (text) => until(() => $$('.menu button, .menu [role=menuitem]').find((x) => x.textContent.includes(text)), 2500);
-  const dlg = () => $$('dialog[open]').pop();
-  const rows = () => $$('.rows .row').length;
-  const row = (text) => byText('.rows .row', text);
-  const closeAll = async () => { $$('dialog[open]').forEach((d) => d.close()); $$('.menu').forEach((m) => m.remove()); await wait(150); };
-  const api = (p, body, method = 'POST') => fetch(p, { method, headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }).then((r) => r.json());
-`;
-const PREFS = `localStorage.setItem('harfang.prefs', JSON.stringify({ lang: 'fr', theme: 'dark', look: 'bd' }));`;
-
-const browser = await launchChrome(9336);
-const step = async (label, body) => { browser.at(label); return browser.run(HELP + body); };
-// Pour une action qui recharge la page : on la déclenche, puis on laisse la nouvelle page s'installer.
-const stepThenReload = async (label, body, ms = 2500) => { browser.at(label); await browser.run(HELP + body).catch(() => {}); await sleep(ms); };
+const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+const { browser, start, up, tmp, ok, step, stepThenReload, crash, finish } = await pilot(9336);
 
 try {
   // =====================================================================================================
@@ -280,7 +242,7 @@ try {
     d.querySelector('form').requestSubmit();`;
   await stepThenReload('premier compte', `
     $('.login-card button[type=submit]').click();
-    ${addAccount('Maison', 18871, 'Coral')}
+    ${addAccount('Maison', 18871, 'Corail')}
     await wait(2500);`, 3500);
   r = await step('premier compte ouvert', `
     await until(() => rows() > 3, 12000);
@@ -289,7 +251,7 @@ try {
 
   await stepThenReload('second compte', `
     $('.rail .acct.add').click();
-    ${addAccount('Travail', 18873, 'Teal')}
+    ${addAccount('Travail', 18873, 'Turquoise')}
     await wait(2500);`, 3500);
   r = await step('second compte ouvert', `
     await until(() => $('.acct-head b')?.textContent === 'Travail' && rows() > 3, 12000);
@@ -378,10 +340,6 @@ try {
     const top = Math.round(s.getBoundingClientRect().top);
     return { height: h, content: s.scrollHeight, visibleAfterScroll: top >= -1 && top < 20, buttons: $$('.acct', s).length };`);
   ok(r?.height >= 60 && r.visibleAfterScroll && r.buttons === 4, 'téléphone : la rangée des comptes garde sa hauteur et reste en haut', r);
-} catch (e) { failed++; console.error('ERREUR', e); }
+} catch (e) { crash(e); }
 
-ok(problems.length === 0, 'aucune erreur JavaScript pendant le parcours', problems.slice(0, 6).join('\n'));
-await browser.close();
-console.log(`${passed} réussis, ${failed} échoués`);
-kids.forEach((k) => k.kill());
-process.exit(failed ? 1 : 0);
+await finish();

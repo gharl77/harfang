@@ -47,7 +47,8 @@ the others expand with a click on their header.
 The content of an email is always shown as it was sent: Harfang's look does not alter it.
 
 The “⋯” button of a message gives the other actions: mark as unread, move, categorize, block or approve the
-sender, create a rule, print, download the message.
+sender, create a rule, print, download the message. When printing, the subject, sender, recipients and date come
+before the message.
 
 ![A message's menu](../images/en/menu-message.jpg)
 
@@ -58,7 +59,7 @@ The top bar acts on the open message, or on every checked message.
 | Action | Effect |
 |---|---|
 | Delete | Sends to Deleted Items; from that folder, deletes for good after confirmation |
-| Archive | Files into Archive |
+| Archive | Files into Archive; with Gmail, into “All Mail”. If the account has no archive folder, Harfang offers to create it |
 | Move | To the folder you choose; you can also drag a message onto a folder |
 | Junk / Not junk | See [Junk](#junk-and-senders) |
 | Read / Unread, Flag | Mark the message |
@@ -90,24 +91,28 @@ You can narrow it with operators, or use the advanced search button:
 | `from:` | `from:maude` |
 | `to:` | `to:olivier@exemple.test` |
 | `subject:` | `subject:"deck plan"` |
-| `before:` `after:` | `after:2026-11-01 before:2026-12-01` |
+| `before:` `after:` | `after:2026-11-01 before:2026-12-01` (from midnight, local time) |
 | `has:attachment` | `bill has:attachment` |
 
 ## Writing
 
-“New message” opens the editor; Reply, Reply all and Forward include the original message under your text.
+“New message” opens the editor; Reply, Reply all and Forward include the original message under your text,
+images included. If you have not shown that message's external images, they keep their place in the editor
+without being loaded, and still go with what you send.
 
 ![Writing a reply](../images/en/redaction.jpg)
 
 - **Recipients**: type an address then Enter, a comma or a semicolon. Known addresses are suggested,
-  including those from your address book.
+  including those from your address book. Names in the “Last, First” form are recognized.
 - **Formatting**: bold, italic, underline, color, size, lists, link.
 - **Attachments**: the “Attach” button, or drag files into the window. An image pasted or dropped into the
   text stays there, at the cursor.
-- **Draft**: saved on its own while you write. Closing the editor keeps it in Drafts.
+- **Draft**: saved on its own while you write. Closing the editor keeps it in Drafts. Without a network, the
+  editor stays open with your text, and Harfang tries again. The bin button asks for confirmation, then puts
+  the draft in Deleted Items, where it can be opened again.
 - **Templates**: save a text you reuse often, then insert it with one click.
 - **Undo send**: if you turn this delay on in the settings, a banner lets you take the message back for a
-  few seconds. Keep the page open until it is sent.
+  few seconds. Keep the page open until it is sent; switching accounts or signing out sends it at once.
 
 Ctrl + Enter sends the message.
 
@@ -153,12 +158,13 @@ The buttons under “New message” switch between mail, contacts and calendar, 
 ![Contacts](../images/en/contacts.jpg)
 
 **Contacts**: create, edit, delete, write to a contact, and import an existing address book in vCard format
-(`.vcf`).
+(`.vcf`). A card can hold as many emails and phones as needed. Editing it only changes what you touch: labels,
+photo, addresses and other details coming from elsewhere are kept.
 
 ![The calendar](../images/en/agenda.jpg)
 
-**Calendar**: month or week view. Clicking a day creates an event; clicking an event edits it. Recurring
-events are shown but are edited in your calendar application.
+**Calendar**: month or week view. Clicking a day creates an event; clicking an event edits it, without touching
+its guests or its reminders. Recurring events are shown but are edited in your calendar application.
 
 ## Several mail accounts
 
@@ -176,12 +182,14 @@ accounts — as many as you like.
 - **Switching**: the bar on the left shows one badge per account, with its title and its unread count. A
   click opens that account; the open one is recalled above the folders. Their order is changed in
   **Settings → Mail accounts**, by dragging an account or with the arrows. If an account cannot be opened,
-  Harfang says why and stays on the one you were reading.
+  Harfang says why and goes back to the one you were reading. While a slow account opens, you can pick another
+  one without waiting.
 - **Writing from another account**: in a new message, the “From” line lists your accounts; what you already
-  typed follows, attachments included.
+  typed follows, attachments and images included. If the chosen account is down, the message stays where it was.
 - **All inboxes**: the first badge gathers the recent arrivals of every account, and searches all of them at
-  once, with the same operators as in a mailbox (`from:`, `subject:`, `before:`…). Hovering a message offers read/unread, archive and delete, with “Undo”; a click opens it in its own
-  account. The view refreshes on its own.
+  once, with the same operators as in a mailbox (`from:`, `subject:`, `before:`…). Hovering a message offers read/unread, archive and delete, with “Undo”; the action
+  covers the whole conversation. A click opens the message in its own account. Each account shows as soon as it
+  answers, and the view refreshes on its own.
 
   ![All inboxes](../images/en/toutes-les-boites.jpg)
 - **Notifications while Harfang is closed**: in **Settings → Mail accounts → Set up**, tick “Notify me of

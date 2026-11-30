@@ -267,6 +267,9 @@ body.dragging .row-actions { display: none !important; }
 .comp-fields { flex: none; padding: 0 16px; }
 .comp-row { display: flex; align-items: center; gap: 10px; min-height: 42px; border-bottom: 1px solid var(--border); }
 .comp-label { flex: none; min-width: 34px; color: var(--muted); font-size: 13px; }
+/* Quand les destinataires passent à la ligne, l'étiquette reste en face de la première. */
+.comp-row:has(> .recips) { align-items: flex-start; }
+.comp-row:has(> .recips) > .comp-label, .comp-row:has(> .recips) > .comp-more { line-height: 38px; }
 .recips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 0; cursor: text; }
 .recips input { flex: 1; min-width: 140px; height: 28px; border: 0; outline: 0; background: none; }
 .recips input.is-bad { color: var(--danger); text-decoration: underline wavy; }
@@ -283,6 +286,9 @@ body.dragging .row-actions { display: none !important; }
 .tool-sep { width: 1px; height: 18px; background: var(--border); margin: 0 6px; }
 .comp-editor { flex: 1; min-height: 120px; overflow: auto; padding: 16px 18px; outline: 0; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; contain: layout paint; }
 .comp-editor img { max-width: 100%; height: auto; }
+/* Le message cité tient dans la page ; ses images externes gardent leur place sans être chargées. */
+.comp-editor .harfang-cite { zoom: var(--cite, 1); }
+.comp-editor img[data-harfang-src] { min-width: 28px; min-height: 20px; border: 1px dashed var(--muted); background: repeating-linear-gradient(45deg, transparent 0 6px, color-mix(in srgb, var(--muted) 18%, transparent) 6px 12px); }
 .comp-editor blockquote { margin: .6em 0 .6em .2em; padding-left: 1em; border-left: 3px solid var(--border); color: var(--muted); }
 .comp-editor a { color: var(--accent); }
 .comp-atts { flex: none; padding-top: 10px; }
@@ -364,6 +370,8 @@ body.reading .main[data-pane="off"] .list { display: none; }
 .item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add-row { display: flex; gap: 8px; }
 .add-row .field { flex: 1; }
+.multi { display: grid; gap: 6px; justify-items: stretch; }
+.multi > .linkbtn { justify-self: start; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
 .stack-lg { display: grid; gap: 18px; }
 .sig-edit { min-height: 84px; max-height: 220px; overflow: auto; font-weight: 400; line-height: 1.5; }
@@ -411,7 +419,7 @@ body.reading .main[data-pane="off"] .list { display: none; }
 .cal-more { font-size: 11.5px; color: var(--muted); padding-inline-start: 6px; }
 .cal-agenda { display: none; flex: 1; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; }
 .cal-agenda-day { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--border); }
-.cal-agenda-day h3 { font-size: 13px; text-transform: capitalize; }
+.cal-agenda-day h3 { font-size: 13px; }
 .cal-agenda-day.is-today h3 { color: var(--accent); }
 .cal-agenda .cal-ev { min-height: 34px; align-items: center; font-size: 14px; }
 @media (max-width: 860px) {
@@ -517,8 +525,9 @@ body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .banner { margin: 0 12px 10px; }
   .atts { padding: 0 12px 14px; }
   .comp-bar { padding: calc(8px + env(safe-area-inset-top)) 8px 8px 4px; }
-  .comp-bar .btn span { display: none; }
-  .comp-bar .btn.primary span { display: inline; }
+  .comp-bar .btn > span:not(.ico) { display: none; }
+  .comp-bar .btn.primary > span:not(.ico) { display: inline; }
+  .comp-bar .btn:not(.primary) { min-width: 44px; justify-content: center; }
   .comp-fields { padding: 0 14px; }
   .comp-editor { padding: 14px; }
   .tool { min-width: 38px; height: 38px; }

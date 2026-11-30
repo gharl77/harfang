@@ -33,7 +33,7 @@ export function bodyOf(e) {
   return { html, isHtml, used, hasRemote };
 }
 
-export function mailFrame(body, { showImages = false, dark = false, onMailto, foldQuotes = false } = {}) {
+export function mailFrame(body, { showImages = false, dark = false, onMailto, foldQuotes = false, height = 0, onHeight } = {}) {
   const img = `${location.origin} data:${showImages ? ' https: http:' : ''}`;
   const plainDark = !body.isHtml && dark;
   // Bien des gabarits imposent « height:100% » à la page : dans un cadre dont la hauteur suit le contenu,
@@ -42,10 +42,13 @@ export function mailFrame(body, { showImages = false, dark = false, onMailto, fo
 body{margin:0;padding:${body.isHtml && dark ? '16px' : '2px'};font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:${plainDark ? '#e8eaf0' : '#1b1e25'};background:${body.isHtml ? '#fff' : 'transparent'};overflow-wrap:anywhere}
 img{max-width:100%;height:auto}table{max-width:100%}a{color:${plainDark ? '#9aa7ff' : '#3b4bd0'}}
 blockquote{margin:.6em 0 .6em .2em;padding-left:1em;border-left:3px solid #c5c9d6;color:#555b68}
-pre{white-space:pre-wrap}.plain{white-space:pre-wrap}`;
+pre{white-space:pre-wrap}.plain{white-space:pre-wrap}
+.harfang-impression{display:none}@media print{body{zoom:1!important}.harfang-impression{display:block!important;margin:0 0 18px;padding:0 0 12px;border-bottom:1px solid #999;color:#000;font:13px/1.5 system-ui,sans-serif}.harfang-impression h1{margin:0 0 6px;font-size:19px}.harfang-impression p{margin:0}}`;
   const srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${img}; font-src data:"><base target="_blank"><style>${css}</style></head><body>${body.html.replace(/<meta[^>]+http-equiv\s*=\s*["']?refresh[^>]*>/gi, '')}</body></html>`;
-  const f = h('iframe.mailframe', { sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox', title: t('Contenu du message'), class: body.isHtml && dark ? 'on-paper' : '' });
+  const f = h('iframe.mailframe', { sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-modals', title: t('Contenu du message'), class: body.isHtml && dark ? 'on-paper' : '' });
   f.srcdoc = srcdoc;
+  // Message déjà affiché : il retrouve d'emblée sa hauteur, et la page sa position de lecture.
+  if (height) f.style.height = height + 'px';
   const setup = (doc) => {
     const page = doc.documentElement;
     // Un gabarit peut imposer sa hauteur avec « !important », jusque dans ses balises : seule une règle posée
@@ -87,6 +90,7 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}`;
       // Contenu flottant ou positionné, qui sort de la page sans l'agrandir.
       if (!elastic && page.scrollHeight > page.clientHeight + 1) set(page.scrollHeight + bar());
       if (scroller && scroller.scrollTop !== top) scroller.scrollTop = top;
+      onHeight?.(last);
     };
     const fit = () => { if (!pending) pending = requestAnimationFrame(measure); };
     // Facultatif : replier l'historique cité, comme les « … » de Gmail. Rien n'est retiré du message.
@@ -113,8 +117,17 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}`;
     doc.addEventListener('click', (ev) => {
       const a = ev.target.closest?.('a[href]');
       if (!a) return;
-      const href = a.getAttribute('href') || '';
+      const href = (a.getAttribute('href') || '').trim();
       if (/^mailto:/i.test(href)) { ev.preventDefault(); onMailto?.(href); }
+      // Un numéro de téléphone s'ouvre dans l'application de l'appareil, qui demande confirmation.
+      else if (/^(tel|sms):/i.test(href)) { ev.preventDefault(); location.href = href; }
+      // Lien vers une autre partie du même message (table des matières d'une infolettre).
+      else if (href.startsWith('#')) {
+        ev.preventDefault();
+        let id = href.slice(1);
+        try { id = decodeURIComponent(id); } catch { /* ancre mal encodée : telle quelle */ }
+        (id ? doc.getElementById(id) || doc.getElementsByName(id)[0] : doc.body)?.scrollIntoView({ block: 'start' });
+      }
       else if (!/^https?:/i.test(href)) ev.preventDefault();
       else a.rel = 'noopener noreferrer';
     });
@@ -139,20 +152,28 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}`;
 
 // Nettoyage pour citer un message dans l'éditeur (qui, lui, vit dans la page).
 const DROP = 'script,style,iframe,frame,frameset,object,embed,applet,form,input,button,select,textarea,link,meta,base,title,noscript,svg,math,video,audio,source,template,head';
-export function sanitize(html) {
+// Une image externe citée dans une réponse garde sa place sans être chargée, tant que la personne n'a pas
+// accepté les images de ce message ; son adresse est rendue au moment d'enregistrer ou d'envoyer.
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+// « images » : 'drop' (écarter), 'hold' (garder sans charger) ou 'show' (garder telles quelles).
+export function sanitize(html, { images = 'drop' } = {}) {
   const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
   doc.querySelectorAll(DROP).forEach((n) => n.remove());
   for (const el of doc.body.querySelectorAll('*')) {
     for (const at of [...el.attributes]) {
       const n = at.name.toLowerCase();
       const v = at.value.trim();
-      if (n.startsWith('on') || n === 'srcset' || n === 'background' || n === 'id' || n === 'class' || n === 'contenteditable' || n === 'tabindex') el.removeAttribute(at.name);
+      if (n.startsWith('on') || n === 'srcset' || n === 'background' || n === 'id' || (n === 'class' && v !== 'harfang-cite') || n === 'contenteditable' || n === 'tabindex') el.removeAttribute(at.name);
       else if ((n === 'href' || n === 'action' || n === 'formaction' || n === 'xlink:href') && !/^(https?:|mailto:|#)/i.test(v)) el.removeAttribute(at.name);
       else if (n === 'style') el.setAttribute('style', v.replace(/url\s*\([^)]*\)/gi, 'none').replace(/position\s*:[^;]+;?/gi, ''));
     }
     if (el.tagName === 'IMG') {
-      const src = el.getAttribute('src') || '';
-      if (!BLOB_PATH.test(src) && !/^data:image\/(png|jpeg|gif|webp);/i.test(src)) el.replaceWith(doc.createTextNode(el.alt ? `[${el.alt}]` : ''));
+      const src = (el.getAttribute('src') || '').trim().replace(/^\/\//, 'https://');
+      const pixel = ['width', 'height'].some((k) => /^[0-2](px)?$/.test((el.getAttribute(k) || el.style[k] || '').trim())); // mouchard
+      if (BLOB_PATH.test(src) || /^data:image\/(png|jpeg|gif|webp);/i.test(src)) { /* pièce du message, ou image déjà mise de côté */ }
+      else if (images !== 'drop' && /^https?:\/\//i.test(src) && !pixel) {
+        if (images === 'hold') { el.setAttribute('data-harfang-src', src); el.setAttribute('src', BLANK); } else el.setAttribute('src', src);
+      } else el.replaceWith(doc.createTextNode(el.alt && !pixel ? `[${el.alt}]` : ''));
     }
     if (el.tagName === 'A') { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer'); }
   }

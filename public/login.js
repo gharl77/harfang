@@ -5,6 +5,21 @@ import { L, finishOauth, renderInvite, renderWelcome, setLocal, setupFields } fr
 import { setPushLocal } from './push.js';
 import { h, scopePrefs, t, toast } from './ui.js';
 
+// Une panne au démarrage : le message, un bouton, et un nouvel essai tout seul dès que c'est possible.
+export function renderProblem(message, retry, { logout = false } = {}) {
+  document.title = 'Harfang';
+  let timer = 0;
+  const again = () => { clearInterval(timer); removeEventListener('online', again); btn.disabled = true; return retry(); };
+  const btn = h('button.btn.primary.block', { type: 'button', onclick: again }, t('Réessayer'));
+  app.replaceChildren(h('main.login', h('div.login-card',
+    h('img', { src: LOGO, alt: '', width: '96', height: '96' }), h('h1', 'Harfang'),
+    h('p.form-error', { role: 'alert' }, message), h('p.muted', t('Vous êtes toujours connecté. Harfang réessaie de lui-même toutes les quinze secondes.')), btn,
+    logout && h('button.linkbtn', { type: 'button', onclick: async () => { clearInterval(timer); try { await api('/api/logout', { method: 'POST' }); } catch {} location.reload(); } }, t('Se déconnecter')))));
+  app.removeAttribute('aria-busy');
+  btn.focus();
+  timer = setInterval(() => { if (!btn.isConnected) clearInterval(timer); else if (!document.hidden) again(); }, 15000);
+  addEventListener('online', again);
+}
 export function renderLogin(about, message = '') {
   document.title = 'Harfang';
   const err = h('p.form-error', { role: 'alert' }, message);
@@ -48,6 +63,7 @@ export function renderLogin(about, message = '') {
   if (about.configured) (setup ? first.user : user).focus();
 }
 // Mode comptes locaux : la personne est connectée à Harfang ; on ouvre son compte de courriel choisi.
+let wired = false;
 export async function bootLocal(about) {
   const invitation = new URLSearchParams(location.search).get('invitation');
   if (invitation) return renderInvite(app, LOGO, invitation);
@@ -56,7 +72,7 @@ export async function bootLocal(about) {
   const oauthError = await finishOauth().catch(() => null);
   if (oauthError) setTimeout(() => toast(oauthError, { error: true, timeout: 15000 }), 1500);
   let sess;
-  try { sess = await api('/api/session'); } catch (e) { return renderLogin(about, e.auth ? '' : t(e.message)); }
+  try { sess = await api('/api/session'); } catch (e) { return e.auth ? renderLogin(about) : renderProblem(t(e.message), () => bootLocal(about)); }
   const acc = setLocal(sess);
   const bye = async () => { try { await api('/api/logout', { method: 'POST' }); } catch {} location.reload(); };
   if (!acc) return renderWelcome(app, LOGO, bye);
@@ -65,10 +81,11 @@ export async function bootLocal(about) {
     scopePrefs(mailPath('/prefs')); setPushLocal(true);
     S.session = { ...(await api(mailPath('/session'))), vapidKey: sess.pushKey };
     // Une notification cliquée demande d'ouvrir un compte précis.
-    navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.compte && e.data.compte !== L.active?.id) switchAccount(e.data.compte); });
+    if (!wired) { wired = true; navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.compte && e.data.compte !== L.active?.id) switchAccount(e.data.compte); }); }
     await start();
   } catch (e) {
     if (e.auth) return renderLogin(about);
-    renderWelcome(app, LOGO, bye, { account: acc, message: t(e.message) });
+    S.started = false;
+    renderWelcome(app, LOGO, bye, { account: acc, message: t(e.message), status: e.status, retry: () => bootLocal(about) });
   }
 }

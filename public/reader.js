@@ -1,18 +1,18 @@
 // Volet de lecture : ouverture d'une conversation, affichage des messages, actions sur un message.
 import { CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, moveMenu, moveRows, remember, renderRows, role, rowById, setKeyword, settingsCtx, sync, targets, toggleRead } from './app.js';
 import { parseIcs } from './calendar.js';
-import { parseAddrs } from './compose.js';
-import { CAP, blobText, blobUrl, has, jmap, ref } from './jmap.js';
+import { parseMailto } from './compose.js';
+import { CAP, bind, blobText, blobUrl, has, jmap, ref } from './jmap.js';
 import { bodyOf, mailFrame } from './mailview.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
 import { editRule } from './settings.js';
-import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, locale, menu, prefs, shortDate, t, toast, who } from './ui.js';
+import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, locale, menu, prefs, shortDate, t, toast, who } from './ui.js';
 
 // ---------- lecture ----------
-// Une adresse mal encodée dans un lien « mailto: » ne doit pas faire échouer le clic.
-const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+// Les images externes de ce message peuvent-elles être chargées ? Aussi pour le citer dans une réponse.
+export const imagesAllowed = (e) => prefs.images === 'always' || S.imagesOk.has(e.id) || isSafe(e.from?.[0]?.email);
 export async function openRow(row) {
-  if (composer.isOpen()) await composer.close();
+  if (!S.started || (composer.isOpen() && !(await composer.close()))) return;
   S.openId = row.id; S.sel.clear();
   const token = ++S.readToken;
   renderRows();
@@ -97,19 +97,28 @@ export function renderReader() {
 }
 export function renderThread() {
   const { emails, row } = S.thread;
-  const flagged = emails.some((e) => e.keywords.$flagged);
   const scroller = els.reader.querySelector('.rd-scroll');
   const top = scroller?.dataset.row === row.id ? scroller.scrollTop : 0;
   const next = h('div.rd-scroll', { 'data-row': row.id }, emails.map(msgCard));
-  els.reader.replaceChildren(
-    h('div.rd-head',
-      ibtn('back', t('Retour à la liste'), closeReader, { class: 'only-mobile' }),
-      h('h2', newest(emails).subject || t('(sans objet)')),
-      CATS.filter(([key]) => emails.some((m) => m.keywords[catKw(key)])).map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
-      emails.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', emails.length) }, String(emails.length)),
-      ibtn('flag', flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), () => setKeyword(flagged ? emails : [emails[0]], '$flagged', !flagged), { class: flagged ? 'flagged' : '', 'aria-pressed': String(flagged) })),
-    next);
+  keepFocus(els.reader, () => els.reader.replaceChildren(threadHead(), next));
   next.scrollTop = top;
+}
+function threadHead() {
+  const { emails } = S.thread;
+  const flagged = emails.some((e) => e.keywords.$flagged);
+  return h('div.rd-head',
+    ibtn('back', t('Retour à la liste'), closeReader, { class: 'only-mobile' }),
+    h('h2', newest(emails).subject || t('(sans objet)')),
+    CATS.filter(([key]) => emails.some((m) => m.keywords[catKw(key)])).map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
+    emails.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', emails.length) }, String(emails.length)),
+    ibtn('flag', flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), () => setKeyword(flagged ? emails : [emails[0]], '$flagged', !flagged), { class: flagged ? 'flagged' : '', 'data-f': 'rd-flag', 'aria-pressed': String(flagged) }));
+}
+// Un indicateur ou une catégorie ne change que l'en-tête : les messages, eux, ne sont pas rechargés, et la
+// position de lecture ne bouge pas.
+export function renderThreadHead() {
+  const old = els.reader.querySelector('.rd-head');
+  if (!old || !S.thread) return renderThread();
+  keepFocus(els.reader, () => old.replaceWith(threadHead()));
 }
 function recipients(e) {
   const part = (label, l) => (l?.length ? `${label} ${l.map(who).join(', ')}` : '');
@@ -122,8 +131,10 @@ function msgCard(e) {
   const toggle = (ev) => {
     if (!multi || ev.target.closest('button, a')) return;
     if (open) S.thread.expanded.delete(e.id); else S.thread.expanded.add(e.id);
-    renderThread();
+    redraw();
   };
+  // Seul ce message est redessiné : les autres gardent leur contenu et leur place.
+  const redraw = () => { if (card.isConnected && S.thread) card.replaceWith(msgCard(e)); else renderThread(); };
   const head = h('header.msg-head', { onclick: toggle, class: multi ? 'is-toggle' : '' },
     avatar(from, 'lg'),
     h('div.msg-who',
@@ -140,10 +151,10 @@ function msgCard(e) {
   const card = h('article.msg', { class: open ? 'is-open' : '', 'data-id': e.id }, head);
   if (!open) return card;
   const body = bodyOf(e);
-  const showImages = prefs.images === 'always' || S.imagesOk.has(e.id) || isSafe(from?.email);
+  const showImages = imagesAllowed(e);
   if (body.hasRemote && !showImages) {
     card.append(h('div.banner', icon('image', 16), h('span', t('Les images externes sont bloquées pour protéger votre vie privée.')),
-      h('button.linkbtn', { type: 'button', onclick: () => { S.imagesOk.add(e.id); renderThread(); } }, t('Afficher les images'))));
+      h('button.linkbtn', { type: 'button', onclick: () => { S.imagesOk.add(e.id); redraw(); } }, t('Afficher les images'))));
   }
   if (isJunk(e) && role('inbox')) {
     card.append(h('div.banner.is-junk', icon('junk', 16), h('span', t('Ce message est dans le courrier indésirable.')),
@@ -151,10 +162,8 @@ function msgCard(e) {
   }
   const ics = (e.attachments || []).find((a) => a.type === 'text/calendar' || /\.ics$/i.test(a.name || ''));
   if (ics) card.append(inviteCard(ics));
-  card.append(mailFrame(body, { showImages, dark: isDark(), foldQuotes: prefs.quotes === 'fold', onMailto: (href) => {
-    const { ok } = parseAddrs(decode(href.replace(/^mailto:/i, '').split('?')[0]));
-    composer.open({ mode: 'new', to: ok });
-  } }));
+  card.append(mailFrame(body, { showImages, dark: isDark(), foldQuotes: prefs.quotes === 'fold', height: S.frames.get(e.id), onHeight: (px) => { if (S.frames.size > 400) S.frames.clear(); S.frames.set(e.id, px); },
+    onMailto: (href) => composer.open({ mode: 'new', ...parseMailto(href) }) }));
   const atts = (e.attachments || []).filter((a) => !body.used.has(a.blobId));
   if (atts.length) {
     card.append(h('div.atts', { 'aria-label': t('Pièces jointes') }, atts.map((a) => {
@@ -186,9 +195,27 @@ function msgMenu(e, anchor, card) {
     sender && rulesAvailable() && !isSafe(sender) && { label: t('Approuver {0}', sender), icon: 'shield', fn: () => senderRule('safe', sender) },
     sender && rulesAvailable() && { label: t('Créer une règle…'), icon: 'move', fn: () => editRule(settingsCtx(), { id: newId(), name: who(e.from[0]), enabled: true, match: 'all', conds: [{ field: 'from', op: 'is', value: sender }], stop: true }, true) },
     '-',
-    { label: t('Imprimer'), icon: 'print', fn: () => card.querySelector('iframe')?.contentWindow?.print() },
+    { label: t('Imprimer'), icon: 'print', fn: () => printMessage(e, card) },
     e.blobId && { label: t('Télécharger le message (.eml)'), icon: 'download', fn: () => { h('a', { href: blobUrl(e.blobId, (e.subject || 'message').slice(0, 80) + '.eml', 'message/rfc822', true), download: '' }).click(); } },
   ]);
+}
+// Imprime le message seul, précédé de son objet, de son expéditeur, de ses destinataires et de sa date.
+// Cet en-tête n'existe qu'à l'impression : rien ne change à l'écran.
+function printMessage(e, card) {
+  const win = card.querySelector('iframe')?.contentWindow, doc = win?.document;
+  if (!doc?.body) return;
+  doc.querySelector('.harfang-impression')?.remove();
+  const head = doc.createElement('div');
+  head.className = 'harfang-impression';
+  const line = (tag, text) => { if (!text) return; const n = doc.createElement(tag); n.textContent = text; head.append(n); };
+  const from = e.from?.[0];
+  line('h1', e.subject || t('(sans objet)'));
+  line('p', `${t('De :')} ${from?.name ? `${from.name} <${from.email}>` : from?.email || ''}`);
+  line('p', recipients(e));
+  line('p', fullDate(e.receivedAt));
+  doc.body.prepend(head);
+  win.focus();
+  win.print();
 }
 async function senderRule(kind, addr) {
   try {
@@ -261,29 +288,31 @@ async function unsubscribe(e) {
   if (web) {
     if (await confirmDialog(t('Se désabonner de {0} ?', name), t('La page de désabonnement de l’expéditeur s’ouvrira dans un nouvel onglet.'), t('Ouvrir la page'), false)) window.open(web, '_blank', 'noopener,noreferrer');
   } else if (mail) {
-    const [addr, query = ''] = mail.replace(/^mailto:/i, '').split('?');
-    const subject = new URLSearchParams(query).get('subject') || 'unsubscribe';
+    const m = parseMailto(mail);
     if (await confirmDialog(t('Se désabonner de {0} ?', name), t('Un message de désabonnement sera préparé ; il vous restera à l’envoyer.'), t('Préparer le message'), false))
-      composer.open({ mode: 'new', to: [{ name: '', email: decode(addr) }], subject });
+      composer.open({ mode: 'new', ...m, subject: m.subject || 'unsubscribe' });
   }
 }
 // Action sur un seul message d'une conversation ouverte.
 async function moveOne(e, destId) {
+  if (!S.thread) return;
   if (S.thread.emails.length <= 1 && rowById(S.thread.row.id)) return moveRows([S.thread.row], destId);
   try {
-    await jmap([['Email/set', { accountId: S.acc, update: { [e.id]: { mailboxIds: { [destId]: true }, ...junkPatch(e, destId) } } }, 's']]);
+    await bind()([['Email/set', { accountId: S.acc, update: { [e.id]: { mailboxIds: { [destId]: true }, ...junkPatch(e, destId) } } }, 's']]);
     afterOne(e);
     toast(t('Déplacé vers « {0} »', boxName(S.boxes.get(destId))));
   } catch (err) { fail(err); }
 }
 async function deleteOne(e) {
   const trash = role('trash');
+  if (!S.thread) return;
   if (S.thread.emails.length <= 1 && rowById(S.thread.row.id)) return deleteRows([S.thread.row]);
   if (trash && !e.mailboxIds[trash.id]) return moveOne(e, trash.id);
   if (!(await confirmDialog(t('Supprimer définitivement ?'), t('Cette action est irréversible.'), t('Supprimer')))) return;
   try { await jmap([['Email/set', { accountId: S.acc, destroy: [e.id] }, 's']]); afterOne(e); } catch (err) { fail(err); }
 }
 function afterOne(e) {
+  if (!S.thread) return sync();
   S.thread.emails = S.thread.emails.filter((x) => x.id !== e.id);
   if (S.thread.emails.length) { S.thread.expanded.add(newest(S.thread.emails).id); renderThread(); } else closeReader();
   sync();

@@ -81,6 +81,12 @@ try {
   const es = await call('/api/events');
   assert.match(es.headers.get('content-type'), /event-stream/);
   await es.body.cancel();
+  // Serveur de courriel arrêté : une réponse claire, pas une « erreur interne ».
+  kids[0].kill();
+  await new Promise((ok) => setTimeout(ok, 400));
+  const down = await call('/api/jmap', { method: 'POST', body: JSON.stringify({ using: [], methodCalls: [] }), headers: { 'Content-Type': 'application/json' } });
+  assert.equal(down.status, 502);
+  assert.match((await down.json()).error, /injoignable/, 'la panne du serveur de courriel est dite clairement');
   assert.equal((await call('/api/logout', { method: 'POST' })).status, 200);
   console.log('OK — tous les contrôles passent');
 } finally {

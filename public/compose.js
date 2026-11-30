@@ -1,27 +1,61 @@
 // Rédaction : nouveau message, réponse, transfert, reprise d'un brouillon.
 import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss, undoLabel } from './ui.js';
-import { jmap, upload, blobUrl, BLOB_PATH } from './jmap.js';
+import { bind, upload, blobUrl, mailPath, BLOB_PATH } from './jmap.js';
 import { bodyOf, sanitize } from './mailview.js';
 import { richTools } from './richtext.js';
 
 
+// Découpe une liste d'adresses. Une virgule entre guillemets, ou dans un nom (« Tremblay, Marie <m@…> »), ne
+// sépare pas deux destinataires.
 export function parseAddrs(str) {
+  const parts = [];
+  let cur = '', quoted = false, angle = false;
+  for (const ch of String(str)) {
+    if (ch === '"') quoted = !quoted;
+    if (!quoted && ch === '<') angle = true;
+    if (!quoted && ch === '>') angle = false;
+    if (!quoted && !angle && (ch === ',' || ch === ';' || ch === '\n')) { parts.push([cur, ch]); cur = ''; } else cur += ch;
+  }
+  parts.push([cur, '']);
   const ok = [], bad = [];
-  for (const raw of String(str).split(/[;,\n]+/)) {
+  let held = '';
+  for (const [raw, sep] of parts) {
     const s = raw.trim();
     if (!s) continue;
+    // Des mots suivis d'une virgule : sans doute le début d'un nom. La suite dira s'il mène à une adresse.
+    if (sep === ',' && !/[@<>"]/.test(s)) { held = held ? `${held}, ${s}` : s; continue; }
     const m = s.match(/^"?([^"<]*?)"?\s*<\s*([^<>\s]+@[^<>\s]+\.[^<>\s]+)\s*>$/);
-    if (m) ok.push({ name: m[1].trim(), email: m[2] });
-    else if (/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(s)) ok.push({ name: '', email: s });
-    else bad.push(s);
+    if (m) { ok.push({ name: [held, m[1].trim()].filter(Boolean).join(', '), email: m[2] }); held = ''; continue; }
+    const bare = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(s);
+    if (held && bare) { bad.push(held); held = ''; }
+    if (bare) ok.push({ name: '', email: s });
+    else { bad.push(held ? `${held}, ${s}` : s); held = ''; }
   }
+  if (held) bad.push(held);
   return { ok, bad };
 }
 const addr = (a) => (a.name ? { name: a.name, email: a.email } : { email: a.email });
-const fmtAddr = (a) => (a.name ? `${a.name} <${a.email}>` : a.email);
+const fmtAddr = (a) => (a.name ? `${/[",;<>@]/.test(a.name) ? `"${a.name.replace(/"/g, '')}"` : a.name} <${a.email}>` : a.email);
+// Une adresse mal encodée dans un lien « mailto: » ne doit pas faire échouer le clic.
+const decode = (s) => { try { return decodeURIComponent(s.replace(/\+/g, '%2B')); } catch { return s; } };
+// Un lien « mailto: » complet : destinataires, copies, objet et texte.
+export function parseMailto(href) {
+  const [to, query = ''] = String(href).replace(/^mailto:/i, '').split('?');
+  const out = { to: parseAddrs(decode(to)).ok, cc: [], bcc: [], subject: '', body: '' };
+  for (const pair of query.split('&')) {
+    const i = pair.indexOf('='), key = pair.slice(0, i).toLowerCase(), val = i > 0 ? decode(pair.slice(i + 1)) : '';
+    if (!val) continue;
+    if (key === 'to' || key === 'cc' || key === 'bcc') out[key].push(...parseAddrs(val).ok);
+    else if (key === 'subject') out.subject = val.replace(/[\r\n]+/g, ' ');
+    else if (key === 'body') out.body = escapeHtml(val).replace(/\r?\n/g, '<br>');
+  }
+  return out;
+}
 const fmtList = (l) => (l || []).map(fmtAddr).join('; ');
 
-// ctx : { host, accountId(), identities(), role(nom), contacts(), remember(adresses), opened(), closed(), sent() }
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ctx : { host, accountId(), identities(), role(nom), contacts(), remember(adresses), imagesAllowed(message), opened(), closed(), sent() }
 export function createComposer(ctx) {
   let c = null;
 
@@ -40,23 +74,25 @@ export function createComposer(ctx) {
     const line = (label, v) => (v ? `<b>${escapeHtml(label)}</b> ${escapeHtml(v)}<br>` : '');
     return `<div><br></div>${signatureHtml(identityId)}<div><br></div><hr style="border:none;border-top:1px solid #c8ccd6">`
       + `<div>${line(t('De :'), fmtList(e.from))}${line(t('Envoyé :'), fullDate(e.receivedAt))}${line(t('À :'), fmtList(e.to))}${line(t('Cc :'), fmtList(e.cc))}${line(t('Objet :'), e.subject)}</div><div><br></div>`
-      + `<div>${sanitize(bodyOf(e).html)}</div>`;
+      + `<div class="harfang-cite">${sanitize(bodyOf(e).html, { images: ctx.imagesAllowed?.(e) ? 'show' : 'hold' })}</div>`;
   }
 
-  async function open({ mode = 'new', email = null, to = [], cc = [], bcc = [], subject = '', body = '' } = {}) {
-    if (c) await close();
+  // Renvoie false si le message en cours n'a pas pu être mis à l'abri : il reste alors à l'écran.
+  async function open({ mode = 'new', email = null, to = [], cc = [], bcc = [], subject = '', body = '', atts = [], draftId = null } = {}) {
+    if (c && !(await close())) return false;
     const ids = ctx.identities();
     const me = myEmails();
-    c = { mode, orig: email, draftId: null, identityId: ids[0]?.id, to: [...to], cc: [...cc], bcc: [...bcc], atts: [], subject, html: '', dirty: false, busy: false, refs: null };
+    // « run » et « acc » : le compte où ce message est rédigé ; tout ce qui le concerne y reste.
+    c = { mode, orig: email, draftId, identityId: ids[0]?.id, to: [...to], cc: [...cc], bcc: [...bcc], atts: [...atts], subject, html: '', dirty: false, busy: false, refs: null, run: bind(), acc: ctx.accountId() };
     if (mode === 'draft') {
-      Object.assign(c, { draftId: email.id, to: [...(email.to || [])], cc: [...(email.cc || [])], bcc: [...(email.bcc || [])], subject: email.subject || '', html: sanitize(bodyOf(email).html), orig: null });
+      Object.assign(c, { draftId: email.id, to: [...(email.to || [])], cc: [...(email.cc || [])], bcc: [...(email.bcc || [])], subject: email.subject || '', html: sanitize(bodyOf(email).html, { images: 'hold' }), orig: null });
       c.atts = (email.attachments || []).filter((a) => !bodyOf(email).used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size }));
       if (email.inReplyTo) c.refs = { inReplyTo: email.inReplyTo, references: email.references || email.inReplyTo };
       const from = email.from?.[0]?.email?.toLowerCase();
       c.identityId = ids.find((i) => i.email.toLowerCase() === from)?.id || c.identityId;
     } else if (mode === 'new') {
       // Texte repris d'un autre compte : il arrive sans son ancienne signature, on met celle de ce compte.
-      c.html = body ? sanitize(body) + signatureHtml(c.identityId) : signatureHtml(c.identityId);
+      c.html = body ? sanitize(body, { images: 'hold' }) + signatureHtml(c.identityId) : signatureHtml(c.identityId);
     } else {
       const fw = mode === 'forward';
       c.subject = prefix(fw ? 'fw' : 're', email.subject);
@@ -81,10 +117,13 @@ export function createComposer(ctx) {
     }
     render();
     ctx.opened();
+    return true;
   }
 
   const touch = () => { if (c) { c.dirty = true; autosave(); } };
-  const autosave = debounce(() => save(), 2500);
+  // Réseau coupé : on réessaie de temps en temps, sans attendre la prochaine frappe.
+  const autosave = debounce(() => save().catch(() => retry()), 2500);
+  const retry = debounce(() => { if (c?.dirty) autosave(); }, 8000);
   const setStatus = (s) => { if (c?.statusEl) c.statusEl.textContent = s; };
 
   function recipField(label, arr) {
@@ -102,12 +141,14 @@ export function createComposer(ctx) {
       input.classList.toggle('is-bad', bad.length > 0);
       return bad.length === 0;
     };
+    // Une virgule ne valide que ce qui est déjà une adresse : elle peut aussi séparer un nom d'un prénom.
+    const whole = () => { const { ok, bad } = parseAddrs(input.value); return ok.length > 0 && !bad.length; };
     input.addEventListener('keydown', (e) => {
-      if ((e.key === 'Enter' || e.key === ',' || e.key === ';') && input.value.trim()) { e.preventDefault(); commit(); }
+      if (((e.key === 'Enter' || e.key === ';') && input.value.trim()) || (e.key === ',' && whole())) { e.preventDefault(); commit(); }
       else if (e.key === 'Enter') e.preventDefault();
       else if (e.key === 'Backspace' && !input.value && arr.length) { arr.pop(); paint(); touch(); }
     });
-    input.addEventListener('input', () => { input.classList.remove('is-bad'); if (/(<[^<>\s]+@[^<>\s]+>|[,;])\s*$/.test(input.value)) commit(); });
+    input.addEventListener('input', () => { input.classList.remove('is-bad'); if (/<[^<>\s]+@[^<>\s]+>\s*$/.test(input.value) || (/[,;]\s*$/.test(input.value) && whole())) commit(); });
     input.addEventListener('blur', commit);
     input.addEventListener('paste', () => setTimeout(commit));
     paint();
@@ -151,9 +192,9 @@ export function createComposer(ctx) {
         ibtn('back', t('Fermer et garder le brouillon'), () => close(), { class: 'only-mobile' }),
         c.sendBtn,
         ctx.maxDelay?.() > 0 && ibtn('clock', t('Envoyer plus tard'), (e) => later(e.currentTarget)),
-        h('button.btn', { type: 'button', onclick: () => fileInput.click() }, icon('clip', 16), h('span', t('Joindre'))), fileInput,
+        h('button.btn', { type: 'button', title: t('Joindre'), 'aria-label': t('Joindre'), onclick: () => fileInput.click() }, icon('clip', 16), h('span', t('Joindre'))), fileInput,
         c.statusEl,
-        ibtn('trash', t('Supprimer le brouillon'), discard),
+        ibtn('trash', t('Supprimer le brouillon'), () => discard()),
         ibtn('x', t('Fermer et garder le brouillon'), () => close(), { class: 'not-mobile' })),
       h('div.comp-fields',
         ctx.fromAccounts?.(c),
@@ -169,6 +210,16 @@ export function createComposer(ctx) {
       h('datalist', { id: 'harfang-contacts' }, ctx.contacts().slice(0, 400).map((a) => h('option', { value: fmtAddr(a) }))));
     ctx.host.replaceChildren(el);
     paintAtts();
+    // Un message cité plus large que l'écran d'un téléphone est réduit pour tenir, comme à la lecture. La réduction
+    // est une mesure du cadre de rédaction : le message envoyé n'en garde rien.
+    const fitCite = () => {
+      const q = editor.querySelector('.harfang-cite');
+      if (!q) return;
+      editor.style.setProperty('--cite', '1');
+      const room = q.clientWidth, need = q.scrollWidth;
+      if (innerWidth <= 860 && need > room + 4) editor.style.setProperty('--cite', String(Math.max(.4, room / need).toFixed(3)));
+    };
+    new ResizeObserver(fitCite).observe(editor);
     (c.mode === 'new' || c.mode === 'forward' ? fields.to.input : editor).focus();
     if (c.mode === 'reply' || c.mode === 'replyAll') { const sel = getSelection(); sel.collapse(editor, 0); }
   }
@@ -194,6 +245,12 @@ export function createComposer(ctx) {
   function inlineImages(html) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const parts = [];
+    // Les images externes du message cité, gardées sans être chargées, retrouvent leur adresse.
+    for (const img of doc.querySelectorAll('img[data-harfang-src]')) {
+      const src = img.getAttribute('data-harfang-src');
+      img.removeAttribute('data-harfang-src');
+      if (/^https?:\/\//i.test(src)) img.setAttribute('src', src); else img.remove();
+    }
     [...doc.querySelectorAll('img[src^="/api/"]')].filter((img) => BLOB_PATH.test(img.getAttribute('src'))).forEach((img, i) => {
       const u = new URL(img.getAttribute('src'), location.origin);
       const [blobId, name = 'image'] = u.pathname.replace(BLOB_PATH, '').split('/').map(decodeURIComponent);
@@ -245,12 +302,15 @@ export function createComposer(ctx) {
   }
   const draftBox = () => ctx.role('drafts') || ctx.role('sent') || ctx.role('inbox');
 
-  async function save(force = false) {
-    const cur = c;
+  async function save(force = false, cur = c) {
     if (!cur || cur.busy || (!cur.dirty && !force)) return;
     cur.busy = true; cur.dirty = false;
     try {
-      const r = await jmap([['Email/set', { accountId: ctx.accountId(), create: { d: emailObject(cur, draftBox().id) }, ...(cur.draftId ? { destroy: [cur.draftId] } : {}) }, 's']]);
+      cur.box ||= draftBox().id;
+      // L'ancienne version est retirée à part : si elle a déjà disparu (supprimée d'un autre appareil), ce n'est
+      // pas un échec, et surtout pas une raison d'en créer une nouvelle à chaque essai.
+      const r = await cur.run([['Email/set', { accountId: cur.acc, create: { d: emailObject(cur, cur.box) } }, 's'],
+        ...(cur.draftId ? [['Email/set', { accountId: cur.acc, destroy: [cur.draftId] }, 'x']] : [])], [], { soft: ['x'] });
       cur.draftId = r.s.created.d.id;
       if (c === cur) setStatus(t('Brouillon enregistré à {0}', new Date().toLocaleTimeString(lang() === 'fr' ? 'fr-CA' : 'en-CA', { hour: '2-digit', minute: '2-digit' })));
     } catch (e) {
@@ -283,7 +343,17 @@ export function createComposer(ctx) {
   // Envois retenus par le délai d'annulation. Avant de changer de compte de courriel, ils partent tout de
   // suite : après, l'appel viserait le mauvais compte.
   const waiting = new Set();
-  const flush = () => Promise.all([...waiting].map((fire) => fire()));
+  const flush = async () => (await Promise.all([...waiting].map((fire) => fire()))).every(Boolean);
+  // Envoie ; renvoie false si le message est parti sans pouvoir être classé dans les éléments envoyés.
+  async function submit(cur, args) {
+    let filed = true;
+    try { await cur.run([['EmailSubmission/set', args, 'x']]); } catch (e) { if (e.jmap?.method !== 'Email/set') throw e; filed = false; }
+    // Marquer l'original comme répondu est un plus : s'il a disparu entre-temps, l'envoi reste un succès.
+    if (cur.orig && cur.mode !== 'draft') cur.run([['Email/set', { accountId: cur.acc, update: { [cur.orig.id]: { [cur.mode === 'forward' ? 'keywords/$forwarded' : 'keywords/$answered']: true } } }, 'k']], [], { soft: ['k'] }).catch(() => {});
+    ctx.remember([...cur.to, ...cur.cc, ...cur.bcc]);
+    return filed;
+  }
+  const sentLabel = (filed) => (filed ? t('Message envoyé') : t('Message envoyé, mais il n’a pas pu être classé dans les éléments envoyés.'));
   async function send(holdUntil = null) {
     const cur = c;
     if (!(holdUntil instanceof Date)) holdUntil = null; // appelé aussi par un clic ou un raccourci clavier
@@ -296,12 +366,12 @@ export function createComposer(ctx) {
     if (!cur.subject.trim() && !(await confirmDialog(t('Envoyer sans objet ?'), t('Ce message n’a pas d’objet.'), t('Envoyer quand même'), false))) return;
     cur.sending = true; cur.sendBtn.disabled = true; setStatus(t('Envoi…'));
     try {
-      while (cur.busy) await new Promise((r) => setTimeout(r, 100));
-      await save(true);
+      while (cur.busy) await pause(100);
+      await save(true, cur);
       if (!cur.identityId) cur.identityId = await ctx.ensureIdentity();
       if (!cur.identityId) throw new Error('Aucune identité d’envoi n’existe sur le serveur pour ce compte.');
       const sent = ctx.role('sent');
-      const args = { accountId: ctx.accountId(), create: { sub: { identityId: cur.identityId, emailId: cur.draftId } } };
+      const args = { accountId: cur.acc, create: { sub: { identityId: cur.identityId, emailId: cur.draftId } } };
       // Après l'envoi : le message quitte les brouillons pour les éléments envoyés. On remplace
       // les propriétés en entier plutôt que de les retoucher, ce que tous les serveurs acceptent.
       if (sent) args.onSuccessUpdateEmail = { '#sub': { mailboxIds: { [sent.id]: true }, keywords: { $seen: true } } };
@@ -310,14 +380,11 @@ export function createComposer(ctx) {
         const ident = ctx.identities().find((i) => i.id === cur.identityId) || ctx.identities()[0];
         args.create.sub.envelope = { mailFrom: { email: ident.email, parameters: { HOLDUNTIL: holdUntil.toISOString().slice(0, 19) + 'Z' } }, rcptTo: [...cur.to, ...cur.cc, ...cur.bcc].map((a) => ({ email: a.email, parameters: null })) };
       }
-      const calls = [['EmailSubmission/set', args, 'x']];
-      if (cur.orig && cur.mode !== 'draft') calls.push(['Email/set', { accountId: ctx.accountId(), update: { [cur.orig.id]: { [cur.mode === 'forward' ? 'keywords/$forwarded' : 'keywords/$answered']: true } } }, 'k']);
       const delay = holdUntil ? 0 : Number(prefs.undoSend) || 0;
       if (!delay) {
-        await jmap(calls);
-        ctx.remember([...cur.to, ...cur.cc, ...cur.bcc]);
+        const filed = await submit(cur, args);
         if (c === cur) { c = null; ctx.closed(); }
-        toast(holdUntil ? t('Envoi programmé : {0}', fullDate(holdUntil.toISOString())) : t('Message envoyé'));
+        toast(holdUntil ? t('Envoi programmé : {0}', fullDate(holdUntil.toISOString())) : sentLabel(filed));
         ctx.sent();
       } else {
         // Annuler l'envoi : le message attend dans les brouillons ; il part à la fin du délai.
@@ -325,11 +392,13 @@ export function createComposer(ctx) {
         ctx.sent();
         let settled = false;
         const fire = async () => {
-          if (settled) return;
+          if (settled) return true;
           settled = true; clearTimeout(timer); waiting.delete(fire);
-          try { await jmap(calls); ctx.remember([...cur.to, ...cur.cc, ...cur.bcc]); toast(t('Message envoyé')); }
-          catch (e) { toast(t('Envoi impossible : {0}', t(e.message)) + ' ' + t('Le message est resté dans les brouillons.'), { error: true }); }
+          let gone = true;
+          try { toast(sentLabel(await submit(cur, args))); }
+          catch (e) { gone = false; toast(t('Envoi impossible : {0}', t(e.message)) + ' ' + t('Le message est resté dans les brouillons.'), { error: true }); }
           ctx.sent();
+          return gone;
         };
         const timer = setTimeout(fire, delay * 1000);
         waiting.add(fire);
@@ -345,26 +414,61 @@ export function createComposer(ctx) {
   async function discard(quiet = false) {
     const cur = c;
     if (!cur) return;
-    if (!quiet && (cur.dirty || cur.draftId) && !(await confirmDialog(t('Supprimer ce brouillon ?'), t('Le texte rédigé sera perdu.'), t('Supprimer')))) return;
-    c = null;
-    ctx.closed();
-    while (cur.busy) await new Promise((r) => setTimeout(r, 100));
-    if (cur.draftId) { try { await jmap([['Email/set', { accountId: ctx.accountId(), destroy: [cur.draftId] }, 's']]); } catch {} }
+    const trash = ctx.role('trash');
+    if (!quiet && (cur.dirty || cur.draftId) && !(await confirmDialog(t('Supprimer ce brouillon ?'), trash ? t('Il ira dans les éléments supprimés.') : t('Le texte rédigé sera perdu.'), t('Supprimer')))) return;
+    while (cur.busy) await pause(100);
+    // Vers la corbeille, dans sa dernière version : on pourra l'y rouvrir. Sans corbeille, il est effacé.
+    if (trash && cur.dirty) await save(true, cur).catch(() => {});
+    if (c === cur) { c = null; ctx.closed(); }
+    try {
+      if (cur.draftId) await cur.run([['Email/set', { accountId: cur.acc, ...(trash ? { update: { [cur.draftId]: { mailboxIds: { [trash.id]: true } } } } : { destroy: [cur.draftId] }) }, 's']], [], { soft: ['s'] });
+    } catch {}
     ctx.sent();
   }
 
-  // Ferme en gardant le brouillon s'il y a quelque chose à garder.
+  // Ferme en gardant le brouillon s'il y a quelque chose à garder. Renvoie false s'il n'a pas pu être
+  // enregistré : la rédaction reste alors ouverte, et celui qui voulait passer à autre chose y renonce.
   async function close() {
     const cur = c;
-    if (!cur) return;
+    if (!cur) return true;
+    if (cur.busy || cur.dirty) setStatus(t('Enregistrement…'));
     try {
-      if (cur.dirty) { await save(); toast(t('Brouillon enregistré')); }
+      while (cur.busy) await pause(100);
+      if (cur.dirty) { await save(true, cur); toast(t('Brouillon enregistré')); }
     } catch (e) {
-      toast(t('Brouillon non enregistré : {0}', t(e.message)), { error: true });
-      return;
+      toast(t('Brouillon non enregistré : {0}', t(e.message)) + ' ' + t('Votre texte reste ouvert ici.'), { error: true });
+      return false;
     }
     if (c === cur) { c = null; ctx.closed(); }
     if (cur.draftId) ctx.sent();
+    return true;
+  }
+
+  // Quitte la rédaction pour la reprendre ailleurs : le contenu a été repris par « peek ». Le brouillon est mis à
+  // jour au passage, pour qu'il reste une copie quoi qu'il arrive ensuite.
+  async function detach() {
+    const cur = c;
+    if (!cur) return null;
+    while (cur.busy) await pause(100);
+    if (cur.dirty) await save(true, cur).catch(() => {});
+    if (c === cur) { c = null; ctx.closed(); }
+    return { draftId: cur.draftId, run: cur.run, acc: cur.acc };
+  }
+  // Images collées dans le texte : déposées sur un autre compte, elles doivent l'être aussi sur celui-ci.
+  async function adoptImages() {
+    const cur = c;
+    if (!cur) return;
+    for (const img of [...cur.editor.querySelectorAll('img[src^="/api/"]')]) {
+      const src = img.getAttribute('src');
+      if (!BLOB_PATH.test(src) || src.startsWith(mailPath('/blob/'))) continue;
+      try {
+        const r = await fetch(src);
+        if (!r.ok) throw new Error('Pièce introuvable');
+        const file = new File([await r.blob()], 'image', { type: r.headers.get('content-type') || 'image/png' });
+        img.setAttribute('src', blobUrl((await upload(file)).blobId, 'image', file.type));
+      } catch { img.remove(); toast(t('Une image du texte n’a pas pu être reprise.'), { error: true }); }
+    }
+    if (c === cur) touch();
   }
 
   // Ce qui est déjà saisi, pour reprendre la rédaction depuis un autre compte de courriel.
@@ -376,6 +480,6 @@ export function createComposer(ctx) {
     if (sig) { const prev = sig.previousElementSibling; if (prev && !prev.textContent.trim()) prev.remove(); sig.remove(); }
     return copy.textContent.trim() || copy.querySelector('img') ? copy.innerHTML : '';
   };
-  const peek = () => (c ? { to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, body: bodyWithoutSignature(), atts: c.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type })) } : null);
-  return { open, close, peek, flush, attach: (files) => addFiles(files), abandon: () => discard(true), isOpen: () => !!c, isDirty: () => !!c?.dirty, isWaiting: () => waiting.size > 0 };
+  const peek = () => (c ? { to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, body: bodyWithoutSignature(), atts: c.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size })) } : null);
+  return { open, close, peek, flush, detach, adoptImages, attach: (files) => addFiles(files), isOpen: () => !!c, isDirty: () => !!c?.dirty, isWaiting: () => waiting.size > 0 };
 }

@@ -600,8 +600,10 @@ npm run test:ui
 ```
 
 joue l'interface dans un vrai navigateur (Chrome, sans fenêtre) : connexion, lecture, rédaction et envoi,
-annulation, recherche, changement de compte, réglages, affichage téléphone. Indiquez le chemin du navigateur
-dans `CHROME` s'il n'est pas trouvé.
+annulation, recherche, changement de compte, réglages, affichage téléphone. Une seconde partie
+(`scripts/ui-gardefous.mjs`) rejoue chaque situation qui a déjà fait perdre des données, mêlé deux comptes ou
+laissé une fonction sans effet. Indiquez le chemin du navigateur dans `CHROME` s'il n'est pas trouvé ;
+`UI_SLOW=6` imite un poste lent.
 
 Le code est rangé pour que chaque fichier ait un seul sujet : `server.js` sert les pages et relaie le
 courriel ; `lib/` contient la traduction IMAP/SMTP (`imap.js`, `threads.js`, `mime.js`, `sieve.js`,

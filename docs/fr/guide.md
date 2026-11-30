@@ -48,7 +48,8 @@ Le contenu d'un courriel est toujours affiché tel qu'il a été envoyé : l'hab
 pas.
 
 Le bouton « ⋯ » d'un message donne les autres actions : marquer comme non lu, déplacer, catégoriser,
-bloquer ou approuver l'expéditeur, créer une règle, imprimer, télécharger le message.
+bloquer ou approuver l'expéditeur, créer une règle, imprimer, télécharger le message. À l'impression, l'objet,
+l'expéditeur, les destinataires et la date précèdent le message.
 
 ![Le menu d'un message](../images/fr/menu-message.jpg)
 
@@ -59,7 +60,7 @@ La barre du haut agit sur le message ouvert, ou sur tous les messages cochés.
 | Action | Effet |
 |---|---|
 | Supprimer | Envoie aux éléments supprimés ; depuis ce dossier, supprime pour de bon après confirmation |
-| Archiver | Range dans Archives |
+| Archiver | Range dans Archives ; chez Gmail, dans « Tous les messages ». Si le compte n'a pas de dossier d'archives, Harfang propose de le créer |
 | Déplacer | Vers le dossier de votre choix ; on peut aussi glisser un message sur un dossier |
 | Indésirable / Non indésirable | Voir [Indésirables](#indésirables-et-expéditeurs) |
 | Lu / Non lu, Indicateur | Marquent le message |
@@ -91,26 +92,30 @@ Vous pouvez préciser avec des opérateurs, ou passer par le bouton de recherche
 | `de:` | `de:maude` |
 | `à:` | `à:olivier@exemple.test` |
 | `objet:` | `objet:"plan de la terrasse"` |
-| `avant:` `après:` | `après:2026-11-01 avant:2026-12-01` |
+| `avant:` `après:` | `après:2026-11-01 avant:2026-12-01` (à partir de minuit, heure locale) |
 | `pj` | `facture pj` (avec pièce jointe) |
 
 ## Écrire
 
 « Nouveau message » ouvre la rédaction ; Répondre, Répondre à tous et Transférer reprennent le message
-d'origine sous votre texte.
+d'origine sous votre texte, images comprises. Si vous n'avez pas affiché les images externes de ce message,
+elles gardent leur place dans la rédaction sans être chargées, et accompagnent quand même l'envoi.
 
 ![La rédaction d'une réponse](../images/fr/redaction.jpg)
 
 - **Destinataires** : tapez une adresse puis Entrée, une virgule ou un point-virgule. Les adresses connues
-  sont suggérées, y compris celles de votre carnet.
+  sont suggérées, y compris celles de votre carnet. Les noms de la forme « Nom, Prénom » sont reconnus.
 - **Mise en forme** : gras, italique, souligné, couleur, taille, listes, lien.
 - **Pièces jointes** : bouton « Joindre », ou glissez des fichiers dans la fenêtre. Une image collée ou
   déposée dans le texte y reste, à l'endroit du curseur.
 - **Brouillon** : enregistré tout seul pendant que vous écrivez. Fermer la rédaction le garde dans
-  Brouillons.
+  Brouillons. Si le réseau manque, la rédaction reste ouverte avec votre texte, et Harfang réessaie. Le bouton
+  corbeille demande confirmation, puis range le brouillon dans les éléments supprimés, d'où l'on peut le
+  rouvrir.
 - **Modèles** : enregistrez un texte que vous réutilisez souvent, puis insérez-le d'un clic.
 - **Annuler l'envoi** : si vous activez ce délai dans les réglages, un bandeau permet de rattraper le
-  message pendant quelques secondes. Gardez la page ouverte jusqu'à l'envoi.
+  message pendant quelques secondes. Gardez la page ouverte jusqu'à l'envoi ; changer de compte ou se
+  déconnecter fait partir le message tout de suite.
 
 Ctrl + Entrée envoie le message.
 
@@ -160,12 +165,14 @@ offre.
 ![Les contacts](../images/fr/contacts.jpg)
 
 **Contacts** : créer, modifier, supprimer, écrire à un contact, et importer un carnet existant au format
-vCard (`.vcf`).
+vCard (`.vcf`). Une fiche peut avoir autant de courriels et de téléphones qu'il faut. La modifier ne change que
+ce que vous touchez : étiquettes, photo, adresses et autres détails venus d'ailleurs sont gardés.
 
 ![L'agenda](../images/fr/agenda.jpg)
 
 **Agenda** : vue par mois ou par semaine. Un clic sur un jour crée un événement ; un clic sur un événement
-le modifie. Les événements récurrents s'affichent mais se modifient dans votre application d'agenda.
+le modifie, sans toucher à ses invités ni à ses rappels. Les événements récurrents s'affichent mais se modifient
+dans votre application d'agenda.
 
 ## Plusieurs comptes de courriel
 
@@ -184,13 +191,16 @@ y rattachez vos comptes de courriel — autant que vous voulez.
 - **Passer de l'un à l'autre** : la barre de gauche montre une pastille par compte, avec son titre et son
   nombre de non-lus. Un clic ouvre ce compte ; celui qui est ouvert est rappelé au-dessus des dossiers. Leur
   ordre se change dans **Réglages → Comptes de courriel**, en glissant un compte ou avec les flèches. Si un
-  compte ne peut pas s'ouvrir, Harfang dit pourquoi et reste sur celui que vous lisiez.
+  compte ne peut pas s'ouvrir, Harfang dit pourquoi et revient à celui que vous lisiez. Pendant l'ouverture
+  d'un compte lent, vous pouvez en choisir un autre sans attendre.
 - **Écrire depuis un autre compte** : dans un nouveau message, la ligne « De » liste vos comptes ; ce que
-  vous avez déjà saisi suit, pièces jointes comprises.
+  vous avez déjà saisi suit, pièces jointes et images comprises. Si le compte choisi est en panne, le message
+  reste où il était.
 - **Toutes les boîtes** : la première pastille rassemble les arrivées récentes de tous les comptes, et
   recherche dans tous à la fois, avec les mêmes opérateurs que dans une boîte (`de:`, `objet:`, `avant:`…).
-  Au survol d'un message : lu / non lu, archiver, supprimer, avec
-  « Annuler » ; un clic l'ouvre dans son compte. La vue se tient à jour seule.
+  Au survol d'un message : lu / non lu, archiver, supprimer, avec « Annuler » ; l'action vaut pour toute la
+  conversation. Un clic ouvre le message dans son compte. Chaque compte s'affiche dès qu'il répond, et la vue se
+  tient à jour seule.
 
   ![Toutes les boîtes](../images/fr/toutes-les-boites.jpg)
 - **Notifications quand Harfang est fermé** : dans **Réglages → Comptes de courriel → Régler**, cochez « Me
