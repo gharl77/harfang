@@ -246,13 +246,20 @@ function resolveRefs(args, done) {
   }
   return out;
 }
+// Comme chez un vrai serveur : les pièces d'un message sont à lui et disparaissent avec lui, et un dépôt finit par
+// expirer. Pour les essais (MOCK_CONTROL), « /essai » fait expirer les dépôts, oublie une pièce ou remplit la boîte.
+const uploads = new Set();
+let full = false;
 function createEmail(o) {
+  const missing = (o.attachments || []).map((a) => a.blobId).filter((id) => !blobs.has(id));
+  if (missing.length) throw Object.assign(new Error('blobNotFound'), { set: { type: 'blobNotFound', notFound: missing } });
+  if (full) throw Object.assign(new Error('overQuota'), { set: { type: 'overQuota' } });
   const bv = o.bodyValues || {};
   const val = (parts) => (parts || []).map((p) => bv[p.partId]?.value || '').join('');
   return addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords, from: o.from, to: o.to || [], cc: o.cc, bcc: o.bcc, subject: o.subject,
     inReplyTo: o.inReplyTo, references: o.references, html: val(o.htmlBody) || null, text: val(o.textBody) || undefined,
     threadId: o.inReplyTo ? [...emails.values()].find((e) => o.inReplyTo.includes(e.messageId[0]))?.threadId : undefined,
-    attachments: (o.attachments || []).map((a) => ({ cid: null, disposition: 'attachment', size: blobs.get(a.blobId)?.data.length || 0, ...a })) });
+    attachments: (o.attachments || []).map((a) => { const b = blobs.get(a.blobId); return { cid: null, disposition: 'attachment', size: b.data.length, ...a, blobId: addBlob(b.type, b.data) }; }) });
 }
 function patch(obj, upd) {
   for (const [k, v] of Object.entries(upd)) {
@@ -263,6 +270,7 @@ function patch(obj, upd) {
     if (v === null && parts.length > 1) delete cur[last]; else cur[last] = v;
   }
 }
+const shared = new Set(blobs.keys()); // pièces du courrier de démonstration, communes à plusieurs messages
 const methods = {
   'Mailbox/get': () => ({ accountId: ACC, state: String(state), list: mailboxes.map(mailboxOut), notFound: [] }),
   'Mailbox/set': (a) => {
@@ -298,16 +306,21 @@ const methods = {
     list: [...new Set(a.ids || [])].map((id) => ({ id,
       emailIds: [...emails.values()].filter((e) => e.threadId === id).sort((x, y) => (x.receivedAt < y.receivedAt ? -1 : 1)).map((e) => e.id) })) }),
   'Email/set': (a) => {
-    const created = {}, updated = {}, destroyed = [], notUpdated = {}, notDestroyed = {};
-    for (const [k, o] of Object.entries(a.create || {})) { const e = createEmail(o); created[k] = { id: e.id, blobId: e.blobId, threadId: e.threadId, size: e.size }; }
+    const created = {}, updated = {}, destroyed = [], notCreated = {}, notUpdated = {}, notDestroyed = {};
+    for (const [k, o] of Object.entries(a.create || {})) {
+      try { const e = createEmail(o); created[k] = { id: e.id, blobId: e.blobId, threadId: e.threadId, size: e.size }; } catch (e) { if (!e.set) throw e; notCreated[k] = e.set; }
+    }
     for (const [id, u] of Object.entries(a.update || {})) {
       const e = emails.get(id);
       if (!e) { notUpdated[id] = { type: 'notFound' }; continue; }
       patch(e, u); updated[id] = null;
     }
-    for (const id of a.destroy || []) { if (emails.delete(id)) destroyed.push(id); else notDestroyed[id] = { type: 'notFound' }; }
+    for (const id of a.destroy || []) {
+      for (const x of emails.get(id)?.attachments || []) if (!shared.has(x.blobId)) blobs.delete(x.blobId);
+      if (emails.delete(id)) destroyed.push(id); else notDestroyed[id] = { type: 'notFound' };
+    }
     bump();
-    return { accountId: ACC, created, updated, destroyed, ...(Object.keys(notUpdated).length ? { notUpdated } : {}), ...(Object.keys(notDestroyed).length ? { notDestroyed } : {}) };
+    return { accountId: ACC, created, updated, destroyed, ...(Object.keys(notCreated).length ? { notCreated } : {}), ...(Object.keys(notUpdated).length ? { notUpdated } : {}), ...(Object.keys(notDestroyed).length ? { notDestroyed } : {}) };
   },
   // ----- règles Sieve, absence, quota -----
   'SieveScript/get': () => ({ accountId: ACC, state: '1', list: sieve.map((x) => ({ ...x })), notFound: [] }),
@@ -386,6 +399,12 @@ function body(req) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (process.env.MOCK_TESTS && url.pathname === '/muet.png') return; // ne répond jamais
+  if (process.env.MOCK_CONTROL && url.pathname === '/essai') {
+    if (url.searchParams.has('expire')) for (const id of uploads) blobs.delete(id);
+    if (url.searchParams.has('oublie')) blobs.delete(url.searchParams.get('oublie'));
+    full = url.searchParams.has('plein');
+    return res.end('ok');
+  }
   // « Bearer jeton-demo » : pour éprouver la connexion par jeton d'accès (Fastmail et consorts).
   if (req.headers.authorization !== AUTH && req.headers.authorization !== 'Bearer jeton-demo') { res.writeHead(401, { 'WWW-Authenticate': 'Basic' }); return res.end(); }
   const j = (o, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
@@ -423,7 +442,9 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/jmap/upload/') && req.method === 'POST') {
     const data = await body(req);
     const type = req.headers['content-type'] || 'application/octet-stream';
-    return j({ accountId: ACC, blobId: addBlob(type, data), type, size: data.length }, 201);
+    const blobId = addBlob(type, data);
+    uploads.add(blobId);
+    return j({ accountId: ACC, blobId, type, size: data.length }, 201);
   }
   if (url.pathname.startsWith('/jmap/eventsource/')) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });

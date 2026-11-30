@@ -263,6 +263,11 @@ body.dragging .row-actions { display: none !important; }
 .att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; font-weight: 550; padding-inline: 2px; }
 .att .muted { font-size: 12px; white-space: nowrap; padding-inline-end: 4px; }
 .att.is-pending { opacity: .6; }
+.att.is-gone { border-color: var(--danger); }
+.att.is-gone .att-name { text-decoration: line-through; }
+.att.is-gone .muted { color: var(--danger); }
+.refused { margin: 0; padding-inline-start: 20px; display: grid; gap: 8px; }
+.refused small { display: block; color: var(--muted); overflow-wrap: anywhere; }
 
 /* ---------- rédaction ---------- */
 .composer { flex: 1; min-height: 0; display: flex; flex-direction: column; }

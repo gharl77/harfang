@@ -95,7 +95,7 @@ Harfang répond alors sur `http://<serveur>:8780`.
 | Étiquette | Contenu |
 |---|---|
 | `latest` | La dernière version publiée |
-| `2026.11.6` | Une version précise (format `année.mois.numéro`) |
+| `2026.11.7` | Une version précise (format `année.mois.numéro`) |
 | `test` | La branche de développement, pour essayer avant une version |
 
 ### Construire l'image soi-même
@@ -471,7 +471,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.6 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.7 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
@@ -487,7 +487,8 @@ Les principaux événements :
 | `direct.interrompu` | Le flux en direct vers le serveur de courriel a été coupé |
 | `amont`, `jmap.refus` | Le serveur de courriel était injoignable ou a refusé une demande |
 | `imap.erreur` | Mode IMAP : le serveur de courriel a refusé une opération (la ligne la nomme) |
-| `envoi.ok`, `envoi.echec` | Mode IMAP : un message a été remis au serveur d'envoi, ou refusé par lui |
+| `envoi.ok`, `envoi.partiel`, `envoi.echec` | Mode IMAP : un message a été remis au serveur d'envoi, remis sauf à certains destinataires qu'il refuse, ou refusé par lui |
+| `envoi.sans-copie`, `envoi.classement` | Mode IMAP : le serveur a refusé la copie d'un message envoyé (boîte pleine, par exemple) ; le brouillon en a tenu lieu, ou n'a pas pu être rangé |
 | `client.push-etat`, `client.sw-push` | État des notifications d'un appareil, et notification qu'il a reçue |
 | `client.erreur-js` | Erreur imprévue signalée par un navigateur |
 | `http` | Un appel (au niveau `debug` seulement, ou pour les erreurs du serveur) |
@@ -520,8 +521,12 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
   image, un PDF ou du texte brut est proposé en téléchargement. Le navigateur en garde une copie, mais redemande
   chaque fois s'il peut la montrer : après une déconnexion, ou pour une autre personne, la réponse est non. En
   HTTPS, la déconnexion lui fait aussi oublier cette copie.
+- **Répondre à un courriel** : seules les images de ce courriel accompagnent la réponse. Une image qui désigne
+  une pièce d'un autre message est écartée : un courriel malveillant s'en servirait pour se la faire envoyer.
 - **Navigateur partagé** : adresses apprises, modèles et signatures sont à la personne connectée ; ils
-  disparaissent du navigateur à sa déconnexion, ou quand une autre s'y connecte.
+  disparaissent du navigateur à sa déconnexion, ou quand une autre s'y connecte. Un onglet resté ouvert pour
+  quelqu'un ne peut rien lire ni enregistrer au nom d'une autre personne connectée depuis : le serveur refuse,
+  et l'onglet se recharge. Se déconnecter dans un onglet ferme aussi les autres.
 - **Requêtes forgées** : toute écriture exige un en-tête propre à Harfang, et les appels venant d'un autre
   site sont refusés.
 - **Tentatives de connexion** : limitées par adresse IP et par compte (8 échecs, puis 10 minutes d'attente).

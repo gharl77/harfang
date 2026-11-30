@@ -1,6 +1,6 @@
 // Écrans de connexion et de premier lancement ; démarrage en mode comptes locaux.
 import { LOGO, S, app, start, switchAccount } from './app.js';
-import { api, mailPath, setAccount, trace } from './jmap.js';
+import { api, mailPath, setAccount, setWho, trace } from './jmap.js';
 import { L, finishOauth, renderInvite, renderWelcome, setLocal, setupFields } from './local.js';
 import { disablePush, setPushLocal } from './push.js';
 import { confirmDialog, flushPrefs, forgetPerson, h, scopePrefs, t, toast } from './ui.js';
@@ -12,6 +12,7 @@ export async function signOut() {
   S.leaving = true;
   try { await api('/api/logout', { method: 'POST' }); } catch {}
   forgetPerson();
+  try { localStorage.setItem('harfang.sortie', String(Date.now())); } catch {} // les autres onglets le voient
   location.reload();
 }
 // Une panne au démarrage : le message, un bouton, et un nouvel essai tout seul dès que c'est possible.
@@ -152,6 +153,7 @@ export async function bootLocal(about) {
   let sess;
   try { sess = await api('/api/session'); } catch (e) { return e.auth ? renderLogin(about) : renderProblem(t(e.message), () => bootLocal(about)); }
   const acc = setLocal(sess);
+  setWho(sess.user.id);
   if (!acc) return renderWelcome(app, LOGO, signOut);
   setAccount(acc.id);
   try {

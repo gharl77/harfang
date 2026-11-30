@@ -51,7 +51,7 @@ const client = () => {
     if (set) cookie = set.split(';')[0];
     return [r.status, await r.json().catch(() => null)];
   };
-  call.raw = (p) => fetch(BASE + p, { headers: { 'X-Harfang': '1', Cookie: cookie } });
+  call.raw = (p, headers = {}) => fetch(BASE + p, { headers: { 'X-Harfang': '1', Cookie: cookie, ...headers } });
   call.cookie = () => cookie;
   return call;
 };
@@ -69,6 +69,9 @@ try {
   [st, r] = await admin('GET', '/api/session');
   ok(r.user.role === 'admin' && r.accounts.length === 0, 'session administrateur', JSON.stringify(r));
   ok((await nobody('GET', '/api/session'))[0] === 401, 'sans connexion : refusé');
+  // Un onglet resté ouvert pour quelqu'un d'autre, dans le même navigateur : refusé, sans fermer la session en cours.
+  const mine = await admin.raw('/api/session', { 'X-Harfang-Qui': r.user.id }), theirs = await admin.raw('/api/prefs', { 'X-Harfang-Qui': 'quelqu-un-d-autre' });
+  ok(mine.status === 200 && theirs.status === 412 && !theirs.headers.get('set-cookie') && (await admin('GET', '/api/session'))[0] === 200, 'l’onglet d’une autre personne est refusé', [mine.status, theirs.status]);
   ok((await nobody('POST', '/api/login', { username: 'camille', password: 'mauvais-mot-de-passe' }))[0] === 401, 'mauvais mot de passe Harfang refusé');
 
   // Comptes de courriel

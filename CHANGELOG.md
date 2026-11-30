@@ -2,13 +2,23 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.11.7 — 30 novembre 2026
 
-Version de corrections : la relecture de l'interface, annoncée terminée dans la 2026.11.5, ne l'était pas. Elle l'est
-maintenant, et la plupart des défauts trouvés ont leur essai automatique.
+Version de corrections : la relecture de l'interface, annoncée terminée dans la 2026.11.5, ne l'était pas. Elle a été
+reprise en entier, et la plupart des défauts trouvés ont leur essai automatique.
+
+**Sécurité**
+
+- **Courriel piégé** : un courriel malveillant pouvait faire joindre à votre réponse ou à votre transfert une pièce, ou le texte, d'un autre de vos messages, s'il en devinait l'identifiant (possible surtout sur un serveur IMAP). Seules les images du courriel auquel vous répondez l'accompagnent maintenant. Mettez à jour si vos comptes passent par IMAP.
+- **Deux personnes, deux onglets** : un onglet resté ouvert pour quelqu'un enregistrait ses brouillons et ses réglages chez la personne connectée depuis dans le même navigateur. Le serveur refuse, et l'onglet se recharge ; se déconnecter dans un onglet ferme aussi les autres.
 
 **Vos données**
 
+- **Envoi et réseau** : si la réponse du serveur se perd pendant l'envoi, Harfang lui demande si le message est parti, au lieu d'annoncer « Envoi impossible » ; renvoyer doublait le message et effaçait la première copie envoyée. Pendant l'envoi, le texte ne peut plus changer.
+- **Envoyé d'un autre appareil** : un brouillon resté ouvert ici ne peut plus effacer la copie envoyée de là-bas, ni par l'enregistrement automatique, ni par la corbeille.
+- **Enregistrement refusé** (boîte pleine, pièce introuvable…) : la version précédente du brouillon n'est plus retirée du serveur. Une réponse perdue ne laisse plus de brouillon en double.
+- **Pièces jointes** : une longue rédaction, un redémarrage de Harfang, ou un brouillon rouvert puis retouché ne font plus échouer l'enregistrement et l'envoi (« Pièce introuvable »). Une pièce perdue est signalée ; le texte, lui, est enregistré. Une image coupée puis collée ailleurs dans le texte part avec le message.
+- **Compte d'envoi** : en changer puis fermer aussitôt faisait perdre le message. Le brouillon du premier compte n'est retiré qu'une fois le message enregistré dans l'autre, avec ses pièces.
 - **Brouillon** : la corbeille de la rédaction demande confirmation et range le brouillon dans les éléments supprimés (elle l'effaçait aussitôt). Réseau coupé : votre texte reste à l'écran quand vous ouvrez un autre message, et Harfang réessaie. Un brouillon supprimé d'un autre appareil ne se multiplie plus. Les dernières frappes avant de fermer sont toujours enregistrées.
 - **Clavier** : pendant une rédaction, aucune touche n'agit plus sur les messages (Retour arrière envoyait l'original à la corbeille).
 - **Contacts et agenda** : modifier une fiche garde tous ses courriels, téléphones, étiquettes et le nom en parties ; modifier un événement garde ses invités, ses rappels, son fuseau et ses lieux, aussi par CardDAV et CalDAV (iCloud…). Supprimer un événement demande confirmation.
@@ -19,6 +29,7 @@ maintenant, et la plupart des défauts trouvés ont leur essai automatique.
 - **Session expirée** : si elle expire pendant que vous écrivez, Harfang redemande le mot de passe sur place ; le texte, le curseur et un envoi en attente reprennent là où ils en étaient (les dernières frappes étaient perdues). Le courrier est caché entre-temps, et une autre personne qui se connecterait n'en verrait rien. Un brouillon est aussi enregistré dès que vous passez à une autre application.
 - **Règles** : renommer un dossier, ici ou avec un autre logiciel, met à jour les règles qui y rangent des messages (ou dans ses sous-dossiers) ; en supprimer un le signale. Sur un serveur IMAP, une règle ajoutée pouvait sembler disparaître au rechargement de la page, puis être écrasée : le navigateur gardait l'ancien script une journée. Corrigé.
 - **Envoi** : choisir « De » un compte en panne ne fait plus perdre le message ; se déconnecter pendant le délai d'annulation fait partir le message ; « Envoi impossible » ne s'affiche plus quand le message est parti.
+- **Serveur IMAP** : une adresse refusée par le serveur d'envoi parmi d'autres est annoncée, avec la raison (elle passait sous silence). Si le serveur refuse la copie d'un message envoyé, le brouillon lui-même en tient lieu.
 
 **Comptes**
 
@@ -34,19 +45,31 @@ maintenant, et la plupart des défauts trouvés ont leur essai automatique.
 - **Images dans le texte** : des images nommées `image1` et `image10` ne se confondent plus (la mauvaise pouvait s'afficher, et la bonne passer pour une pièce jointe).
 - **Recherche dans tous les dossiers (IMAP)** : elle ne bloque plus le reste. Sur une boîte d'essai de 30 000 messages en 40 dossiers, elle passe de 35 à 8 secondes, la page suivante est immédiate, et un message s'ouvre pendant ce temps en un dixième de seconde (il attendait la fin). Les premiers résultats s'affichent aussitôt et la liste se complète. Chez Gmail, les messages archivés sont trouvés, et chaque message n'apparaît qu'une fois.
 - **Dossiers IMAP** : renommer un dossier garde les favoris, le dossier ouvert et les abonnements. Un message visible dans deux dossiers (étiquettes de Gmail, message à soi-même) ne compte plus deux fois dans sa conversation.
+- **Serveur IMAP capricieux** : un changement annoncé au milieu d'une réponse ne fait plus échouer la liste (« Invalid sequence set value »), une lecture interrompue par une coupure repart d'elle-même, et une panne n'est plus prise pour un message introuvable.
+- **Courriel à cadres** : y répondre fonctionne. **Réglages → À propos** : « Copier ces informations » fonctionne aussi sans HTTPS.
 - **Messages reportés** : ils reviennent même si leur dossier a été renommé, et dès l'ouverture de Harfang si leur heure est passée. **Dossier ouvert** supprimé ailleurs : Harfang le dit et passe à la boîte de réception, au lieu d'une liste vide.
 - **Destinataires** « Nom, Prénom » acceptés. **Recherche par date** à l'heure locale (elle était décalée). **Archiver** est offert chez Gmail (vers « Tous les messages ») et, ailleurs, propose de créer le dossier qui manque.
 - **Grandes listes** : elles s'actualisent sans perdre leur place, et les actions groupées valent pour autant de messages qu'il faut.
 - **Fenêtres** : sélectionner du texte en débordant, ou cliquer à côté après une saisie, ne les ferme plus. Poser un indicateur ne déplace plus la lecture. Le clavier garde sa place après une action.
 - **Téléphone** : le bouton « Joindre » montre son icône, le message cité tient dans l'écran, et le toucher qui suit un appui long n'est plus ignoré.
 - **Liste** : le « 0 » affiché à la fin de chaque objet depuis la 2026.11.4 a disparu. En anglais, les touches portent leur nom anglais ; en français, les couleurs des pastilles leur nom français.
-- **Essais** : 107 parcours de l'interface (38, plus 69 garde-fous), 79 essais des comptes locaux, 72 essais IMAP, CardDAV et CalDAV, 32 essais de la recherche IMAP.
+- **Essais** : 127 parcours de l'interface (38, plus 89 garde-fous), 80 essais des comptes locaux, 73 essais IMAP, CardDAV et CalDAV, 40 essais de la recherche et d'un serveur IMAP capricieux.
 
-Fixes release: the interface review announced as finished in 2026.11.5 was not. It now is, and most of the defects found
-have their own automatic test.
+Fixes release: the interface review announced as finished in 2026.11.5 was not. It was done again in full, and most of
+the defects found have their own automatic test.
+
+**Security**
+
+- **Booby-trapped email**: a malicious email could have part, or the text, of another of your messages attached to your reply or forward, if it guessed its identifier (possible mainly with an IMAP server). Only the images of the email you reply to now go with it. Update if your accounts use IMAP.
+- **Two people, two tabs**: a tab left open for someone saved their drafts and settings into the mailbox of the person who had signed in since in the same browser. The server refuses, and the tab reloads; signing out in one tab also closes the others.
 
 **Your data**
 
+- **Sending and network**: if the server's answer is lost while sending, Harfang asks it whether the message went out, instead of announcing “Could not send”; sending again used to double the message and erase the first sent copy. While sending, the text can no longer change.
+- **Sent from another device**: a draft left open here can no longer erase the copy sent from there, either by saving itself or through the bin.
+- **Save refused** (mailbox full, missing attachment…): the previous version of the draft is no longer removed from the server. A lost answer no longer leaves a duplicate draft.
+- **Attachments**: a long time writing, a restart of Harfang, or a draft reopened then edited no longer makes saving and sending fail (missing attachment). A lost attachment is reported, and the text is still saved. An image cut then pasted elsewhere in the text goes with the message.
+- **Sending account**: changing it then closing at once lost the message. The first account's draft is removed only once the message is saved in the other, with its attachments.
 - **Draft**: the editor's bin asks for confirmation and puts the draft in Deleted Items (it used to erase it at once). Without a network, your text stays on screen when you open another message, and Harfang tries again. A draft deleted from another device no longer multiplies. The last keystrokes before closing are always saved.
 - **Keyboard**: while writing, no key acts on messages any more (Backspace sent the original to the bin).
 - **Contacts and calendar**: editing a card keeps all its emails, phones, labels and structured name; editing an event keeps its guests, reminders, time zone and places, over CardDAV and CalDAV too (iCloud…). Deleting an event asks for confirmation.
@@ -57,6 +80,7 @@ have their own automatic test.
 - **Expired session**: if it expires while you write, Harfang asks for the password on the spot; the text, the cursor and a pending send carry on where they were (the last keystrokes used to be lost). Mail is hidden meanwhile, and another person signing in would see none of it. A draft is also saved as soon as you switch to another app.
 - **Rules**: renaming a folder, here or with other software, updates the rules that file messages in it (or in its subfolders); deleting one tells you so. On an IMAP server, a rule you added could seem to vanish when the page reloaded, then be overwritten: the browser kept the old script for a day. Fixed.
 - **Sending**: choosing a “From” account that is down no longer loses the message; signing out during the undo delay sends it; “Sending failed” no longer shows when the message has left.
+- **IMAP server**: an address refused by the sending server among others is announced, with the reason (it went unsaid). If the server refuses the copy of a sent message, the draft itself takes its place.
 
 **Accounts**
 
@@ -72,13 +96,15 @@ have their own automatic test.
 - **Images in the text**: images named `image1` and `image10` are no longer mixed up (the wrong one could show, and the right one look like an attachment).
 - **Searching all folders (IMAP)** no longer blocks the rest. On a test mailbox of 30,000 messages in 40 folders, it goes from 35 to 8 seconds, the next page is immediate, and a message opens meanwhile in a tenth of a second (it used to wait for the end). The first results show at once and the list fills in. With Gmail, archived messages are found, and each message shows only once.
 - **IMAP folders**: renaming a folder keeps favorites, the open folder and subscriptions. A message visible in two folders (Gmail labels, a message to yourself) no longer counts twice in its conversation.
+- **Awkward IMAP server**: a change announced in the middle of an answer no longer makes the list fail (“Invalid sequence set value”), a read cut short by a lost connection starts again by itself, and an outage is no longer taken for a missing message.
+- **Email with frames**: replying to it works. **Settings → About**: “Copy this information” also works without HTTPS.
 - **Snoozed messages** come back even if their folder was renamed, and as soon as Harfang opens if their time has passed. **Open folder** deleted elsewhere: Harfang says so and goes to the inbox, instead of an empty list.
 - **“Last, First” recipients** are accepted. **Date search** uses local time (it was shifted). **Archive** is available with Gmail (into “All Mail”) and, elsewhere, offers to create the missing folder.
 - **Long lists** refresh without losing their place, and group actions cover as many messages as needed.
 - **Dialogs**: selecting text past the edge, or clicking beside after typing, no longer closes them. Setting a flag no longer moves the reading position. The keyboard keeps its place after an action.
 - **Phone**: the “Attach” button shows its icon, the quoted message fits the screen, and the tap after a long press is no longer ignored.
 - **List**: the "0" shown at the end of every subject since 2026.11.4 is gone. In English, keys have their English names; in French, badge colors have French names.
-- **Tests**: 107 interface flows (38, plus 69 safeguards), 79 local accounts tests, 72 IMAP, CardDAV and CalDAV tests, 32 IMAP search tests.
+- **Tests**: 127 interface flows (38, plus 89 safeguards), 80 local accounts tests, 73 IMAP, CardDAV and CalDAV tests, 40 tests of searching and of an awkward IMAP server.
 
 ## 2026.11.6 — 29 novembre 2026
 

@@ -110,11 +110,20 @@ without being loaded, and still go with what you send.
   including those from your address book. Names in the “Last, First” form are recognized.
 - **Formatting**: bold, italic, underline, color, size, lists, link.
 - **Attachments**: the “Attach” button, or drag files into the window. An image pasted or dropped into the
-  text stays there, at the cursor.
+  text stays there, at the cursor. An attachment stays valid for as long as you write. If the server loses it
+  anyway, it is struck through and marked “missing”: your text is still saved, but the message does not leave
+  until you have removed it or attached it again.
 - **Draft**: saved on its own while you write. Closing the editor keeps it in Drafts. Without a network, the
   editor stays open with your text, and Harfang tries again. The bin button asks for confirmation, then puts
   the draft in Deleted Items, where it can be opened again. If your session expires while you write, Harfang
-  asks for your password on the spot: once signed in again, you carry on where you were.
+  asks for your password on the spot: once signed in again, you carry on where you were. If the message was
+  sent meanwhile from another device, Harfang tells you; the sent copy stays untouched, and what you write here
+  becomes a new draft.
+- **Network lost while sending**: Harfang asks the server whether the message went out, and tells you. If it
+  cannot know, the editor stays open (“Sending to be checked”): send again once the network is back, and it
+  checks first. Nothing goes out twice without your agreement.
+- **Refused address** (IMAP server): if the sending server refuses one address among others, the message goes
+  to the others. A notice names the refused address and stays on screen; “Details” gives the reason.
 - **Templates**: save a text you reuse often, then insert it with one click.
 - **Undo send**: if you turn this delay on in the settings, a banner lets you take the message back for a
   few seconds. Keep the page open until it is sent; switching accounts or signing out sends it at once.
@@ -191,7 +200,8 @@ accounts — as many as you like.
   Harfang says why and goes back to the one you were reading. While a slow account opens, you can pick another
   one without waiting.
 - **Writing from another account**: in a new message, the “From” line lists your accounts; what you already
-  typed follows, attachments and images included. If the chosen account is down, the message stays where it was.
+  typed follows, attachments and images included. The first account's draft is removed only once the message is
+  saved in the other. If the chosen account is down, the message stays where it was.
 - **All inboxes**: the first badge gathers the recent arrivals of every account, and searches all of them at
   once, with the same operators as in a mailbox (`from:`, `subject:`, `before:`…). Hovering a message offers read/unread, archive and delete, with “Undo”; the action
   covers the whole conversation. A click opens the message in its own account. Each account shows as soon as it

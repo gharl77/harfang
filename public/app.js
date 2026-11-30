@@ -1,6 +1,6 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
 import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
-import { api, jmap, bind, setEmails, ref, blobUrl, onUnauthorized, setCaps, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
+import { api, jmap, bind, setEmails, ref, blobUrl, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
 import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, takePendingOpen, repaintBars, accountDialog, COLORS } from './local.js';
 import { alignRules, followFolders, initRules } from './rules.js';
 import { openSettings as openSettingsDialog } from './settings.js';
@@ -858,22 +858,26 @@ function fromAccounts(c) {
   if (!L.on || L.accounts.length < 2 || c.mode !== 'new') return null;
   return h('div.comp-row', h('span.comp-label', t('De')),
     h('select.comp-from', { 'aria-label': t('Compte d’envoi'), onchange: async (e) => {
-      const id = e.target.value, { atts, ...kept } = composer.peek();
+      const id = e.target.value, whole = await composer.peek();
+      if (!whole) return;
+      const { atts, ...kept } = whole;
       // Les pièces déjà jointes sont rapatriées pour être déposées sur le nouveau compte.
       const files = (await Promise.all(atts.map(async (a) => {
-        try { const r = await fetch(blobUrl(a.blobId, a.name, a.type, true)); return r.ok ? new File([await r.blob()], a.name, { type: a.type }) : null; } catch { return null; }
-      }))).filter(Boolean);
-      // Le brouillon du premier compte n'est retiré qu'une fois l'autre ouvert et le texte repris là-bas.
+        if (a.file) return a.file;
+        try { const r = await fetch(blobUrl(a.blobId, a.name, a.type, true)); if (r.ok) return new File([await r.blob()], a.name, { type: a.type }); } catch {}
+        toast(t('La pièce « {0} » n’a pas pu être reprise.', a.name), { error: true });
+        return null;
+      })));
       const old = await composer.detach();
       if (!old) return;
       const done = await switchAccount(id, async () => {
-        await composer.open({ mode: 'new', ...kept });
-        if (files.length) composer.attach(files);
+        // Le brouillon du premier compte n'est retiré qu'une fois le texte enregistré dans l'autre, avec toutes ses pièces.
+        await composer.open({ mode: 'new', ...kept, moved: old.draftId && !files.includes(null) ? old : null });
+        if (files.some(Boolean)) composer.attach(files.filter(Boolean));
         await composer.adoptImages();
-        if (old.draftId) old.run([['Email/set', { accountId: old.acc, destroy: [old.draftId] }, 'x']], [], { soft: ['x'] }).catch(() => {});
       });
       // Compte en panne : on est revenu au premier, et le message se rouvre là où il en était.
-      if (!done && S.started && !composer.isOpen()) composer.open({ mode: 'new', ...kept, atts, draftId: old.draftId });
+      if (!done && S.started && !composer.isOpen()) composer.open({ mode: 'new', ...kept, atts, draftId: old.draftId }).then(() => composer.adoptImages());
     } }, L.accounts.filter((a) => !a.needsPassword).map((a) => h('option', { value: a.id, selected: a.id === L.active.id }, `${a.title} — ${a.email || a.username}`))));
 }
 // Ouvre un message désigné par son identifiant, qu'il soit ou non dans la liste affichée.
@@ -1052,6 +1056,7 @@ function buildShell() {
 // ---------- démarrage ----------
 export async function start(gen = S.gen) {
   S.acc = S.session.accountId;
+  setWho(L.on ? L.user.id : S.session.username);
   setCaps(S.session.caps);
   initRules({ accountId: () => S.acc, boxes: () => S.boxes, catKeyword: catKw });
   const me = { id: null, name: '', email: S.session.username };
@@ -1173,6 +1178,18 @@ onUnauthorized((path) => {
   if (composer?.isOpen() || composer?.isWaiting() || document.querySelector('dialog[open]')) return signInAgain(() => { connectEvents(); syncSoon(); });
   location.reload();
   return false;
+});
+// Une autre personne s'est connectée, dans un autre onglet de ce navigateur : cette page n'est plus à la bonne. De même,
+// une déconnexion faite ailleurs ferme la session ici aussi.
+const leave = () => { if (!S.leaving) { S.leaving = true; location.reload(); } };
+onOther(leave);
+addEventListener('storage', (e) => {
+  if (!S.started) return;
+  if (e.key === 'harfang.sortie') api('/api/session').catch(() => {});
+  if (e.key !== 'harfang.prefs' || !e.newValue) return;
+  let owner = '';
+  try { owner = JSON.parse(e.newValue).owner; } catch {}
+  if (owner && owner !== prefs.owner) leave();
 });
 // Une erreur de programme imprévue est écrite dans la console et signalée au journal du serveur.
 addEventListener('error', (e) => { if (/ResizeObserver loop/.test(e.message || '')) return; trace.error('erreur imprévue :', e.message, `${(e.filename || '').split('/').pop()}:${e.lineno}`); if (S.started) diag('erreur-js', `${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`, 'error'); });

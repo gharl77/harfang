@@ -1,6 +1,6 @@
 // Mode comptes locaux : la personne se connecte à Harfang, puis passe d'un compte de courriel à l'autre.
 // Barre de comptes (pastilles), ajout et réglage d'un compte, profil, administration.
-import { h, t, icon, toast, confirmDialog, fullDate, shortDate, who, undoLabel, prefs, keepFocus, dayToUtc, fmtSize } from './ui.js';
+import { h, t, icon, toast, confirmDialog, copyText, fullDate, shortDate, who, undoLabel, prefs, keepFocus, dayToUtc, fmtSize } from './ui.js';
 import { api, jmap, ref, setEmails } from './jmap.js';
 import { currentEndpoint } from './push.js';
 import { qrSvg } from './qr.js';
@@ -561,7 +561,7 @@ function inviteSetting() {
         const r = await api('/api/admin/invites', { method: 'POST', body: JSON.stringify({ role: 'user', note: note.value }) });
         const link = location.origin + r.path;
         out.hidden = false; out.textContent = link; note.value = '';
-        try { await navigator.clipboard.writeText(link); toast(t('Lien copié')); } catch {}
+        copyText(link, t('Lien copié'), true); // il est aussi affiché
         load();
       } catch (e) { fail(e); }
     } }, t('Créer un lien d’invitation'))), out, list);

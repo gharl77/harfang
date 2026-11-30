@@ -3,7 +3,7 @@
 // script, avec une politique qui bloque tout chargement externe tant que l'utilisateur
 // n'a pas accepté les images.
 import { h, t, escapeHtml } from './ui.js';
-import { blobUrl, BLOB_PATH } from './jmap.js';
+import { blobOf, blobUrl, mailPath } from './jmap.js';
 
 export function plainToHtml(text) {
   const html = escapeHtml(text).replace(/\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g, (u) => `<a href="${u}">${u}</a>`)
@@ -52,7 +52,8 @@ export function bodyOf(e) {
 }
 
 export function mailFrame(body, { showImages = false, dark = false, onMailto, foldQuotes = false, height = 0, onHeight } = {}) {
-  const img = `${location.origin} data:${showImages ? ' https: http:' : ''}`;
+  // Du serveur Harfang, seules les pièces ; jamais une autre de ses adresses, qu'un courriel ferait demander.
+  const img = `${location.origin}${mailPath('/blob/')} data:${showImages ? ' https: http:' : ''}`;
   const plainDark = !body.isHtml && dark;
   // Bien des gabarits imposent « height:100% » à la page : dans un cadre dont la hauteur suit le contenu,
   // cela coupe le message (Safari) ou l'allonge sans fin (Chrome). La page prend donc la hauteur de son contenu.
@@ -69,6 +70,8 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}
   if (height) f.style.height = height + 'px';
   const setup = (doc) => {
     const page = doc.documentElement;
+    // Une image qui désigne une pièce d'un autre message n'a rien à faire dans celui-ci.
+    for (const img of doc.images) { const p = blobOf(img.getAttribute('src') || ''); if (p && !body.used.has(p.blobId)) img.removeAttribute('src'); }
     // Un gabarit peut imposer sa hauteur avec « !important », jusque dans ses balises : seule une règle posée
     // ici, en ligne, passe devant. La page garde la hauteur de son contenu.
     for (const n of [page, doc.body]) for (const [k, v] of [['height', 'auto'], ['min-height', '0'], ['max-height', 'none']]) n.style.setProperty(k, v, 'important');
@@ -180,10 +183,13 @@ const DROP = 'script,style,iframe,frame,frameset,object,embed,applet,form,input,
 // accepté les images de ce message ; son adresse est rendue au moment d'enregistrer ou d'envoyer.
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 // « images » : 'drop' (écarter), 'hold' (garder sans charger) ou 'show' (garder telles quelles).
-export function sanitize(html, { images = 'drop' } = {}) {
+// « own » : les pièces de ce message. Une image qui en désigne une autre n'est pas la sienne : un courriel malveillant
+// s'en servirait pour faire joindre à la réponse une pièce de la personne.
+export function sanitize(html, { images = 'drop', own = null } = {}) {
   const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
   doc.querySelectorAll(DROP).forEach((n) => n.remove());
-  for (const el of doc.body.querySelectorAll('*')) {
+  const root = doc.body || doc.documentElement; // un courriel à cadres (« frameset ») n'a pas de corps
+  for (const el of root.querySelectorAll('*')) {
     for (const at of [...el.attributes]) {
       const n = at.name.toLowerCase();
       const v = at.value.trim();
@@ -194,12 +200,13 @@ export function sanitize(html, { images = 'drop' } = {}) {
     if (el.tagName === 'IMG') {
       const src = (el.getAttribute('src') || '').trim().replace(/^\/\//, 'https://');
       const pixel = ['width', 'height'].some((k) => /^[0-2](px)?$/.test((el.getAttribute(k) || el.style[k] || '').trim())); // mouchard
-      if (BLOB_PATH.test(src) || /^data:image\/(png|jpeg|gif|webp);/i.test(src)) { /* pièce du message, ou image déjà mise de côté */ }
-      else if (images !== 'drop' && /^https?:\/\//i.test(src) && !pixel) {
+      const part = blobOf(src);
+      if (part ? !own || own.has(part.blobId) : /^data:image\/(png|jpeg|gif|webp);/i.test(src)) { /* pièce du message, ou image déjà mise de côté */ }
+      else if (images !== 'drop' && !part && /^https?:\/\//i.test(src) && !pixel) {
         if (images === 'hold') { el.setAttribute('data-harfang-src', src); el.setAttribute('src', BLANK); } else el.setAttribute('src', src);
       } else el.replaceWith(doc.createTextNode(el.alt && !pixel ? `[${el.alt}]` : ''));
     }
     if (el.tagName === 'A') { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer'); }
   }
-  return doc.body.innerHTML;
+  return root.innerHTML;
 }

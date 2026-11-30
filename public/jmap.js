@@ -1,6 +1,11 @@
 // Accès au serveur : appels d'API, JMAP, pièces jointes.
-const hooks = { unauthorized: null };
+const hooks = { unauthorized: null, other: null };
 export const onUnauthorized = (fn) => { hooks.unauthorized = fn; };
+// Cette page est à une personne. Chaque appel dit laquelle : si une autre s'est connectée depuis, dans un autre onglet
+// du même navigateur, le serveur refuse (412) plutôt que de mêler leurs brouillons et leurs réglages.
+let me = '';
+export const setWho = (id) => { me = encodeURIComponent(id || ''); };
+export const onOther = (fn) => { hooks.other = fn; };
 
 // ---------- traces ----------
 // Console du navigateur : les erreurs y sont toujours écrites ; le détail de chaque appel n'apparaît
@@ -14,13 +19,14 @@ export const trace = {
   error: (...a) => console.error('[harfang]', ...a),
 };
 
-// « again » : second essai, après une reconnexion sur place.
+// « again » : second essai, après une reconnexion sur place. Une erreur « unsure » veut dire que la réponse s'est
+// perdue : la demande a pu être exécutée quand même.
 export async function api(path, { again = false, ...opts } = {}) {
-  const headers = { 'X-Harfang': '1', ...(typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...opts.headers };
+  const headers = { 'X-Harfang': '1', ...(me ? { 'X-Harfang-Qui': me } : {}), ...(typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...opts.headers };
   const started = performance.now();
   let r;
-  try { r = await fetch(path, { ...opts, headers }); } catch (e) { trace.warn(`${opts.method || 'GET'} ${path} : réseau indisponible`, e.message); throw new Error('Connexion au serveur impossible'); }
-  const data = await r.json().catch(() => null);
+  try { r = await fetch(path, { ...opts, headers }); } catch (e) { trace.warn(`${opts.method || 'GET'} ${path} : réseau indisponible`, e.message); throw lost(); }
+  const data = await r.json().catch(() => undefined);
   trace.debug(`${opts.method || 'GET'} ${path} → ${r.status} (${Math.round(performance.now() - started)} ms)`);
   if (r.status === 401) {
     // La personne peut se reconnecter sans quitter la page : l'appel repart alors, comme si de rien n'était.
@@ -29,9 +35,12 @@ export async function api(path, { again = false, ...opts } = {}) {
     e.auth = true; e.data = data;
     throw e;
   }
-  if (!r.ok) { trace.warn(`${opts.method || 'GET'} ${path} → ${r.status}`, data?.error || ''); throw Object.assign(new Error(data?.error || data?.detail || 'Erreur ' + r.status), { status: r.status }); }
+  if (r.status === 412) { hooks.other?.(); throw Object.assign(new Error(data?.error || 'Session expirée'), { auth: true }); }
+  if (!r.ok) { trace.warn(`${opts.method || 'GET'} ${path} → ${r.status}`, data?.error || ''); throw Object.assign(new Error(data?.error || data?.detail || 'Erreur ' + r.status), { status: r.status, unsure: r.status >= 500 }); }
+  if (data === undefined) { trace.warn(`${opts.method || 'GET'} ${path} : réponse incomplète`); throw lost(); }
   return data;
 }
+const lost = () => Object.assign(new Error('Connexion au serveur impossible'), { unsure: true });
 
 // Note envoyée au journal du serveur (état technique seulement, jamais de contenu de courriel).
 export const diag = (event, detail = '', level = 'info') => {
@@ -60,17 +69,18 @@ export async function jmap(calls, extra = [], { base = mailBase, caps = serverCa
   trace.debug('JMAP →', calls.map((c) => c[0]).join(', '));
   const body = JSON.stringify({ using, methodCalls: calls });
   const out = await api(base + '/jmap', { method: 'POST', body, ...(keep && body.length < 20000 ? { keepalive: true } : {}) });
+  if (!Array.isArray(out?.methodResponses)) throw lost();
   const map = {};
-  for (const [name, args, id] of out.methodResponses || []) {
+  for (const [name, args, id] of out.methodResponses) {
     if (soft.includes(id)) { if (name !== 'error' && !(id in map)) map[id] = args; continue; }
-    if (name === 'error') { trace.warn('JMAP : erreur', args.type, args.description || ''); throw Object.assign(new Error(args.description || REASONS[args.type] || args.type || 'Erreur JMAP'), { type: args.type || 'serverFail' }); }
+    if (name === 'error') { trace.warn('JMAP : erreur', args.type, args.description || ''); throw Object.assign(new Error(args.description || REASONS[args.type] || args.type || 'Erreur JMAP'), { type: args.type || 'serverFail', unsure: args.type === 'serverPartialFail' || args.type === 'serverUnavailable' }); }
     for (const k of ['notCreated', 'notUpdated', 'notDestroyed']) {
       const bad = args[k] && Object.values(args[k])[0];
       if (!bad) continue;
       // Le serveur nomme souvent la propriété fautive : on la montre, avec la méthode concernée.
       const props = Array.isArray(bad.properties) && bad.properties.length ? ` (${bad.properties.join(', ')})` : '';
       const err = new Error(!bad.description && REASONS[bad.type] ? REASONS[bad.type] : `${bad.description || bad.type || 'Opération refusée'}${props} — ${name}`);
-      err.jmap = { method: name, type: bad.type, properties: bad.properties || [] };
+      err.jmap = { method: name, type: bad.type, properties: bad.properties || [], notFound: bad.notFound || [], done: map };
       trace.warn(`JMAP : ${name} refusé`, bad.type, bad.description || '', bad.properties || '');
       throw err;
     }
@@ -97,6 +107,15 @@ export async function setEmails(run, accountId, { update = {}, destroy = [] }) {
 
 export function blobUrl(blobId, name = 'fichier', type = '', download = false, base = mailBase) {
   return `${base}/blob/${encodeURIComponent(blobId)}/${encodeURIComponent(name || 'fichier')}?type=${encodeURIComponent(type || '')}${download ? '&dl=1' : ''}`;
+}
+// La pièce que désigne une adresse, si c'en est une. Couper et coller une image rend son adresse complète.
+export function blobOf(src) {
+  try {
+    const u = new URL(src, location.origin);
+    if (u.origin !== location.origin || !BLOB_PATH.test(u.pathname)) return null;
+    const [blobId, name = 'image'] = u.pathname.replace(BLOB_PATH, '').split('/').map(decodeURIComponent);
+    return blobId ? { blobId, name, type: u.searchParams.get('type') || 'image/png', base: u.pathname.slice(0, u.pathname.indexOf('/blob/')) } : null;
+  } catch { return null; }
 }
 export async function upload(file, base = mailBase) {
   return api(base + '/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } });

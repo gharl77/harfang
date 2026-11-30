@@ -198,6 +198,9 @@ try {
   boxes = (await jmap([['Mailbox/get', {}, 'm']])).m.list;
 
   // Refus du serveur d'envoi
+  r = await jmap([['Email/set', { create: { d: draft({ subject: 'Refus partiel', to: [{ name: 'Ami', email: 'ami@exemple.test' }, { name: 'Refusé', email: 'refuse@exemple.test' }], bcc: undefined, attachments: undefined }) } }, 's']]);
+  r = await jmap([['EmailSubmission/set', { create: { sub: { identityId: me.id, emailId: r.s.created.d.id } }, onSuccessUpdateEmail: { '#sub': { mailboxIds: { [role('sent').id]: true }, keywords: { $seen: true } } } }, 'x']]);
+  ok(r.x.created?.sub?.deliveryStatus?.['refuse@exemple.test']?.delivered === 'no' && Object.keys(r.x.created.sub.deliveryStatus).length === 1, 'un destinataire refusé parmi d’autres : envoyé aux autres, et le refus est rapporté', JSON.stringify(r.x));
   r = await jmap([['Email/set', { create: { d: draft({ to: [{ name: null, email: 'refuse@exemple.test' }], bcc: undefined, attachments: undefined }) } }, 's']]);
   r = await jmap([['EmailSubmission/set', { create: { sub: { identityId: me.id, emailId: r.s.created.d.id } } }, 'x']]);
   ok(r.x.notCreated?.sub?.description, 'refus d’envoi signalé', JSON.stringify(r.x));

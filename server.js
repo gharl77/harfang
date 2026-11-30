@@ -235,6 +235,15 @@ function authOf(req) {
   if (!o) throw new HttpError(401, 'Session expirée');
   return o;
 }
+// Chaque page dit pour qui elle a été ouverte. Si une autre personne s'est connectée depuis dans le même navigateur, on
+// refuse : sans cela, l'onglet de l'une enregistrerait ses brouillons et ses réglages chez l'autre.
+function samePerson(req, id) {
+  const asked = req.headers['x-harfang-qui'];
+  if (!asked) return;
+  let who = '';
+  try { who = decodeURIComponent(asked); } catch {}
+  if (who !== id) throw new HttpError(412, 'Une autre personne est maintenant connectée dans ce navigateur');
+}
 // Un serveur de courriel qui ne répond pas donne un message clair, pas une « erreur interne ».
 async function upstream(url, opts) {
   try { return await fetch(url, opts); } catch (e) { throw new HttpError(502, 'Serveur de courriel injoignable : ' + (e.cause?.code || e.cause?.message || e.message)); }
@@ -304,6 +313,7 @@ async function handleApi(req, res, url) {
   }
 
   const auth = authOf(req);
+  samePerson(req, auth.u);
   req.user = mask(auth.u);
   const creds = imap ? credsOf(auth.a) : null;
   const s = imap ? await imap.session(...creds) : await jmapSession(auth.a);
@@ -469,7 +479,7 @@ async function handleMail(req, res, url, p, ctx) {
 
 // ---------- mode comptes locaux ----------
 // Connexion à Harfang, comptes de courriel de chaque personne, administration : voir lib/local.js.
-const local = LOCAL ? (await import('./lib/local.js')).createLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, cookieHeader, clientIp, checkRate, noteFail, fails,
+const local = LOCAL ? (await import('./lib/local.js')).createLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, cookieHeader, clientIp, checkRate, noteFail, fails, samePerson,
   handleMail, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
 const store = local?.store ?? null;
 

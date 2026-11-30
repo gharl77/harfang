@@ -112,12 +112,21 @@ elles gardent leur place dans la rédaction sans être chargées, et accompagnen
   sont suggérées, y compris celles de votre carnet. Les noms de la forme « Nom, Prénom » sont reconnus.
 - **Mise en forme** : gras, italique, souligné, couleur, taille, listes, lien.
 - **Pièces jointes** : bouton « Joindre », ou glissez des fichiers dans la fenêtre. Une image collée ou
-  déposée dans le texte y reste, à l'endroit du curseur.
+  déposée dans le texte y reste, à l'endroit du curseur. Une pièce reste valable aussi longtemps que vous
+  écrivez. Si le serveur la perd malgré tout, elle est barrée et marquée « introuvable » : votre texte est
+  quand même enregistré, mais le message ne part pas sans que vous l'ayez retirée ou jointe de nouveau.
 - **Brouillon** : enregistré tout seul pendant que vous écrivez. Fermer la rédaction le garde dans
   Brouillons. Si le réseau manque, la rédaction reste ouverte avec votre texte, et Harfang réessaie. Le bouton
   corbeille demande confirmation, puis range le brouillon dans les éléments supprimés, d'où l'on peut le
   rouvrir. Si votre session expire pendant que vous écrivez, Harfang redemande votre mot de passe sur place :
-  une fois reconnecté, vous reprenez là où vous en étiez.
+  une fois reconnecté, vous reprenez là où vous en étiez. Si le message a été envoyé entre-temps depuis un
+  autre appareil, Harfang vous le dit ; la copie envoyée reste intacte, et ce que vous écrivez ici devient un
+  nouveau brouillon.
+- **Réseau coupé pendant l'envoi** : Harfang demande au serveur si le message est parti, et vous le dit. S'il
+  ne peut pas le savoir, la rédaction reste ouverte (« Envoi à vérifier ») : envoyez de nouveau quand le réseau
+  est revenu, il vérifiera d'abord. Rien ne part deux fois sans votre accord.
+- **Adresse refusée** (serveur IMAP) : si le serveur d'envoi refuse une adresse parmi d'autres, le message part
+  aux autres. Un avis nomme l'adresse refusée et reste affiché ; « Détails » donne la raison.
 - **Modèles** : enregistrez un texte que vous réutilisez souvent, puis insérez-le d'un clic.
 - **Annuler l'envoi** : si vous activez ce délai dans les réglages, un bandeau permet de rattraper le
   message pendant quelques secondes. Gardez la page ouverte jusqu'à l'envoi ; changer de compte ou se
@@ -201,8 +210,9 @@ y rattachez vos comptes de courriel — autant que vous voulez.
   compte ne peut pas s'ouvrir, Harfang dit pourquoi et revient à celui que vous lisiez. Pendant l'ouverture
   d'un compte lent, vous pouvez en choisir un autre sans attendre.
 - **Écrire depuis un autre compte** : dans un nouveau message, la ligne « De » liste vos comptes ; ce que
-  vous avez déjà saisi suit, pièces jointes et images comprises. Si le compte choisi est en panne, le message
-  reste où il était.
+  vous avez déjà saisi suit, pièces jointes et images comprises. Le brouillon du premier compte n'est retiré
+  qu'une fois le message enregistré dans l'autre. Si le compte choisi est en panne, le message reste où il
+  était.
 - **Toutes les boîtes** : la première pastille rassemble les arrivées récentes de tous les comptes, et
   recherche dans tous à la fois, avec les mêmes opérateurs que dans une boîte (`de:`, `objet:`, `avant:`…).
   Au survol d'un message : lu / non lu, archiver, supprimer, avec « Annuler » ; l'action vaut pour toute la

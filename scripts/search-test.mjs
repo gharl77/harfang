@@ -1,6 +1,7 @@
 // Essais de la recherche dans tous les dossiers d'un compte IMAP : elle ne bloque pas le reste, se complète au fur et
 // à mesure, ne lit que ce qui correspond, suit ce qu'on déplace, et sait trouver les messages archivés chez Gmail.
-// Le serveur IMAP est factice (scripts/dev/faux-imap.mjs) : on en règle la lenteur et les refus.
+// Puis la tenue devant un serveur capricieux : annonces au milieu d'une réponse, coupures, refus d'envoi ou de copie.
+// Le serveur IMAP est factice (scripts/dev/faux-imap.mjs) : on en règle la lenteur, les coupures et les refus.
 // Usage : npm run test:search   (VERBOSE=1 pour le détail)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -17,9 +18,9 @@ let passed = 0, failed = 0;
 const ok = (cond, label, extra = '') => { if (cond) { passed++; if (process.env.VERBOSE) console.log('  ok  ' + label); } else { failed++; console.error('ÉCHEC ' + label, typeof extra === 'string' ? extra : JSON.stringify(extra)); } };
 
 // Harfang, branché sur un serveur IMAP, avec ce que l'interface lui demande.
-async function harfang(port, imap) {
+async function harfang(port, imap, more = {}) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-recherche-'));
-  kids.push(spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, PORT: String(port), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '127.0.0.1', IMAP_PORT: String(imap.port), IMAP_SECURITY: 'none', SMTP_SECURITY: 'none', SIEVE_HOST: 'off', LOG_LEVEL: process.env.VERBOSE ? 'debug' : 'error' }, stdio: ['ignore', process.env.VERBOSE ? 'inherit' : 'ignore', 'inherit'] }));
+  kids.push(spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, PORT: String(port), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '127.0.0.1', IMAP_PORT: String(imap.port), IMAP_SECURITY: 'none', SMTP_SECURITY: 'none', SIEVE_HOST: 'off', LOG_LEVEL: process.env.VERBOSE ? 'debug' : 'error', ...more }, stdio: ['ignore', process.env.VERBOSE ? 'inherit' : 'ignore', 'inherit'] }));
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 60; i++) { try { await fetch(base + '/healthz'); break; } catch { await sleep(100); } }
   let cookie = '';
@@ -31,6 +32,7 @@ async function harfang(port, imap) {
     for (const [name, args, tag] of (await (await fetch(base + '/api/jmap', { method: 'POST', headers: H(), body: JSON.stringify({ methodCalls: calls }) })).json()).methodResponses) if (!(tag in out)) out[tag] = name === 'error' ? { error: args } : args;
     return out;
   };
+  const raw = async (...calls) => { const x = await fetch(base + '/api/jmap', { method: 'POST', headers: H(), body: JSON.stringify({ methodCalls: calls }) }); return { status: x.status, ...(await x.json()) }; };
   const ref = (resultOf, name, p) => ({ resultOf, name, path: p });
   // Une page de la liste, en une demande, comme dans l'interface.
   const page = (filter, { position = 0, limit = 50, sort = [{ property: 'receivedAt', isAscending: false }], collapse = true } = {}) => jmap(
@@ -46,7 +48,7 @@ async function harfang(port, imap) {
   const wide = (...conditions) => ({ operator: 'AND', conditions: [{ inMailboxOtherThan: skip }, ...conditions] });
   const read = async (id) => { const t = Date.now(); const r2 = await jmap(['Email/get', { ids: [id], properties: ['subject', 'bodyValues', 'textBody', 'htmlBody'], fetchTextBodyValues: true }, 'e']); return { ms: Date.now() - t, text: Object.values(r2.e.list[0]?.bodyValues || {})[0]?.value }; };
   const move = (id, name) => jmap(['Email/set', { update: { [id]: { mailboxIds: { [box(name).id]: true } } } }, 's']);
-  return { jmap, page, search, wide, box, read, move };
+  return { jmap, raw, page, search, wide, box, read, move };
 }
 const hours = (n) => new Date(Date.now() - n * 3600e3);
 
@@ -202,6 +204,52 @@ try {
   const many = [];
   for (let position = 0; position < 3500; position += 250) { const p = await gh.search(gh.wide({ from: 'serie' }), { position, limit: 250 }); if (!p.subjects.length) break; many.push(...p.subjects); }
   ok(many.length === 2300 && new Set(many).size === 2300, 'Gmail : des milliers de résultats, chacun une seule fois', [many.length, new Set(many).size]);
+
+  // ===================================================================================================
+  // Serveur capricieux : annonces au milieu d'une réponse, coupures, refus
+  // ===================================================================================================
+  const odd = await fauxImap({ boxes: [['INBOX'], ['Sent', '\\Sent'], ['Drafts', '\\Drafts'], ['Trash', '\\Trash'], ['Junk', '\\Junk'], ['Autre']] });
+  for (let i = 0; i < 12; i++) odd.add('INBOX', { subject: 'M' + i, text: 'Texte ' + i, date: hours(i + 1), flags: ['\\Seen'] });
+  kids.push(spawn(process.execPath, [path.join(ROOT, 'scripts/dev/smtp-sink.mjs')], { env: { ...process.env, SINK_PORT: '18919', IMAP_TEST_PORT: String(odd.port) }, stdio: 'ignore' }));
+  const o = await harfang(18914, odd, { SMTP_HOST: '127.0.0.1', SMTP_PORT: '18919' }), home = { inMailbox: o.box('inbox').id };
+  odd.noise = (b, send, what) => { if (what === 'FETCH') send('* 3 FETCH (FLAGS (\\Seen \\Flagged))\r\n'); };
+  const calm = [await o.page(home), await o.page(home)];
+  odd.noise = null;
+  odd.add('INBOX', { subject: 'Nouveau', date: hours(0) });
+  calm.push(await o.page(home));
+  ok(calm.map((x) => x.e?.list?.length).join() === '12,12,13' && calm[2].e.list[0].subject === 'Nouveau', 'changement annoncé sans numéro au milieu d’une réponse : la liste n’en est pas troublée', calm.map((x) => x.q.error || x.e?.list?.length));
+  let cut = true;
+  odd.noise = (b, send, what, sock) => { if (what === 'FETCH' && cut) { cut = false; sock.destroy(); return false; } return true; };
+  r = await o.jmap(['Email/get', { ids: [calm[0].e.list[4].id], properties: ['subject', 'bodyValues', 'textBody', 'htmlBody'], fetchTextBodyValues: true }, 'e']);
+  odd.noise = null;
+  ok(!cut && Object.values(r.e?.list?.[0]?.bodyValues || {})[0]?.value === 'Texte 4', 'connexion coupée au milieu d’une lecture : la même demande repart, sans erreur', r.e);
+  // Le serveur ne répond plus : ses messages ne sont pas pour autant « introuvables ».
+  odd.add('Autre', { subject: 'Bien là', date: hours(1) });
+  odd.noise = (b, send, what, sock) => { sock.destroy(); return false; };
+  odd.maxConn = 0;
+  r = await o.raw(['Email/get', { ids: [`${o.box('Autre').id}.${odd.box('Autre').uv}.1`], properties: ['subject'] }, 'e']);
+  odd.noise = null; odd.maxConn = 99;
+  ok(r.status === 502 || r.methodResponses?.[0]?.[0] === 'error', 'serveur injoignable : c’est dit, au lieu de « message introuvable »', r);
+  const draft = async (subject, ...list) => (await o.jmap(['Email/set', { create: { d: { mailboxIds: { [o.box('drafts').id]: true }, keywords: { $draft: true, $seen: true }, from: [{ email: 'demo@exemple.test' }], to: list.map((email) => ({ email })), subject, bodyValues: { t: { value: 'Texte' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's'])).s.created.d.id;
+  const submit = async (id) => (await o.raw(['EmailSubmission/set', { create: { sub: { identityId: 'principale', emailId: id } }, onSuccessUpdateEmail: { '#sub': { mailboxIds: { [o.box('sent').id]: true }, keywords: { $seen: true } } } }, 'x'])).methodResponses.map((x) => x[1]);
+  const there = (box, subject) => odd.box(box).rows.filter((x) => x.msg.subject === subject);
+  let [sub] = await submit(await draft('Refus partiel', 'ami@exemple.test', 'refuse@exemple.test'));
+  const status = sub.created?.sub?.deliveryStatus || {};
+  ok(Object.keys(status).join() === 'refuse@exemple.test' && status['refuse@exemple.test'].delivered === 'no' && /^550 5\.1\.1/.test(status['refuse@exemple.test'].smtpReply) && there('Sent', 'Refus partiel').length === 1 && there('INBOX', 'Refus partiel').length === 1, 'destinataire refusé parmi d’autres : l’envoi se fait, et le refus est rapporté', sub);
+  [sub] = await submit(await draft('Refus total', 'refuse@exemple.test'));
+  ok(sub.notCreated?.sub && there('Drafts', 'Refus total').length === 1 && !there('Sent', 'Refus total').length, 'tous refusés : rien n’est envoyé, le brouillon reste', sub);
+  odd.refuse.add('+Sent');
+  let follow;
+  [sub, follow] = await submit(await draft('Sans copie', 'ami@exemple.test'));
+  const kept = there('Sent', 'Sans copie');
+  ok(sub.created?.sub && !follow.notUpdated && kept.length === 1 && !kept[0].msg.flags.has('\\Draft') && !there('Drafts', 'Sans copie').length, 'copie refusée : le brouillon lui-même rejoint les messages envoyés', { follow, kept: kept.map((x) => [...x.msg.flags]) });
+  odd.refuse.add('>Sent');
+  const stuck = await draft('Ni copie ni déplacement', 'ami@exemple.test');
+  [sub, follow] = await submit(stuck);
+  ok(sub.created?.sub && follow.notUpdated?.[stuck], 'ni copie ni déplacement : le message est parti, et l’absence de copie est dite', { sub, follow });
+  odd.refuse.clear();
+  r = await o.jmap(['Email/set', { create: { d: { mailboxIds: { [o.box('drafts').id]: true }, keywords: { $draft: true }, from: [{ email: 'demo@exemple.test' }], subject: 'Pièce', bodyValues: { t: { value: 'x' } }, textBody: [{ partId: 't', type: 'text/plain' }], attachments: [{ blobId: 'udisparu', name: 'a.txt', type: 'text/plain' }] } } }, 's']);
+  ok(r.s.notCreated?.d?.type === 'blobNotFound' && r.s.notCreated.d.notFound?.join() === 'udisparu', 'pièce qui n’existe plus : refus nommé, avec la pièce en cause', r.s);
 } catch (e) { failed++; console.error('ERREUR', e); }
 console.log(`${passed} réussis, ${failed} échoués`);
 kids.forEach((k) => k.kill());

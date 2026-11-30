@@ -93,7 +93,7 @@ Harfang now answers on `http://<server>:8780`.
 | Tag | Content |
 |---|---|
 | `latest` | The latest published version |
-| `2026.11.6` | A specific version (`year.month.number` format) |
+| `2026.11.7` | A specific version (`year.month.number` format) |
 | `test` | The development branch, to try things before a release |
 
 ### Building the image yourself
@@ -456,7 +456,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.6 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.7 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
@@ -472,7 +472,8 @@ Event names are in French. The main ones:
 | `direct.interrompu` | The live update stream to the mail server was cut |
 | `amont`, `jmap.refus` | The mail server was unreachable or refused a request |
 | `imap.erreur` | IMAP mode: the mail server refused an operation (the line names it) |
-| `envoi.ok`, `envoi.echec` | IMAP mode: a message was handed to the sending server, or refused by it |
+| `envoi.ok`, `envoi.partiel`, `envoi.echec` | IMAP mode: a message was handed to the sending server, handed over except to some recipients it refuses, or refused by it |
+| `envoi.sans-copie`, `envoi.classement` | IMAP mode: the server refused the copy of a sent message (mailbox full, for instance); the draft took its place, or could not be filed |
 | `client.push-etat`, `client.sw-push` | Notification status of a device, and a notification it received |
 | `client.erreur-js` | An unexpected error reported by a browser |
 | `http` | One request (only at `debug` level, or for server errors) |
@@ -504,8 +505,12 @@ to the server log as `client.erreur-js`.
   plain text is offered as a download. The browser keeps a copy, but asks every time whether it may show it:
   after signing out, or for another person, the answer is no. Over HTTPS, signing out also makes it forget that
   copy.
+- **Replying to an email**: only that email's images go with the reply. An image that points to part of another
+  message is dropped: a malicious email would use it to have that part sent to itself.
 - **Shared browser**: learned addresses, templates and signatures belong to the person signed in; they leave the
-  browser when that person signs out, or when someone else signs in.
+  browser when that person signs out, or when someone else signs in. A tab left open for someone cannot read or
+  save anything on behalf of another person who has signed in since: the server refuses, and the tab reloads.
+  Signing out in one tab also closes the others.
 - **Forged requests**: every write requires a Harfang-specific header, and calls coming from another site
   are refused.
 - **Sign-in attempts**: limited per IP address and per account (8 failures, then a 10-minute wait).

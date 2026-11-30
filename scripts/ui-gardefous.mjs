@@ -15,6 +15,20 @@ const MORE = HELP + `
   const script = async () => { const s = (await jm([['SieveScript/get', { accountId: 'a1' }, 's']]))[0][1].list.find((x) => x.name === 'harfang'); return fetch('/api/blob/' + s.blobId + '/x.txt?type=text/plain').then((x) => x.text()); };
   const folder = (name) => byText('.nav [role=treeitem]', name);
   const folderAct = async (name, label) => { folder(name).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 200 })); (await item(label)).click(); return until(() => dlg()); };
+  // Réseau capricieux : la demande arrive et sa réponse se perd (lose), ou la demande elle-même n'arrive pas (block).
+  const net = window.__net ||= { real: window.fetch.bind(window) };
+  const lose = (re, times = 1) => { let n = times; window.fetch = async (u, o) => { const r = await net.real(u, o); if (n > 0 && re.test(o?.body || '')) { n--; throw new TypeError('Failed to fetch'); } return r; }; };
+  const block = (re, times = 1) => { let n = times; window.fetch = (u, o) => { if (n > 0 && re.test(o?.body || '')) { n--; return Promise.reject(new TypeError('Failed to fetch')); } return net.real(u, o); }; };
+  const heal = () => { window.fetch = net.real; };
+  const to = async (v) => { const i = $('.comp-fields .recips input'); i.focus(); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(150); };
+  const more = async (text) => { $('.comp-status').textContent = ''; $('.comp-editor').focus(); getSelection().selectAllChildren($('.comp-editor')); getSelection().collapseToEnd(); document.execCommand('insertText', false, text); };
+  const drop = (name, text) => { const d = new DataTransfer(); d.items.add(new File([text], name, { type: 'text/plain' })); $('.composer').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); return until(() => byText('.comp-atts .att:not(.is-pending)', name)); };
+  const send = () => { clearToasts(); $('.comp-bar .btn.primary').click(); };
+  const outcome = () => until(() => $$('.toast > span:first-child').map((x) => x.textContent).find((x) => !/vérifie si/.test(x)), 20000);
+  const shut = async () => { $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); };
+  // Le brouillon (ou le message) tel que le serveur l'a, avec le contenu de ses pièces.
+  const stored = async (box, text) => { const ids = await idsIn(box, text), e = (await jm([['Email/get', { accountId: 'a1', ids, properties: ['attachments', 'bodyValues', 'htmlBody', 'keywords'], fetchHTMLBodyValues: true }, 'e']]))[0][1].list[0]; if (!e) return null;
+    return { n: ids.length, id: e.id, html: Object.values(e.bodyValues).map((v) => v.value).join(''), parts: e.attachments, atts: (await Promise.all(e.attachments.map(async (a) => a.name + '=' + (await net.real('/api/blob/' + a.blobId + '/x?type=text/plain').then((x) => (x.ok ? x.text() : '?')))))).join() }; };
   // Session expirée pendant un travail : la fenêtre qui redemande le mot de passe, et la réponse à y donner.
   const locked = (ms = 9000) => until(() => dlg()?.matches('.relogin') && dlg(), ms);
   const answer = async (d, password) => { d.querySelector('input[name=password]').value = password; d.querySelector('form').requestSubmit(); };
@@ -43,7 +57,7 @@ try {
   // =====================================================================================================
   // Rédaction, lecture, contacts : un seul serveur
   // =====================================================================================================
-  let mock = start('scripts/mock-jmap.mjs', { MOCK_PORT: '18861', MOCK_LANG: 'fr' });
+  let mock = start('scripts/mock-jmap.mjs', { MOCK_PORT: '18861', MOCK_LANG: 'fr', MOCK_CONTROL: '1' });
   start('server.js', { PORT: '18860', JMAP_URL: 'http://127.0.0.1:18861', IMAP_HOST: '', DATA_DIR: tmp('harfang-garde-'), LOG_LEVEL: 'off' });
   await up(18861); await up(18860);
   const A = 'http://127.0.0.1:18860';
@@ -153,6 +167,83 @@ try {
     return { w: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => d().getElementById(id)?.naturalWidth).join(), bg: /blob/.test(d().getElementById('g').style.background), text: d().getElementById('g').textContent, listed: $$('.msg .att-name').map((x) => x.textContent).join() };`);
   ok(r?.w === '22,11,33,0,55,66' && r.bg && r.text === 'Texte : cid:image1', 'images intégrées : « image1 » n’est pas prise pour « image10 »', r);
   ok(r?.listed === 'n44.png', 'une image que le texte ne montre pas reste parmi les pièces jointes', r);
+
+  // ----- réseau capricieux, serveur qui refuse, pièces qui disparaissent -----
+  const control = (q) => fetch('http://127.0.0.1:18861/essai?' + q);
+  r = await step('envoi, réponse perdue', `
+    await write('Garde réponse', 'Bonjour.'); await to('ami@exemple.test;'); lose(/EmailSubmission/); send(); const says = await outcome(); heal(); await wait(500);
+    return { says, sent: (await idsIn('m-sent', 'Garde réponse')).length, drafts: (await idsIn('m-drafts', 'Garde réponse')).length, open: !!$('.comp-editor') };`);
+  ok(r?.says === 'Message envoyé' && r.sent === 1 && r.drafts === 0 && !r.open, 'réponse à l’envoi perdue : Harfang vérifie, et n’annonce pas un échec', r);
+  r = await step('envoi, demande perdue', `
+    await write('Garde demande', 'Bonjour.'); await to('ami@exemple.test;'); block(/EmailSubmission/); send(); const says = await outcome(); heal();
+    const out = { says, sent: (await idsIn('m-sent', 'Garde demande')).length, drafts: (await idsIn('m-drafts', 'Garde demande')).length, free: !$('.comp-editor').inert && !$('.comp-bar .btn.primary').disabled };
+    await more(' Encore.'); send(); out.again = await outcome(); await wait(500); out.sentAfter = (await idsIn('m-sent', 'Garde demande')).length; return out;`);
+  ok(/Envoi impossible/.test(r?.says || '') && r.sent === 0 && r.drafts === 1 && r.free && r.again === 'Message envoyé' && r.sentAfter === 1, 'demande d’envoi perdue : échec annoncé, le texte reste modifiable et repart', r);
+  r = await step('envoi incertain', `
+    const st = window.setTimeout, fast = { 1200: 40, 2800: 40, 5500: 40, 12000: 40, 20000: 40 }; window.setTimeout = (f, ms, ...a) => st(f, fast[ms] || ms, ...a);
+    const cutAfterSend = () => { let down = false; window.fetch = async (u, o) => { if (!/api.jmap/.test(u)) return net.real(u, o); if (down) throw new TypeError('Failed to fetch'); const x = await net.real(u, o); if (/EmailSubmission/.test(o.body)) { down = true; throw new TypeError('Failed to fetch'); } return x; }; };
+    await write('Garde incertain', 'Bonjour.'); await to('ami@exemple.test;'); cutAfterSend(); send(); const says = await outcome(); heal();
+    const out = { says, status: $('.comp-status').textContent, sent: (await idsIn('m-sent', 'Garde incertain')).length };
+    send(); out.again = await outcome(); await wait(500); out.closed = !$('.comp-editor'); out.sentAfter = (await idsIn('m-sent', 'Garde incertain')).length;
+    await write('Garde retouché', 'Bonjour.'); await to('ami@exemple.test;'); cutAfterSend(); send(); await outcome(); heal(); await more(' Une retouche.'); send(); const d = await until(() => dlg(), 9000); out.asks = d?.querySelector('h2').textContent; out.kept = (await idsIn('m-sent', 'Garde retouché')).length;
+    byText('.dlg-actions button', 'Envoyer encore', d)?.click(); await until(() => !$('.comp-editor'), 9000); await wait(500); out.both = (await idsIn('m-sent', 'Garde retouché')).length; window.setTimeout = st; return out;`);
+  ok(/ne sait pas si le message est parti/.test(r?.says || '') && r.status === 'Envoi à vérifier' && r.again === 'Message envoyé' && r.closed && r.sent === 1 && r.sentAfter === 1, 'réseau coupé pendant l’envoi : le doute est dit, et renvoyer ne double pas le message', r);
+  ok(/déjà parti/.test(r?.asks || '') && r.kept === 1 && r.both === 2, '… s’il a été retouché depuis, on demande ; la première copie n’est jamais retirée', r);
+  r = await step('brouillon, réponse perdue', `
+    await write('Garde brouillon', 'Un. '); lose(/"create":/); await until(() => /non enregistré/.test($('.comp-status').textContent), 9000); heal(); await more('Deux.'); await saved(); await wait(500);
+    const out = { drafts: (await idsIn('m-drafts', 'Garde brouillon')).length, html: (await stored('m-drafts', 'Garde brouillon')).html }; await shut(); return out;`);
+  ok(r?.drafts === 1 && /Un\. Deux\./.test(r.html), 'réponse à l’enregistrement perdue : pas de brouillon en double', r);
+  await step('boîte pleine', `await write('Garde pleine', 'Première version. '); await saved(); await wait(300);`);
+  await control('plein');
+  r = await step('boîte pleine', `await more('Suite.'); await until(() => /non enregistré/.test($('.comp-status').textContent), 9000); await wait(300); return { n: (await idsIn('m-drafts', 'Garde pleine')).length, html: (await stored('m-drafts', 'Garde pleine'))?.html };`);
+  await control('');
+  const room = await step('boîte pleine', `await more(' Fin.'); await saved(); await wait(400); const x = await stored('m-drafts', 'Garde pleine'); await shut(); return x;`);
+  ok(r?.n === 1 && /Première version/.test(r.html) && room?.n === 1 && /Première version\. Suite\. Fin\./.test(room.html), 'enregistrement refusé par le serveur : la version précédente du brouillon n’est pas retirée', { r, room });
+  await step('longue rédaction', `await write('Garde longue', 'Début. '); await drop('rapport.txt', 'contenu important'); await saved(); await wait(400);`);
+  await control('expire');
+  r = await step('longue rédaction', `await more('Milieu. '); await saved(); await wait(400); await more('Fin.'); await saved(); await wait(400); const x = await stored('m-drafts', 'Garde longue'); await shut(); return x;`);
+  ok(r?.n === 1 && r.atts === 'rapport.txt=contenu important' && /Fin\./.test(r.html), 'longue rédaction : la pièce jointe survit à l’expiration de son dépôt', r);
+  r = await step('brouillon rouvert', `
+    folder('Brouillons').click(); (await until(() => row('Garde longue'))).click(); await until(() => $('.comp-editor')); await more('Un de plus. '); await saved(); await wait(400); await more('Et un autre.'); await saved(); await wait(400);
+    const x = await stored('m-drafts', 'Garde longue'); return { ...x, shown: $$('.comp-atts .att-name').map((e) => e.textContent).join() };`);
+  ok(r?.n === 1 && r.atts === 'rapport.txt=contenu important' && /Et un autre/.test(r.html) && r.shown === 'rapport.txt', 'brouillon rouvert puis retouché deux fois : la pièce jointe suit', r);
+  await control('oublie=' + r?.parts?.[0]?.blobId);
+  r = await step('pièce perdue', `
+    clearToasts(); await more(' Toujours là.'); await saved(); const out = { says: toasts(), mark: $('.comp-atts .att.is-gone')?.textContent, html: (await stored('m-drafts', 'Garde longue')).html };
+    await to('ami@exemple.test;'); send(); out.refused = await until(() => toasts(), 9000); out.open = !!$('.comp-editor') && !$('.comp-editor').inert; $('.comp-atts .att .ibtn').click(); send(); out.sent = await until(() => /Message envoyé/.test(toasts()), 9000); await until(() => !$('.comp-editor'));
+    folder('Boîte de réception').click(); await until(() => row('Hydro')); return out;`);
+  ok(/« rapport\.txt » n’existe plus/.test(r?.says || '') && /introuvable/.test(r.mark || '') && /Toujours là/.test(r.html) && /n’existe plus/.test(r.refused || '') && r.open && r.sent, 'pièce jointe perdue : le texte est enregistré, la pièce est signalée, rien ne part sans elle', r);
+  r = await step('courriel piégé', `
+    const secret = (await net.real('/api/upload', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/pdf' }, body: 'SECRET' }).then((x) => x.json())).blobId;
+    const html = '<p>Bonjour</p><img src="/api/blob/' + secret + '/secret.pdf?type=application%2Fpdf" width="300"><img src="' + location.origin + '/api/blob/' + secret + '/autre.pdf" width="300">';
+    await jm([['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { 'm-inbox': true }, keywords: { $seen: true }, from: [{ name: 'Piège', email: 'piege@ailleurs.test' }], to: [], subject: 'Garde piège', htmlBody: [{ partId: 'h', type: 'text/html' }], bodyValues: { h: { value: html } } } } }, 's']]);
+    await open('Garde piège'); $('.msg-actions .ibtn[aria-label="Répondre"]').click(); await until(() => $('.comp-editor')); await wait(200); await more('Réponse.'); send(); await until(() => /Message envoyé/.test(toasts()), 9000); await wait(500);
+    const x = await stored('m-sent', 'Garde piège'); return { atts: x?.parts.length, leak: x?.html.includes(secret) };`);
+  ok(r?.atts === 0 && !r.leak, 'un courriel piégé ne fait pas joindre à la réponse une pièce d’un autre message', r);
+  r = await step('image collée puis déplacée', `
+    await write('Garde image', 'Avant '); const c = document.createElement('canvas'); c.width = c.height = 30; c.getContext('2d').fillRect(0, 0, 30, 30); const png = await new Promise((yes) => c.toBlob(yes)); const d = new DataTransfer(); d.items.add(new File([png], 'logo.png', { type: 'image/png' }));
+    $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); const img = await until(() => $('.comp-editor img')); await saved(); const src = img.getAttribute('src'); img.remove();
+    await more('Après '); document.execCommand('insertHTML', false, '<img src="' + location.origin + src + '">'); await until(() => /enregistré/.test($('.comp-status').textContent), 9000); await wait(400); await more('Fin.'); await saved(); await wait(400);
+    const x = await stored('m-drafts', 'Garde image'); await shut(); return { parts: x.parts.map((p) => p.disposition + ' ' + p.size).join(), cid: /src="cid:/.test(x.html), link: x.html.includes('/api/blob/'), size: png.size };`);
+  ok(r?.parts === 'inline ' + r?.size && r.cid && !r.link, 'image coupée puis collée ailleurs dans le texte : elle part avec le message', r);
+  r = await step('envoyé d’un autre appareil', `
+    const now = Date.now, later = (ms) => { Date.now = () => now() + ms; };
+    const elsewhere = async (subject) => { await write(subject, 'Début. '); await saved(); await wait(300); const [id] = await idsIn('m-drafts', subject); await jm([['Email/set', { accountId: 'a1', update: { [id]: { mailboxIds: { 'm-sent': true }, keywords: { $seen: true } } } }, 's']]); };
+    await elsewhere('Garde ailleurs'); later(60000); clearToasts(); await more('Suite.'); await saved(); await wait(300); const out = { says: toasts(), sent: (await idsIn('m-sent', 'Garde ailleurs')).length, drafts: (await idsIn('m-drafts', 'Garde ailleurs')).length };
+    await to('ami@exemple.test;'); send(); const d = await until(() => dlg(), 9000); out.asks = d?.querySelector('h2').textContent; byText('.dlg-actions button', 'Annuler', d)?.click(); await wait(300); out.stays = !!$('.comp-editor') && !$('.comp-editor').inert; await shut(); Date.now = now;
+    await elsewhere('Garde corbeille ailleurs'); $('.comp-bar .ibtn[aria-label="Supprimer le brouillon"]').click(); (await until(() => dlg())).querySelector('.btn.primary').click(); await until(() => !$('.comp-editor')); await wait(700);
+    out.safe = (await idsIn('m-sent', 'Garde corbeille ailleurs')).length; out.trash = (await idsIn('m-trash', 'Garde corbeille ailleurs')).length; return out;`);
+  ok(/déjà été envoyé/.test(r?.says || '') && r.sent === 1 && r.drafts === 1 && /déjà parti/.test(r.asks || '') && r.stays, 'brouillon envoyé d’un autre appareil : la copie envoyée reste, et on est prévenu', r);
+  ok(r?.safe === 1 && r.trash === 0, '… et supprimer le brouillon resté ouvert ici n’y touche pas', r);
+  r = await step('courriel à cadres', `
+    await jm([['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { 'm-inbox': true }, keywords: { $seen: true }, from: [{ name: 'Cadres', email: 'cadres@exemple.test' }], to: [], subject: 'Garde cadres', htmlBody: [{ partId: 'h', type: 'text/html' }], bodyValues: { h: { value: '<html><head><title>x</title></head><frameset cols="50%,50%"><frame src="a.html"><frame src="b.html"></frameset></html>' } } } } }, 's']]);
+    await open('Garde cadres'); $('.msg-actions .ibtn[aria-label="Répondre"]').click(); const opened = !!(await until(() => $('.comp-editor'))); if (opened) await shut(); return opened;`);
+  ok(r, 'répondre à un courriel à cadres', r);
+  r = await step('copier sans HTTPS', `
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }); const real = document.execCommand.bind(document); let got = ''; document.execCommand = (c, ...a) => { if (c !== 'copy') return real(c, ...a); const e = document.activeElement; got = e.value?.slice(e.selectionStart, e.selectionEnd) || ''; return true; };
+    $('.top-actions .ibtn[aria-label="Paramètres"]').click(); const d = await until(() => dlg()); byText('.set-tab', 'À propos', d).click(); const b = await until(() => byText('button', 'Copier ces informations', d)); clearToasts(); b.focus(); b.click(); const says = await until(() => toasts(), 3000);
+    const out = { says, got: got.split('\\n')[0], place: document.activeElement === b, left: $$('textarea', d).length }; delete document.execCommand; delete navigator.clipboard; await closeAll(); return out;`);
+  ok(r?.says === 'Informations copiées' && /^Harfang \d/.test(r.got) && r.place && !r.left, '« Copier ces informations » fonctionne aussi sans HTTPS', r);
 
   r = await step('règle et dossier renommé', `
     const m = await module('rules.js'); await m.loadRules(); await m.saveRule({ id: 'rx', name: 'Vers le chalet', enabled: true, match: 'all', conds: [{ field: 'from', op: 'is', value: 'maude@exemple.test' }], move: 'm-chalet', stop: true });
@@ -408,6 +499,28 @@ try {
   await signin('alice@exemple.test');
   r = await step('la première revient', `await until(() => $('.compose-btn')); await wait(800); const ui = await module('ui.js'); return { signature: ui.prefs.signatures.principale, modeles: ui.prefs.templates.map((x) => x.name).join() };`);
   ok(r?.signature === 'Signature de Alice' && r.modeles === 'Modèle de Alice', '… et la première retrouve les siens', r);
+  await rawReload('autre personne, autre onglet', `
+    await api('/api/login', { username: 'bruno@exemple.test', password: 'demo', remember: true }); // dans un autre onglet
+    const ui = await module('ui.js'); ui.prefs.templates = [...ui.prefs.templates, { name: 'Fuite', html: 'x' }]; ui.savePrefs(); await wait(6000);`, 2500, MORE);
+  r = await step('autre personne, autre onglet', `await until(() => $('.compose-btn')); await wait(800); const ui = await module('ui.js'); return { here: $('.account').title, modeles: ui.prefs.templates.length, serveur: JSON.stringify((await api('/api/prefs', null, 'GET')).prefs || {}) };`);
+  ok(/bruno/.test(r?.here || '') && !r.modeles && !/Alice|Fuite/.test(r.serveur), 'deux onglets, deux personnes : l’onglet resté ouvert n’écrit rien chez l’autre, et se recharge', r);
+  await rawReload('déconnexion dans un autre onglet', `await api('/api/logout'); dispatchEvent(new StorageEvent('storage', { key: 'harfang.sortie', newValue: '1' })); await wait(5000);`, 2000, MORE);
+  r = await step('déconnexion dans un autre onglet', `return !!$('.login-card input[type=password]') && !$('.rows');`);
+  ok(r, 'se déconnecter dans un onglet ferme aussi les autres', r);
+  // ----- envoi par SMTP : un destinataire refusé, puis plus de place pour la copie -----
+  start('scripts/dev/smtp-sink.mjs', { SINK_PORT: '18869', IMAP_TEST_PORT: String(imap.port) });
+  start('server.js', { PORT: '18868', JMAP_URL: '', IMAP_HOST: '127.0.0.1', IMAP_PORT: String(imap.port), IMAP_SECURITY: 'none', SMTP_HOST: '127.0.0.1', SMTP_PORT: '18869', SMTP_SECURITY: 'none', SIEVE_HOST: 'off', DATA_DIR: tmp('harfang-garde-smtp-'), LOG_LEVEL: 'off' });
+  await up(18868);
+  await login('http://127.0.0.1:18868');
+  r = await step('destinataire refusé', `
+    await until(() => $('.compose-btn')); await write('Garde refus', 'Bonjour.'); await to('ami@exemple.test; refuse@exemple.test;'); send(); const t = await until(() => $('.toast'), 12000); const says = t?.querySelector('span').textContent; byText('.toast button', 'Détails')?.click(); const d = await until(() => dlg(), 3000);
+    const out = { says, why: d?.querySelector('.refused')?.textContent, stays: t?.dataset.stay, known: $$('#harfang-contacts option').length }; await closeAll(); clearToasts(); return out;`);
+  ok(/sauf à : refuse@exemple\.test/.test(r?.says || '') && /550 5\.1\.1/.test(r.why || '') && r.stays, 'destinataire refusé par le serveur d’envoi : annoncé, avec la raison', r);
+  imap.refuse.add('+Sent');
+  r = await step('pas de place pour la copie', `await write('Garde copie', 'Bonjour.'); await to('ami@exemple.test;'); send(); return await until(() => toasts(), 12000);`);
+  const filed = imap.box('Sent').rows.filter((x) => x.msg.subject === 'Garde copie');
+  ok(r === 'Message envoyé' && filed.length === 1 && !filed[0].msg.flags.has('\\Draft') && filed[0].msg.flags.has('\\Seen') && !imap.box('Drafts').rows.some((x) => x.msg.subject === 'Garde copie'), 'pas de place pour la copie d’un envoi : le brouillon lui-même devient le message envoyé', { r, sent: filed.map((x) => [...x.msg.flags]), drafts: imap.box('Drafts').rows.map((x) => x.msg.subject) });
+  imap.refuse.delete('+Sent');
   imap.close();
 
   // =====================================================================================================
@@ -477,17 +590,30 @@ try {
     await goto('Maison'); const a = await acc('Maison'), b = await acc('Travail'); await write('Garde panne', 'Texte à garder.');
     await until(() => /enregistré/.test($('.comp-status').textContent), 9000); slow(b, 200, 502);
     const s = () => $('.comp-from[aria-label="Compte d’envoi"]'); s().value = b; s().dispatchEvent(new Event('change', { bubbles: true }));
-    await until(() => at('Maison') && $('.comp-editor'), 12000); await wait(300); const kept = $('.comp-editor')?.textContent.includes('Texte à garder'); fast();
+    await until(() => !$('.comp-editor')); await until(() => at('Maison') && $('.comp-editor'), 12000); await wait(300); const kept = $('.comp-editor')?.textContent.includes('Texte à garder'); fast();
     const count = async (x) => (await jm(x, [['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-drafts', text: 'Garde panne' } }, 'q']]))[0][1].ids.length; const one = await count(a);
     const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
     const up = await fetch('/api/a/' + a + '/upload', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'image/png' }, body: new Blob([png], { type: 'image/png' }) }).then((x) => x.json());
     $('.comp-editor').insertAdjacentHTML('afterbegin', '<img src="/api/a/' + a + '/blob/' + up.blobId + '/image?type=image%2Fpng">'); $('.comp-editor').dispatchEvent(new Event('input', { bubbles: true }));
     s().value = b; s().dispatchEvent(new Event('change', { bubbles: true })); await until(() => at('Travail') && $('.comp-editor'), 15000);
-    const moved = await until(() => $('.comp-editor img')?.getAttribute('src').startsWith('/api/a/' + b + '/blob/'), 6000); await wait(900);
-    const out = { kept, one, moved: !!moved, text: $('.comp-editor').textContent.includes('Texte à garder'), old: await count(a) };
+    const moved = await until(() => $('.comp-editor img')?.getAttribute('src').startsWith('/api/a/' + b + '/blob/'), 6000); await until(() => /enregistré/.test($('.comp-status').textContent), 9000); await wait(900);
+    const out = { kept, one, moved: !!moved, text: $('.comp-editor').textContent.includes('Texte à garder'), old: await count(a), now: await count(b) };
     $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); return out;`);
   ok(r?.kept && r.one === 1, 'choisir un compte d’envoi en panne : le message reste, avec son brouillon', r);
-  ok(r?.moved && r.text && r.old === 0, 'choisir un autre compte d’envoi : texte et images suivent, le premier brouillon disparaît', r);
+  ok(r?.moved && r.text && r.old === 0 && r.now === 1, 'choisir un autre compte d’envoi : texte et images suivent, le premier brouillon disparaît', r);
+  r = await lstep('compte d’envoi changé, puis fermé', `
+    await goto('Maison'); const a = await acc('Maison'), b = await acc('Travail'); await write('Garde changé', 'Texte important.');
+    const c = document.createElement('canvas'); c.width = c.height = 30; c.getContext('2d').fillRect(0, 0, 30, 30); const png = await new Promise((yes) => c.toBlob(yes)), bring = (file) => { const d = new DataTransfer(); d.items.add(file); return d; };
+    $('.composer').dispatchEvent(new DragEvent('drop', { dataTransfer: bring(new File(['contenu'], 'joint.txt', { type: 'text/plain' })), bubbles: true, cancelable: true })); await until(() => $('.comp-atts .att:not(.is-pending)'));
+    $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: bring(new File([png], 'logo.png', { type: 'image/png' })), bubbles: true, cancelable: true })); await until(() => $('.comp-editor img'));
+    $('.comp-status').textContent = ''; await until(() => /enregistré/.test($('.comp-status').textContent), 9000); await wait(600);
+    $('.comp-editor').focus(); document.execCommand('insertText', false, 'Encore. '); // pas encore enregistré
+    const s = $('.comp-from[aria-label="Compte d’envoi"]'); s.value = b; s.dispatchEvent(new Event('change', { bubbles: true })); await until(() => at('Travail') && $('.comp-editor')?.textContent.includes('important'), 15000);
+    await until(() => $('.comp-editor img')?.getAttribute('src').startsWith('/api/a/' + b + '/')); await until(() => $('.comp-atts .att:not(.is-pending)')); $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor'), 9000); await wait(900);
+    const ids = async (x) => (await jm(x, [['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-drafts', text: 'Garde changé' } }, 'q']]))[0][1].ids, now = await ids(b);
+    const e = (await jm(b, [['Email/get', { accountId: 'a1', ids: now, properties: ['attachments', 'bodyValues', 'htmlBody'], fetchHTMLBodyValues: true }, 'e']]))[0][1].list[0];
+    return { old: (await ids(a)).length, now: now.length, parts: e?.attachments.map((x) => x.disposition + ' ' + x.size).sort().join(), text: /Encore\\./.test(Object.values(e?.bodyValues || {}).map((v) => v.value).join('')), size: png.size };`);
+  ok(r?.old === 0 && r.now === 1 && r.text && r.parts === 'attachment 7,inline ' + r.size, 'changer de compte d’envoi puis fermer aussitôt : le message est gardé, avec sa pièce jointe et son image', r);
 
   r = await lstep('session expirée, comptes locaux', `
     await goto('Maison'); const a = await acc('Maison'); await write('Garde session locale', 'Début. '); await until(() => /enregistré/.test($('.comp-status').textContent), 9000); await api('/api/logout'); $('.comp-editor').focus(); document.execCommand('insertText', false, 'Fin de phrase.');

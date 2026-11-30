@@ -355,3 +355,20 @@ Object.assign(EN, {
   'Ferme Harfang sur tous vos autres appareils et navigateurs, qui ne reçoivent plus de notifications ; celui-ci reste connecté. Utile après la perte d’un téléphone.': 'Closes Harfang on all your other devices and browsers, which no longer get notifications; this one stays signed in. Useful after losing a phone.',
   'Recherche en cours : {0} sur {1} dossiers': 'Searching: {0} of {1} folders', 'Dossiers qui n’ont pas pu être fouillés : {0}': 'Folders that could not be searched: {0}',
 });
+Object.assign(EN, {
+  'La pièce « {0} » n’a pas pu être reprise.': 'The attachment “{0}” could not be carried over.',
+  'introuvable': 'missing', 'Détails': 'Details', 'Envoi à vérifier': 'Sending to be checked', 'Envoyer encore': 'Send again',
+  'Ce message a déjà été envoyé. Ce que vous écrivez ici devient un nouveau brouillon.': 'This message has already been sent. What you write here becomes a new draft.',
+  'La pièce « {0} » n’existe plus sur le serveur : retirez-la, ou joignez-la de nouveau.': 'The attachment “{0}” is no longer on the server: remove it, or attach it again.',
+  'Une pièce jointe n’existe plus sur le serveur : retirez-la, ou joignez-la de nouveau.': 'An attachment is no longer on the server: remove it, or attach it again.',
+  'Une image du texte n’existe plus sur le serveur : elle a été retirée.': 'An image in the text is no longer on the server: it was removed.',
+  'Vérification de l’envoi…': 'Checking…', 'Réseau interrompu : Harfang vérifie si le message est parti.': 'Network lost: Harfang is checking whether the message went out.',
+  'Connexion perdue pendant l’envoi : Harfang ne sait pas si le message est parti.': 'Connection lost while sending: Harfang does not know whether the message went out.',
+  'Quand le réseau sera revenu, envoyez de nouveau : Harfang vérifiera d’abord.': 'Once the network is back, send again: Harfang will check first.',
+  'Vérifiez dans les éléments envoyés avant de le renvoyer.': 'Check Sent Items before sending it again.',
+  'Message envoyé, sauf à : {0}': 'Message sent, except to: {0}', 'Message envoyé en partie': 'Message partly sent',
+  'Le serveur d’envoi a refusé ces adresses. Les autres destinataires ont reçu le message.': 'The sending server refused these addresses. The other recipients got the message.',
+  'Ce message est déjà parti': 'This message has already gone out',
+  'Il a été envoyé lors d’un premier essai, ou depuis un autre appareil. L’envoyer encore une fois ?': 'It was sent on a first try, or from another device. Send it once more?',
+  'Une autre personne est maintenant connectée dans ce navigateur': 'Another person is now signed in in this browser',
+});

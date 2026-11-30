@@ -1,6 +1,6 @@
 // Rédaction : nouveau message, réponse, transfert, reprise d'un brouillon.
 import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss, undoLabel } from './ui.js';
-import { bind, upload, blobUrl, mailPath, BLOB_PATH } from './jmap.js';
+import { bind, upload, blobOf, blobUrl, mailPath, ref } from './jmap.js';
 import { bodyOf, sanitize } from './mailview.js';
 import { richTools } from './richtext.js';
 
@@ -54,6 +54,8 @@ export function parseMailto(href) {
 const fmtList = (l) => (l || []).map(fmtAddr).join('; ');
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const AWAY = 10e3; // sans y toucher aussi longtemps, un autre appareil a pu reprendre le même brouillon, ou l'envoyer
+const flat = (s) => String(s || '').replace(/\s+/g, '').slice(0, 1500);
 
 // ctx : { host, accountId(), identities(), role(nom), contacts(), remember(adresses), imagesAllowed(message), opened(), closed(), sent() }
 export function createComposer(ctx) {
@@ -71,25 +73,32 @@ export function createComposer(ctx) {
     return s ? `<div><br></div><div>-- <br>${s}</div>` : '';
   }
   function quoteHtml(e, identityId) {
+    const body = bodyOf(e);
     const line = (label, v) => (v ? `<b>${escapeHtml(label)}</b> ${escapeHtml(v)}<br>` : '');
     return `<div><br></div>${signatureHtml(identityId)}<div><br></div><hr style="border:none;border-top:1px solid #c8ccd6">`
       + `<div>${line(t('De :'), fmtList(e.from))}${line(t('Envoyé :'), fullDate(e.receivedAt))}${line(t('À :'), fmtList(e.to))}${line(t('Cc :'), fmtList(e.cc))}${line(t('Objet :'), e.subject)}</div><div><br></div>`
-      + `<div class="harfang-cite">${sanitize(bodyOf(e).html, { images: ctx.imagesAllowed?.(e) ? 'show' : 'hold' })}</div>`;
+      + `<div class="harfang-cite">${sanitize(body.html, { images: ctx.imagesAllowed?.(e) ? 'show' : 'hold', own: body.used })}</div>`;
   }
 
   // Renvoie false si le message en cours n'a pas pu être mis à l'abri : il reste alors à l'écran.
-  async function open({ mode = 'new', email = null, to = [], cc = [], bcc = [], subject = '', body = '', atts = [], draftId = null } = {}) {
+  // « moved » : le brouillon d'un autre compte, dont ce message est la suite ; il n'est retiré qu'une fois celui-ci enregistré.
+  async function open({ mode = 'new', email = null, to = [], cc = [], bcc = [], subject = '', body = '', atts = [], draftId = null, moved = null } = {}) {
     if (c && !(await close())) return false;
     const ids = ctx.identities();
     const me = myEmails();
     // « run » et « acc » : le compte où ce message est rédigé ; tout ce qui le concerne y reste.
-    c = { mode, orig: email, draftId, identityId: ids[0]?.id, to: [...to], cc: [...cc], bcc: [...bcc], atts: [...atts], subject, html: '', dirty: false, busy: false, refs: null, run: bind(), acc: ctx.accountId() };
+    // « pics » : les images que le texte peut montrer (l'adresse affichée → la pièce à joindre, et le fichier si on l'a) ;
+    // « old » : les versions précédentes du brouillon, à retirer ; « lost » : les enregistrements dont la réponse s'est perdue.
+    c = { mode, orig: email, draftId, identityId: ids[0]?.id, to: [...to], cc: [...cc], bcc: [...bcc], atts: [...atts], subject, html: '', dirty: false, busy: false, refs: null, run: bind(), acc: ctx.accountId(),
+      pics: new Map(), old: [], lost: [], pack: null, doubt: false, tried: '', already: false, seenAt: Date.now(), home: mode === 'draft' ? Object.keys(email.mailboxIds || {}) : [] };
+    const from = email ? bodyOf(email) : null;
+    for (const id of from?.used || []) c.pics.set(id, { blobId: id });
     if (mode === 'draft') {
-      Object.assign(c, { draftId: email.id, to: [...(email.to || [])], cc: [...(email.cc || [])], bcc: [...(email.bcc || [])], subject: email.subject || '', html: sanitize(bodyOf(email).html, { images: 'hold' }), orig: null });
-      c.atts = (email.attachments || []).filter((a) => !bodyOf(email).used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size }));
+      Object.assign(c, { draftId: email.id, to: [...(email.to || [])], cc: [...(email.cc || [])], bcc: [...(email.bcc || [])], subject: email.subject || '', html: sanitize(from.html, { images: 'hold', own: from.used }), orig: null });
+      c.atts = (email.attachments || []).filter((a) => !from.used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size }));
       if (email.inReplyTo) c.refs = { inReplyTo: email.inReplyTo, references: email.references || email.inReplyTo };
-      const from = email.from?.[0]?.email?.toLowerCase();
-      c.identityId = ids.find((i) => i.email.toLowerCase() === from)?.id || c.identityId;
+      const sender = email.from?.[0]?.email?.toLowerCase();
+      c.identityId = ids.find((i) => i.email.toLowerCase() === sender)?.id || c.identityId;
     } else if (mode === 'new') {
       // Texte repris d'un autre compte : il arrive sans son ancienne signature, on met celle de ce compte.
       c.html = body ? sanitize(body, { images: 'hold' }) + signatureHtml(c.identityId) : signatureHtml(c.identityId);
@@ -97,7 +106,7 @@ export function createComposer(ctx) {
       const fw = mode === 'forward';
       c.subject = prefix(fw ? 'fw' : 're', email.subject);
       if (fw) {
-        c.atts = (email.attachments || []).filter((a) => !bodyOf(email).used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size }));
+        c.atts = (email.attachments || []).filter((a) => !from.used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size }));
       } else {
         const sender = email.replyTo?.length ? email.replyTo : (email.from || []);
         const iSent = (email.from || []).some((a) => me.has(a.email.toLowerCase()));
@@ -117,10 +126,16 @@ export function createComposer(ctx) {
     }
     render();
     ctx.opened();
+    if (moved) { c.moved = moved; touch(); }
     return true;
   }
 
-  const touch = () => { if (c) { c.dirty = true; autosave(); } };
+  const touch = () => {
+    if (!c) return;
+    if (Date.now() - c.seenAt > AWAY) c.doubt = true;
+    c.seenAt = Date.now();
+    c.dirty = true; autosave();
+  };
   // Réseau coupé : on réessaie de temps en temps, sans attendre la prochaine frappe.
   const autosave = debounce(() => save().catch(() => retry()), 2500);
   const retry = debounce(() => { if (c?.dirty) autosave(); }, 8000);
@@ -131,7 +146,7 @@ export function createComposer(ctx) {
     const cur = c;
     if (!document.hidden || !cur) return;
     while (cur.busy) await pause(50);
-    if (c === cur && cur.dirty && !cur.sending) save(false, cur, true).catch(() => retry());
+    if (c === cur && cur.dirty) save(false, cur, true).catch(() => retry());
   });
 
   function recipField(label, arr) {
@@ -172,12 +187,12 @@ export function createComposer(ctx) {
     const editor = h('div.comp-editor', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': t('Corps du message'), spellcheck: 'true', html: c.html,
       oninput: touch,
       onkeydown: (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(); } },
-      onpaste: (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); placeFiles(f); } },
-      ondrop: (e) => { const f = [...(e.dataTransfer?.files || [])]; if (f.some(isImage)) { e.preventDefault(); e.stopPropagation(); editor.focus(); placeFiles(f); } } });
+      onpaste: (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); placeFiles(f); } else setTimeout(adoptImages); },
+      ondrop: (e) => { const f = [...(e.dataTransfer?.files || [])]; if (f.some(isImage)) { e.preventDefault(); e.stopPropagation(); editor.focus(); placeFiles(f); } else if (!f.length) setTimeout(adoptImages); } });
     c.editor = editor;
     editor.style.cssText = fontCss();
     const tplMenu = (e) => menu(e.currentTarget, [
-      ...prefs.templates.map((tp) => ({ label: tp.name, icon: 'template', fn: () => { editor.focus(); document.execCommand('insertHTML', false, sanitize(tp.html)); touch(); } })),
+      ...prefs.templates.map((tp) => ({ label: tp.name, icon: 'template', fn: () => { editor.focus(); document.execCommand('insertHTML', false, sanitize(tp.html)); touch(); adoptImages(); } })),
       prefs.templates.length ? '-' : null,
       { label: t('Enregistrer comme modèle…'), icon: 'plus', fn: async () => {
         const name = await promptDialog(t('Nouveau modèle'), t('Nom du modèle'));
@@ -197,13 +212,13 @@ export function createComposer(ctx) {
       ondragleave: (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('is-drop'); },
       ondrop: (e) => { el.classList.remove('is-drop'); if (e.dataTransfer?.files?.length) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } } },
       h('div.comp-bar',
-        ibtn('back', t('Fermer et garder le brouillon'), () => close(), { class: 'only-mobile' }),
+        ibtn('back', t('Fermer et garder le brouillon'), () => close(), { class: 'only-mobile', 'data-close': '1' }),
         c.sendBtn,
         ctx.maxDelay?.() > 0 && ibtn('clock', t('Envoyer plus tard'), (e) => later(e.currentTarget)),
         h('button.btn', { type: 'button', title: t('Joindre'), 'aria-label': t('Joindre'), onclick: () => fileInput.click() }, icon('clip', 16), h('span', t('Joindre'))), fileInput,
         c.statusEl,
         ibtn('trash', t('Supprimer le brouillon'), () => discard()),
-        ibtn('x', t('Fermer et garder le brouillon'), () => close(), { class: 'not-mobile' })),
+        ibtn('x', t('Fermer et garder le brouillon'), () => close(), { class: 'not-mobile', 'data-close': '1' })),
       h('div.comp-fields',
         ctx.fromAccounts?.(c),
         ids.length > 1 && h('div.comp-row', h('span.comp-label', t('De')),
@@ -216,6 +231,7 @@ export function createComposer(ctx) {
         h('button.tool.tool-wide', { type: 'button', onclick: tplMenu }, icon('template', 16), h('span', t('Modèles')))),
       editor, c.attsEl,
       h('datalist', { id: 'harfang-contacts' }, ctx.contacts().slice(0, 400).map((a) => h('option', { value: fmtAddr(a) }))));
+    c.el = el;
     ctx.host.replaceChildren(el);
     paintAtts();
     // Un message cité plus large que l'écran d'un téléphone est réduit pour tenir, comme à la lecture. La réduction
@@ -243,6 +259,7 @@ export function createComposer(ctx) {
       setStatus(t('envoi…'));
       upload(file).then((r) => {
         if (c !== cur) return;
+        cur.pics.set(r.blobId, { blobId: r.blobId, file });
         cur.editor.focus();
         document.execCommand('insertHTML', false, `<img src="${escapeHtml(blobUrl(r.blobId, file.name || 'image', file.type))}" alt="" style="max-width:100%">`);
         setStatus(''); touch();
@@ -250,36 +267,39 @@ export function createComposer(ctx) {
     }
   }
   // Les images du texte partent avec le message : elles deviennent des pièces « en ligne » référencées par cid.
-  function inlineImages(html) {
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const parts = [];
+  function inlineImages(cur) {
+    const doc = new DOMParser().parseFromString(cur.editor.innerHTML, 'text/html');
+    const parts = [], pics = [];
     // Les images externes du message cité, gardées sans être chargées, retrouvent leur adresse.
     for (const img of doc.querySelectorAll('img[data-harfang-src]')) {
       const src = img.getAttribute('data-harfang-src');
       img.removeAttribute('data-harfang-src');
       if (/^https?:\/\//i.test(src)) img.setAttribute('src', src); else img.remove();
     }
-    [...doc.querySelectorAll('img[src^="/api/"]')].filter((img) => BLOB_PATH.test(img.getAttribute('src'))).forEach((img, i) => {
-      const u = new URL(img.getAttribute('src'), location.origin);
-      const [blobId, name = 'image'] = u.pathname.replace(BLOB_PATH, '').split('/').map(decodeURIComponent);
-      const cid = `img${i + 1}.${Date.now().toString(36)}@harfang`;
-      parts.push({ blobId, name, type: u.searchParams.get('type') || 'image/png', cid, disposition: 'inline' });
+    for (const img of doc.querySelectorAll('img')) {
+      const p = blobOf(img.getAttribute('src') || '');
+      if (!p) continue;
+      const known = cur.pics.get(p.blobId);
+      if (!known) { img.remove(); continue; } // ni déposée ici, ni pièce du message cité : rien ne doit la joindre
+      const cid = `img${parts.length + 1}.${Date.now().toString(36)}@harfang`;
+      parts.push({ blobId: known.blobId, name: p.name, type: p.type, cid, disposition: 'inline' });
+      pics.push({ key: p.blobId, cid });
       img.setAttribute('src', 'cid:' + cid);
-    });
-    return { html: doc.body.innerHTML, parts };
+    }
+    return { html: doc.body.innerHTML, parts, pics };
   }
   function paintAtts() {
     if (!c) return;
-    c.attsEl.replaceChildren(...c.atts.map((a) => h('div.att', { class: a.pending ? 'is-pending' : '' },
+    c.attsEl.replaceChildren(...c.atts.map((a) => h('div.att', { class: a.pending ? 'is-pending' : a.gone ? 'is-gone' : '' },
       icon(a.type?.startsWith('image/') ? 'image' : 'draft', 16), h('span.att-name', a.name || t('pièce jointe')),
-      h('span.muted', a.pending ? t('envoi…') : fmtSize(a.size || 0)),
+      h('span.muted', a.pending ? t('envoi…') : a.gone ? t('introuvable') : fmtSize(a.size || 0)),
       ibtn('x', t('Retirer {0}', a.name), () => { c.atts.splice(c.atts.indexOf(a), 1); paintAtts(); touch(); }))));
   }
   async function addFiles(files) {
     const cur = c;
     await Promise.all(files.map(async (file) => {
       if (file.size > ctx.maxUpload()) return toast(t('« {0} » dépasse la taille permise ({1}).', file.name, fmtSize(ctx.maxUpload())), { error: true });
-      const a = { name: file.name, type: file.type || 'application/octet-stream', size: file.size, pending: true };
+      const a = { name: file.name, type: file.type || 'application/octet-stream', size: file.size, file, pending: true };
       cur.atts.push(a); paintAtts();
       try {
         const r = await upload(file);
@@ -287,40 +307,47 @@ export function createComposer(ctx) {
         if (c === cur) touch();
       } catch (e) {
         cur.atts.splice(cur.atts.indexOf(a), 1);
+        cur.moved = null; // l'autre brouillon, lui, l'a encore
         toast(t('Échec de l’envoi de « {0} » : {1}', file.name, t(e.message)), { error: true });
       }
       if (c === cur) paintAtts();
     }));
   }
 
-  function emailObject(cur, boxId) {
+  // Le message tel qu'on l'enregistre, et les pièces qu'il emporte (pour les retrouver ensuite dans le brouillon).
+  function packed(cur) {
     const ident = ctx.identities().find((i) => i.id === cur.identityId) || ctx.identities()[0];
-    const { html, parts } = inlineImages(cur.editor.innerHTML);
-    const files = [...parts, ...cur.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, disposition: 'attachment' }))];
-    return {
-      mailboxIds: { [boxId]: true }, keywords: { $draft: true, $seen: true },
+    const { html, parts, pics } = inlineImages(cur), atts = cur.atts.filter((a) => a.blobId), text = cur.editor.innerText;
+    const files = [...parts, ...atts.map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, disposition: 'attachment' }))];
+    return { pics, atts, subject: cur.subject, text, email: {
+      mailboxIds: { [cur.box]: true }, keywords: { $draft: true, $seen: true },
       // Ni valeur nulle ni liste vide : certains serveurs les refusent à la création.
       from: [addr({ name: ident.name, email: ident.email })],
       ...(cur.to.length ? { to: cur.to.map(addr) } : {}), ...(cur.cc.length ? { cc: cur.cc.map(addr) } : {}), ...(cur.bcc.length ? { bcc: cur.bcc.map(addr) } : {}),
       subject: cur.subject, ...(cur.refs || {}),
-      bodyValues: { t: { value: cur.editor.innerText }, h: { value: `<div style='${fontCss()}'>${html}</div>` } },
+      bodyValues: { t: { value: text }, h: { value: `<div style='${fontCss()}'>${html}</div>` } },
       textBody: [{ partId: 't', type: 'text/plain' }], htmlBody: [{ partId: 'h', type: 'text/html' }],
       ...(files.length ? { attachments: files } : {}),
-    };
+    } };
   }
   const draftBox = () => ctx.role('drafts') || ctx.role('sent') || ctx.role('inbox');
+  const place = (cur) => { cur.box ||= draftBox().id; cur.sentId ||= ctx.role('sent')?.id || ''; };
 
   async function save(force = false, cur = c, keep = false) {
-    if (!cur || cur.busy || (!cur.dirty && !force)) return;
+    if (!cur || cur.busy || (cur.sending && !force) || (!cur.dirty && !force)) return;
     cur.busy = true; cur.dirty = false;
     try {
-      cur.box ||= draftBox().id;
-      // L'ancienne version est retirée à part : si elle a déjà disparu (supprimée d'un autre appareil), ce n'est
-      // pas un échec, et surtout pas une raison d'en créer une nouvelle à chaque essai.
-      const r = await cur.run([['Email/set', { accountId: cur.acc, create: { d: emailObject(cur, cur.box) } }, 's'],
-        ...(cur.draftId ? [['Email/set', { accountId: cur.acc, destroy: [cur.draftId] }, 'x']] : [])], [], { soft: ['x'], keep });
-      cur.draftId = r.s.created.d.id;
-      if (c === cur) setStatus(t('Brouillon enregistré à {0}', new Date().toLocaleTimeString(lang() === 'fr' ? 'fr-CA' : 'en-CA', { hour: '2-digit', minute: '2-digit' })));
+      place(cur);
+      // La page se ferme peut-être : pas le temps de vérifier quoi que ce soit, on enregistre sans rien retirer de douteux.
+      if (!keep) await tidy(cur);
+      if (cur.already && !cur.sending && !cur.told) { cur.told = true; toast(t('Ce message a déjà été envoyé. Ce que vous écrivez ici devient un nouveau brouillon.'), { timeout: 15000 }); }
+      try { await store(cur, keep); } catch (e) {
+        if (keep || !(await restock(cur, e))) throw e;
+        await store(cur);
+      }
+      const rest = settle(cur, keep).catch(() => {}); // sinon, au prochain enregistrement
+      if (c === cur && !cur.sending) setStatus(t('Brouillon enregistré à {0}', new Date().toLocaleTimeString(lang() === 'fr' ? 'fr-CA' : 'en-CA', { hour: '2-digit', minute: '2-digit' })));
+      if (!cur.sending) await rest;
     } catch (e) {
       cur.dirty = true;
       if (c === cur) setStatus(t('Brouillon non enregistré'));
@@ -328,6 +355,111 @@ export function createComposer(ctx) {
     } finally {
       cur.busy = false;
     }
+  }
+  // Chaque enregistrement crée une nouvelle version. La précédente n'est retirée qu'ensuite (voir « settle ») : si le
+  // serveur refuse la nouvelle (plus de place, pièce introuvable…), il reste au moins celle-là.
+  async function store(cur, keep = false) {
+    const pack = packed(cur);
+    let r;
+    try { r = await cur.run([['Email/set', { accountId: cur.acc, create: { d: pack.email } }, 's']], [], { keep }); } catch (e) {
+      if (e.unsure) cur.lost.push({ ...pack, after: cur.draftId });
+      throw e;
+    }
+    if (cur.draftId) cur.old.push(cur.draftId);
+    cur.draftId = r.s.created.d.id; cur.seenAt = Date.now();
+    cur.pack = pack.pics.length || pack.atts.length ? pack : null;
+  }
+  // La nouvelle version est enregistrée : on retire les précédentes (une ancienne déjà disparue n'est pas un échec), et
+  // ses pièces remplacent, pour la suite, celles d'où elles venaient : un dépôt qui finit par expirer, ou la version
+  // précédente, qui n'existe plus.
+  async function settle(cur, keep = false) {
+    const { pack, draftId, moved } = cur, gone = cur.doubt ? [] : [...cur.old];
+    if (moved && !cur.atts.some((a) => a.pending)) {
+      cur.moved = null;
+      moved.run([['Email/set', { accountId: moved.acc, destroy: [moved.draftId] }, 'x']], [], { soft: ['x'] }).catch(() => {});
+    }
+    if (!pack && !gone.length) return;
+    const r = await cur.run([
+      ...(pack ? [['Email/get', { accountId: cur.acc, ids: [draftId], properties: ['attachments', 'htmlBody'] }, 'e']] : []),
+      ...(gone.length ? [['Email/set', { accountId: cur.acc, destroy: gone }, 'x']] : [])], [], { soft: ['x'], keep });
+    cur.old = cur.old.filter((id) => !gone.includes(id));
+    if (!pack || cur.pack !== pack) return;
+    const m = r.e.list[0];
+    const left = [...(m?.attachments || []), ...(m?.htmlBody || []).filter((x) => x.type?.startsWith('image/'))].filter((x) => x.blobId);
+    const take = (test) => { const i = left.findIndex(test); return i < 0 ? null : left.splice(i, 1)[0].blobId; };
+    for (const { key, cid } of pack.pics) {
+      const id = take((x) => String(x.cid || '').replace(/^<|>$/g, '') === cid), pic = cur.pics.get(key);
+      if (id && pic) pic.blobId = id;
+    }
+    for (const a of pack.atts) a.blobId = take((x) => x.name === a.name) || a.blobId;
+    cur.pack = null;
+  }
+  // Avant de remplacer ou de retirer une ancienne version : où en est-elle vraiment ? On ne retire jamais un message parti.
+  async function tidy(cur) {
+    place(cur);
+    if (cur.lost.length) await recover(cur);
+    if (cur.pack) await settle(cur);
+    if (!cur.doubt) return;
+    const ids = [cur.draftId, ...cur.old].filter(Boolean);
+    if (ids.length) {
+      const r = await cur.run(ids.map((id, i) => ['Email/get', { accountId: cur.acc, ids: [id], properties: ['mailboxIds', 'keywords'] }, 'e' + i]));
+      const is = new Map(ids.map((id, i) => [id, fate(cur, r['e' + i].list[0])]));
+      const last = cur.draftId && is.get(cur.draftId);
+      if (last === 'sent' || (last === 'gone' && cur.tried)) cur.already = true;
+      cur.old = cur.old.filter((id) => is.get(id) === 'draft');
+      if (last && last !== 'draft') cur.draftId = null;
+    }
+    cur.doubt = false; cur.seenAt = Date.now();
+  }
+  const fate = (cur, m) => {
+    if (!m) return 'gone';
+    const sent = cur.sentId && cur.sentId !== cur.box;
+    if (sent && m.mailboxIds?.[cur.sentId]) return 'sent';
+    if (![cur.box, ...cur.home].some((id) => m.mailboxIds?.[id])) return 'elsewhere';
+    return sent || m.keywords?.$draft ? 'draft' : 'sent';
+  };
+  // Un enregistrement dont la réponse s'est perdue a peut-être eu lieu. On retrouve alors cette version-là parmi les
+  // derniers brouillons (même objet, même texte), comme si la réponse était arrivée : il n'en restera pas deux.
+  async function recover(cur) {
+    const r = await cur.run([
+      ['Email/query', { accountId: cur.acc, filter: { inMailbox: cur.box }, sort: [{ property: 'receivedAt', isAscending: false }], limit: 10 }, 'q'],
+      ['Email/get', { accountId: cur.acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['subject', 'keywords', 'textBody', 'bodyValues'], fetchTextBodyValues: true, maxBodyValueBytes: 12000 }, 'e']]);
+    const known = new Set([cur.draftId, ...cur.old]);
+    const text = (m) => flat((m.textBody || []).map((p) => m.bodyValues?.[p.partId]?.value || '').join(''));
+    for (const pack of cur.lost) {
+      if (!flat(pack.text) && !pack.subject) continue;
+      const m = r.e.list.find((x) => !known.has(x.id) && x.keywords?.$draft && (x.subject || '') === pack.subject && text(x) === flat(pack.text));
+      if (!m) continue;
+      known.add(m.id);
+      if (pack.after !== cur.draftId) { cur.old.push(m.id); continue; } // une version plus récente a été enregistrée depuis
+      if (cur.draftId) cur.old.push(cur.draftId);
+      for (const x of cur.lost) if (x.after === cur.draftId) x.after = m.id;
+      cur.draftId = m.id; cur.pack = pack.pics.length || pack.atts.length ? pack : null;
+    }
+    cur.lost = [];
+  }
+  // Le serveur n'a plus une pièce (dépôt expiré, Harfang redémarré) : on la dépose de nouveau, si on l'a encore. Rend vrai
+  // s'il faut réessayer. Ce qu'on n'a plus est montré comme perdu, plutôt que d'empêcher d'enregistrer le texte.
+  async function restock(cur, e) {
+    if (!e.jmap || !(e.jmap.type === 'blobNotFound' || /blob|attachment/i.test(e.message + e.jmap.properties.join()))) return false;
+    const told = (id) => e.jmap.notFound.includes(id) || e.message.includes(id);
+    const all = [...cur.pics.values(), ...cur.atts].filter((x) => x.blobId);
+    const missing = all.filter((x) => told(x.blobId));
+    let changed = false;
+    for (const x of missing.length ? missing : all) {
+      if (!missing.length && (await fetch(blobUrl(x.blobId, x.name || 'image', x.type || '', true, cur.run.base), { cache: 'no-store' }).catch(() => null))?.status !== 404) continue;
+      changed = true;
+      const data = await x.file?.arrayBuffer().catch(() => null); // le fichier a pu être déplacé ou modifié sur l'appareil
+      const back = data && await upload(new File([data], x.file.name, { type: x.file.type }), cur.run.base).catch((err) => { if (err.unsure) throw err; return null; });
+      if (back) { x.blobId = back.blobId; continue; }
+      if (cur.atts.includes(x)) { x.blobId = ''; x.gone = true; toast(t('La pièce « {0} » n’existe plus sur le serveur : retirez-la, ou joignez-la de nouveau.', x.name), { error: true }); continue; }
+      for (const [key, pic] of cur.pics) if (pic === x) {
+        cur.pics.delete(key);
+        for (const img of cur.editor.querySelectorAll('img')) if (blobOf(img.getAttribute('src') || '')?.blobId === key) { img.remove(); toast(t('Une image du texte n’existe plus sur le serveur : elle a été retirée.'), { error: true }); }
+      }
+    }
+    if (changed && c === cur) paintAtts();
+    return changed;
   }
 
   // Envoi différé : le serveur de courriel garde le message et l'envoie à l'heure dite, Harfang fermé ou non.
@@ -348,20 +480,73 @@ export function createComposer(ctx) {
       { label: t('Choisir la date et l’heure…'), fn: pick },
     ].filter(Boolean));
   }
-  // Envois retenus par le délai d'annulation. Avant de changer de compte de courriel, ils partent tout de
-  // suite : après, l'appel viserait le mauvais compte.
-  const waiting = new Set();
-  const flush = async () => (await Promise.all([...waiting].map((fire) => fire()))).every(Boolean);
-  // Envoie ; renvoie false si le message est parti sans pouvoir être classé dans les éléments envoyés.
+  // Envois retenus par le délai d'annulation, et envois en cours. Avant de changer de compte de courriel ou de se
+  // déconnecter, les premiers partent tout de suite, et on attend le résultat des autres.
+  const waiting = new Set(), going = new Set();
+  const flush = async () => (await Promise.all([...[...waiting].map((fire) => fire()), ...going])).every(Boolean);
+  // La réponse à un envoi s'est perdue en route. Le message est-il parti ? Le serveur le sait : un message envoyé quitte
+  // les brouillons. Rend vrai, faux, ou null si le serveur reste injoignable.
+  async function whether(cur) {
+    let still = 0;
+    for (const ms of [1200, 2800, 5500, 12000, 20000]) {
+      await pause(ms);
+      try {
+        const is = fate(cur, (await cur.run([['Email/get', { accountId: cur.acc, ids: [cur.draftId], properties: ['mailboxIds', 'keywords'] }, 'e']])).e.list[0]);
+        if (is === 'sent' || is === 'gone') return true;
+        if (++still > 1) return false;
+      } catch {}
+    }
+    return null;
+  }
+  // Envoie. Rend ce qu'il faut en dire : rangé ou non dans les éléments envoyés, et les destinataires refusés.
   async function submit(cur, args) {
-    let filed = true;
-    try { await cur.run([['EmailSubmission/set', args, 'x']]); } catch (e) { if (e.jmap?.method !== 'Email/set') throw e; filed = false; }
+    let filed = true, done = null;
+    try { done = await cur.run([['EmailSubmission/set', args, 'x']]); } catch (e) {
+      if (e.unsure) {
+        if (c === cur) setStatus(t('Vérification de l’envoi…'));
+        toast(t('Réseau interrompu : Harfang vérifie si le message est parti.'));
+        const gone = await whether(cur);
+        if (gone === null) throw Object.assign(new Error('Connexion perdue pendant l’envoi : Harfang ne sait pas si le message est parti.'), { unknown: true });
+        if (!gone) throw e;
+      } else if (e.jmap?.method === 'Email/set') { filed = false; done = e.jmap.done; } else throw e;
+    }
+    const refused = Object.entries(done?.x?.created?.sub?.deliveryStatus || {}).filter(([, d]) => d?.delivered === 'no').map(([email, d]) => [email, d.smtpReply || '']);
     // Marquer l'original comme répondu est un plus : s'il a disparu entre-temps, l'envoi reste un succès.
     if (cur.orig && cur.mode !== 'draft') cur.run([['Email/set', { accountId: cur.acc, update: { [cur.orig.id]: { [cur.mode === 'forward' ? 'keywords/$forwarded' : 'keywords/$answered']: true } } }, 'k']], [], { soft: ['k'] }).catch(() => {});
-    ctx.remember([...cur.to, ...cur.cc, ...cur.bcc]);
-    return filed;
+    const no = new Set(refused.map(([email]) => email.toLowerCase()));
+    ctx.remember([...cur.to, ...cur.cc, ...cur.bcc].filter((a) => !no.has(a.email.toLowerCase())));
+    return { filed, refused };
   }
-  const sentLabel = (filed) => (filed ? t('Message envoyé') : t('Message envoyé, mais il n’a pas pu être classé dans les éléments envoyés.'));
+  // Le résultat d'un envoi. Un destinataire refusé, ou un doute, reste affiché jusqu'à ce qu'on le ferme.
+  const STAY = 15 * 60e3;
+  function announce({ filed, refused }, when = null) {
+    if (refused.length) {
+      const list = h('ul.refused', refused.map(([email, why]) => h('li', h('b', email), why && h('small', why))));
+      return toast(t('Message envoyé, sauf à : {0}', refused.map(([email]) => email).join(', ')), { error: true, timeout: STAY,
+        action: { label: t('Détails'), fn: () => dialog({ title: t('Message envoyé en partie'), ok: t('Fermer'), cancel: null, body: h('div.stackgap', h('p', t('Le serveur d’envoi a refusé ces adresses. Les autres destinataires ont reçu le message.')), list) }) } });
+    }
+    return toast(when ? t('Envoi programmé : {0}', fullDate(when.toISOString())) : filed ? t('Message envoyé') : t('Message envoyé, mais il n’a pas pu être classé dans les éléments envoyés.'));
+  }
+  function failed(cur, e) {
+    if (e.unknown) toast(`${t(e.message)} ${c === cur ? t('Quand le réseau sera revenu, envoyez de nouveau : Harfang vérifiera d’abord.') : t('Vérifiez dans les éléments envoyés avant de le renvoyer.')}`, { error: true, timeout: STAY });
+    else toast(t('Envoi impossible : {0}', t(e.message)) + (c === cur ? '' : ' ' + t('Le message est resté dans les brouillons.')), { error: true });
+  }
+  // Pendant l'envoi, le texte ne bouge plus : ce qui part est ce qu'on voit. S'il échoue, le curseur retrouve sa place.
+  function hold(cur) {
+    const typing = document.activeElement, sel = getSelection(), place2 = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    const parts = [...cur.el.querySelectorAll('.comp-fields, .comp-tools, .comp-editor, .comp-atts')], btns = [...cur.el.querySelectorAll('.comp-bar button')].filter((b) => !b.dataset.close && !b.disabled);
+    for (const n of parts) n.inert = true;
+    for (const b of btns) b.disabled = true;
+    return () => {
+      for (const n of parts) n.inert = false;
+      for (const b of btns) b.disabled = false;
+      if (c !== cur || !typing?.isConnected || document.activeElement !== document.body) return;
+      typing.focus({ preventScroll: true });
+      if (place2 && typing.isContentEditable && typing.contains(place2.startContainer)) { sel.removeAllRanges(); sel.addRange(place2); }
+    };
+  }
+  // De quoi reconnaître, plus tard, si le message a changé depuis.
+  const print = (cur) => JSON.stringify([cur.to, cur.cc, cur.bcc, cur.subject, cur.editor.innerHTML, cur.atts.map((a) => a.name)]);
   async function send(holdUntil = null) {
     const cur = c;
     if (!(holdUntil instanceof Date)) holdUntil = null; // appelé aussi par un clic ou un raccourci clavier
@@ -371,18 +556,40 @@ export function createComposer(ctx) {
     if (!okAll) return toast(t('Une adresse est invalide. Corrigez-la avant d’envoyer.'), { error: true });
     if (!cur.to.length && !cur.cc.length && !cur.bcc.length) { cur.fields.to.input.focus(); return toast(t('Ajoutez au moins un destinataire.'), { error: true }); }
     if (cur.atts.some((a) => a.pending)) return toast(t('Attendez la fin de l’envoi des pièces jointes.'));
-    if (!cur.subject.trim() && !(await confirmDialog(t('Envoyer sans objet ?'), t('Ce message n’a pas d’objet.'), t('Envoyer quand même'), false))) return;
-    cur.sending = true; cur.sendBtn.disabled = true; setStatus(t('Envoi…'));
+    cur.sending = true;
+    if (!cur.subject.trim() && !(await confirmDialog(t('Envoyer sans objet ?'), t('Ce message n’a pas d’objet.'), t('Envoyer quand même'), false))) { cur.sending = false; if (cur.dirty) autosave(); return; }
+    const release = hold(cur), job = deliver(cur, holdUntil);
+    going.add(job);
+    setStatus(t('Envoi…'));
+    const ok = await job;
+    going.delete(job);
+    if (ok) return;
+    cur.sending = false;
+    release();
+    if (c === cur && cur.dirty) autosave();
+  }
+  // L'envoi lui-même. Rend faux s'il n'a pas eu lieu : le message reste ouvert, ou dans les brouillons.
+  async function deliver(cur, holdUntil) {
+    const closed = () => { if (c === cur) { c = null; ctx.closed(); } };
     try {
       while (cur.busy) await pause(100);
+      place(cur);
+      // Un premier essai resté sans réponse, ou un message laissé un moment : il est peut-être déjà parti.
+      if (cur.draftId && Date.now() - cur.seenAt > AWAY) cur.doubt = true;
+      if (cur.doubt) await tidy(cur);
+      if (cur.already) {
+        if (cur.tried && cur.tried === print(cur)) { closed(); announce({ filed: true, refused: [] }); ctx.sent(); return true; }
+        if (!(await confirmDialog(t('Ce message est déjà parti'), t('Il a été envoyé lors d’un premier essai, ou depuis un autre appareil. L’envoyer encore une fois ?'), t('Envoyer encore'), false))) { if (c === cur) setStatus(''); return false; }
+      }
       await save(true, cur);
+      if (cur.atts.some((a) => a.gone)) throw new Error('Une pièce jointe n’existe plus sur le serveur : retirez-la, ou joignez-la de nouveau.');
       if (!cur.identityId) cur.identityId = await ctx.ensureIdentity();
       if (!cur.identityId) throw new Error('Aucune identité d’envoi n’existe sur le serveur pour ce compte.');
-      const sent = ctx.role('sent');
+      cur.already = false; cur.tried = '';
       const args = { accountId: cur.acc, create: { sub: { identityId: cur.identityId, emailId: cur.draftId } } };
       // Après l'envoi : le message quitte les brouillons pour les éléments envoyés. On remplace
       // les propriétés en entier plutôt que de les retoucher, ce que tous les serveurs acceptent.
-      if (sent) args.onSuccessUpdateEmail = { '#sub': { mailboxIds: { [sent.id]: true }, keywords: { $seen: true } } };
+      if (cur.sentId) args.onSuccessUpdateEmail = { '#sub': { mailboxIds: { [cur.sentId]: true }, keywords: { $seen: true } } };
       else args.onSuccessDestroyEmail = ['#sub'];
       if (holdUntil) {
         const ident = ctx.identities().find((i) => i.id === cur.identityId) || ctx.identities()[0];
@@ -390,38 +597,40 @@ export function createComposer(ctx) {
       }
       const delay = holdUntil ? 0 : Number(prefs.undoSend) || 0;
       if (!delay) {
-        const filed = await submit(cur, args);
-        if (c === cur) { c = null; ctx.closed(); }
-        toast(holdUntil ? t('Envoi programmé : {0}', fullDate(holdUntil.toISOString())) : sentLabel(filed));
+        const done = await submit(cur, args);
+        closed();
+        announce(done, holdUntil);
         ctx.sent();
       } else {
         // Annuler l'envoi : le message attend dans les brouillons ; il part à la fin du délai.
-        if (c === cur) { c = null; ctx.closed(); }
+        closed();
         ctx.sent();
-        let settled = false;
-        const fire = async () => {
-          if (settled) return true;
-          settled = true; clearTimeout(timer); waiting.delete(fire);
+        let out = null;
+        const fire = () => (out ||= (async () => {
+          clearTimeout(timer);
           let gone = true;
-          try { toast(sentLabel(await submit(cur, args))); }
-          catch (e) { gone = false; toast(t('Envoi impossible : {0}', t(e.message)) + ' ' + t('Le message est resté dans les brouillons.'), { error: true }); }
+          try { announce(await submit(cur, args)); } catch (e) { gone = false; failed(cur, e); }
+          waiting.delete(fire);
           ctx.sent();
           return gone;
-        };
+        })());
         const timer = setTimeout(fire, delay * 1000);
         waiting.add(fire);
-        toast(t('Envoi dans {0} secondes…', delay), { timeout: delay * 1000, action: { label: undoLabel(), fn: () => { if (settled) return; settled = true; clearTimeout(timer); waiting.delete(fire); ctx.reopenDraft(cur.draftId); } } });
+        toast(t('Envoi dans {0} secondes…', delay), { timeout: delay * 1000, action: { label: undoLabel(), fn: () => { if (out) return; out = Promise.resolve(true); clearTimeout(timer); waiting.delete(fire); ctx.reopenDraft(cur.draftId); } } });
       }
+      return true;
     } catch (e) {
-      cur.sending = false; cur.sendBtn.disabled = false;
-      if (c === cur) setStatus('');
-      toast(t('Envoi impossible : {0}', t(e.message)), { error: true });
+      // Sans réponse du serveur : le prochain essai vérifiera d'abord, et rien ne retirera une copie peut-être envoyée.
+      if (e.unknown) { cur.tried = print(cur); cur.doubt = true; }
+      if (c === cur) setStatus(e.unknown ? t('Envoi à vérifier') : '');
+      failed(cur, e);
+      return false;
     }
   }
 
   async function discard(quiet = false) {
     const cur = c;
-    if (!cur) return;
+    if (!cur || cur.sending) return;
     const trash = ctx.role('trash');
     if (!quiet && (cur.dirty || cur.draftId) && !(await confirmDialog(t('Supprimer ce brouillon ?'), trash ? t('Il ira dans les éléments supprimés.') : t('Le texte rédigé sera perdu.'), t('Supprimer')))) return;
     while (cur.busy) await pause(100);
@@ -429,7 +638,10 @@ export function createComposer(ctx) {
     if (trash && cur.dirty) await save(true, cur).catch(() => {});
     if (c === cur) { c = null; ctx.closed(); }
     try {
-      if (cur.draftId) await cur.run([['Email/set', { accountId: cur.acc, ...(trash ? { update: { [cur.draftId]: { mailboxIds: { [trash.id]: true } } } } : { destroy: [cur.draftId] }) }, 's']], [], { soft: ['s'] });
+      cur.doubt = true;
+      await tidy(cur); // un autre appareil l'a peut-être envoyé : on ne jette pas un message parti
+      const drop = [...cur.old, ...(trash ? [] : [cur.draftId])].filter(Boolean);
+      if (drop.length || cur.draftId) await cur.run([['Email/set', { accountId: cur.acc, ...(trash && cur.draftId ? { update: { [cur.draftId]: { mailboxIds: { [trash.id]: true } } } } : {}), ...(drop.length ? { destroy: drop } : {}) }, 's']], [], { soft: ['s'] });
     } catch {}
     ctx.sent();
   }
@@ -439,6 +651,8 @@ export function createComposer(ctx) {
   async function close() {
     const cur = c;
     if (!cur) return true;
+    // Un envoi en cours se termine de lui-même ; son résultat sera annoncé.
+    if (cur.sending) { c = null; ctx.closed(); return true; }
     if (cur.busy || cur.dirty) setStatus(t('Enregistrement…'));
     try {
       while (cur.busy) await pause(100);
@@ -460,23 +674,31 @@ export function createComposer(ctx) {
     while (cur.busy) await pause(100);
     if (cur.dirty) await save(true, cur).catch(() => {});
     if (c === cur) { c = null; ctx.closed(); }
+    cur.doubt = true;
+    await tidy(cur).catch(() => { cur.draftId = null; });
     return { draftId: cur.draftId, run: cur.run, acc: cur.acc };
   }
-  // Images collées dans le texte : déposées sur un autre compte, elles doivent l'être aussi sur celui-ci.
+  // Images du texte qui ne sont pas (encore) des pièces de ce message : reprises d'un autre compte ou d'un modèle, ou
+  // copiées d'un courriel. On les dépose ici, si ce sont bien des images ; sinon elles ne partiraient pas.
   async function adoptImages() {
     const cur = c;
     if (!cur) return;
-    for (const img of [...cur.editor.querySelectorAll('img[src^="/api/"]')]) {
-      const src = img.getAttribute('src');
-      if (!BLOB_PATH.test(src) || src.startsWith(mailPath('/blob/'))) continue;
+    let some = false;
+    for (const img of [...cur.editor.querySelectorAll('img')]) {
+      const p = blobOf(img.getAttribute('src') || '');
+      if (!p || (cur.pics.has(p.blobId) && p.base + '/blob/' === mailPath('/blob/'))) continue;
+      some = true;
       try {
-        const r = await fetch(src);
+        const r = await fetch(img.src);
         if (!r.ok) throw new Error('Pièce introuvable');
         const file = new File([await r.blob()], 'image', { type: r.headers.get('content-type') || 'image/png' });
-        img.setAttribute('src', blobUrl((await upload(file)).blobId, 'image', file.type));
-      } catch { img.remove(); toast(t('Une image du texte n’a pas pu être reprise.'), { error: true }); }
+        await createImageBitmap(file);
+        const id = (await upload(file, cur.run.base)).blobId;
+        cur.pics.set(id, { blobId: id, file });
+        img.setAttribute('src', blobUrl(id, 'image', file.type, false, cur.run.base));
+      } catch { img.remove(); cur.moved = null; toast(t('Une image du texte n’a pas pu être reprise.'), { error: true }); }
     }
-    if (c === cur) touch();
+    if (some && c === cur) touch();
   }
 
   // Ce qui est déjà saisi, pour reprendre la rédaction depuis un autre compte de courriel.
@@ -484,10 +706,21 @@ export function createComposer(ctx) {
   const bodyWithoutSignature = () => {
     if (!c.editor) return '';
     const copy = c.editor.cloneNode(true);
+    // Les images sont désignées par la pièce qu'elles sont maintenant, dans la dernière version du brouillon.
+    for (const img of copy.querySelectorAll('img')) {
+      const p = blobOf(img.getAttribute('src') || ''), now = p && c.pics.get(p.blobId);
+      if (now) img.setAttribute('src', blobUrl(now.blobId, p.name, p.type, false, p.base));
+    }
     const sig = [...copy.children].reverse().find((d) => d.textContent.startsWith('-- ') || d.textContent.trim() === '--' || d.innerHTML.startsWith('-- <br>'));
     if (sig) { const prev = sig.previousElementSibling; if (prev && !prev.textContent.trim()) prev.remove(); sig.remove(); }
     return copy.textContent.trim() || copy.querySelector('img') ? copy.innerHTML : '';
   };
-  const peek = () => (c ? { to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, body: bodyWithoutSignature(), atts: c.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size })) } : null);
-  return { open, close, peek, flush, detach, adoptImages, attach: (files) => addFiles(files), isOpen: () => !!c, isDirty: () => !!c?.dirty, isWaiting: () => waiting.size > 0 };
+  async function peek() {
+    const cur = c;
+    if (!cur) return null;
+    while (cur.busy) await pause(100);
+    if (cur.dirty) await save(true, cur).catch(() => {});
+    return c === cur ? { to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, body: bodyWithoutSignature(), atts: c.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size, file: a.file })) } : null;
+  }
+  return { open, close, peek, flush, detach, adoptImages, attach: (files) => addFiles(files), isOpen: () => !!c, isDirty: () => !!c?.dirty, isWaiting: () => waiting.size > 0 || going.size > 0 };
 }

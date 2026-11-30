@@ -93,6 +93,15 @@ try {
   assert.deepEqual(both, { signatures: { a: 'tel', b: 'pc' }, templates: [{ name: 'T2', html: 'y' }, { name: 'T3', html: 'z' }], favs: [], quick: ['x', 'y'], sort: 'size' }, 'téléphone et ordinateur : rien ne se perd');
   assert.deepEqual(diffPrefs(before, structuredClone(before), KEYS), [], 'rien de changé, rien à envoyer');
 
+  // Chaque page dit pour qui elle a été ouverte : si une autre personne s'est connectée depuis, rien ne passe.
+  const asWho = (id, opts) => call('/api/prefs', { ...opts, headers: { 'X-Harfang-Qui': encodeURIComponent(id) } });
+  assert.equal((await asWho('demo@exemple.test')).status, 200, 'la bonne personne');
+  const other = await asWho('zoé@exemple.test', { method: 'PATCH', body: JSON.stringify({ ops: [['set', 'sort', 'from']] }) });
+  assert.equal(other.status, 412, 'l’onglet d’une autre personne est refusé');
+  assert.equal(other.headers.get('set-cookie'), null, '… sans fermer la session de celle qui est connectée');
+  assert.equal((await (await call('/api/prefs')).json()).prefs.sort, 'size', '… et rien n’est enregistré chez elle');
+  assert.equal((await call('/api/jmap', { method: 'POST', body: JSON.stringify({ using: [], methodCalls: [] }), headers: { 'X-Harfang-Qui': 'zo%C3%A9' } })).status, 412);
+
   // Une pièce jointe reste dans la mémoire du navigateur, mais ne se montre qu'avec l'accord du serveur.
   const tag = pdf.headers.get('etag'), again = (headers) => call(`/api/blob/${att.blobId}/${encodeURIComponent(att.name)}?type=application/pdf`, { headers });
   assert.equal(pdf.headers.get('cache-control'), 'private, no-cache');

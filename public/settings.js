@@ -1,5 +1,5 @@
 // Panneau des réglages, organisé par sections comme dans Outlook et Gmail.
-import { h, icon, ibtn, t, toast, dialog, confirmDialog, prefs, savePrefs, fmtSize, signatureFor, lang } from './ui.js';
+import { h, icon, ibtn, t, toast, dialog, confirmDialog, copyText, prefs, savePrefs, fmtSize, signatureFor, lang } from './ui.js';
 import { richTools } from './richtext.js';
 import { pushSupported, enablePush, disablePush, pushStatus, testNotification, reportPush } from './push.js';
 import { jmap, has, CAP, diag, debugOn, setDebug } from './jmap.js';
@@ -185,7 +185,7 @@ export function openSettings(ctx) {
     const copy = () => {
       const text = [`Harfang ${s.version} (${s.build})`, `${t('Mode')} : ${mode}`, `${t('Type de compte')} : ${s.backend === 'imap' ? 'IMAP / SMTP' : 'JMAP'}`,
         `${t('Fonctions offertes par ce compte')} : ${can.join(', ')}`, navigator.userAgent].join('\n');
-      navigator.clipboard?.writeText(text).then(() => toast(t('Informations copiées')), () => toast(t('Copie impossible dans ce navigateur.'), { error: true }));
+      copyText(text, t('Informations copiées'));
     };
     const link = (label, href) => h('a.linkbtn', { href, target: '_blank', rel: 'noopener noreferrer' }, label);
     return [

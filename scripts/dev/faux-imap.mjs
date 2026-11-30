@@ -13,7 +13,7 @@ const internal = (d) => `"${String(d.getUTCDate()).padStart(2, '0')}-${MONTHS[d.
 const dayOf = (s) => { const m = /(\d+)-(\w{3})-(\d{4})/.exec(s); return Date.UTC(+m[3], MONTHS.indexOf(m[2]), +m[1]); };
 
 export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 99 } = {}) {
-  const state = { log: [], slow: {}, cut: '', refuse: new Set(), maxConn, conns: 0, peak: 0, gmail };
+  const state = { log: [], slow: {}, cut: '', noise: null, mangle: null, refuse: new Set(), maxConn, conns: 0, peak: 0, gmail };
   let nextMsg = 1;
   const store = new Map(); // nom → { name, special, uv, next, rows: [{ uid, msg }] }
   const make = (name, special = '') => { const b = { name, special, uv: 1000 + store.size, next: 1, rows: [] }; store.set(name, b); return b; };
@@ -89,7 +89,7 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
   }
   function fetchItems(row, seq, items, box) {
     const { msg } = row, out = [];
-    const addr = (n, a) => `((${quote(n || null)} NIL ${quote(a.split('@')[0])} ${quote(a.split('@')[1])}))`;
+    const addr = (n, list) => `(${list.split(/\s*[,;]\s*/).map((x) => (/<([^>]+)>/.exec(x) || [0, x])[1]).map((a) => `(${quote(n || null)} NIL ${quote(a.split('@')[0])} ${quote(a.split('@')[1])})`).join('')})`;
     for (let k = 0; k < items.length; k++) {
       const it = items[k], up = it.toUpperCase();
       if (up === 'UID') out.push(`UID ${row.uid}`);
@@ -119,7 +119,7 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
     sock.on('close', () => { state.conns--; }); sock.on('error', () => {});
     if (state.conns > state.maxConn) return sock.end('* BYE [LIMIT] Too many simultaneous connections\r\n');
     const CAPS = `IMAP4rev1 UNSELECT IDLE NAMESPACE UIDPLUS MOVE SPECIAL-USE${gmail ? ' X-GM-EXT-1' : ''}`;
-    let box = null, readOnly = false, buf = Buffer.alloc(0), idleTag = null;
+    let box = null, readOnly = false, told = 0, buf = Buffer.alloc(0), idleTag = null;
     const send = (s) => { if (!sock.destroyed) sock.write(s); };
     send(`* OK [CAPABILITY ${CAPS}] faux\r\n`);
     const moveTo = (row, dest) => {
@@ -138,13 +138,13 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
         case 'CAPABILITY': send(`* CAPABILITY ${CAPS}\r\n`); return okd();
         case 'LOGIN': return args[1] === 'demo' ? okd(`[CAPABILITY ${CAPS}] `) : send(`${tag} NO [AUTHENTICATIONFAILED] refusé\r\n`);
         case 'NAMESPACE': send('* NAMESPACE (("" "/")) NIL NIL\r\n'); return okd();
-        case 'NOOP': case 'CHECK': return okd();
+        case 'NOOP': case 'CHECK': if (box && box.rows.length > told) send(`* ${told = box.rows.length} EXISTS\r\n`); return okd();
         case 'LIST': case 'LSUB': for (const b of store.values()) if (args.at(-1) === '*' || args.includes(b.name)) send(`* ${name} (\\HasNoChildren${b.special ? ' ' + b.special : ''}) "/" ${quote(toUtf7(b.name))}\r\n`); return okd();
         case 'STATUS': { const b = store.get(args[0]); if (!b) return send(`${tag} NO absent\r\n`); send(`* STATUS ${quote(toUtf7(b.name))} (MESSAGES ${b.rows.length} UNSEEN ${b.rows.filter((r) => !r.msg.flags.has('\\Seen')).length})\r\n`); return okd(); }
         case 'SELECT': case 'EXAMINE': {
           const b = store.get(args[0]);
           if (!b || state.refuse.has(args[0])) { box = null; return send(`${tag} NO [NOPERM] dossier refusé\r\n`); }
-          box = b; readOnly = name === 'EXAMINE';
+          box = b; readOnly = name === 'EXAMINE'; told = b.rows.length;
           state.log.at(-1).box = b.name;
           send(`* ${b.rows.length} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen \\Flagged \\Answered \\Draft \\Deleted)\r\n* OK [PERMANENTFLAGS (\\Seen \\Flagged \\Answered \\Draft \\Deleted \\*)] ok\r\n* OK [UIDVALIDITY ${b.uv}] ok\r\n* OK [UIDNEXT ${b.next}] ok\r\n`);
           return okd(readOnly ? '[READ-ONLY] ' : '[READ-WRITE] ');
@@ -155,11 +155,14 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
         case 'SUBSCRIBE': case 'UNSUBSCRIBE': return okd();
         case 'IDLE': idleTag = tag; return send('+ en attente\r\n');
         case 'APPEND': {
+          if (state.refuse.has('+' + args[0])) return send(`${tag} NO [OVERQUOTA] espace plein\r\n`);
           const b = store.get(args[0]), src = args.at(-1), h = (k) => (new RegExp(`^${k}: *(.*)$`, 'im').exec(src) || [])[1] || '';
           const row = put(b, { n: nextMsg++, subject: h('subject'), from: (/<([^>]+)>/.exec(h('from')) || [])[1] || h('from'), name: '', to: h('to'), text: src.split(/\r?\n\r?\n/).slice(1).join('\n\n'), date: new Date(), id: h('message-id'), reply: '', flags: new Set(args.find(Array.isArray) || []) });
           return okd(`[APPENDUID ${b.uv} ${row.uid}] `);
         }
         case 'LOGOUT': send('* BYE\r\n'); okd(); return sock.end();
+        case 'FETCH': box.rows.forEach((r, i) => { if (inSet(args[0], i + 1, box.rows.length)) send(fetchItems(r, i + 1, [].concat(args[1]), box)); }); return okd();
+        case 'EXPUNGE': case 'GETQUOTAROOT': return okd();
         case 'UID': {
           const sub = args[0].toUpperCase();
           if (!box) return send(`${tag} BAD aucun dossier\r\n`);
@@ -169,12 +172,15 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
             if (state.cut === b.name) { state.cut = ''; return sock.destroy(); } // coupure de réseau, une fois
             if (wait && !/ALL$/.test(text)) await new Promise((r) => setTimeout(r, wait));
             const fits = matcher(args.slice(1));
+            if (state.noise?.(b, send, 'SEARCH', sock) === false) return undefined;
             send(`* SEARCH${b.rows.filter((r) => fits(r, max)).map((r) => ' ' + r.uid).join('')}\r\n`);
             return okd();
           }
           if (sub === 'FETCH') {
             const items = [].concat(args[2]);
-            box.rows.forEach((r, i) => { if (inSet(args[1], r.uid, max)) send(fetchItems(r, i + 1, items, box)); });
+            const lines = box.rows.map((r, i) => (inSet(args[1], r.uid, max) ? fetchItems(r, i + 1, items, box) : '')).filter(Boolean);
+            for (const l of lines) send(state.mangle ? state.mangle(l, box.name) : l);
+            if (state.noise?.(box, send, 'FETCH', sock) === false) return undefined;
             return okd();
           }
           if (readOnly) return send(`${tag} NO [READ-ONLY] lecture seule\r\n`);
@@ -183,13 +189,14 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
             return okd();
           }
           if (sub === 'MOVE' || sub === 'COPY') {
+            if (state.refuse.has('>' + args[2])) return send(`${tag} NO [NOPERM] déplacement refusé\r\n`);
             const dest = store.get(args[2]), rows = box.rows.filter((r) => inSet(args[1], r.uid, max));
             const from = rows.map((r) => r.uid), seqs = rows.map((r) => box.rows.indexOf(r) + 1), to = rows.map((r) => moveTo(r, dest));
             send(`* OK [COPYUID ${dest.uv} ${from.join(',')} ${to.join(',')}] ok\r\n`);
-            seqs.reverse().forEach((n) => send(`* ${n} EXPUNGE\r\n`));
+            seqs.reverse().forEach((n) => { told--; send(`* ${n} EXPUNGE\r\n`); });
             return okd();
           }
-          if (sub === 'EXPUNGE') { const gone = box.rows.filter((r) => r.msg.flags.has('\\Deleted') && inSet(args[1], r.uid, max)); for (const r of [...gone].reverse()) { send(`* ${box.rows.indexOf(r) + 1} EXPUNGE\r\n`); box.rows = box.rows.filter((x) => x !== r); } return okd(); }
+          if (sub === 'EXPUNGE') { const gone = box.rows.filter((r) => r.msg.flags.has('\\Deleted') && inSet(args[1], r.uid, max)); for (const r of [...gone].reverse()) { told--; send(`* ${box.rows.indexOf(r) + 1} EXPUNGE\r\n`); box.rows = box.rows.filter((x) => x !== r); } return okd(); }
           return send(`${tag} BAD inconnu\r\n`);
         }
         default: return send(`${tag} BAD inconnu : ${name}\r\n`);

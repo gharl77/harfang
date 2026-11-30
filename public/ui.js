@@ -265,9 +265,11 @@ export function toast(msg, { action, timeout = 6000, error = false } = {}) {
   const el = h('div.toast', { class: error ? 'is-error' : '', role: error ? 'alert' : null }, h('span', msg),
     action && h('button.linkbtn', { type: 'button', onclick: () => { close(); action.fn(); } }, action.label),
     ibtn('x', t('Fermer'), close));
+  if (timeout > 60e3) el.dataset.stay = '1';
   toastHost.append(el);
-  while (toastHost.children.length > 3) toastHost.firstChild.remove();
-  setTimeout(close, error ? 9000 : timeout);
+  // Trois à la fois : les plus anciens laissent la place, ceux qui doivent rester en dernier.
+  while (toastHost.children.length > 3) (toastHost.querySelector('.toast:not([data-stay])') || toastHost.firstChild).remove();
+  setTimeout(close, error ? Math.max(9000, timeout) : timeout);
 }
 
 // ---------- menu contextuel ----------
@@ -341,6 +343,21 @@ export async function promptDialog(title, label, value = '') {
   const input = h('input.field', { type: 'text', value, required: true, maxlength: '120', autocomplete: 'off' });
   const okd = await dialog({ title, body: h('label.stack', h('span', label), input), onOpen: () => input.select() });
   return okd ? input.value.trim() : null;
+}
+
+// Copier un texte. Sans HTTPS, les navigateurs ferment l'accès direct au presse-papiers : on passe alors par une
+// sélection (dans la fenêtre ouverte, s'il y en a une : le reste de la page n'y a pas droit au curseur).
+export async function copyText(text, done, quiet = false) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    const back = document.activeElement, box = h('textarea', { readOnly: true, 'aria-hidden': 'true', style: 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0' });
+    box.value = text;
+    ([...document.querySelectorAll('dialog[open]')].pop() || document.body).append(box);
+    box.focus(); box.setSelectionRange(0, text.length);
+    try { ok = document.execCommand('copy'); } catch {}
+    box.remove(); back?.focus?.({ preventScroll: true });
+  }
+  if (ok || !quiet) toast(ok ? done : t('Copie impossible dans ce navigateur.'), { error: !ok });
 }
 
 // ---------- formats ----------
