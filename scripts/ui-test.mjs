@@ -68,7 +68,8 @@ try {
     const f = $$('.login-card input.field'); type(f[1], 'demo');
     $('.login-card button[type=submit]').click();
     await until(() => rows() > 3);
-    return { rows: rows(), title: document.title, subject: row('Hydro').querySelector('.row-subj').textContent };`);
+    const subject = await until(() => row('Hydro')?.querySelector('.row-subj')?.textContent);
+    return { rows: rows(), title: document.title, subject };`);
   ok(r?.rows > 3 && /Boîte de réception/.test(r.title), 'connexion par le formulaire, liste affichée', r);
   ok(r?.subject === 'Votre facture de novembre est disponible', 'liste : l’objet s’affiche seul, sans caractère en trop', r?.subject);
 
