@@ -102,7 +102,12 @@ export async function testNotification() {
   if (!reg) throw new Error('Notifications non activées');
   await reg.showNotification('Harfang', { body: t('Notification d’essai : cet appareil sait les afficher.'), icon: '/harfang-180.png', tag: 'harfang-essai' });
 }
+// L'adresse où cet appareil reçoit ses notifications, s'il en reçoit.
+export async function currentEndpoint() {
+  try { return (await (await navigator.serviceWorker?.getRegistration('/'))?.pushManager.getSubscription())?.endpoint || ''; } catch { return ''; }
+}
 export async function disablePush() {
+  if (!('serviceWorker' in navigator)) return;
   if (viaHarfang) {
     const reg = await navigator.serviceWorker.getRegistration('/');
     const sub = reg && (await reg.pushManager.getSubscription());

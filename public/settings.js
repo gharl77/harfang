@@ -93,7 +93,7 @@ export function openSettings(ctx) {
       });
       const tplList = h('div.items');
       const paintTpl = () => tplList.replaceChildren(...(prefs.templates.length ? prefs.templates.map((tp) => h('div.item', icon('template', 16), h('span.item-name', tp.name),
-        ibtn('trash', t('Supprimer « {0} »', tp.name), () => { prefs.templates = prefs.templates.filter((x) => x !== tp); savePrefs(); paintTpl(); }))) : [h('p.muted', t('Aucun modèle. Rédigez un message, puis choisissez « Modèles → Enregistrer comme modèle ».'))]));
+        ibtn('trash', t('Supprimer « {0} »', tp.name), () => { prefs.templates = prefs.templates.filter((x) => x.name !== tp.name); savePrefs(); paintTpl(); }))) : [h('p.muted', t('Aucun modèle. Rédigez un message, puis choisissez « Modèles → Enregistrer comme modèle ».'))]));
       paintTpl();
       return [
         field(t('Police'), select('font', [['system', t('Système')], ['arial', 'Arial'], ['georgia', 'Georgia'], ['verdana', 'Verdana'], ['times', 'Times New Roman'], ['courier', 'Courier New']])),

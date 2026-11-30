@@ -2,6 +2,7 @@
 // Barre de comptes (pastilles), ajout et réglage d'un compte, profil, administration.
 import { h, t, icon, toast, confirmDialog, fullDate, shortDate, who, undoLabel, prefs, keepFocus, dayToUtc, fmtSize } from './ui.js';
 import { api, jmap, ref, setEmails } from './jmap.js';
+import { currentEndpoint } from './push.js';
 import { qrSvg } from './qr.js';
 
 export const COLORS = { gold: '#f0b840', coral: '#f0997b', teal: '#5dcaa5', purple: '#afa9ec', green: '#97c459', blue: '#85b7eb', pink: '#ed93b1', gray: '#b4b2a9' };
@@ -402,11 +403,11 @@ export function localSections() {
         h('div.setting.col', h('span.setting-label', t('Mot de passe Harfang'), h('small', t('Il protège aussi les mots de passe de vos comptes de courriel. Ne l’oubliez pas : s’il doit être réinitialisé, ceux-ci devront être saisis de nouveau.'))),
           h('div.two', h('label.stack', h('span', t('Mot de passe actuel')), cur), h('label.stack', h('span', t('Nouveau mot de passe')), next)),
           h('div', h('button.btn', { type: 'button', onclick: async () => {
-            try { await api('/api/me/password', { method: 'POST', body: JSON.stringify({ current: cur.value, next: next.value }) }); cur.value = next.value = ''; toast(t('Mot de passe changé')); } catch (e) { fail(e); }
+            try { await api('/api/me/password', { method: 'POST', body: JSON.stringify({ current: cur.value, next: next.value, endpoint: await currentEndpoint() }) }); cur.value = next.value = ''; toast(t('Mot de passe changé')); } catch (e) { fail(e); }
           } }, t('Changer le mot de passe')))),
         totpSetting(),
-        h('div.setting.col', h('span.setting-label', t('Sessions ouvertes'), h('small', t('Ferme Harfang sur tous vos autres appareils et navigateurs ; celui-ci reste connecté. Utile après la perte d’un téléphone.'))),
-          h('div', h('button.btn', { type: 'button', onclick: async () => { try { await api('/api/me/signout-all', { method: 'POST' }); toast(t('Vos autres appareils sont déconnectés')); } catch (e) { fail(e); } } }, t('Déconnecter mes autres appareils')))),
+        h('div.setting.col', h('span.setting-label', t('Sessions ouvertes'), h('small', t('Ferme Harfang sur tous vos autres appareils et navigateurs, qui ne reçoivent plus de notifications ; celui-ci reste connecté. Utile après la perte d’un téléphone.'))),
+          h('div', h('button.btn', { type: 'button', onclick: async () => { try { await api('/api/me/signout-all', { method: 'POST', body: JSON.stringify({ endpoint: await currentEndpoint() }) }); toast(t('Vos autres appareils sont déconnectés')); } catch (e) { fail(e); } } }, t('Déconnecter mes autres appareils')))),
       ];
     }],
   };

@@ -2,9 +2,18 @@
 import { LOGO, S, app, start, switchAccount } from './app.js';
 import { api, mailPath, setAccount, trace } from './jmap.js';
 import { L, finishOauth, renderInvite, renderWelcome, setLocal, setupFields } from './local.js';
-import { setPushLocal } from './push.js';
-import { confirmDialog, h, scopePrefs, t, toast } from './ui.js';
+import { disablePush, setPushLocal } from './push.js';
+import { confirmDialog, flushPrefs, forgetPerson, h, scopePrefs, t, toast } from './ui.js';
 
+// Se déconnecter : les derniers réglages partent, cet appareil n'annonce plus rien (même fermé) et n'en garde rien de
+// personnel. Un service qui tarde à répondre ne retient pas la personne.
+export async function signOut() {
+  await Promise.race([Promise.allSettled([flushPrefs(), disablePush()]), new Promise((r) => setTimeout(r, 4000))]);
+  S.leaving = true;
+  try { await api('/api/logout', { method: 'POST' }); } catch {}
+  forgetPerson();
+  location.reload();
+}
 // Une panne au démarrage : le message, un bouton, et un nouvel essai tout seul dès que c'est possible.
 export function renderProblem(message, retry, { logout = false } = {}) {
   document.title = 'Harfang';
@@ -14,7 +23,7 @@ export function renderProblem(message, retry, { logout = false } = {}) {
   app.replaceChildren(h('main.login', h('div.login-card',
     h('img', { src: LOGO, alt: '', width: '96', height: '96' }), h('h1', 'Harfang'),
     h('p.form-error', { role: 'alert' }, message), h('p.muted', t('Vous êtes toujours connecté. Harfang réessaie de lui-même toutes les quinze secondes.')), btn,
-    logout && h('button.linkbtn', { type: 'button', onclick: async () => { clearInterval(timer); try { await api('/api/logout', { method: 'POST' }); } catch {} location.reload(); } }, t('Se déconnecter')))));
+    logout && h('button.linkbtn', { type: 'button', onclick: () => { clearInterval(timer); signOut(); } }, t('Se déconnecter')))));
   app.removeAttribute('aria-busy');
   btn.focus();
   timer = setInterval(() => { if (!btn.isConnected) clearInterval(timer); else if (!document.hidden) again(); }, 15000);
@@ -143,8 +152,7 @@ export async function bootLocal(about) {
   let sess;
   try { sess = await api('/api/session'); } catch (e) { return e.auth ? renderLogin(about) : renderProblem(t(e.message), () => bootLocal(about)); }
   const acc = setLocal(sess);
-  const bye = async () => { try { await api('/api/logout', { method: 'POST' }); } catch {} location.reload(); };
-  if (!acc) return renderWelcome(app, LOGO, bye);
+  if (!acc) return renderWelcome(app, LOGO, signOut);
   setAccount(acc.id);
   try {
     scopePrefs(mailPath('/prefs')); setPushLocal(true);
@@ -155,6 +163,6 @@ export async function bootLocal(about) {
   } catch (e) {
     if (e.auth) return renderLogin(about);
     S.started = false;
-    renderWelcome(app, LOGO, bye, { account: acc, message: t(e.message), status: e.status, retry: () => bootLocal(about) });
+    renderWelcome(app, LOGO, signOut, { account: acc, message: t(e.message), status: e.status, retry: () => bootLocal(about) });
   }
 }

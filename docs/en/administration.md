@@ -331,7 +331,9 @@ and switches between them from a bar of colored badges.
 
   Harfang needs outbound HTTPS access to the browsers' notification services (Apple, Google, Mozilla). The
   content of a notification — sender and subject — is encrypted for the device and cannot be read by those
-  services. `PUSH_CONTACT` (a `mailto:` or `https:` address) names who runs this installation to them.
+  services. `PUSH_CONTACT` (a `mailto:` or `https:` address) names who runs this installation to them. A device
+  is no longer notified once someone signs out on it, chooses “Sign out my other devices” or changes the
+  password; without “Stay signed in”, once its session ends.
 
 ![Administration](../images/en/administration.jpg)
 
@@ -499,7 +501,11 @@ to the server log as `client.erreur-js`.
 - **Email content**: shown in an isolated frame, without scripts, under a security policy that blocks every
   external load until the person accepts images.
 - **Attachments**: never interpreted as pages of the application; anything that is not an image, a PDF or
-  plain text is offered as a download.
+  plain text is offered as a download. The browser keeps a copy, but asks every time whether it may show it:
+  after signing out, or for another person, the answer is no. Over HTTPS, signing out also makes it forget that
+  copy.
+- **Shared browser**: learned addresses, templates and signatures belong to the person signed in; they leave the
+  browser when that person signs out, or when someone else signs in.
 - **Forged requests**: every write requires a Harfang-specific header, and calls coming from another site
   are refused.
 - **Sign-in attempts**: limited per IP address and per account (8 failures, then a 10-minute wait).

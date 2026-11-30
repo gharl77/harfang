@@ -1,62 +1,146 @@
 // Briques d'interface : préférences, traduction, éléments, icônes, menus, dialogues, formats.
 import { EN, EN_PREFIX } from './i18n.js';
 import { api } from './jmap.js';
+import { applyOps, diffPrefs } from './merge.js';
 
-// ---------- préférences (par appareil) ----------
+// ---------- préférences ----------
 const DEFAULTS = {
   theme: 'dark', density: 'cozy', pane: 'right', lang: '', images: 'ask', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [],
   preview: '1', avatars: 'on', threads: 'on', sort: 'date', convOrder: 'newest', markRead: 'now', afterDelete: 'next',
   signatures: {}, font: 'system', fontSize: '11', undoSend: '0', replyAll: 'off', quick: ['archive', 'trash', 'read', 'flag'],
-  favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on',
+  favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on', snoozeBox: '',
 };
+// Ceux-ci tiennent à l'appareil, quelle que soit la personne ; le reste est à elle.
+const DEVICE = ['theme', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look'];
 export const prefs = (() => {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}') }; } catch { return { ...DEFAULTS }; }
+  try { return { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}') }; } catch { return structuredClone(DEFAULTS); }
 })();
+const store = () => { try { localStorage.setItem('harfang.prefs', JSON.stringify(prefs)); } catch {} };
 // Passage au look BD : le style nocturne devient le choix de départ, une seule fois.
-if (prefs.look !== 'bd') { prefs.look = 'bd'; prefs.theme = 'dark'; try { localStorage.setItem('harfang.prefs', JSON.stringify(prefs)); } catch {} }
-// Ces réglages sont aussi gardés sur le serveur, pour suivre l'utilisateur d'un appareil à l'autre.
-// Le reste (largeurs, dossiers repliés, notifications) reste propre à chaque appareil.
-const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars'];
-// Avec plusieurs comptes de courriel, signatures et dossiers favoris sont propres à chaque compte ; le
-// reste suit la personne. « accountPath » est l'adresse des réglages du compte ouvert.
-const PER_ACCOUNT = ['signatures', 'favs'];
-let syncOn = false, pushTimer = 0, accountPath = '', accountReady = false;
-// Avant de passer à un autre compte, ce qui attend d'être enregistré part tout de suite, à sa place ; et rien
-// n'est écrit dans le nouveau compte tant que ses propres réglages n'ont pas été lus.
-export const scopePrefs = (path) => { if (pushTimer) flushPrefs(); accountPath = path; accountReady = false; };
-const pick = (o, keys = SYNCED) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
-const shared = () => (accountPath ? SYNCED.filter((k) => !PER_ACCOUNT.includes(k)) : SYNCED);
-function flushPrefs() {
+if (prefs.look !== 'bd') { prefs.look = 'bd'; prefs.theme = 'dark'; store(); }
+
+// Ce que ce navigateur garde est à la personne connectée (reconnue à une empreinte de son nom). Si une autre s'y
+// connecte, elle repart des valeurs de départ. Rend vrai dans ce cas.
+const mark = (id) => { let x = 0x811c9dc5, y = 0x1000193; for (const c of 'harfang:' + String(id).toLowerCase()) { x = Math.imul(x ^ c.codePointAt(0), 0x01000193); y = Math.imul(y ^ x, 0x5bd1e995) ^ (y >>> 13); } return (x >>> 0).toString(36) + (y >>> 0).toString(36); };
+function blankPerson(keep = []) {
+  for (const k of Object.keys(prefs)) {
+    if (DEVICE.includes(k) || keep.includes(k)) continue;
+    if (k in DEFAULTS) prefs[k] = structuredClone(DEFAULTS[k]); else delete prefs[k];
+  }
+}
+export function ownPrefs(id) {
+  const me = mark(id), other = !!prefs.owner && prefs.owner !== me;
+  if (other) blankPerson();
+  prefs.owner = me;
+  store();
+  return other;
+}
+// Se déconnecter n'en laisse rien de personnel ici. On retient seulement si cette personne voulait des notifications,
+// pour qu'elles reprennent si c'est elle qui revient.
+export function forgetPerson() {
+  blankPerson(['owner', 'notify']);
+  store();
+  for (const k of ['harfang.contacts', 'harfang.account', 'harfang.pushUrl', 'harfang.pushAccount']) { try { localStorage.removeItem(k); } catch {} }
+  try { sessionStorage.clear(); } catch {}
+  globalThis.caches?.delete('harfang-etat').catch(() => {});
+}
+
+// Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
+// n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
+const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox'];
+// Avec plusieurs comptes de courriel, ceux-ci sont propres à chaque compte ; le reste suit la personne.
+const PER_ACCOUNT = ['signatures', 'favs', 'snoozeBox'];
+// Un lieu où des réglages sont gardés : son adresse, lesquels, ce que le serveur en a (« base »), et les retouches
+// qui restent à envoyer. Rien n'y est écrit tant qu'il n'a pas été lu.
+const place = (path, keys) => ({ path, keys, base: {}, unsent: [], ready: false, sending: null });
+const shared = place('/api/prefs', SYNCED);
+let mine = null, pushTimer = 0, pulledAt = 0, changed = () => {};
+const pick = (o, keys) => structuredClone(Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]])));
+const places = () => [shared, mine].filter((x) => x?.ready);
+// Appelée quand un autre appareil a changé quelque chose : l'interface se met à jour.
+export const onPrefs = (fn) => { changed = fn; };
+// Avant de passer à un autre compte, ce qui attend d'être enregistré part tout de suite, à sa place.
+export const scopePrefs = (path) => {
+  if (pushTimer) flushPrefs();
+  mine = path ? place(path, PER_ACCOUNT) : null;
+  shared.keys = path ? SYNCED.filter((k) => !PER_ACCOUNT.includes(k)) : SYNCED;
+};
+// Les retouches sont relevées aussitôt (le compte ouvert peut changer juste après) ; elles partent l'une après l'autre.
+export function flushPrefs(keep = false) {
   clearTimeout(pushTimer); pushTimer = 0;
-  api('/api/prefs', { method: 'PUT', body: JSON.stringify(pick(prefs, shared())) }).catch(() => {});
-  if (accountPath && accountReady) api(accountPath, { method: 'PUT', body: JSON.stringify(pick(prefs, PER_ACCOUNT)) }).catch(() => {});
+  return Promise.all(places().map((s) => {
+    s.unsent.push(...diffPrefs(s.base, prefs, s.keys));
+    s.base = pick(prefs, s.keys);
+    return (s.sending ||= deliver(s, keep).finally(() => { s.sending = null; }));
+  }));
+}
+async function deliver(s, keep) {
+  while (s.unsent.length) {
+    const ops = s.unsent, body = JSON.stringify({ ops });
+    s.unsent = [];
+    try {
+      adopt(s, (await api(s.path, { method: 'PATCH', body, ...(keep && body.length < 20000 ? { keepalive: true } : {}) })).prefs);
+    } catch (e) {
+      s.unsent = [...ops, ...s.unsent]; // pas parties : on réessaiera
+      if (!e.auth) setTimeout(() => { if (s === shared || s === mine) flushPrefs(); }, 30000);
+      return;
+    }
+  }
+}
+// Reprend ce que le serveur a, sans perdre ce qui a changé ici et n'y est pas encore.
+function adopt(s, remote) {
+  if (!remote || (s !== shared && s !== mine)) return; // on est passé à un autre compte entre-temps
+  const here = diffPrefs(s.base, prefs, s.keys);
+  s.base = pick(applyOps(pick(remote, s.keys), s.unsent), s.keys);
+  const next = pick(applyOps(s.base, here), s.keys);
+  let news = false;
+  for (const k of s.keys) if (next[k] !== undefined && JSON.stringify(next[k]) !== JSON.stringify(prefs[k])) { prefs[k] = next[k]; news = true; }
+  if (!news) return;
+  store();
+  changed();
 }
 function pushPrefs() {
   clearTimeout(pushTimer);
   pushTimer = setTimeout(flushPrefs, 1200);
 }
 export async function pullPrefs() {
-  const path = accountPath;
+  const own = mine;
   try {
-    const { prefs: remote } = await api('/api/prefs');
-    const mine = path ? (await api(path)).prefs : null;
-    if (path !== accountPath) return; // on est passé à un autre compte entre-temps
-    if (path) {
-      // Ce que l'appareil a gardé vient peut-être d'un autre compte : on repart des valeurs de celui-ci.
-      for (const k of PER_ACCOUNT) prefs[k] = structuredClone(DEFAULTS[k]);
-      if (mine) Object.assign(prefs, pick(mine, PER_ACCOUNT));
-      accountReady = true;
-    }
-    syncOn = true;
-    if (remote) Object.assign(prefs, pick(remote, shared()));
-    try { localStorage.setItem('harfang.prefs', JSON.stringify(prefs)); } catch {}
-    if (!remote || (path && !mine)) pushPrefs(); // premier appareil : il sert de point de départ
+    const { prefs: remote } = await api(shared.path);
+    const theirs = own ? (await api(own.path)).prefs : null;
+    if (own !== mine) return; // on est passé à un autre compte entre-temps
+    pulledAt = Date.now();
+    const take = (s, data) => {
+      if (s.ready) return adopt(s, data);
+      s.ready = true; s.base = pick(data, s.keys);
+      Object.assign(prefs, pick(data, s.keys));
+    };
+    // Ce que l'appareil a gardé vient peut-être d'un autre compte : on repart des valeurs de celui-ci.
+    if (own && !own.ready) for (const k of PER_ACCOUNT) prefs[k] = structuredClone(DEFAULTS[k]);
+    if (own) take(own, theirs);
+    take(shared, remote);
+    // Ancienne signature en texte simple : elle rejoint les autres, qui suivent la personne.
+    if (prefs.signature.trim()) { if (!Object.keys(prefs.signatures).length) prefs.signatures['*'] = signatureFor(null); prefs.signature = ''; }
+    store();
+    pushPrefs(); // premier appareil : il sert de point de départ ; sinon, rien à envoyer
   } catch {}
 }
-export function savePrefs() {
-  try { localStorage.setItem('harfang.prefs', JSON.stringify(prefs)); } catch {}
-  if (syncOn) pushPrefs();
+// De retour sur la page, ou de temps en temps : ce qu'un autre appareil a changé.
+export async function refreshPrefs() {
+  if (Date.now() - pulledAt < 20000) return;
+  pulledAt = Date.now();
+  for (const s of places()) {
+    if (s.sending || s.unsent.length) continue;
+    try { const r = await api(s.path); if (!s.sending) adopt(s, r.prefs); } catch { return; }
+  }
 }
+export function savePrefs() {
+  store();
+  if (shared.ready) pushPrefs();
+}
+// La page passe à l'arrière-plan : elle peut ne pas revenir.
+document.addEventListener('visibilitychange', () => { if (document.hidden && pushTimer) flushPrefs(true); });
+addEventListener('online', () => { if (places().some((s) => s.unsent.length)) flushPrefs(); });
 export const lang = () => prefs.lang || ((navigator.language || 'fr').toLowerCase().startsWith('fr') ? 'fr' : 'en');
 export const locale = () => (lang() === 'fr' ? 'fr-CA' : 'en-CA');
 // Les chaînes françaises servent de clés ; i18n.js contient l'anglais.

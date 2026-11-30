@@ -162,6 +162,29 @@ try {
     return { before: /fileinto "Projets\\/Chalet"/.test(before), after: /fileinto "Travaux\\/Chalet"/.test(after), stale: /"Projets/.test(after), same: (await script()) === after };`);
   ok(r?.before && r.after && !r.stale, 'renommer un dossier : la règle qui range dans un de ses sous-dossiers suit', r);
   ok(r?.same, 'renommer un dossier sans règle ne touche pas au script', r);
+  r = await step('deux appareils', `
+    const before = (await api('/api/prefs', null, 'GET')).prefs || {}; const ui = await module('ui.js'); ui.prefs.templates = [{ name: 'Du poste', html: 'x' }]; ui.savePrefs(); await wait(1700);
+    const now = (await api('/api/prefs', null, 'GET')).prefs; await api('/api/prefs', { ...now, signatures: { ...now.signatures, i1: 'Signature du téléphone' }, templates: [...now.templates, { name: 'Du téléphone', html: 'y' }] }, 'PUT');
+    $('.lh-sort').click(); (await item('Taille')).click(); await wait(1800); const after = (await api('/api/prefs', null, 'GET')).prefs, here = { signature: ui.prefs.signatures.i1, modeles: ui.prefs.templates.map((x) => x.name).join() };
+    $('.lh-sort').click(); (await item('Date')).click(); await until(() => row('Hydro')); await wait(1500);
+    return { signature: after.signatures?.i1, modeles: after.templates.map((x) => x.name).join(), sort: after.sort, here };`);
+  ok(r?.signature === 'Signature du téléphone' && r.modeles === 'Du poste,Du téléphone' && r.sort === 'size', 'deux appareils : changer un réglage n’efface pas ce que l’autre a enregistré', r);
+  ok(r?.here.signature === 'Signature du téléphone' && r.here.modeles === 'Du poste,Du téléphone', '… et ce poste reçoit ce que l’autre a changé', r?.here);
+
+  r = await step('messages reportés, dossier renommé', `
+    row('Sophie').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })); const id = row('Sophie').dataset.id; (await item('Reporter')).click(); (await item('Dans trois heures')).click(); await until(() => folder('Reportés'));
+    const d = await folderAct('Reportés', 'Renommer'); type(d.querySelector('input'), 'Plus tard'); d.querySelector('form').requestSubmit(); await until(() => folder('Plus tard')); await wait(1600);
+    const e = (await jm([['Email/get', { accountId: 'a1', ids: [id], properties: ['keywords', 'mailboxIds'] }, 'e']]))[0][1].list[0], kw = Object.keys(e.keywords).find((k) => k.startsWith('harfang-snooze-')), there = Object.keys(e.mailboxIds)[0];
+    await jm([['Email/set', { accountId: 'a1', update: { [id]: { ['keywords/' + kw]: null, ['keywords/harfang-snooze-' + Math.floor(Date.now() / 1000 - 60)]: true } } }, 's']]); return { there, id };`);
+  await browser.open(A + '/', 3200);
+  const back = await step('messages reportés, dossier renommé', `await until(() => rows() > 3); for (let i = 0; i < 40; i++) { const e = (await jm([['Email/get', { accountId: 'a1', ids: ['${r?.id}'], properties: ['mailboxIds'] }, 'e']]))[0][1].list[0]; if (e.mailboxIds['m-inbox']) return true; await wait(150); } return false;`);
+  ok(r?.there && r.there !== 'm-inbox' && back, 'dossier des messages reportés renommé : ils reviennent quand même', { r, back });
+
+  r = await step('dossier ouvert supprimé ailleurs', `
+    const made = (await jm([['Mailbox/set', { accountId: 'a1', create: { n: { name: 'Éphémère' } } }, 's']]))[0][1].created.n.id; (await until(() => folder('Éphémère'))).click(); await until(() => $('.lh-top h1').textContent === 'Éphémère'); await wait(500); clearToasts();
+    await jm([['Mailbox/set', { accountId: 'a1', destroy: [made] }, 's']]); await until(() => $('.lh-top h1').textContent === 'Boîte de réception' && rows() > 10); return { title: $('.lh-top h1').textContent, rows: rows(), says: toasts() };`);
+  ok(r?.title === 'Boîte de réception' && r.rows > 10 && /« Éphémère » n’existe plus/.test(r.says), 'dossier ouvert supprimé ailleurs : on le dit, et la boîte de réception s’affiche pour de bon', r);
+
   await step('dossier renommé ailleurs', `await jm([['Mailbox/set', { accountId: 'a1', update: { 'm-chalet': { name: 'Cabane' } } }, 's']]);`);
   await browser.open(A + '/', 2200);
   r = await step('dossier renommé ailleurs', `
@@ -240,6 +263,16 @@ try {
     const out = { icon: Math.round(s.width), over: e.scrollWidth - e.clientWidth }; $('.comp-bar .ibtn.only-mobile').click(); await until(() => !$('.comp-editor')); return out;`);
   ok(r?.icon >= 14, 'téléphone : le bouton « Joindre » montre son icône', r);
   ok(r?.over <= 2, 'téléphone : le message cité tient dans l’écran', r);
+  r = await step('téléphone, hauteur de l’écran', `
+    const lines = '<p>Une ligne du message.</p>'.repeat(40) + '<p id="fin">Fin du message</p>', out = {};
+    for (const [name, css, style] of [['style', 'min-height:100vh', ''], ['feuille', '', '<style>.h{height:60dvh}@media screen{.h{min-height:50vh}}</style>'], ['vmax', 'min-height:80vmax', '']])
+      await jm([['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { 'm-inbox': true }, keywords: { $seen: true }, from: [{ name: 'Écran ' + name, email: 'e@x.test' }], to: [], subject: 'Garde écran ' + name, htmlBody: [{ partId: 'h', type: 'text/html' }], bodyValues: { h: { value: style + '<div class="h" style="' + css + '">Image</div>' + lines } } } } }, 's']]);
+    $('.rd-head .ibtn')?.click();
+    for (const name of ['style', 'feuille', 'vmax']) {
+      (await until(() => row('Garde écran ' + name))).click(); await until(() => $('.reader iframe.mailframe')?.contentDocument?.getElementById('fin')); await wait(900);
+      const f = $('.reader iframe.mailframe'), d = f.contentDocument; out[name] = { whole: f.clientHeight >= d.getElementById('fin').getBoundingClientRect().bottom, inner: d.documentElement.scrollHeight - d.documentElement.clientHeight, hero: Math.round(d.querySelector('.h').getBoundingClientRect().height) }; const h1 = f.clientHeight; await wait(700); out[name].still = f.clientHeight === h1; $('.rd-head .ibtn').click(); await until(() => !$('.reader iframe.mailframe'));
+    } return out;`);
+  ok(r && ['style', 'feuille', 'vmax'].every((n) => r[n].whole && r[n].inner <= 1 && r[n].still && r[n].hero > 150 && r[n].hero < 1200), 'courriel réglé sur la hauteur de l’écran : affiché en entier, sans défiler dans le message', r);
   r = await step('téléphone, appui long', `
     $('.rd-head .ibtn')?.click(); await until(() => row('Hydro')); await wait(400); const el = row('Hydro');
     const touch = (type) => el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [new Touch({ identifier: 1, target: el, clientX: 200, clientY: 200 })] }));
@@ -289,10 +322,11 @@ try {
     const i = $('.comp-fields .recips input'); i.focus(); i.value = 'ami@exemple.test;'; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(150);
     $('.comp-bar .btn.primary').click(); await until(() => /30 secondes/.test(toasts())); $('.top-actions .account').click(); (await item('Se déconnecter')).click(); await wait(2500);`, 1500, MORE);
   r = await step('déconnexion', `
-    const out = !!(await until(() => $('.login-card input[type=password]')));
+    const out = !!(await until(() => $('.login-card input[type=password]'))), kept = JSON.parse(localStorage.getItem('harfang.prefs')), left = { contacts: localStorage.getItem('harfang.contacts'), templates: kept.templates.length, signatures: Object.keys(kept.signatures).length, lang: kept.lang };
     await api('/api/login', { username: 'demo@exemple.test', password: 'demo', remember: true });
-    return { out, sent: (await idsIn('m-sent', 'Garde déconnexion')).length, drafts: (await idsIn('m-drafts', 'Garde déconnexion')).length };`);
+    return { out, left, sent: (await idsIn('m-sent', 'Garde déconnexion')).length, drafts: (await idsIn('m-drafts', 'Garde déconnexion')).length };`);
   ok(r?.out && r.sent === 1 && r.drafts === 0, 'se déconnecter pendant le délai d’annulation : le message part d’abord', r);
+  ok(r && !r.left.contacts && !r.left.templates && !r.left.signatures && r.left.lang === 'fr', 'se déconnecter ne laisse rien de personnel dans le navigateur, sauf les réglages de l’appareil', r?.left);
   mock.kill(); await sleep(400);
   await browser.open(A + '/', 2500);
   r = await step('panne', `return { retry: !!byText('.login-card button', 'Réessayer'), password: !!$('.login-card input[type=password]'), text: $('.login-card .form-error')?.textContent, out: !!byText('.login-card button', 'Se déconnecter') };`);
@@ -361,6 +395,19 @@ try {
     folder('Boîte de réception').click(); await until(() => row('En deux endroits')); folder('Travaux').click(); await until(() => row('En deux endroits') && rows() === 1); folder('Boîte de réception').click(); await until(() => rows() > 8);
     const pill = row('En deux endroits').querySelector('.pill')?.textContent || ''; row('En deux endroits').click(); await until(() => $('.msg iframe.mailframe')); await wait(400); return { pill, cards: $$('.reader .msg').length };`);
   ok(r && !r.pill && r.cards === 1, 'un message visible dans deux dossiers ne compte qu’une fois dans sa conversation', r);
+  // ----- deux personnes, l'une après l'autre, sur le même navigateur -----
+  const signin = async (name) => { await browser.run(`await fetch('/api/login', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: '${name}', password: 'demo', remember: true }) });`); await browser.open('http://127.0.0.1:18867/', 2500); };
+  await signin('alice@exemple.test');
+  await step('première personne', `await until(() => rows() > 8); const ui = await module('ui.js'); ui.prefs.signatures.principale = 'Signature de Alice'; ui.prefs.templates = [{ name: 'Modèle de Alice', html: 'secret' }]; ui.savePrefs(); await wait(3200);`);
+  await browser.run(`await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } });`); // session terminée autrement que par le bouton
+  imap.box('INBOX').rows = [];
+  await signin('bruno@exemple.test');
+  r = await step('autre personne ensuite', `await until(() => $('.compose-btn')); await wait(1800); $('.compose-btn').click(); await until(() => $('.comp-editor')); const ui = await module('ui.js');
+    const out = { signature: $('.comp-editor').textContent.trim(), suggestions: $$('#harfang-contacts option').length, modeles: ui.prefs.templates.length, serveur: JSON.stringify((await api('/api/prefs', null, 'GET')).prefs || {}), theme: ui.prefs.theme }; $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); await api('/api/logout'); return out;`);
+  ok(r && !r.signature && !r.suggestions && !r.modeles && !/Alice/.test(r.serveur) && r.theme === 'dark', 'une autre personne, sur le même navigateur, n’hérite ni de la signature, ni des modèles, ni des correspondants', r);
+  await signin('alice@exemple.test');
+  r = await step('la première revient', `await until(() => $('.compose-btn')); await wait(800); const ui = await module('ui.js'); return { signature: ui.prefs.signatures.principale, modeles: ui.prefs.templates.map((x) => x.name).join() };`);
+  ok(r?.signature === 'Signature de Alice' && r.modeles === 'Modèle de Alice', '… et la première retrouve les siens', r);
   imap.close();
 
   // =====================================================================================================

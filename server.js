@@ -8,6 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { applyOps } from './public/merge.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -123,6 +124,8 @@ function cookies(req) {
   }
   return out;
 }
+// À la déconnexion, le navigateur oublie les pièces jointes et les images qu'il avait gardées.
+const FORGET = { 'Clear-Site-Data': '"cache"' };
 const isHttps = (req) => (req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
 function cookieHeader(req, value, maxAgeSec) {
   let c = `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict`;
@@ -297,7 +300,7 @@ async function handleApi(req, res, url) {
     // En mode IMAP, la connexion au serveur de courriel et l'index en mémoire sont rendus tout de suite.
     const old = imap && unseal(cookies(req)[COOKIE] || '');
     if (old) imap.forget(...credsOf(old.a));
-    return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0) });
+    return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0), ...FORGET });
   }
 
   const auth = authOf(req);
@@ -333,15 +336,31 @@ async function handleMail(req, res, url, p, ctx) {
       try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
       return json(res, 200, { prefs: data });
     }
+    const write = (data) => {
+      const text = JSON.stringify(data);
+      if (text.length > 400e3) throw new HttpError(413, 'Réglages trop volumineux');
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file + '.tmp', text, { mode: 0o600 });
+        fs.renameSync(file + '.tmp', file);
+      } catch (e) { log('error', 'reglages.ecriture', { raison: e.code || e.message }); throw new HttpError(507, 'Impossible d’enregistrer les réglages sur le serveur'); }
+    };
     if (req.method === 'PUT') {
       const body = await readJson(req, 400e3);
       if (Array.isArray(body)) throw new HttpError(400, 'Réglages invalides');
-      try {
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file + '.tmp', JSON.stringify(body), { mode: 0o600 });
-        fs.renameSync(file + '.tmp', file);
-      } catch (e) { log('error', 'reglages.ecriture', { raison: e.code || e.message }); throw new HttpError(507, 'Impossible d’enregistrer les réglages sur le serveur'); }
+      write(body);
       return json(res, 200, { ok: true });
+    }
+    // Seulement ce qu'un appareil a changé, ajouté à ce que les autres ont enregistré. La lecture et l'écriture se
+    // suivent sans attente : deux appareils ne peuvent pas se croiser.
+    if (req.method === 'PATCH') {
+      const body = await readJson(req, 400e3);
+      if (!Array.isArray(body.ops)) throw new HttpError(400, 'Réglages invalides');
+      let data = {};
+      try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+      const next = applyOps(data, body.ops);
+      write(next);
+      return json(res, 200, { prefs: next });
     }
   }
 
@@ -386,6 +405,12 @@ async function handleMail(req, res, url, p, ctx) {
     const name = rawName.replace(/[\r\n"\\/]/g, '_') || 'fichier';
     const asked = url.searchParams.get('type') || '';
     const type = /^[\w.+-]+\/[\w.+-]+$/.test(asked) ? asked.toLowerCase() : 'application/octet-stream';
+    // Le navigateur garde la pièce, mais redemande chaque fois s'il peut la montrer : après une déconnexion, ou pour une
+    // autre personne, la réponse est non. L'étiquette porte la personne : celle d'une autre ne vaut rien.
+    // Un script de règles, lui, change sans changer d'identifiant (serveur IMAP) : il n'est jamais gardé.
+    const script = blobId.startsWith('sieve~');
+    const etag = `"${crypto.createHmac('sha256', KEY).update(JSON.stringify([userKey, s.accountId, blobId, type, rawName, url.searchParams.has('dl')])).digest('base64url').slice(0, 27)}"`;
+    if (!script && req.headers['if-none-match'] === etag) { res.writeHead(304, { ETag: etag, 'Cache-Control': 'private, no-cache' }); return res.end(); }
     let r = null, data = null;
     if (imap) data = await imap.blob(...creds, blobId);
     else {
@@ -403,8 +428,7 @@ async function handleMail(req, res, url, p, ctx) {
       'Content-Type': type === 'text/plain' ? 'text/plain; charset=utf-8' : type,
       'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
       'X-Content-Type-Options': 'nosniff',
-      // Une pièce ne change jamais ; un script de règles, si (sur un serveur IMAP, son identifiant reste le même).
-      'Cache-Control': blobId.startsWith('sieve~') ? 'no-store' : 'private, max-age=86400, immutable',
+      ...(script ? { 'Cache-Control': 'no-store' } : { 'Cache-Control': 'private, no-cache', ETag: etag }),
     };
     if (type !== 'application/pdf') headers['Content-Security-Policy'] = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
     const cl = data ? String(data.length) : r.headers.get('content-length');
@@ -446,7 +470,7 @@ async function handleMail(req, res, url, p, ctx) {
 // ---------- mode comptes locaux ----------
 // Connexion à Harfang, comptes de courriel de chaque personne, administration : voir lib/local.js.
 const local = LOCAL ? (await import('./lib/local.js')).createLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, cookieHeader, clientIp, checkRate, noteFail, fails,
-  handleMail, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, recentIssues, recentPushes }) : null;
+  handleMail, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
 const store = local?.store ?? null;
 
 function serveStatic(req, res, url) {

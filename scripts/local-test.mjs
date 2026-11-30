@@ -60,16 +60,16 @@ try {
   const admin = client(), anna = client(), nobody = client();
   let [st, r] = await admin('GET', '/api/about');
   ok(r.mode === 'local' && r.setup === true, 'premier lancement : installation proposée', JSON.stringify(r));
-  [st] = await admin('POST', '/api/setup', { username: 'dave', password: 'court' });
+  [st] = await admin('POST', '/api/setup', { username: 'camille', password: 'court' });
   ok(st === 400, 'mot de passe trop court refusé', st);
-  [st] = await admin('POST', '/api/setup', { username: 'dave', display: 'Dave', password: 'un-bon-mot-de-passe' });
+  [st] = await admin('POST', '/api/setup', { username: 'camille', display: 'Camille', password: 'un-bon-mot-de-passe' });
   ok(st === 200, 'compte administrateur créé', st);
   [st] = await nobody('POST', '/api/setup', { username: 'intrus', password: 'un-autre-mot-de-passe' });
   ok(st === 409, 'une seconde installation est refusée', st);
   [st, r] = await admin('GET', '/api/session');
   ok(r.user.role === 'admin' && r.accounts.length === 0, 'session administrateur', JSON.stringify(r));
   ok((await nobody('GET', '/api/session'))[0] === 401, 'sans connexion : refusé');
-  ok((await nobody('POST', '/api/login', { username: 'dave', password: 'mauvais-mot-de-passe' }))[0] === 401, 'mauvais mot de passe Harfang refusé');
+  ok((await nobody('POST', '/api/login', { username: 'camille', password: 'mauvais-mot-de-passe' }))[0] === 401, 'mauvais mot de passe Harfang refusé');
 
   // Comptes de courriel
   [st, r] = await admin('POST', '/api/accounts', { kind: 'jmap', title: 'Maison', color: 'gold', url: `http://127.0.0.1:${MOCK}`, username: 'demo@exemple.test', password: 'mauvais' });
@@ -188,7 +188,24 @@ try {
   [st, r] = await anna('POST', '/api/accounts', { kind: 'jmap', title: 'Le mien', url: `http://127.0.0.1:${MOCK}`, username: 'demo@exemple.test', password: 'demo' });
   const hers = r?.account;
   ok(st === 201, 'chacun ajoute ses propres comptes');
-  [st] = await anna('POST', '/api/me/password', { current: 'mot-de-passe-anna', next: 'nouveau-mot-de-passe' });
+  // Pièce jointe gardée par le navigateur pour l'une : l'étiquette de l'une ne vaut rien pour l'autre.
+  const piece = async (call, acc) => { const q = await call('POST', `/api/a/${acc.id}/jmap`, { using: [], methodCalls: [['Email/query', { accountId: 'a1', filter: { hasAttachment: true }, limit: 1 }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['attachments'] }, 'e']] }); return `/api/a/${acc.id}/blob/${q[1].methodResponses[1][1].list[0].attachments[0].blobId}/x.pdf?type=application/pdf`; };
+  const etag = (await admin.raw(await piece(admin, jm))).headers.get('etag'), ask = async (tag) => (await fetch(BASE + await piece(anna, hers), { headers: { 'X-Harfang': '1', Cookie: anna.cookie(), 'If-None-Match': tag } })).status;
+  ok(etag && await ask(etag) === 200, 'une pièce gardée pour une personne ne vaut pas pour une autre', String(etag));
+
+  // Appareils prévenus : plus rien après une déconnexion, « Déconnecter mes autres appareils », un nouveau mot de passe.
+  const device = (n) => ({ endpoint: `http://127.0.0.1:${PUSH}/anna-${n}`, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } });
+  const known = async (n) => (await anna('POST', '/api/push/status', { endpoint: device(n).endpoint }))[1].known;
+  const phone = client(), laptop = client(), oldPhone = client();
+  for (const [c, n] of [[anna, 1], [phone, 2], [laptop, 3], [oldPhone, 4]]) { if (c !== anna) await c('POST', '/api/login', { username: 'anna', password: 'mot-de-passe-anna', remember: true }); await c('POST', '/api/push/subscribe', device(n)); }
+  ok(await known(1) && await known(2) && await known(3) && await known(4), 'quatre appareils abonnés');
+  await phone('POST', '/api/logout');
+  ok(!(await known(2)) && await known(3), 'déconnexion : cet appareil n’est plus prévenu, les autres si');
+  await anna('POST', '/api/me/signout-all', { endpoint: device(1).endpoint });
+  ok(!(await known(3)) && !(await known(4)) && await known(1), '« Déconnecter mes autres appareils » : ils ne sont plus prévenus, celui-ci si');
+  await laptop('POST', '/api/login', { username: 'anna', password: 'mot-de-passe-anna', remember: true }); await laptop('POST', '/api/push/subscribe', device(3));
+  [st] = await anna('POST', '/api/me/password', { current: 'mot-de-passe-anna', next: 'nouveau-mot-de-passe', endpoint: device(1).endpoint });
+  ok(!(await known(3)) && await known(1), 'mot de passe changé : les autres appareils ne sont plus prévenus');
   ok(st === 200 && (await anna('GET', `/api/a/${hers.id}/session`))[0] === 200, 'changement de mot de passe : les comptes restent lisibles');
   ok((await nobody('POST', '/api/login', { username: 'anna', password: 'mot-de-passe-anna' }))[0] === 401, 'l’ancien mot de passe ne vaut plus');
 
@@ -205,6 +222,7 @@ try {
   // Réinitialisation par l'administrateur : session fermée, mots de passe de courriel à ressaisir
   [st] = await admin('PATCH', `/api/admin/users/${annaId}`, { password: 'reinitialise-par-admin' });
   ok(st === 200 && (await anna('GET', '/api/session'))[0] === 401, 'réinitialisation : la session ouverte est fermée');
+  ok((await admin('GET', '/api/admin/status'))[1].devices === (withImap ? 1 : 0), 'réinitialisation : ses appareils sont oubliés');
   await anna('POST', '/api/login', { username: 'anna', password: 'reinitialise-par-admin' });
   [st, r] = await anna('GET', '/api/session');
   ok(r.accounts[0].needsPassword === true && (await anna('GET', `/api/a/${hers.id}/session`))[0] === 409, 'réinitialisation : mot de passe de courriel à ressaisir');
@@ -257,10 +275,16 @@ try {
   ok((await send(Buffer.from('pas une base'), 'un-bon-mot-de-passe')).status === 400, 'restauration : un fichier quelconque est refusé');
   await admin('POST', '/api/admin/users', { username: 'ephemere', password: 'mot-de-passe-ephemere' });
   ok((await send(copy, 'un-bon-mot-de-passe')).status === 200, 'sauvegarde restaurée');
-  ok((await admin('POST', '/api/login', { username: 'dave', password: 'un-bon-mot-de-passe' }))[0] === 200 && !(await admin('GET', '/api/admin/users'))[1].users.some((u) => u.name === 'ephemere'), 'après restauration : on se reconnecte, la base est celle de la sauvegarde');
+  ok((await admin('POST', '/api/login', { username: 'camille', password: 'un-bon-mot-de-passe' }))[0] === 200 && !(await admin('GET', '/api/admin/users'))[1].users.some((u) => u.name === 'ephemere'), 'après restauration : on se reconnecte, la base est celle de la sauvegarde');
   await anna('POST', '/api/login', { username: 'anna', password: 'reinitialise-par-admin' });
   [st] = await anna('GET', '/api/admin/backup');
   ok(st === 403, 'sauvegarde réservée à l’administrateur');
+
+  // Sans « Rester connecté », un appareil n'est plus prévenu une fois sa session terminée.
+  const { openStore } = await import('../lib/store.js'), other = openStore(fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-store-')));
+  const { user: zoe } = await other.createUser({ name: 'zoe', password: 'mot-de-passe-zoe' });
+  other.addSub(zoe.id, { endpoint: 'a', p256dh: 'x', auth: 'x' }, Date.now() - 1000); other.addSub(zoe.id, { endpoint: 'b', p256dh: 'x', auth: 'x' }, Date.now() + 60000); other.addSub(zoe.id, { endpoint: 'c', p256dh: 'x', auth: 'x' });
+  ok(other.subsOf(zoe.id).map((s) => s.endpoint).join() === 'b,c', 'session terminée : l’appareil n’est plus prévenu', JSON.stringify(other.subsOf(zoe.id)));
 
   // Désactivation, garde-fous, suppression
   [st] = await admin('PATCH', `/api/admin/users/${annaId}`, { disabled: true });

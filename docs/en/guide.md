@@ -65,7 +65,7 @@ The top bar acts on the open message, or on every checked message.
 | Read / Unread, Flag | Mark the message |
 | Pin | Keeps the message at the top of the list |
 | Categorize | Applies one or more colors |
-| Snooze | From the “⋯” or right-click menu: the message leaves the inbox and comes back, unread, at the time you choose |
+| Snooze | From the “⋯” or right-click menu: the message leaves the inbox and comes back, unread, at the time you choose. It waits in the “Snoozed” folder, which you can rename |
 
 An “Undo” banner appears after a move or a deletion.
 
@@ -275,7 +275,12 @@ attach to a problem report: version, mode, account type and browser — never an
 ![The About section](../images/en/a-propos.jpg)
 
 Your signatures, templates, favorites, categories and reading preferences follow you from one device to
-another. Pane widths, style and notifications stay specific to each device.
+another: what you change on one adds to what you changed on the other. Pane widths, style and notifications stay
+specific to each device.
+
+**Signing out** stops this device's notifications and leaves nothing personal on it: no signature, template,
+learned address or attachment. If you are the one coming back, notifications resume. Another person signing in
+with the same browser inherits nothing.
 
 The “Clear line” style is the light counterpart of the default style:
 

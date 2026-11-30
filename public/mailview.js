@@ -72,6 +72,12 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}
     // Un gabarit peut imposer sa hauteur avec « !important », jusque dans ses balises : seule une règle posée
     // ici, en ligne, passe devant. La page garde la hauteur de son contenu.
     for (const n of [page, doc.body]) for (const [k, v] of [['height', 'auto'], ['min-height', '0'], ['max-height', 'none']]) n.style.setProperty(k, v, 'important');
+    // Dans un courriel, « 100vh » veut dire la hauteur de l'écran. Ici, ce serait celle du cadre, qui suit le message :
+    // il grandirait sans fin, ou couperait la suite. Ces mesures reçoivent donc la hauteur visible du volet de lecture.
+    const tall = Math.max(320, f.closest('.rd-scroll')?.clientHeight || innerHeight), VIEW = /(-?\d*\.?\d+)[sld]?v(h|b|max|min)\b/gi;
+    const still = (css) => css.replace(VIEW, (_, n, u) => { const px = `${+(n * tall / 100).toFixed(2)}px`; return /^m/i.test(u) ? `${u.toLowerCase().slice(1) === 'ax' ? 'max' : 'min'}(${n}vw, ${px})` : px; });
+    for (const n of doc.querySelectorAll('[style]')) { const css = n.getAttribute('style'); if (css.search(VIEW) >= 0) n.setAttribute('style', still(css)); }
+    for (const n of doc.querySelectorAll('style')) if (n.textContent.search(VIEW) >= 0) n.textContent = still(n.textContent);
     // Ajuste la hauteur du cadre à son contenu. La mesure est regroupée par image d'animation et
     // n'écrit que si la valeur change : sans cela, l'observateur de taille se relance sans fin.
     let last = -1, lastWidth = -1, zoomed = false, elastic = false, pending = 0;

@@ -1,15 +1,22 @@
 // Report d'un message : il quitte la boîte de réception et y revient à l'heure choisie.
 import { S, dropRows, fail, loadBoxes, refreshBoxes, role, scope, sync, syncSoon } from './app.js';
 import { bind, ref, setEmails } from './jmap.js';
-import { dialog, fullDate, h, lang, menu, t, toast } from './ui.js';
+import { dialog, fullDate, h, lang, menu, prefs, savePrefs, t, toast } from './ui.js';
 
 // ---------- report d'un message ----------
 // Le message quitte la boîte de réception pour un dossier « Reportés », avec l'heure de son retour notée
 // dans un mot-clé. Il revient à l'heure dite si Harfang est ouvert ou si le compte est « à l'écoute » ;
 // sinon, à la prochaine ouverture.
 const SNOOZE = 'harfang-snooze-';
-// De préférence au premier niveau ; certains serveurs rangent tout sous la boîte de réception.
-const snoozeBox = () => { const all = [...S.boxes.values()].filter((b) => !b.role && /^(reportés|snoozed)$/i.test(b.name)); return all.find((b) => !b.parentId) || all[0]; };
+// Celui qu'on a noté, même s'il a été renommé ; sinon reconnu à son nom, de préférence au premier niveau (certains
+// serveurs rangent tout sous la boîte de réception), et noté.
+const note = (box) => { if (box && prefs.snoozeBox !== box.id) { prefs.snoozeBox = box.id; savePrefs(); } return box; };
+const snoozeBox = () => {
+  const noted = S.boxes.get(prefs.snoozeBox);
+  if (noted && !noted.role) return noted;
+  const all = [...S.boxes.values()].filter((b) => !b.role && /^(reportés|snoozed)$/i.test(b.name)), box = all.find((b) => !b.parentId) || all[0];
+  return note(box);
+};
 export const snoozedUntil = (e) => { const k = Object.keys(e.keywords || {}).find((x) => x.startsWith(SNOOZE)); return k ? Number(k.slice(SNOOZE.length)) * 1000 : 0; };
 async function snoozeRows(rows, date) {
   if (!rows.length) return;
@@ -21,7 +28,7 @@ async function snoozeRows(rows, date) {
       const made = await run([['Mailbox/set', { accountId: acc, create: { n: { name: lang() === 'fr' ? 'Reportés' : 'Snoozed', parentId: null } } }, 's']]);
       await loadBoxes();
       if (gen !== S.gen) return;
-      box = S.boxes.get(made.s.created?.n?.id) || snoozeBox();
+      box = note(S.boxes.get(made.s.created?.n?.id)) || snoozeBox();
       if (!box) throw new Error('Le dossier des messages reportés n’a pas pu être créé');
     }
     const kw = SNOOZE + Math.floor(date.getTime() / 1000);

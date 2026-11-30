@@ -1,14 +1,14 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
-import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, locale, pullPrefs, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
+import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
 import { api, jmap, bind, setEmails, ref, blobUrl, onUnauthorized, setCaps, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
 import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, takePendingOpen, repaintBars, accountDialog, COLORS } from './local.js';
 import { alignRules, followFolders, initRules } from './rules.js';
 import { openSettings as openSettingsDialog } from './settings.js';
 import { mountContacts } from './contacts.js';
-import { pushSupported, enablePush, reportPush } from './push.js';
+import { pushSupported, enablePush, disablePush, reportPush } from './push.js';
 import { mountCalendar } from './calendar.js';
 import { attachPull, attachSwipe } from './gestures.js';
-import { bootLocal, renderLogin, renderProblem, signInAgain } from './login.js';
+import { bootLocal, renderLogin, renderProblem, signInAgain, signOut } from './login.js';
 import { closeReader, imagesAllowed, newest, openRow, refreshOpenThread, renderReader, renderThreadHead } from './reader.js';
 import { scheduledDialog } from './scheduled.js';
 import { snoozeMenu, snoozedUntil, wakeSnoozed } from './snooze.js';
@@ -52,8 +52,17 @@ export const isDark = () => prefs.theme === 'dark' || (prefs.theme === 'auto' &&
 export const fail = (e) => { trace.warn('action impossible :', e?.message || e); if (!e?.auth) toast(t(e?.message || 'Erreur'), { error: true }); };
 
 // ---------- carnet d'adresses appris au fil des messages ----------
-const contacts = (() => { try { return new Map(JSON.parse(localStorage.getItem('harfang.contacts') || '[]')); } catch { return new Map(); } })();
-const saveContacts = debounce(() => { try { localStorage.setItem('harfang.contacts', JSON.stringify([...contacts].slice(-600))); } catch {} }, 1500);
+// Il est à la personne connectée : une autre, sur le même navigateur, ne reçoit pas ses correspondants en suggestions.
+let contacts = new Map();
+const saveContacts = debounce(() => { if (!S.leaving) try { localStorage.setItem('harfang.contacts', JSON.stringify({ owner: prefs.owner, list: [...contacts].slice(-600) })); } catch {} }, 1500);
+function loadContacts(other) {
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem('harfang.contacts') || 'null'); } catch {}
+  // Ancien format : une simple liste, sans nom de propriétaire.
+  const list = Array.isArray(kept) ? (other ? [] : kept) : kept?.owner === prefs.owner ? kept.list : [];
+  try { contacts = new Map(list); } catch { contacts = new Map(); }
+  if (!list.length) { try { localStorage.removeItem('harfang.contacts'); } catch {} }
+}
 export function remember(list) {
   for (const a of list || []) {
     if (!a?.email) continue;
@@ -84,10 +93,18 @@ export async function loadBoxes() {
   const gen = S.gen;
   const r = await jmap([['Mailbox/get', { accountId: S.acc }, 'm']]);
   if (gen !== S.gen) return;
+  const known = S.boxes.get(S.boxId);
   S.boxes = new Map(r.m.list.map((b) => [b.id, b]));
+  const gone = S.started && known && !S.boxes.has(S.boxId);
   if (!S.boxes.has(S.boxId)) S.boxId = (role('inbox') || r.m.list[0])?.id || null;
   renderNav();
   setTitle();
+  // Le dossier ouvert a été supprimé (ou, sur un serveur IMAP, renommé) ailleurs : on passe pour de bon à la boîte de
+  // réception, au lieu d'en afficher le nom au-dessus d'une liste vide.
+  if (gone && !S.searchAll) {
+    toast(t('Le dossier « {0} » n’existe plus.', known.name));
+    if (S.view === 'mail') selectBox(S.boxId); else loadList();
+  }
 }
 export const refreshBoxes = debounce(() => { if (S.started) loadBoxes().catch(() => {}); }, 400);
 function setTitle() {
@@ -179,7 +196,7 @@ async function renameFolder(b) {
 // dossiers repliés, dossier ouvert et liste affichée suivent le nouveau.
 async function folderMoved(moved) {
   const to = (list) => list.map((id) => moved[id] || id);
-  if ([...prefs.favs, ...prefs.closed].some((id) => moved[id])) { prefs.favs = to(prefs.favs); prefs.closed = to(prefs.closed); savePrefs(); }
+  if ([...prefs.favs, ...prefs.closed, prefs.snoozeBox].some((id) => moved[id])) { prefs.favs = to(prefs.favs); prefs.closed = to(prefs.closed); [prefs.snoozeBox] = to([prefs.snoozeBox]); savePrefs(); }
   const stale = moved[S.boxId] || S.rows.some((r) => Object.keys(r.email.mailboxIds).some((id) => moved[id]));
   S.boxId = moved[S.boxId] || S.boxId;
   await loadBoxes();
@@ -199,6 +216,7 @@ async function deleteFolder(b) {
     await run([['Mailbox/set', { accountId: acc, destroy: [b.id], onDestroyRemoveEmails: true }, 's']]);
     if (gen === S.gen) {
       const here = b.id === S.boxId;
+      if (here) S.boxId = role('inbox')?.id;
       await loadBoxes();
       if (here) selectBox(S.boxId);
     }
@@ -765,11 +783,11 @@ function connectEvents() {
   };
   open();
   clearInterval(liveTimer);
-  liveTimer = setInterval(() => { if (!document.hidden) { sync(); checkUpdate(); } }, S.session.push ? 5 * 60e3 : 60e3);
+  liveTimer = setInterval(() => { if (!document.hidden) { sync(); checkUpdate(); refreshPrefs(); } }, S.session.push ? 5 * 60e3 : 60e3);
   // Les écouteurs de la page ne sont posés qu'une fois, même si on change de compte de courriel.
   if (liveWired) return;
   liveWired = true;
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSoon(); checkUpdate(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSoon(); checkUpdate(); refreshPrefs(); } });
   addEventListener('focus', checkUpdate);
 }
 
@@ -924,8 +942,7 @@ async function logout() {
   if (composer.isOpen() && !(await composer.close())) return;
   // Ce que le délai d'annulation retenait encore part avant de fermer la session ; en cas d'échec, on reste pour le dire.
   if (!(await composer.flush())) return;
-  try { await api('/api/logout', { method: 'POST' }); } catch {}
-  location.reload();
+  await signOut();
 }
 function onKey(e) {
   if (e.defaultPrevented || !S.started || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1071,8 +1088,20 @@ export async function start(gen = S.gen) {
       if (r.e.list[0]) composer.open({ mode: 'draft', email: r.e.list[0] });
     },
   });
+  // Réglages et adresses apprises de cette personne. Si une autre était connectée avant, sur ce navigateur, rien ne lui
+  // en reste, notifications comprises.
+  const other = ownPrefs(L.on ? L.user.id : S.session.accountId);
+  if (other || !contacts.size) loadContacts(other);
+  if (other) disablePush().catch(() => {});
   await pullPrefs();
   if (gen !== S.gen) return false;
+  let order = prefs.sort + prefs.threads;
+  onPrefs(() => {
+    if (!S.started) return;
+    applyLayout(); renderNav(); renderRows();
+    if (S.thread && !composer.isOpen() && !S.sel.size) renderThreadHead();
+    if (order !== prefs.sort + prefs.threads) { order = prefs.sort + prefs.threads; loadList({ silent: true }); }
+  });
   trace.info(`version ${S.session.version} (${S.session.build}), compte ${S.session.username}`);
   trace.debug('capacités du serveur :', S.session.caps.map((c) => c.split(':').pop()).join(', '));
   buildShell();
@@ -1083,6 +1112,7 @@ export async function start(gen = S.gen) {
   await loadList();
   if (gen !== S.gen) return false;
   connectEvents();
+  wakeSnoozed(); // ceux dont l'heure est passée pendant que Harfang était fermé
   // Les adresses du carnet du serveur servent de suggestions dès la rédaction.
   if (has(CAP.contacts)) jmap([['ContactCard/query', { accountId: S.acc }, 'q'], ['ContactCard/get', { accountId: S.acc, '#ids': ref('q', 'ContactCard/query', '/ids'), properties: ['name', 'emails'] }, 'c']], [CAP.contacts])
     .then((r) => remember(r.c.list.flatMap((c) => Object.values(c.emails || {}).map((e) => ({ name: c.name?.full || (c.name?.components || []).map((x) => x.value).join(' '), email: e.address })))))

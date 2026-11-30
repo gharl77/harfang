@@ -341,7 +341,8 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
   Harfang doit pouvoir joindre en HTTPS les services de notifications des navigateurs (Apple, Google,
   Mozilla). Le contenu d'une notification — expéditeur et objet — est chiffré pour l'appareil : ces services
   ne peuvent pas le lire. `PUSH_CONTACT` (une adresse `mailto:` ou `https:`) leur indique qui gère cette
-  installation.
+  installation. Un appareil n'est plus prévenu dès qu'on s'y déconnecte, que la personne choisit « Déconnecter mes
+  autres appareils » ou change son mot de passe ; sans « Rester connecté », dès que sa session se termine.
 
 ![L'administration](../images/fr/administration.jpg)
 
@@ -516,7 +517,11 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
 - **Contenu des courriels** : affiché dans un cadre isolé, sans script, avec une politique de sécurité qui
   bloque tout chargement externe tant que la personne n'a pas accepté les images.
 - **Pièces jointes** : jamais interprétées comme des pages de l'application ; tout ce qui n'est pas une
-  image, un PDF ou du texte brut est proposé en téléchargement.
+  image, un PDF ou du texte brut est proposé en téléchargement. Le navigateur en garde une copie, mais redemande
+  chaque fois s'il peut la montrer : après une déconnexion, ou pour une autre personne, la réponse est non. En
+  HTTPS, la déconnexion lui fait aussi oublier cette copie.
+- **Navigateur partagé** : adresses apprises, modèles et signatures sont à la personne connectée ; ils
+  disparaissent du navigateur à sa déconnexion, ou quand une autre s'y connecte.
 - **Requêtes forgées** : toute écriture exige un en-tête propre à Harfang, et les appels venant d'un autre
   site sont refusés.
 - **Tentatives de connexion** : limitées par adresse IP et par compte (8 échecs, puis 10 minutes d'attente).

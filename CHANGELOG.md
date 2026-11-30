@@ -13,6 +13,9 @@ maintenant, et la plupart des défauts trouvés ont leur essai automatique.
 - **Clavier** : pendant une rédaction, aucune touche n'agit plus sur les messages (Retour arrière envoyait l'original à la corbeille).
 - **Contacts et agenda** : modifier une fiche garde tous ses courriels, téléphones, étiquettes et le nom en parties ; modifier un événement garde ses invités, ses rappels, son fuseau et ses lieux, aussi par CardDAV et CalDAV (iCloud…). Supprimer un événement demande confirmation.
 - **Signatures et favoris** : changer vite de compte n'écrase plus ceux de l'autre.
+- **Réglages sur plusieurs appareils** : chaque appareil n'envoie que ce qu'il a changé. Un ordinateur resté ouvert ramenait l'ancienne signature et effaçait un modèle ajouté sur le téléphone ; il reçoit maintenant ce qui a changé ailleurs.
+- **Navigateur partagé** : une autre personne n'hérite plus de la signature, des modèles ni des correspondants de la précédente. Se déconnecter n'y laisse rien de personnel, pas même les pièces jointes ouvertes (lisibles jusqu'à 24 heures).
+- **Téléphone perdu** (comptes locaux) : après une déconnexion, « Déconnecter mes autres appareils » ou un changement de mot de passe, les appareils concernés ne reçoivent plus de notifications. Ils affichaient encore l'expéditeur et l'objet.
 - **Session expirée** : si elle expire pendant que vous écrivez, Harfang redemande le mot de passe sur place ; le texte, le curseur et un envoi en attente reprennent là où ils en étaient (les dernières frappes étaient perdues). Le courrier est caché entre-temps, et une autre personne qui se connecterait n'en verrait rien. Un brouillon est aussi enregistré dès que vous passez à une autre application.
 - **Règles** : renommer un dossier, ici ou avec un autre logiciel, met à jour les règles qui y rangent des messages (ou dans ses sous-dossiers) ; en supprimer un le signale. Sur un serveur IMAP, une règle ajoutée pouvait sembler disparaître au rechargement de la page, puis être écrasée : le navigateur gardait l'ancien script une journée. Corrigé.
 - **Envoi** : choisir « De » un compte en panne ne fait plus perdre le message ; se déconnecter pendant le délai d'annulation fait partir le message ; « Envoi impossible » ne s'affiche plus quand le message est parti.
@@ -25,18 +28,19 @@ maintenant, et la plupart des défauts trouvés ont leur essai automatique.
 
 **Lecture et écriture**
 
-- **Message coupé** : un courriel s'affiche en entier même si son gabarit impose sa hauteur avec « !important », ou si une de ses images externes tarde ou ne répond jamais (la correction de la 2026.11.6 était incomplète). Un courriel qui suit la hauteur de l'écran (« 100vh ») ne s'allonge plus indéfiniment.
+- **Message coupé** : un courriel s'affiche en entier même si son gabarit impose sa hauteur avec « !important », ou si une de ses images externes tarde ou ne répond jamais (la correction de la 2026.11.6 était incomplète). Un courriel réglé sur la hauteur de l'écran (« 100vh ») ne s'allonge plus sans fin et s'affiche en entier, sans qu'il faille défiler à l'intérieur.
 - **Imprimer** fonctionne, avec l'objet, l'expéditeur, les destinataires et la date en tête. Les numéros de téléphone et les liens internes d'un courriel fonctionnent ; un lien d'écriture reprend objet, copies et texte.
 - **Répondre et transférer** gardent les images externes du message, sans les charger si vous ne les avez pas affichées ; les mouchards d'un pixel sont retirés.
 - **Images dans le texte** : des images nommées `image1` et `image10` ne se confondent plus (la mauvaise pouvait s'afficher, et la bonne passer pour une pièce jointe).
 - **Recherche dans tous les dossiers (IMAP)** : elle ne bloque plus le reste. Sur une boîte d'essai de 30 000 messages en 40 dossiers, elle passe de 35 à 8 secondes, la page suivante est immédiate, et un message s'ouvre pendant ce temps en un dixième de seconde (il attendait la fin). Les premiers résultats s'affichent aussitôt et la liste se complète. Chez Gmail, les messages archivés sont trouvés, et chaque message n'apparaît qu'une fois.
 - **Dossiers IMAP** : renommer un dossier garde les favoris, le dossier ouvert et les abonnements. Un message visible dans deux dossiers (étiquettes de Gmail, message à soi-même) ne compte plus deux fois dans sa conversation.
+- **Messages reportés** : ils reviennent même si leur dossier a été renommé, et dès l'ouverture de Harfang si leur heure est passée. **Dossier ouvert** supprimé ailleurs : Harfang le dit et passe à la boîte de réception, au lieu d'une liste vide.
 - **Destinataires** « Nom, Prénom » acceptés. **Recherche par date** à l'heure locale (elle était décalée). **Archiver** est offert chez Gmail (vers « Tous les messages ») et, ailleurs, propose de créer le dossier qui manque.
 - **Grandes listes** : elles s'actualisent sans perdre leur place, et les actions groupées valent pour autant de messages qu'il faut.
 - **Fenêtres** : sélectionner du texte en débordant, ou cliquer à côté après une saisie, ne les ferme plus. Poser un indicateur ne déplace plus la lecture. Le clavier garde sa place après une action.
 - **Téléphone** : le bouton « Joindre » montre son icône, le message cité tient dans l'écran, et le toucher qui suit un appui long n'est plus ignoré.
 - **Liste** : le « 0 » affiché à la fin de chaque objet depuis la 2026.11.4 a disparu. En anglais, les touches portent leur nom anglais ; en français, les couleurs des pastilles leur nom français.
-- **Essais** : 99 parcours de l'interface (38, plus 61 garde-fous), 72 essais IMAP, CardDAV et CalDAV, 32 essais de la recherche IMAP.
+- **Essais** : 107 parcours de l'interface (38, plus 69 garde-fous), 79 essais des comptes locaux, 72 essais IMAP, CardDAV et CalDAV, 32 essais de la recherche IMAP.
 
 Fixes release: the interface review announced as finished in 2026.11.5 was not. It now is, and most of the defects found
 have their own automatic test.
@@ -47,6 +51,9 @@ have their own automatic test.
 - **Keyboard**: while writing, no key acts on messages any more (Backspace sent the original to the bin).
 - **Contacts and calendar**: editing a card keeps all its emails, phones, labels and structured name; editing an event keeps its guests, reminders, time zone and places, over CardDAV and CalDAV too (iCloud…). Deleting an event asks for confirmation.
 - **Signatures and favorites**: switching accounts quickly no longer overwrites the other account's.
+- **Settings on several devices**: each device sends only what it changed. A computer left open used to bring back the old signature and erase a template added on the phone; it now receives what changed elsewhere.
+- **Shared browser**: another person no longer inherits the previous one's signature, templates or correspondents. Signing out leaves nothing personal, not even opened attachments (readable for up to 24 hours).
+- **Lost phone** (local accounts): after signing out, “Sign out my other devices” or a password change, the devices concerned no longer get notifications. They still showed the sender and the subject.
 - **Expired session**: if it expires while you write, Harfang asks for the password on the spot; the text, the cursor and a pending send carry on where they were (the last keystrokes used to be lost). Mail is hidden meanwhile, and another person signing in would see none of it. A draft is also saved as soon as you switch to another app.
 - **Rules**: renaming a folder, here or with other software, updates the rules that file messages in it (or in its subfolders); deleting one tells you so. On an IMAP server, a rule you added could seem to vanish when the page reloaded, then be overwritten: the browser kept the old script for a day. Fixed.
 - **Sending**: choosing a “From” account that is down no longer loses the message; signing out during the undo delay sends it; “Sending failed” no longer shows when the message has left.
@@ -59,18 +66,19 @@ have their own automatic test.
 
 **Reading and writing**
 
-- **Message cut off**: an email is shown in full even when its template forces its height with "!important", or when one of its external images is slow or never answers (the fix in 2026.11.6 was incomplete). An email that follows the height of the screen ("100vh") no longer grows forever.
+- **Message cut off**: an email is shown in full even when its template forces its height with "!important", or when one of its external images is slow or never answers (the fix in 2026.11.6 was incomplete). An email set to the height of the screen ("100vh") no longer grows forever and is shown in full, without scrolling inside it.
 - **Print** works, with the subject, sender, recipients and date on top. Phone numbers and in-message links work; a “mailto:” link carries over subject, copies and text.
 - **Reply and forward** keep the message's external images, without loading them if you have not shown them; one-pixel trackers are removed.
 - **Images in the text**: images named `image1` and `image10` are no longer mixed up (the wrong one could show, and the right one look like an attachment).
 - **Searching all folders (IMAP)** no longer blocks the rest. On a test mailbox of 30,000 messages in 40 folders, it goes from 35 to 8 seconds, the next page is immediate, and a message opens meanwhile in a tenth of a second (it used to wait for the end). The first results show at once and the list fills in. With Gmail, archived messages are found, and each message shows only once.
 - **IMAP folders**: renaming a folder keeps favorites, the open folder and subscriptions. A message visible in two folders (Gmail labels, a message to yourself) no longer counts twice in its conversation.
+- **Snoozed messages** come back even if their folder was renamed, and as soon as Harfang opens if their time has passed. **Open folder** deleted elsewhere: Harfang says so and goes to the inbox, instead of an empty list.
 - **“Last, First” recipients** are accepted. **Date search** uses local time (it was shifted). **Archive** is available with Gmail (into “All Mail”) and, elsewhere, offers to create the missing folder.
 - **Long lists** refresh without losing their place, and group actions cover as many messages as needed.
 - **Dialogs**: selecting text past the edge, or clicking beside after typing, no longer closes them. Setting a flag no longer moves the reading position. The keyboard keeps its place after an action.
 - **Phone**: the “Attach” button shows its icon, the quoted message fits the screen, and the tap after a long press is no longer ignored.
 - **List**: the "0" shown at the end of every subject since 2026.11.4 is gone. In English, keys have their English names; in French, badge colors have French names.
-- **Tests**: 99 interface flows (38, plus 61 safeguards), 72 IMAP, CardDAV and CalDAV tests, 32 IMAP search tests.
+- **Tests**: 107 interface flows (38, plus 69 safeguards), 79 local accounts tests, 72 IMAP, CardDAV and CalDAV tests, 32 IMAP search tests.
 
 ## 2026.11.6 — 29 novembre 2026
 

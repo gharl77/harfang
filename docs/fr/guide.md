@@ -66,7 +66,7 @@ La barre du haut agit sur le message ouvert, ou sur tous les messages cochés.
 | Lu / Non lu, Indicateur | Marquent le message |
 | Épingler | Garde le message en tête de la liste |
 | Catégoriser | Applique une ou plusieurs couleurs |
-| Reporter | Depuis le menu « ⋯ » ou le clic droit : le message quitte la boîte de réception et y revient, non lu, à l'heure choisie |
+| Reporter | Depuis le menu « ⋯ » ou le clic droit : le message quitte la boîte de réception et y revient, non lu, à l'heure choisie. Il attend dans le dossier « Reportés », que vous pouvez renommer |
 
 Un bandeau « Annuler » apparaît après un déplacement ou une suppression.
 
@@ -290,7 +290,12 @@ d'adresse ni de nom.
 ![La section À propos](../images/fr/a-propos.jpg)
 
 Vos signatures, modèles, favoris, catégories et préférences de lecture vous suivent d'un appareil à
-l'autre. La largeur des volets, le style et les notifications restent propres à chaque appareil.
+l'autre : ce que vous changez sur l'un s'ajoute à ce que vous avez changé sur l'autre. La largeur des volets, le
+style et les notifications restent propres à chaque appareil.
+
+**Se déconnecter** arrête les notifications de cet appareil et n'y laisse rien de personnel : ni signature, ni
+modèle, ni adresse apprise, ni pièce jointe. Si c'est vous qui revenez, les notifications reprennent. Une autre
+personne qui se connecte sur le même navigateur n'hérite de rien.
 
 Le style « Ligne claire » est le pendant clair du style par défaut :
 

@@ -351,5 +351,7 @@ Object.assign(EN, {
   'La règle « {0} » rangeait des messages dans ce dossier : ils resteront maintenant dans la boîte de réception.': 'The rule “{0}” filed messages in this folder: they will now stay in the inbox.',
   '{0} règles rangeaient des messages dans ce dossier : ils resteront maintenant dans la boîte de réception.': '{0} rules filed messages in this folder: they will now stay in the inbox.',
   'Le dossier a changé, mais les règles qui s’en servent n’ont pas pu être mises à jour : {0}': 'The folder changed, but the rules that use it could not be updated: {0}',
+  'Le dossier « {0} » n’existe plus.': 'The folder “{0}” no longer exists.',
+  'Ferme Harfang sur tous vos autres appareils et navigateurs, qui ne reçoivent plus de notifications ; celui-ci reste connecté. Utile après la perte d’un téléphone.': 'Closes Harfang on all your other devices and browsers, which no longer get notifications; this one stays signed in. Useful after losing a phone.',
   'Recherche en cours : {0} sur {1} dossiers': 'Searching: {0} of {1} folders', 'Dossiers qui n’ont pas pu être fouillés : {0}': 'Folders that could not be searched: {0}',
 });

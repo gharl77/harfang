@@ -77,6 +77,27 @@ try {
   assert.equal((await (await call('/api/prefs')).json()).prefs, null, 'pas de réglages au départ');
   assert.equal((await call('/api/prefs', { method: 'PUT', body: JSON.stringify({ favs: ['m-proj'] }) })).status, 200);
   assert.deepEqual((await (await call('/api/prefs')).json()).prefs.favs, ['m-proj'], 'réglages relus depuis le serveur');
+  // Deux appareils : chacun n'envoie que ce qu'il a changé, le serveur l'ajoute.
+  const patch = async (ops) => (await (await call('/api/prefs', { method: 'PATCH', body: JSON.stringify({ ops }) })).json()).prefs;
+  await patch([['put', 'signatures', 'i1', 'A', 'map'], ['put', 'templates', 'Bonjour', { name: 'Bonjour', html: 'x' }, 'list'], ['set', 'sort', 'size']]);
+  assert.deepEqual(await patch([['put', 'signatures', 'i2', 'B', 'map'], ['put', 'favs', 'm-chalet', 'm-chalet', 'list']]),
+    { favs: ['m-proj', 'm-chalet'], signatures: { i1: 'A', i2: 'B' }, templates: [{ name: 'Bonjour', html: 'x' }], sort: 'size' }, 'retouches de deux appareils réunies');
+  assert.deepEqual(await patch([['del', 'favs', 'm-proj', null, 'list'], ['del', 'signatures', 'i1', null, 'map'], ['put', 'templates', 'Bonjour', { name: 'Bonjour', html: 'y' }, 'list'], ['set', '__proto__', { x: 1 }], ['put', 'signatures', '__proto__', { x: 1 }, 'map'], 'rien', null]),
+    { favs: ['m-chalet'], signatures: { i2: 'B' }, templates: [{ name: 'Bonjour', html: 'y' }], sort: 'size' }, 'retraits, remplacements, et retouches insensées ignorées');
+  assert.equal((await call('/api/prefs', { method: 'PATCH', body: '{}' })).status, 400);
+  const { diffPrefs, applyOps } = await import('../public/merge.js');
+  const before = { signatures: { a: '1', b: '2' }, templates: [{ name: 'T1', html: 'x' }, { name: 'T2', html: 'y' }], favs: ['f1'], quick: ['x'], sort: 'date' };
+  const pc = { ...before, signatures: { a: '1', b: 'pc' }, sort: 'size', quick: ['x', 'y'] };
+  const phone = { ...before, signatures: { a: 'tel', b: '2' }, templates: [{ name: 'T2', html: 'y' }, { name: 'T3', html: 'z' }], favs: [] };
+  const KEYS = Object.keys(before), both = applyOps(applyOps(before, diffPrefs(before, phone, KEYS)), diffPrefs(before, pc, KEYS));
+  assert.deepEqual(both, { signatures: { a: 'tel', b: 'pc' }, templates: [{ name: 'T2', html: 'y' }, { name: 'T3', html: 'z' }], favs: [], quick: ['x', 'y'], sort: 'size' }, 'téléphone et ordinateur : rien ne se perd');
+  assert.deepEqual(diffPrefs(before, structuredClone(before), KEYS), [], 'rien de changé, rien à envoyer');
+
+  // Une pièce jointe reste dans la mémoire du navigateur, mais ne se montre qu'avec l'accord du serveur.
+  const tag = pdf.headers.get('etag'), again = (headers) => call(`/api/blob/${att.blobId}/${encodeURIComponent(att.name)}?type=application/pdf`, { headers });
+  assert.equal(pdf.headers.get('cache-control'), 'private, no-cache');
+  assert.equal((await again({ 'If-None-Match': tag })).status, 304, 'pièce inchangée : rien à retélécharger');
+  assert.equal((await fetch(`${base}/api/blob/${att.blobId}/x.pdf?type=application/pdf`, { headers: { 'If-None-Match': tag } })).status, 401, 'sans session, la pièce gardée ne se montre plus');
 
   const es = await call('/api/events');
   assert.match(es.headers.get('content-type'), /event-stream/);
@@ -87,7 +108,9 @@ try {
   const down = await call('/api/jmap', { method: 'POST', body: JSON.stringify({ using: [], methodCalls: [] }), headers: { 'Content-Type': 'application/json' } });
   assert.equal(down.status, 502);
   assert.match((await down.json()).error, /injoignable/, 'la panne du serveur de courriel est dite clairement');
-  assert.equal((await call('/api/logout', { method: 'POST' })).status, 200);
+  const bye = await call('/api/logout', { method: 'POST' });
+  assert.equal(bye.status, 200);
+  assert.equal(bye.headers.get('clear-site-data'), '"cache"', 'à la déconnexion, le navigateur oublie ce qu’il gardait');
   console.log('OK — tous les contrôles passent');
 } finally {
   for (const k of kids) k.kill();
