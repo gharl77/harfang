@@ -14,7 +14,8 @@ export const trace = {
   error: (...a) => console.error('[harfang]', ...a),
 };
 
-export async function api(path, opts = {}) {
+// « again » : second essai, après une reconnexion sur place.
+export async function api(path, { again = false, ...opts } = {}) {
   const headers = { 'X-Harfang': '1', ...(typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...opts.headers };
   const started = performance.now();
   let r;
@@ -22,7 +23,8 @@ export async function api(path, opts = {}) {
   const data = await r.json().catch(() => null);
   trace.debug(`${opts.method || 'GET'} ${path} → ${r.status} (${Math.round(performance.now() - started)} ms)`);
   if (r.status === 401) {
-    hooks.unauthorized?.();
+    // La personne peut se reconnecter sans quitter la page : l'appel repart alors, comme si de rien n'était.
+    if (!again && await hooks.unauthorized?.(path)) return api(path, { ...opts, again: true });
     const e = new Error(data?.error || 'Session expirée');
     e.auth = true; e.data = data;
     throw e;
@@ -51,11 +53,13 @@ const REASONS = { notFound: 'Cet élément n’existe plus sur le serveur', forb
 // Renvoie les réponses indexées par identifiant d'appel ; lève une erreur au premier échec.
 // « extra » : capacités supplémentaires à déclarer pour cet appel (carnet, agenda, règles…).
 // « base » : le compte visé (par défaut, celui qui est ouvert). « soft » : identifiants d'appel dont l'échec
-// n'empêche pas le reste (supprimer un ancien brouillon déjà disparu, par exemple).
-export async function jmap(calls, extra = [], { base = mailBase, caps = serverCaps, soft = [] } = {}) {
+// n'empêche pas le reste (supprimer un ancien brouillon déjà disparu, par exemple). « keep » : l'appel doit
+// aboutir même si la page se ferme aussitôt ; les navigateurs ne le permettent qu'à un message assez court.
+export async function jmap(calls, extra = [], { base = mailBase, caps = serverCaps, soft = [], keep = false } = {}) {
   const using = [P + 'core', P + 'mail', ...(caps.size === 0 || caps.has(P + 'submission') ? [P + 'submission'] : []), ...extra];
   trace.debug('JMAP →', calls.map((c) => c[0]).join(', '));
-  const out = await api(base + '/jmap', { method: 'POST', body: JSON.stringify({ using, methodCalls: calls }) });
+  const body = JSON.stringify({ using, methodCalls: calls });
+  const out = await api(base + '/jmap', { method: 'POST', body, ...(keep && body.length < 20000 ? { keepalive: true } : {}) });
   const map = {};
   for (const [name, args, id] of out.methodResponses || []) {
     if (soft.includes(id)) { if (name !== 'error' && !(id in map)) map[id] = args; continue; }
@@ -98,7 +102,7 @@ export async function upload(file, base = mailBase) {
   return api(base + '/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
 }
 export async function blobText(blobId, base = mailBase) {
-  const r = await fetch(blobUrl(blobId, 'texte.txt', 'text/plain', false, base));
+  const r = await fetch(blobUrl(blobId, 'texte.txt', 'text/plain', false, base), { cache: 'no-store' });
   if (!r.ok) throw new Error('Pièce introuvable');
   return r.text();
 }

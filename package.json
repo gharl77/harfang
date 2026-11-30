@@ -10,6 +10,7 @@
     "demo": "node scripts/demo.mjs",
     "test": "node scripts/smoke-test.mjs",
     "test:imap": "node scripts/imap-test.mjs",
+    "test:search": "node scripts/search-test.mjs",
     "test:local": "node scripts/local-test.mjs",
     "test:ui": "node scripts/ui-test.mjs && node scripts/ui-gardefous.mjs",
     "demo:imap": "node scripts/demo-imap.mjs"

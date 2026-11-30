@@ -3,21 +3,34 @@
 // petite liste de règles ; cette liste voyage dans le script lui-même (ligne « # harfang: »),
 // de sorte que le serveur reste la seule source de vérité.
 import { t, confirmDialog } from './ui.js';
-import { bind, has, CAP, upload, blobText } from './jmap.js';
+import { bind, has, CAP, upload, blobText, trace } from './jmap.js';
 
 const NAME = 'harfang';
 const MARK = '# harfang:';
-const blank = () => ({ loaded: false, loading: null, scriptId: null, other: null, rules: { blocked: [], safe: [], rules: [] } });
+const blank = () => ({ loaded: false, loading: null, scriptId: null, other: null, text: '', rules: { blocked: [], safe: [], rules: [] } });
 let state = blank();
 let accountId = () => '';
 let boxPath = () => null;
+let boxes = () => new Map();
 let catKeyword = (k) => k;
 
 export const rulesAvailable = () => has(CAP.sieve);
 export const rules = () => state.rules;
 // Un compte s'ouvre : on repart de zéro. Les règles, les expéditeurs bloqués et approuvés du compte précédent ne
 // valent rien ici ; une réponse qui le concerne encore finira dans son ancien état, et nulle part ailleurs.
-export function initRules(ctx) { state = blank(); accountId = ctx.accountId; boxPath = ctx.boxPath; catKeyword = ctx.catKeyword || catKeyword; }
+export function initRules(ctx) { state = blank(); accountId = ctx.accountId; boxes = ctx.boxes; boxPath = (id) => pathIn(boxes())(id); catKeyword = ctx.catKeyword || catKeyword; }
+
+// Nom complet d'un dossier, tel que le serveur l'écrit (le script désigne ainsi les dossiers), d'après une liste de
+// dossiers ; accepte un rôle ou un identifiant.
+export const pathIn = (list) => (idOrRole) => {
+  let b = list.get(idOrRole) || [...list.values()].find((x) => x.role === idOrRole);
+  if (!b) return null;
+  if (b.role === 'inbox') return 'INBOX';
+  if (b.serverPath) return b.serverPath; // serveur IMAP : son propre séparateur de dossiers
+  const parts = [];
+  for (; b; b = list.get(b.parentId)) parts.unshift(b.name);
+  return parts.join('/');
+};
 
 const enc = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o))));
 const dec = (s) => JSON.parse(decodeURIComponent(escape(atob(s))));
@@ -44,11 +57,11 @@ function condTest(c) {
   else t = `header ${how} "subject" ${v}`;
   return c.op === 'notcontains' ? `not ${t}` : t;
 }
-export function buildScript(r) {
+export function buildScript(r, path = boxPath) {
   const need = new Set(['fileinto']);
   const body = [];
   if (r.safe.length) body.push('# Expéditeurs approuvés', `if ${test(r.safe)} { keep; stop; }`, '');
-  const junk = boxPath('junk');
+  const junk = path('junk');
   if (r.blocked.length && junk) body.push('# Expéditeurs bloqués', `if ${test(r.blocked)} { fileinto ${q(junk)}; stop; }`, '');
   for (const rule of r.rules) {
     const conds = (rule.conds || []).filter((c) => String(c.value || '').trim());
@@ -60,7 +73,7 @@ export function buildScript(r) {
     if (rule.flag) acts.push('addflag "\\\\Flagged";');
     if (rule.cat) acts.push(`addflag ${q(catKeyword(rule.cat))};`);
     if (acts.length) need.add('imap4flags');
-    const dest = rule.trash ? boxPath('trash') : rule.move ? boxPath(rule.move) : null;
+    const dest = rule.trash ? path('trash') : rule.move ? path(rule.move) : null;
     acts.push(dest ? `fileinto ${q(dest)};` : 'keep;');
     if (rule.stop !== false) acts.push('stop;');
     body.push(`# ${String(rule.name || '').replace(/[\r\n]/g, ' ')}`,
@@ -79,15 +92,18 @@ export const newId = () => 'r' + Math.random().toString(36).slice(2, 9);
 
 export function loadRules(force = false) {
   if (!rulesAvailable()) return Promise.resolve(state.rules);
-  const st = state, run = bind(), acc = accountId();
-  if (st.loading && !force) return st.loading;
-  st.loading = (async () => {
+  if (force) state.loading = null;
+  return load(state, bind(), accountId());
+}
+function load(st, run, acc) {
+  st.loading ||= (async () => {
     const r = await run([['SieveScript/get', { accountId: acc }, 's']], [CAP.sieve]);
     const mine = r.s.list.find((x) => x.name === NAME);
     st.other = r.s.list.find((x) => x.isActive && x.name !== NAME) || null;
     st.scriptId = mine?.id || null;
     if (mine?.blobId) {
-      const line = (await blobText(mine.blobId, run.base)).split(/\r?\n/).find((l) => l.startsWith(MARK));
+      st.text = await blobText(mine.blobId, run.base);
+      const line = st.text.split(/\r?\n/).find((l) => l.startsWith(MARK));
       try { if (line) st.rules = migrate(dec(line.slice(MARK.length))); } catch {}
     }
     st.loaded = true;
@@ -96,26 +112,68 @@ export function loadRules(force = false) {
   st.loading.catch(() => { st.loading = null; });
   return st.loading;
 }
-
-// Modifie les règles du compte ouvert. « change » retouche une copie ; s'il renvoie false, rien n'est enregistré.
-async function edit(change) {
-  const st = state, run = bind(), acc = accountId();
-  await loadRules();
-  if (st !== state) return false; // on est passé à un autre compte entre-temps
-  const next = JSON.parse(JSON.stringify(st.rules));
-  if (change(next) === false) return false;
-  const script = buildScript(next);
-  if (st.other && !(await confirmDialog(t('Remplacer le script actif ?'),
-    t('Un autre script de filtrage (« {0} ») est actif sur le serveur. Harfang activera le sien à la place ; l’autre n’est pas supprimé.', st.other.name), t('Remplacer'), false))) return false;
+// Une modification à la fois par compte : deux qui se croiseraient se perdraient l'une l'autre.
+const turn = (st, fn) => { const p = (st.turn || Promise.resolve()).then(fn, fn); st.turn = p.catch(() => {}); return p; };
+// Dépose le script. « activate » : en faire le script actif du compte.
+async function put(st, run, acc, next, script, activate) {
   const blob = await upload(new Blob([script], { type: 'application/sieve' }), run.base);
   const args = { accountId: acc };
-  if (st.scriptId) { args.update = { [st.scriptId]: { blobId: blob.blobId } }; args.onSuccessActivateScript = st.scriptId; }
-  else { args.create = { n: { name: NAME, blobId: blob.blobId } }; args.onSuccessActivateScript = '#n'; }
+  if (st.scriptId) args.update = { [st.scriptId]: { blobId: blob.blobId } };
+  else args.create = { n: { name: NAME, blobId: blob.blobId } };
+  if (activate) args.onSuccessActivateScript = st.scriptId || '#n';
   const r = await run([['SieveScript/set', args, 's']], [CAP.sieve]);
   st.scriptId = st.scriptId || r.s.created?.n?.id;
-  st.other = null;
-  st.rules = next;
-  return true;
+  if (activate) st.other = null;
+  st.rules = next; st.text = script;
+}
+
+// Les dossiers où un script range, dans l'ordre.
+const destinations = (script) => [...script.matchAll(/fileinto ("(?:[^"\\]|\\.)*")/g)].map((m) => m[1]);
+// Un dossier va être renommé ou supprimé : son nom complet, que le script donne au serveur, change, et celui de ses
+// sous-dossiers aussi. À appeler avant (le compte et les anciens noms sont retenus) ; la fonction renvoyée s'appelle
+// après, et récrit le script s'il le faut, sans rien demander ni activer. « moved » : anciens identifiants →
+// nouveaux, quand le serveur les tire du nom (IMAP). Renvoie les règles restées sans dossier.
+export function followFolders() {
+  const can = rulesAvailable(), st = state, run = bind(), acc = accountId(), before = pathIn(boxes());
+  return (moved = {}) => turn(st, async () => {
+    if (!can) return [];
+    await load(st, run, acc);
+    if (!st.scriptId) return [];
+    const after = pathIn(new Map((await run([['Mailbox/get', { accountId: acc }, 'm']])).m.list.map((b) => [b.id, b])));
+    const next = JSON.parse(JSON.stringify(st.rules));
+    for (const r of next.rules) if (moved[r.move]) r.move = moved[r.move];
+    const script = buildScript(next, after);
+    if (destinations(buildScript(st.rules, before)).join() !== destinations(script).join()) await put(st, run, acc, next, script, false);
+    return next.rules.filter((r) => r.enabled !== false && r.move && !r.trash && !after(r.move) && before(r.move));
+  });
+}
+// Un dossier a pu être renommé ailleurs (autre appareil, autre logiciel) : le script doit viser son nom d'aujourd'hui.
+export async function alignRules() {
+  const st = state, run = bind(), acc = accountId();
+  await loadRules();
+  return turn(st, async () => {
+    if (st !== state || !st.scriptId || !boxes().size) return;
+    const script = buildScript(st.rules), known = new Set(destinations(st.text));
+    if (destinations(script).every((d) => known.has(d))) return;
+    await put(st, run, acc, st.rules, script, false);
+    trace.info('règles : dossiers renommés, script mis à jour');
+  });
+}
+
+// Modifie les règles du compte ouvert. « change » retouche une copie ; s'il renvoie false, rien n'est enregistré.
+function edit(change) {
+  const st = state, run = bind(), acc = accountId();
+  return turn(st, async () => {
+    await load(st, run, acc);
+    if (st !== state) return false; // on est passé à un autre compte entre-temps
+    const next = JSON.parse(JSON.stringify(st.rules));
+    if (change(next) === false) return false;
+    const script = buildScript(next);
+    if (st.other && !(await confirmDialog(t('Remplacer le script actif ?'),
+      t('Un autre script de filtrage (« {0} ») est actif sur le serveur. Harfang activera le sien à la place ; l’autre n’est pas supprimé.', st.other.name), t('Remplacer'), false))) return false;
+    await put(st, run, acc, next, script, true);
+    return true;
+  });
 }
 
 export const isBlocked = (email) => { const a = norm(email); return state.rules.blocked.some((x) => x === a || (isDomain(x) && a.endsWith(x))); };

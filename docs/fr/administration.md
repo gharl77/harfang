@@ -196,6 +196,10 @@ Les réglages personnels (thème, signature, règles, etc.) se font dans l'appli
 
 Harfang ne montre que ce que le serveur sait faire : les sections sans objet sont masquées ou expliquées.
 
+En mode IMAP, Harfang ouvre une connexion par compte, une autre par page ouverte (nouveaux courriels en direct),
+et jusqu'à deux de plus pendant une recherche dans tous les dossiers, rendues une minute après. Si le serveur
+les refuse, la recherche se fait sur la première, un dossier à la fois.
+
 ### Exemples
 
 **Stalwart** — le serveur avec lequel Harfang est développé et testé.
@@ -421,7 +425,8 @@ Si la double authentification est activée sur le compte, utilisez un **mot de p
 sur le serveur de courriel (ou un jeton d'API, chez les fournisseurs qui en délivrent).
 
 « Rester connecté sur cet appareil » garde la session 30 jours ; sinon elle se termine avec le navigateur,
-ou au bout d'une journée.
+ou au bout d'une journée. Si elle expire pendant une rédaction, le mot de passe est redemandé sur place, sans
+rien perdre ; sinon, l'écran de connexion revient.
 
 ## Mise à jour
 
@@ -586,7 +591,14 @@ npm run test:imap
 
 `npm run demo:imap` lance Harfang sur ce même serveur, avec des messages d'exemple.
 
-Deux autres séries complètent le tableau :
+Trois autres séries complètent le tableau :
+
+```bash
+npm run test:search
+```
+
+éprouve la recherche dans tous les dossiers d'un compte IMAP contre un serveur factice dont on règle la lenteur,
+les refus et les coupures (`scripts/dev/faux-imap.mjs`), et qui sait imiter Gmail ;
 
 ```bash
 npm run test:local
@@ -606,6 +618,6 @@ laissé une fonction sans effet. Indiquez le chemin du navigateur dans `CHROME` 
 `UI_SLOW=6` imite un poste lent.
 
 Le code est rangé pour que chaque fichier ait un seul sujet : `server.js` sert les pages et relaie le
-courriel ; `lib/` contient la traduction IMAP/SMTP (`imap.js`, `threads.js`, `mime.js`, `sieve.js`,
+courriel ; `lib/` contient la traduction IMAP/SMTP (`imap.js`, `search.js`, `threads.js`, `mime.js`, `sieve.js`,
 `dav.js`) et les comptes locaux (`local.js`, `store.js`, `oauth.js`, `watch.js`, `totp.js`, `webpush.js`) ;
 `public/` contient l'interface, un module par écran ou par fonction.

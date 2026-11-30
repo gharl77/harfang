@@ -1,5 +1,5 @@
 // Volet de lecture : ouverture d'une conversation, affichage des messages, actions sur un message.
-import { CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, moveMenu, moveRows, remember, renderRows, role, rowById, setKeyword, settingsCtx, sync, targets, toggleRead } from './app.js';
+import { CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, moveMenu, moveRows, remember, renderRows, role, rowById, setKeyword, settingsCtx, sync, targets, toggleRead, unique } from './app.js';
 import { parseIcs } from './calendar.js';
 import { parseMailto } from './compose.js';
 import { CAP, bind, blobText, blobUrl, has, jmap, ref } from './jmap.js';
@@ -63,6 +63,7 @@ async function fetchThread(row) {
   let emails = r.e.list.filter((e) => !e.keywords.$draft && (inTrash || !trash || !e.mailboxIds[trash.id] || e.id === row.id));
   if (!emails.length) emails = r.e.list;
   if (!emails.length) throw new Error('Message introuvable');
+  emails = unique(emails, row.email);
   emails.sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1) * (prefs.convOrder === 'oldest' ? -1 : 1));
   for (const e of emails) { remember(e.from); remember(e.to); remember(e.cc); }
   return emails;

@@ -99,7 +99,8 @@ async function reach(a) {
   if (role('inbox')) L.unread.set(a.id, role('inbox').unreadEmails || 0);
   return { a, accountId: s.accountId, run, role, archive: role('archive') || role('all') || boxes.find((b) => !b.role && /^archives?$/i.test(b.name) && (!b.parentId || b.parentId === role('inbox')?.id)) };
 }
-async function listOf(a, query, parse) {
+// « part » reçoit les résultats déjà connus d'une recherche qui se poursuit ; « alive » dit si on les attend encore.
+async function listOf(a, query, parse, part, alive) {
   const c = await reach(a);
   const inbox = c.role('inbox');
   if (!inbox) return [];
@@ -116,16 +117,23 @@ async function listOf(a, query, parse) {
   }
   const filter = query ? { operator: 'AND', conditions: [...(skip.length ? [{ inMailboxOtherThan: skip }] : []), ...conds] } : { inMailbox: inbox.id };
   const threads = prefs.threads === 'on';
-  const r = await c.run([
+  const ask = () => c.run([
     ['Email/query', { accountId: c.accountId, filter, sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: threads, limit: 40 }, 'q'],
     ['Email/get', { accountId: c.accountId, '#ids': ref('q', 'Email/query', '/ids'), properties: ['threadId', 'from', 'subject', 'receivedAt', 'preview', 'keywords', 'hasAttachment', 'mailboxIds'] }, 'e'],
     ...(threads ? [['Thread/get', { accountId: c.accountId, '#ids': ref('e', 'Email/get', '/list/*/threadId') }, 't'],
       ['Email/get', { accountId: c.accountId, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), properties: ['threadId', 'keywords', 'mailboxIds'] }, 'm']] : [])], [], { soft: ['t', 'm'] });
   // Une ligne vaut pour les messages de la conversation qui partagent un dossier avec elle, comme dans une boîte.
-  return (r.e.list || []).map((e) => {
+  const rowsOf = (r) => (r.e.list || []).map((e) => {
     const mates = (r.m?.list || []).filter((m) => m.threadId === e.threadId && Object.keys(e.mailboxIds).some((id) => m.mailboxIds[id]));
     return { a, c, e, members: mates.length ? mates : [e] };
   });
+  for (;;) {
+    const r = await ask();
+    if (!r.q.searching || !alive()) return rowsOf(r);
+    part(rowsOf(r));
+    await new Promise((next) => setTimeout(next, 350));
+    if (!alive()) return rowsOf(r);
+  }
 }
 export function mountUnified(host, openHere, parse = (q) => ({ text: q })) {
   const list = h('div.all-rows', { role: 'list', 'aria-label': t('Toutes les boîtes') }, h('p.muted.pad', t('Chargement…')));
@@ -167,7 +175,7 @@ export function mountUnified(host, openHere, parse = (q) => ({ text: q })) {
         trash && ibtn2('trash', t('Supprimer'), () => act(x, { mailboxIds: { [trash.id]: true } }, x.members.length > 1 ? t('Conversation supprimée') : t('Message supprimé')))));
   };
   // La vue se tient à jour seule tant qu'elle est à l'écran ; une actualisation silencieuse ne vide pas la liste.
-  const timer = setInterval(() => { if (!list.isConnected) return clearInterval(timer); if (!document.hidden && !query) load(true); }, 60000);
+  const timer = setInterval(() => { if (!list.isConnected) return clearInterval(timer); if (!document.hidden && !query && !document.body.classList.contains('locked')) load(true); }, 60000);
   // Chaque compte s'affiche dès qu'il répond : un serveur lent ou en panne ne retient pas les autres.
   const results = new Map(); // compte → { rows } ou { error }
   let turn = 0;
@@ -183,8 +191,10 @@ export function mountUnified(host, openHere, parse = (q) => ({ text: q })) {
     title.textContent = query ? t('Résultats pour « {0} »', query) : t('Toutes les boîtes');
     if (!quiet) { results.clear(); paint([...left]); }
     await Promise.all(accounts.map(async (a) => {
-      const r = await listOf(a, query, parse).then((rows) => ({ a, rows }), (e) => ({ a, error: t(e.message) }));
-      if (mine !== turn || !list.isConnected) return; // une recherche plus récente a pris le relais
+      const alive = () => mine === turn && list.isConnected;
+      const part = (rows) => { if (alive()) { results.set(a.id, { a, rows }); paint(quiet ? [] : [...left]); } };
+      const r = await listOf(a, query, parse, part, alive).then((rows) => ({ a, rows }), (e) => ({ a, error: t(e.message) }));
+      if (!alive()) return; // une recherche plus récente a pris le relais
       left.delete(a); results.set(a.id, r);
       paint(quiet ? [] : [...left]);
       repaintBars();

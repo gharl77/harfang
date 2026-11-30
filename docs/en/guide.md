@@ -94,6 +94,10 @@ You can narrow it with operators, or use the advanced search button:
 | `before:` `after:` | `after:2026-11-01 before:2026-12-01` (from midnight, local time) |
 | `has:attachment` | `bill has:attachment` |
 
+With an IMAP server, searching all the folders of a large mailbox can take a few seconds: the first results
+show at once, the list fills in folder by folder (a line under the title says how far it is), and you can open
+a message meanwhile. With Gmail, archived messages are found too.
+
 ## Writing
 
 “New message” opens the editor; Reply, Reply all and Forward include the original message under your text,
@@ -109,7 +113,8 @@ without being loaded, and still go with what you send.
   text stays there, at the cursor.
 - **Draft**: saved on its own while you write. Closing the editor keeps it in Drafts. Without a network, the
   editor stays open with your text, and Harfang tries again. The bin button asks for confirmation, then puts
-  the draft in Deleted Items, where it can be opened again.
+  the draft in Deleted Items, where it can be opened again. If your session expires while you write, Harfang
+  asks for your password on the spot: once signed in again, you carry on where you were.
 - **Templates**: save a text you reuse often, then insert it with one click.
 - **Undo send**: if you turn this delay on in the settings, a banner lets you take the message back for a
   few seconds. Keep the page open until it is sent; switching accounts or signing out sends it at once.
@@ -149,7 +154,8 @@ Rules file new messages automatically. They are in **Settings → Rules**.
 ![The list of rules](../images/en/regles.jpg)
 
 From a message, “⋯ → Create a rule…” opens the editor with the sender already filled in. Rules apply to
-incoming messages; they do not refile messages already received.
+incoming messages; they do not refile messages already received. Renaming a folder updates the rules that file
+messages in it; deleting it tells you so.
 
 ## Contacts and calendar
 

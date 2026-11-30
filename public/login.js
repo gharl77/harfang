@@ -1,9 +1,9 @@
 // Écrans de connexion et de premier lancement ; démarrage en mode comptes locaux.
 import { LOGO, S, app, start, switchAccount } from './app.js';
-import { api, mailPath, setAccount } from './jmap.js';
+import { api, mailPath, setAccount, trace } from './jmap.js';
 import { L, finishOauth, renderInvite, renderWelcome, setLocal, setupFields } from './local.js';
 import { setPushLocal } from './push.js';
-import { h, scopePrefs, t, toast } from './ui.js';
+import { confirmDialog, h, scopePrefs, t, toast } from './ui.js';
 
 // Une panne au démarrage : le message, un bouton, et un nouvel essai tout seul dès que c'est possible.
 export function renderProblem(message, retry, { logout = false } = {}) {
@@ -61,6 +61,75 @@ export function renderLogin(about, message = '') {
   app.replaceChildren(h('main.login', form));
   app.removeAttribute('aria-busy');
   if (about.configured) (setup ? first.user : user).focus();
+}
+// Session expirée pendant une rédaction (ou une autre saisie) : on redemande le mot de passe par-dessus la page. Rien
+// n'en est perdu, et rien ne s'en voit tant que la même personne ne s'est pas reconnectée. Rend vrai quand c'est
+// fait : les appels qui attendaient repartent. « resume » : ce qu'il faut relancer, une fois.
+let asking = null;
+export function signInAgain(resume) {
+  asking ||= new Promise((resolve) => {
+    // Le curseur retrouvera sa place dans le texte : sans cela, la suite s'écrirait au début.
+    const place = getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : null, typing = document.activeElement;
+    const err = h('p.form-error', { role: 'alert' });
+    const user = h('input.field', { type: 'text', name: 'username', autocomplete: 'username', value: L.on ? L.user.name : S.session.username, readOnly: true });
+    const pass = h('input.field', { type: 'password', name: 'password', autocomplete: 'current-password', required: true });
+    const code = h('input.field', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '12' });
+    const codeRow = h('label.stack', { hidden: true }, h('span', t('Code de validation (ou code de secours)')), code);
+    const remember30 = h('input.check', { type: 'checkbox', checked: true });
+    const btn = h('button.btn.primary', { type: 'submit' }, t('Se reconnecter'));
+    let signed = false;
+    // La session est-elle rouverte, et par la même personne ? Sinon, la page n'est plus à elle : on recharge.
+    const check = async () => {
+      const r = await fetch('/api/session', { cache: 'no-store' }).catch(() => null);
+      if (!r?.ok) return false;
+      const s = await r.json();
+      const same = L.on ? s.user?.id === L.user.id && (!L.active || s.accounts.some((a) => a.id === L.active.id)) : s.accountId === S.acc && s.username === S.session.username;
+      if (!same) { S.leaving = true; location.reload(); return false; }
+      signed = true; dlg.close();
+      return true;
+    };
+    // Une autre fenêtre de Harfang a pu rouvrir la session entre-temps.
+    const back = () => { if (!document.hidden) check().catch(() => {}); };
+    const form = h('form', { onsubmit: async (e) => {
+      e.preventDefault();
+      btn.disabled = true; err.textContent = '';
+      try {
+        await api('/api/login', { method: 'POST', body: JSON.stringify({ username: user.value, password: pass.value, remember: remember30.checked, ...(code.value ? { code: code.value.trim() } : {}) }) });
+        if (!(await check()) && !S.leaving) throw new Error('Connexion au serveur impossible');
+      } catch (ex) {
+        btn.disabled = false;
+        if (ex.data?.totp) { err.textContent = codeRow.hidden ? '' : t(ex.message); codeRow.hidden = false; code.focus(); code.select(); return; }
+        err.textContent = t(ex.message); pass.select();
+      }
+    } },
+    h('h2', t('Votre session a expiré')),
+    h('div.dlg-body.stackgap', h('p', t('Reconnectez-vous pour continuer : ce que vous écriviez est toujours là.')),
+      h('label.stack', h('span', L.on ? t('Nom d’utilisateur') : t('Adresse courriel ou nom d’utilisateur')), user),
+      h('label.stack', h('span', t('Mot de passe')), pass), codeRow,
+      h('label.inline', remember30, h('span', t('Rester connecté sur cet appareil'))), err),
+    h('div.dlg-actions', h('button.linkbtn', { type: 'button', onclick: async () => {
+      if (await confirmDialog(t('Quitter sans enregistrer ?'), t('Ce que vous avez écrit depuis le dernier enregistrement sera perdu.'), t('Quitter'))) { S.leaving = true; location.reload(); }
+    } }, t('Quitter sans enregistrer')), btn));
+    const dlg = h('dialog.dlg.relogin', { 'aria-label': t('Votre session a expiré'), oncancel: (e) => e.preventDefault(), onclose: () => {
+      if (!signed) return dlg.showModal(); // certains navigateurs ferment malgré tout au second Échap
+      removeEventListener('focus', back); document.removeEventListener('visibilitychange', back);
+      document.body.classList.remove('locked'); dlg.remove(); asking = null;
+      if (typing?.isConnected) {
+        typing.focus({ preventScroll: true });
+        if (place && typing.isContentEditable && typing.contains(place.startContainer)) { getSelection().removeAllRanges(); getSelection().addRange(place); }
+      }
+      trace.info('session rouverte sur place');
+      resolve(true); resume();
+      toast(t('Vous êtes de nouveau connecté.'), { timeout: 4000 });
+    } }, form);
+    addEventListener('focus', back); document.addEventListener('visibilitychange', back);
+    document.title = 'Harfang';
+    document.body.classList.add('locked');
+    document.body.append(dlg);
+    dlg.showModal();
+    pass.focus();
+  });
+  return asking;
 }
 // Mode comptes locaux : la personne est connectée à Harfang ; on ouvre son compte de courriel choisi.
 let wired = false;

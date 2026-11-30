@@ -166,6 +166,7 @@ export const EN_PREFIX = [
   ['Envoi refusé par le serveur : ', 'Sending refused by the server: '],
   ['Enregistrement refusé : ', 'Saving refused: '],
   ['Dossier inaccessible : ', 'Folder unavailable: '],
+  ['Recherche impossible : ', 'Search failed: '],
   ['Non pris en charge en mode IMAP : ', 'Not supported in IMAP mode: '],
   ['Serveur de courriel injoignable : ', 'Mail server unreachable: '],
   ['Le serveur de courriel a répondu ', 'The mail server answered '],
@@ -341,3 +342,14 @@ Object.assign(EN, {
   'Trop de demandes : réessayez dans un instant': 'Too many requests: try again in a moment', 'Trop d’éléments à la fois pour le serveur': 'Too many items at once for the server',
 });
 Object.assign(EN, { 'Enregistrement…': 'Saving…' });
+Object.assign(EN, {
+  'Votre session a expiré': 'Your session has expired',
+  'Reconnectez-vous pour continuer : ce que vous écriviez est toujours là.': 'Sign in again to continue: what you were writing is still here.',
+  'Se reconnecter': 'Sign in again', 'Vous êtes de nouveau connecté.': 'You are signed in again.',
+  'Quitter sans enregistrer': 'Leave without saving', 'Quitter sans enregistrer ?': 'Leave without saving?', 'Quitter': 'Leave',
+  'Ce que vous avez écrit depuis le dernier enregistrement sera perdu.': 'What you wrote since the last save will be lost.',
+  'La règle « {0} » rangeait des messages dans ce dossier : ils resteront maintenant dans la boîte de réception.': 'The rule “{0}” filed messages in this folder: they will now stay in the inbox.',
+  '{0} règles rangeaient des messages dans ce dossier : ils resteront maintenant dans la boîte de réception.': '{0} rules filed messages in this folder: they will now stay in the inbox.',
+  'Le dossier a changé, mais les règles qui s’en servent n’ont pas pu être mises à jour : {0}': 'The folder changed, but the rules that use it could not be updated: {0}',
+  'Recherche en cours : {0} sur {1} dossiers': 'Searching: {0} of {1} folders', 'Dossiers qui n’ont pas pu être fouillés : {0}': 'Folders that could not be searched: {0}',
+});

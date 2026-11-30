@@ -125,6 +125,14 @@ export function createComposer(ctx) {
   const autosave = debounce(() => save().catch(() => retry()), 2500);
   const retry = debounce(() => { if (c?.dirty) autosave(); }, 8000);
   const setStatus = (s) => { if (c?.statusEl) c.statusEl.textContent = s; };
+  // La page passe à l'arrière-plan : sur un téléphone, elle peut ne jamais revenir. On enregistre tout de suite,
+  // sans attendre la pause habituelle.
+  document.addEventListener('visibilitychange', async () => {
+    const cur = c;
+    if (!document.hidden || !cur) return;
+    while (cur.busy) await pause(50);
+    if (c === cur && cur.dirty && !cur.sending) save(false, cur, true).catch(() => retry());
+  });
 
   function recipField(label, arr) {
     const input = h('input', { type: 'text', list: 'harfang-contacts', 'aria-label': label, autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none' });
@@ -302,7 +310,7 @@ export function createComposer(ctx) {
   }
   const draftBox = () => ctx.role('drafts') || ctx.role('sent') || ctx.role('inbox');
 
-  async function save(force = false, cur = c) {
+  async function save(force = false, cur = c, keep = false) {
     if (!cur || cur.busy || (!cur.dirty && !force)) return;
     cur.busy = true; cur.dirty = false;
     try {
@@ -310,7 +318,7 @@ export function createComposer(ctx) {
       // L'ancienne version est retirée à part : si elle a déjà disparu (supprimée d'un autre appareil), ce n'est
       // pas un échec, et surtout pas une raison d'en créer une nouvelle à chaque essai.
       const r = await cur.run([['Email/set', { accountId: cur.acc, create: { d: emailObject(cur, cur.box) } }, 's'],
-        ...(cur.draftId ? [['Email/set', { accountId: cur.acc, destroy: [cur.draftId] }, 'x']] : [])], [], { soft: ['x'] });
+        ...(cur.draftId ? [['Email/set', { accountId: cur.acc, destroy: [cur.draftId] }, 'x']] : [])], [], { soft: ['x'], keep });
       cur.draftId = r.s.created.d.id;
       if (c === cur) setStatus(t('Brouillon enregistré à {0}', new Date().toLocaleTimeString(lang() === 'fr' ? 'fr-CA' : 'en-CA', { hour: '2-digit', minute: '2-digit' })));
     } catch (e) {

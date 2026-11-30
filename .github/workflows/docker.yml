@@ -38,6 +38,9 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run test:local
+      # Recherche dans tous les dossiers d'un compte IMAP (serveur factice, Gmail compris).
+      - name: Tests de la recherche IMAP
+        run: npm run test:search
       # L'interface, jouée dans un vrai navigateur : clics, saisie, ce qui s'affiche.
       - name: Tests de l'interface
         run: npm run test:ui

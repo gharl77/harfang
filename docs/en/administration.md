@@ -192,6 +192,10 @@ Personal settings (theme, signature, rules, etc.) are made in the application, b
 
 Harfang shows only what the server can do: sections that do not apply are hidden or explained.
 
+In IMAP mode, Harfang opens one connection per account, another per open page (live new mail), and up to two more
+during a search in all folders, given back a minute later. If the server refuses them, the search runs on the
+first one, one folder at a time.
+
 ### Examples
 
 **Stalwart** — the server Harfang is developed and tested against.
@@ -406,7 +410,8 @@ If two-factor authentication is enabled on the account, use an **app password** 
 server (or an API token, for the providers that issue them).
 
 “Stay signed in on this device” keeps the session for 30 days; otherwise it ends with the browser, or after
-one day.
+one day. If it expires while someone is writing, the password is asked for on the spot and nothing is lost;
+otherwise the sign-in screen comes back.
 
 ## Updating
 
@@ -568,7 +573,14 @@ npm run test:imap
 
 `npm run demo:imap` starts Harfang on that same server, with sample messages.
 
-Two more suites complete the picture:
+Three more suites complete the picture:
+
+```bash
+npm run test:search
+```
+
+tests searching all the folders of an IMAP account against a mock server whose slowness, refusals and cuts can be
+set (`scripts/dev/faux-imap.mjs`), and which can imitate Gmail;
 
 ```bash
 npm run test:local
@@ -587,6 +599,6 @@ undoing, searching, switching accounts, the settings, the phone layout. A second
 without effect. Set `CHROME` to the browser's path if it is not found; `UI_SLOW=6` imitates a slow machine.
 
 The code is organized so that each file has one subject: `server.js` serves the pages and relays mail;
-`lib/` holds the IMAP/SMTP translation (`imap.js`, `threads.js`, `mime.js`, `sieve.js`, `dav.js`), local
+`lib/` holds the IMAP/SMTP translation (`imap.js`, `search.js`, `threads.js`, `mime.js`, `sieve.js`, `dav.js`), local
 accounts (`local.js`, `store.js`, `oauth.js`, `watch.js`, `totp.js`, `webpush.js`); `public/` holds the
 interface, one module per screen or feature.

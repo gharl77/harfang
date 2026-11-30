@@ -1,0 +1,208 @@
+// Essais de la recherche dans tous les dossiers d'un compte IMAP : elle ne bloque pas le reste, se complète au fur et
+// à mesure, ne lit que ce qui correspond, suit ce qu'on déplace, et sait trouver les messages archivés chez Gmail.
+// Le serveur IMAP est factice (scripts/dev/faux-imap.mjs) : on en règle la lenteur et les refus.
+// Usage : npm run test:search   (VERBOSE=1 pour le détail)
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { fauxImap } from './dev/faux-imap.mjs';
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const kids = [];
+process.on('exit', () => kids.forEach((k) => k.kill()));
+let passed = 0, failed = 0;
+const ok = (cond, label, extra = '') => { if (cond) { passed++; if (process.env.VERBOSE) console.log('  ok  ' + label); } else { failed++; console.error('ÉCHEC ' + label, typeof extra === 'string' ? extra : JSON.stringify(extra)); } };
+
+// Harfang, branché sur un serveur IMAP, avec ce que l'interface lui demande.
+async function harfang(port, imap) {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-recherche-'));
+  kids.push(spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, PORT: String(port), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '127.0.0.1', IMAP_PORT: String(imap.port), IMAP_SECURITY: 'none', SMTP_SECURITY: 'none', SIEVE_HOST: 'off', LOG_LEVEL: process.env.VERBOSE ? 'debug' : 'error' }, stdio: ['ignore', process.env.VERBOSE ? 'inherit' : 'ignore', 'inherit'] }));
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 60; i++) { try { await fetch(base + '/healthz'); break; } catch { await sleep(100); } }
+  let cookie = '';
+  const H = () => ({ 'X-Harfang': '1', 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) });
+  const r = await fetch(base + '/api/login', { method: 'POST', headers: H(), body: JSON.stringify({ username: 'demo@exemple.test', password: 'demo' }) });
+  cookie = r.headers.get('set-cookie')?.split(';')[0] || '';
+  const jmap = async (...calls) => {
+    const out = {};
+    for (const [name, args, tag] of (await (await fetch(base + '/api/jmap', { method: 'POST', headers: H(), body: JSON.stringify({ methodCalls: calls }) })).json()).methodResponses) if (!(tag in out)) out[tag] = name === 'error' ? { error: args } : args;
+    return out;
+  };
+  const ref = (resultOf, name, p) => ({ resultOf, name, path: p });
+  // Une page de la liste, en une demande, comme dans l'interface.
+  const page = (filter, { position = 0, limit = 50, sort = [{ property: 'receivedAt', isAscending: false }], collapse = true } = {}) => jmap(
+    ['Email/query', { filter, sort, collapseThreads: collapse, position, limit, calculateTotal: true }, 'q'],
+    ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: ['threadId', 'mailboxIds', 'keywords', 'from', 'subject', 'receivedAt', 'preview', 'hasAttachment'] }, 'e'],
+    ['Thread/get', { '#ids': ref('e', 'Email/get', '/list/*/threadId') }, 't'],
+    ['Email/get', { '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), properties: ['threadId', 'mailboxIds', 'keywords'] }, 'm']);
+  // … jusqu'à la fin de la recherche. « steps » : ce que l'interface aurait montré en route.
+  const search = async (filter, opts) => { const steps = []; for (;;) { const p = await page(filter, opts); steps.push(p); if (p.q.error || !p.q.searching) return { ...p, steps, subjects: (p.e.list || []).map((e) => e.subject) }; await sleep(100); } };
+  const boxes = (await jmap(['Mailbox/get', {}, 'm'])).m.list;
+  const box = (name) => boxes.find((b) => b.role === name || b.name === name);
+  const skip = ['trash', 'junk'].map((n) => box(n)?.id).filter(Boolean);
+  const wide = (...conditions) => ({ operator: 'AND', conditions: [{ inMailboxOtherThan: skip }, ...conditions] });
+  const read = async (id) => { const t = Date.now(); const r2 = await jmap(['Email/get', { ids: [id], properties: ['subject', 'bodyValues', 'textBody', 'htmlBody'], fetchTextBodyValues: true }, 'e']); return { ms: Date.now() - t, text: Object.values(r2.e.list[0]?.bodyValues || {})[0]?.value }; };
+  const move = (id, name) => jmap(['Email/set', { update: { [id]: { mailboxIds: { [box(name).id]: true } } } }, 's']);
+  return { jmap, page, search, wide, box, read, move };
+}
+const hours = (n) => new Date(Date.now() - n * 3600e3);
+
+try {
+  // ===================================================================================================
+  // Serveur ordinaire
+  // ===================================================================================================
+  const imap = await fauxImap({ boxes: [['INBOX'], ['Sent', '\\Sent'], ['Drafts', '\\Drafts'], ['Trash', '\\Trash'], ['Junk', '\\Junk'], ['Archive', '\\Archive'], ...Array.from({ length: 8 }, (_, i) => ['Dossier ' + (i + 1)]), ['Interdit'], ['Lent'], ['Gros']] });
+  for (let i = 0; i < 40; i++) imap.add('INBOX', { subject: 'Reçu ' + i, from: `r${i}@exemple.test`, text: i % 10 === 0 ? 'Une aubergine.' : 'Rien.', date: hours(i + 1), flags: i % 2 ? ['\\Seen'] : [] });
+  for (let i = 1; i <= 8; i++) for (let k = 0; k < 30; k++) imap.add('Dossier ' + i, { subject: `D${i}-${k}`, from: 'd@exemple.test', text: i <= 3 && k === 20 ? 'Encore une aubergine, à Montréal.' : 'Rien.', date: hours(100 * i + k), flags: ['\\Seen'] });
+  imap.add('Lent', { subject: 'Le lent', text: 'Une aubergine lente.', date: hours(0.5), flags: ['\\Seen'] });
+  imap.add('Interdit', { subject: 'Secret', text: 'aubergine' }); imap.refuse.add('Interdit');
+  imap.add('Trash', { subject: 'Jeté', text: 'aubergine' });
+  // Une conversation rangée dans un dossier jamais ouvert : seul le deuxième message contient le mot cherché.
+  imap.add('Archive', { subject: 'Plan', id: '<c1@x>', text: 'Premier.', date: hours(50), flags: ['\\Seen'] });
+  imap.add('Archive', { subject: 'Re: Plan', id: '<c2@x>', reply: '<c1@x>', text: 'Une aubergine au plan.', date: hours(49), flags: ['\\Seen'] });
+  imap.add('Archive', { subject: 'Re: Plan', id: '<c3@x>', reply: '<c2@x>', text: 'Troisième.', date: hours(48), flags: ['\\Seen'] });
+  for (let i = 0; i < 2600; i++) imap.add('Gros', { subject: 'Gros ' + i, from: 'masse@exemple.test', text: 'Pareil.', date: hours(9000 - i), flags: ['\\Seen'] });
+  imap.slow = { Lent: 2500 };
+  const h = await harfang(18911, imap);
+  const inbox = (await h.page({ inMailbox: h.box('inbox').id })).e.list;
+  imap.log.length = 0;
+
+  let t0 = Date.now();
+  const going = h.search(h.wide({ text: 'aubergine' }));
+  await sleep(400);
+  const during = await h.read(inbox[3].id);
+  let r = await going;
+  ok(during.ms < 1300 && during.text, 'pendant la recherche, un message s’ouvre sans attendre', during);
+  ok(r.steps[0].q.searching && r.steps[0].e.list.length >= 4 && Date.now() - t0 > 2400, 'les premiers résultats s’affichent sans attendre le dossier lent', r.steps.map((s) => [s.e.list.length, s.q.searching]));
+  ok(r.subjects.join() === 'Le lent,Reçu 0,Reçu 10,Reçu 20,Reçu 30,Re: Plan,D1-20,D2-20,D3-20', 'tous les résultats, du plus récent au plus ancien', r.subjects.join());
+  ok(r.e.list.every((e) => /aubergine/i.test(e.preview)), 'chaque ligne a son aperçu', r.e.list.map((e) => e.preview));
+  ok(r.q.skipped === 1 && !r.subjects.includes('Secret') && !r.subjects.includes('Jeté'), 'un dossier refusé est signalé, la corbeille n’est pas fouillée', r.q);
+  ok(imap.count('UID SEARCH', 'Trash') === 0 && imap.count('UID FETCH', 'Dossier 7') === 0 && imap.log.filter((l) => / ALL$/.test(l.text)).length === 0, 'rien n’est lu ni indexé là où rien ne correspond');
+  ok(imap.peak <= 4, 'pas plus de deux connexions de plus', String(imap.peak));
+
+  imap.log.length = 0; t0 = Date.now();
+  r = await h.search(h.wide({ text: 'aubergine' }));
+  ok(Date.now() - t0 < 900 && imap.log.length === 0 && r.subjects.length === 9, 'la même recherche, ou sa page suivante, ne refait rien', `${Date.now() - t0} ms, ${imap.log.length} commandes`);
+  r = await h.search(h.wide({ text: 'Montréal' }));
+  ok(r.subjects.join() === 'D1-20,D2-20,D3-20', 'recherche avec accent', r.subjects.join());
+  r = await h.search(h.wide({ text: 'aubergine' }, { notKeyword: '$seen' }));
+  ok(r.subjects.join() === 'Reçu 0,Reçu 10,Reçu 20,Reçu 30', 'recherche et filtre « non lus »', r.subjects.join());
+  r = await h.search(h.wide({ text: 'aubergine' }, { after: hours(60).toISOString() }, { before: hours(15).toISOString() }));
+  ok(r.subjects.join() === 'Reçu 20,Reçu 30,Re: Plan', 'recherche entre deux instants', r.subjects.join());
+  r = await h.search(h.wide({ text: 'aubergine' }), { sort: [{ property: 'subject', isAscending: true }] });
+  ok(r.subjects.join() === 'D1-20,D2-20,D3-20,Le lent,Re: Plan,Reçu 0,Reçu 10,Reçu 20,Reçu 30', 'résultats triés par objet', r.subjects.join());
+
+  // ----- agir sur les résultats -----
+  const all = h.wide({ text: 'aubergine' });
+  r = await h.search(all);
+  const pick = (s) => r.e.list.find((e) => e.subject === s);
+  const d1 = pick('D1-20'), plan = pick('Re: Plan');
+  await h.jmap(['Email/set', { update: { [d1.id]: { 'keywords/$flagged': true } } }, 's']);
+  r = await h.search(all);
+  ok(pick('D1-20').keywords.$flagged && imap.box('Dossier 1').rows.find((x) => x.msg.subject === 'D1-20').msg.flags.has('\\Flagged'), 'indicateur posé sur un résultat');
+  await h.move(d1.id, 'Dossier 8');
+  r = await h.search(all);
+  ok(Object.keys(pick('D1-20')?.mailboxIds || {})[0] === h.box('Dossier 8').id && r.subjects.length === 9, 'un résultat déplacé est retrouvé dans son nouveau dossier', r.subjects);
+  await h.move(d1.id, 'Dossier 1');
+  r = await h.search(all);
+  ok(Object.keys(pick('D1-20')?.mailboxIds || {})[0] === h.box('Dossier 1').id && r.subjects.length === 9, '« Annuler » le remet à sa place, avec l’ancien identifiant', r.subjects);
+  await h.move(pick('D2-20').id, 'trash');
+  r = await h.search(all);
+  ok(!pick('D2-20') && r.subjects.length === 8, 'un résultat supprimé disparaît', r.subjects);
+  imap.add('INBOX', { subject: 'Tout neuf', text: 'Une aubergine fraîche.', date: new Date() });
+  await h.page({ inMailbox: h.box('inbox').id });
+  r = await h.jmap(['Thread/get', { ids: [plan.threadId] }, 't'], ['Email/get', { ids: [plan.id], properties: ['threadId'] }, 'e'], ['Thread/get', { '#ids': { resultOf: 'e', name: 'Email/get', path: '/list/*/threadId' } }, 'u']);
+  ok(r.u.list[0].emailIds.length === 3, 'ouvrir un résultat montre le reste de sa conversation', r.u);
+
+  // ----- le dossier d'un résultat, ouvert ensuite -----
+  imap.box('Dossier 3').rows.find((x) => x.msg.subject === 'D3-20').msg.flags.add('\\Flagged');
+  r = await h.page({ inMailbox: h.box('Dossier 3').id });
+  ok(r.q.total === 30 && r.e.list.length === 30 && r.e.list.find((e) => e.subject === 'D3-20').keywords.$flagged, 'ouvrir ce dossier ensuite le montre en entier, à jour', [r.q.total, r.e.list.length]);
+
+  // ----- connexion coupée en pleine recherche -----
+  imap.cut = 'Dossier 3';
+  r = await h.search(h.wide({ text: 'MONTRÉAL' }));
+  ok(r.subjects.includes('D3-20') && r.q.skipped === 1 && !imap.cut, 'connexion coupée pendant la recherche : le dossier est repris, rien ne manque', [r.subjects, r.q.skipped]);
+
+  // ----- beaucoup de résultats -----
+  const seen = [];
+  for (let position = 0; position < 3000; position += 250) { const p = await h.search(h.wide({ from: 'masse' }), { position, limit: 250 }); if (!p.subjects.length) break; seen.push(...p.subjects); }
+  ok(seen.length === 2600 && new Set(seen).size === 2600 && seen[0] === 'Gros 2599' && seen.at(-1) === 'Gros 0', 'des milliers de résultats, page après page, sans trou ni doublon', [seen.length, new Set(seen).size, seen[0], seen.at(-1)]);
+
+  // ----- une recherche chasse l'autre -----
+  imap.slow = { Lent: 9000, 'Dossier 1': 9000 };
+  h.page(h.wide({ text: 'abandonnée' })).catch(() => {});
+  await sleep(5600);
+  imap.slow = {}; t0 = Date.now();
+  r = await h.search(h.wide({ text: 'fraîche' }));
+  ok(Date.now() - t0 < 2500 && r.subjects.join() === 'Tout neuf', 'une nouvelle recherche n’attend pas celle qu’on a abandonnée', `${Date.now() - t0} ms ${r.subjects}`);
+
+  // ----- un seul très gros dossier -----
+  for (let i = 0; i < 1600; i++) imap.add('Gros', { subject: 'Plus ' + i, from: 'masse@exemple.test', text: i === 5 ? 'La perle rare.' : 'Pareil.', date: hours(6000 - i), flags: ['\\Seen'] });
+  imap.slow = { Gros: 2500 };
+  await sleep(100); await h.jmap(['Mailbox/set', { create: { n: { name: 'Neuf' } } }, 's']);
+  const single = h.search({ operator: 'AND', conditions: [{ inMailbox: h.box('Gros').id }, { text: 'perle' }] });
+  await sleep(400);
+  const meanwhile = await h.read(inbox[5].id);
+  r = await single;
+  ok(meanwhile.ms < 1300 && r.subjects.join() === 'Plus 5', 'fouiller un très gros dossier ne bloque pas non plus', { ms: meanwhile.ms, found: r.subjects });
+  imap.slow = {};
+
+  // ===================================================================================================
+  // Serveur qui ne permet qu'une connexion
+  // ===================================================================================================
+  const one = await fauxImap({ maxConn: 1, boxes: [['INBOX'], ['Sent', '\\Sent'], ['Drafts', '\\Drafts'], ['Trash', '\\Trash'], ['A'], ['B'], ['C']] });
+  for (const b of ['INBOX', 'A', 'B', 'C']) for (let i = 0; i < 5; i++) one.add(b, { subject: b + i, text: i === 2 ? 'courgette' : '', date: hours(i + b.charCodeAt(0)) });
+  one.slow = { A: 600, B: 600, C: 600 };
+  const g = await harfang(18912, one);
+  const first = (await g.page({ inMailbox: g.box('inbox').id })).e.list;
+  const slowly = g.search(g.wide({ text: 'courgette' }));
+  await sleep(300);
+  const between = await g.read(first[0].id);
+  r = await slowly;
+  ok(r.subjects.length === 4 && between.ms < 1500, 'une seule connexion permise : la recherche aboutit, et laisse passer le reste entre deux dossiers', { found: r.subjects, ms: between.ms });
+  await g.jmap(['Email/set', { update: { [r.e.list[0].id]: { 'keywords/$flagged': true } } }, 's']);
+  ok(one.box('INBOX').rows.some((x) => x.msg.flags.has('\\Flagged')) || one.box('A').rows.some((x) => x.msg.flags.has('\\Flagged')) || one.box('B').rows.concat(one.box('C').rows).some((x) => x.msg.flags.has('\\Flagged')), '… et les dossiers restent modifiables ensuite');
+
+  // ===================================================================================================
+  // Gmail : étiquettes et « Tous les messages »
+  // ===================================================================================================
+  const gm = await fauxImap({ gmail: true, boxes: [['INBOX'], ['[Gmail]/Messages envoyés', '\\Sent'], ['[Gmail]/Brouillons', '\\Drafts'], ['[Gmail]/Corbeille', '\\Trash'], ['[Gmail]/Spam', '\\Junk'], ['[Gmail]/Tous les messages', '\\All'], ['[Gmail]/Suivis', '\\Flagged'], ['Travail'], ['Voyages'], ...Array.from({ length: 10 }, (_, i) => ['Étiquette ' + i])] });
+  for (let i = 0; i < 20; i++) gm.add('INBOX', { subject: 'Boîte ' + i, text: 'Rien.', date: hours(i + 1) });
+  for (let i = 0; i < 10; i++) gm.add('Étiquette ' + i, { subject: 'E' + i, text: 'Rien.', date: hours(300 + i) });
+  gm.add(['INBOX', 'Travail'], { subject: 'Boîte et travail', text: 'Un artichaut.', date: hours(2) });
+  gm.add('Voyages', { subject: 'Voyage', text: 'Un artichaut à Rome.', date: hours(30) });
+  gm.add('[Gmail]/Messages envoyés', { subject: 'Envoyé', text: 'Mon artichaut.', date: hours(40) });
+  gm.add('[Gmail]/Tous les messages', { subject: 'Archivé', text: 'Vieil artichaut.', date: hours(500) });
+  gm.add('[Gmail]/Corbeille', { subject: 'Corbeille', text: 'artichaut jeté', date: hours(3) });
+  const gh = await harfang(18913, gm);
+  await gh.page({ inMailbox: gh.box('inbox').id });
+  gm.log.length = 0;
+  const art = gh.wide({ text: 'artichaut' });
+  r = await gh.search(art);
+  ok(r.subjects.join() === 'Boîte et travail,Voyage,Envoyé,Archivé', 'Gmail : chaque message une seule fois, messages archivés compris', r.subjects.join());
+  const where = (s) => Object.keys(r.e.list.find((e) => e.subject === s)?.mailboxIds || {})[0];
+  ok(where('Boîte et travail') === gh.box('inbox').id && where('Voyage') === gh.box('Voyages').id && where('Envoyé') === gh.box('sent').id && where('Archivé') === gh.box('all').id, 'Gmail : chacun dans le dossier où l’on peut agir dessus');
+  ok(!gm.log.some((l) => /^(SELECT|EXAMINE)$/.test(l.cmd) && /^Étiquette/.test(l.box)), 'Gmail : seuls les dossiers qui contiennent des résultats sont ouverts', gm.log.filter((l) => /SELECT|EXAMINE/.test(l.cmd)).map((l) => l.box));
+  ok(r.m.list.length === 4, 'Gmail : une conversation ne compte pas deux fois le même message', String(r.m.list.length));
+  const boite = r.e.list[0];
+  await gh.move(boite.id, 'all');
+  r = await gh.search(art);
+  ok(r.subjects.length === 4 && where('Boîte et travail') === gh.box('Travail').id, 'Gmail : archivé, il reste trouvé, par son autre étiquette', [r.subjects, where('Boîte et travail')]);
+  await gh.move(r.e.list.find((e) => e.subject === 'Voyage').id, 'trash');
+  r = await gh.search(art);
+  ok(r.subjects.join() === 'Boîte et travail,Envoyé,Archivé', 'Gmail : supprimé, il disparaît des résultats', r.subjects.join());
+  await gh.move(r.e.list.find((e) => e.subject === 'Archivé').id, 'trash');
+  r = await gh.search(art);
+  ok(r.subjects.join() === 'Boîte et travail,Envoyé', 'Gmail : un message archivé peut être supprimé depuis les résultats', r.subjects.join());
+  for (let i = 0; i < 2300; i++) gm.add(i % 2 ? 'INBOX' : ['INBOX', 'Travail'], { subject: 'Série ' + i, from: 'serie@exemple.test', text: 'x', date: hours(9000 - i) });
+  const many = [];
+  for (let position = 0; position < 3500; position += 250) { const p = await gh.search(gh.wide({ from: 'serie' }), { position, limit: 250 }); if (!p.subjects.length) break; many.push(...p.subjects); }
+  ok(many.length === 2300 && new Set(many).size === 2300, 'Gmail : des milliers de résultats, chacun une seule fois', [many.length, new Set(many).size]);
+} catch (e) { failed++; console.error('ERREUR', e); }
+console.log(`${passed} réussis, ${failed} échoués`);
+kids.forEach((k) => k.kill());
+process.exit(failed ? 1 : 0);

@@ -403,7 +403,8 @@ async function handleMail(req, res, url, p, ctx) {
       'Content-Type': type === 'text/plain' ? 'text/plain; charset=utf-8' : type,
       'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
       'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'private, max-age=86400, immutable',
+      // Une pièce ne change jamais ; un script de règles, si (sur un serveur IMAP, son identifiant reste le même).
+      'Cache-Control': blobId.startsWith('sieve~') ? 'no-store' : 'private, max-age=86400, immutable',
     };
     if (type !== 'application/pdf') headers['Content-Security-Policy'] = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
     const cl = data ? String(data.length) : r.headers.get('content-length');

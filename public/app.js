@@ -2,13 +2,13 @@
 import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, locale, pullPrefs, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
 import { api, jmap, bind, setEmails, ref, blobUrl, onUnauthorized, setCaps, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
 import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, takePendingOpen, repaintBars, accountDialog, COLORS } from './local.js';
-import { initRules, loadRules } from './rules.js';
+import { alignRules, followFolders, initRules } from './rules.js';
 import { openSettings as openSettingsDialog } from './settings.js';
 import { mountContacts } from './contacts.js';
 import { pushSupported, enablePush, reportPush } from './push.js';
 import { mountCalendar } from './calendar.js';
 import { attachPull, attachSwipe } from './gestures.js';
-import { bootLocal, renderLogin, renderProblem } from './login.js';
+import { bootLocal, renderLogin, renderProblem, signInAgain } from './login.js';
 import { closeReader, imagesAllowed, newest, openRow, refreshOpenThread, renderReader, renderThreadHead } from './reader.js';
 import { scheduledDialog } from './scheduled.js';
 import { snoozeMenu, snoozedUntil, wakeSnoozed } from './snooze.js';
@@ -37,6 +37,7 @@ export const S = {
   session: null, acc: '', identities: [], boxes: new Map(), boxId: null,
   filter: 'all', search: '', searchAll: false,
   rows: [], total: 0, loading: false, sel: new Set(), openId: null, anchor: null, thread: null,
+  searching: null, skipped: 0, // recherche qui se poursuit côté serveur (IMAP), et dossiers qu'elle n'a pas pu lire
   listToken: 0, readToken: 0, imagesOk: new Set(), dragging: null, started: false,
   gen: 0, // change à chaque ouverture de compte : une réponse qui arrive trop tard est reconnue et ignorée
   frames: new Map(), // hauteur connue de chaque message affiché
@@ -87,16 +88,6 @@ export async function loadBoxes() {
   if (!S.boxes.has(S.boxId)) S.boxId = (role('inbox') || r.m.list[0])?.id || null;
   renderNav();
   setTitle();
-}
-// Chemin d'un dossier tel que le serveur le nomme (pour les règles Sieve) ; accepte un rôle ou un identifiant.
-function boxPath(idOrRole) {
-  let b = S.boxes.get(idOrRole) || role(idOrRole);
-  if (!b) return null;
-  if (b.role === 'inbox') return 'INBOX';
-  if (b.serverPath) return b.serverPath; // serveur IMAP : son propre séparateur de dossiers
-  const parts = [];
-  for (; b; b = S.boxes.get(b.parentId)) parts.unshift(b.name);
-  return parts.join('/');
 }
 export const refreshBoxes = debounce(() => { if (S.started) loadBoxes().catch(() => {}); }, 400);
 function setTitle() {
@@ -176,16 +167,42 @@ async function newFolder(parentId) {
 }
 async function renameFolder(b) {
   const name = await promptDialog(t('Renommer'), t('Nom du dossier'), b.name);
-  if (!name || name === b.name) return;
-  try { await jmap([['Mailbox/set', { accountId: S.acc, update: { [b.id]: { name } } }, 's']]); await loadBoxes(); renderRows(); } catch (e) { fail(e); }
+  if (!name || name === b.name || !S.started) return;
+  const run = bind(), acc = S.acc, gen = S.gen, follow = followFolders();
+  try {
+    const moved = (await run([['Mailbox/set', { accountId: acc, update: { [b.id]: { name } } }, 's']])).s.moved || {};
+    if (gen === S.gen) await folderMoved(moved);
+    await keepRules(follow, moved);
+  } catch (e) { fail(e); }
+}
+// Un serveur IMAP tire l'identifiant d'un dossier (et de ses messages) de son nom : après un renommage, favoris,
+// dossiers repliés, dossier ouvert et liste affichée suivent le nouveau.
+async function folderMoved(moved) {
+  const to = (list) => list.map((id) => moved[id] || id);
+  if ([...prefs.favs, ...prefs.closed].some((id) => moved[id])) { prefs.favs = to(prefs.favs); prefs.closed = to(prefs.closed); savePrefs(); }
+  const stale = moved[S.boxId] || S.rows.some((r) => Object.keys(r.email.mailboxIds).some((id) => moved[id]));
+  S.boxId = moved[S.boxId] || S.boxId;
+  await loadBoxes();
+  if (stale) { S.sel.clear(); closeReader(); loadList(); } else renderRows();
+}
+// Les règles qui rangent dans ce dossier suivent son nouveau nom ; s'il a disparu, on le dit.
+async function keepRules(follow, moved) {
+  try {
+    const lost = await follow(moved);
+    if (lost.length) toast(lost.length > 1 ? t('{0} règles rangeaient des messages dans ce dossier : ils resteront maintenant dans la boîte de réception.', lost.length) : t('La règle « {0} » rangeait des messages dans ce dossier : ils resteront maintenant dans la boîte de réception.', lost[0].name), { timeout: 15000 });
+  } catch (e) { if (!e.auth) toast(t('Le dossier a changé, mais les règles qui s’en servent n’ont pas pu être mises à jour : {0}', t(e.message)), { error: true }); }
 }
 async function deleteFolder(b) {
-  if (!(await confirmDialog(t('Supprimer « {0} » ?', b.name), t('Le dossier et tous ses messages seront supprimés définitivement.'), t('Supprimer')))) return;
+  if (!(await confirmDialog(t('Supprimer « {0} » ?', b.name), t('Le dossier et tous ses messages seront supprimés définitivement.'), t('Supprimer'))) || !S.started) return;
+  const run = bind(), acc = S.acc, gen = S.gen, follow = followFolders();
   try {
-    await jmap([['Mailbox/set', { accountId: S.acc, destroy: [b.id], onDestroyRemoveEmails: true }, 's']]);
-    const here = b.id === S.boxId;
-    await loadBoxes();
-    if (here) selectBox(S.boxId);
+    await run([['Mailbox/set', { accountId: acc, destroy: [b.id], onDestroyRemoveEmails: true }, 's']]);
+    if (gen === S.gen) {
+      const here = b.id === S.boxId;
+      await loadBoxes();
+      if (here) selectBox(S.boxId);
+    }
+    await keepRules(follow);
   } catch (e) { fail(e); }
 }
 // Traite tous les messages d'un dossier, par lots, dans le compte où l'action a commencé.
@@ -266,9 +283,17 @@ const SORTS = {
   subject: [{ property: 'subject', isAscending: true }, { property: 'receivedAt', isAscending: false }],
   size: [{ property: 'size', isAscending: false }],
 };
-const MEMBER_PROPS = ['threadId', 'mailboxIds', 'keywords'];
+// Un serveur IMAP peut montrer un même message en plusieurs copies (étiquettes de Gmail, message à soi-même) : on
+// garde celles qui partagent un dossier avec « email », à défaut une seule.
+export function unique(list, email) {
+  if (S.session.backend !== 'imap') return list;
+  const by = new Map(), key = (m) => m.messageId?.[0] || m.id, near = (m) => Object.keys(email.mailboxIds).some((id) => m.mailboxIds[id]);
+  for (const m of list) { if (!by.has(key(m))) by.set(key(m), []); by.get(key(m)).push(m); }
+  return list.filter((m) => { const copies = by.get(key(m)); return copies.some(near) ? near(m) : m === copies[0]; });
+}
 async function queryRows(filter, position, limit) {
   const threads = prefs.threads === 'on', acc = S.acc, run = bind();
+  const MEMBER_PROPS = ['threadId', 'mailboxIds', 'keywords', ...(S.session.backend === 'imap' ? ['messageId'] : [])];
   const calls = [
     ['Email/query', { accountId: acc, filter, sort: SORTS[prefs.sort] || SORTS.date, collapseThreads: threads, position, limit, calculateTotal: true }, 'q'],
     ['Email/get', { accountId: acc, '#ids': ref('q', 'Email/query', '/ids'), properties: LIST_PROPS }, 'e'],
@@ -285,7 +310,7 @@ async function queryRows(filter, position, limit) {
   let list = r.m?.list || [];
   if (threads && !r.m) {
     const ids = r.t.list.flatMap((x) => x.emailIds).filter((id) => !byId.has(id));
-    list = r.e.list.map(({ id, threadId, mailboxIds, keywords }) => ({ id, threadId, mailboxIds, keywords }));
+    list = r.e.list.map(({ id, threadId, mailboxIds, keywords, messageId }) => ({ id, threadId, mailboxIds, keywords, messageId }));
     for (let i = 0; i < ids.length; i += 1000) {
       const lots = [0, 1, 2, 3].map((k) => ids.slice(i + k * 250, i + (k + 1) * 250)).filter((x) => x.length);
       const got = await run(lots.map((x, k) => ['Email/get', { accountId: acc, ids: x, properties: MEMBER_PROPS }, 'm' + k]));
@@ -295,13 +320,13 @@ async function queryRows(filter, position, limit) {
   const members = new Map();
   for (const m of list) { if (!members.has(m.threadId)) members.set(m.threadId, []); members.get(m.threadId).push(m); }
   const rows = r.q.ids.map((id) => byId.get(id)).filter(Boolean).map((email) => {
-    const ms = members.get(email.threadId) || [];
+    const ms = unique(members.get(email.threadId) || [], email);
     const self = ms.find((m) => m.id === email.id);
     if (self) { email.keywords = self.keywords; email.mailboxIds = self.mailboxIds; }
     remember(email.from);
     return { id: email.id, email, members: ms.length ? ms : [email] };
   });
-  return { rows, total: r.q.total, n: r.q.ids.length };
+  return { rows, total: r.q.total, n: r.q.ids.length, searching: r.q.searching || null, skipped: r.q.skipped || 0 };
 }
 // Relit ce qui est déjà déroulé, par tranches que tous les serveurs acceptent.
 const SLICE = 250, REFRESH = 500;
@@ -311,7 +336,7 @@ async function queryMany(filter, want) {
     const size = Math.min(SLICE, want - pos), r = await queryRows(filter, pos, size);
     const have = new Set(out.rows.map((x) => x.id));
     out.rows.push(...r.rows.filter((x) => !have.has(x.id)));
-    out.n += r.n; out.total = r.total ?? out.total;
+    out.n += r.n; out.total = r.total ?? out.total; out.searching = r.searching; out.skipped = r.skipped;
     if (r.n < size) break;
   }
   return out;
@@ -321,14 +346,15 @@ async function loadList({ append = false, silent = false } = {}) {
   const token = ++S.listToken;
   if (!silent) {
     S.loading = true;
-    if (!append) { S.rows = []; S.total = 0; S.pos = 0; }
+    if (!append) { S.rows = []; S.total = 0; S.pos = 0; S.searching = null; S.skipped = 0; }
     renderRows();
   }
   const position = append ? S.pos : 0, shown = S.pos, old = S.rows.filter((x) => !x.pinned);
   const limit = silent ? Math.min(REFRESH, Math.max(PAGE, S.pos)) : PAGE;
   try {
     // Les messages épinglés restent en tête, comme dans Outlook (seulement quand on trie par date).
-    const wantPins = !append && prefs.sort === 'date';
+    // (Pas dans une recherche sur un serveur IMAP, qui devrait refaire tout le travail pour elles.)
+    const wantPins = !append && prefs.sort === 'date' && !(S.search && S.session.backend === 'imap');
     const [main, pins] = await Promise.all([append ? queryRows(buildFilter(), position, limit) : queryMany(buildFilter(), limit), wantPins ? queryRows(buildFilter(true), 0, 30) : null]);
     if (token !== S.listToken) return;
     if (append) {
@@ -350,12 +376,15 @@ async function loadList({ append = false, silent = false } = {}) {
     }
     S.total = main.total ?? (main.n >= limit ? S.pos + 1 : S.pos);
     if (append && !main.n) S.total = S.pos;
+    S.searching = main.searching; S.skipped = main.skipped;
   } catch (e) {
-    if (!silent) fail(e);
-    if (token === S.listToken && append) S.total = S.pos;
+    if (!silent || (token === S.listToken && S.searching)) fail(e);
+    if (token === S.listToken) { S.searching = null; if (append) S.total = S.pos; }
   } finally {
     if (token === S.listToken) {
       S.loading = false;
+      // La recherche se poursuit côté serveur : la liste se complète d'elle-même.
+      if (S.searching) setTimeout(() => { if (token === S.listToken && S.started) loadList({ silent: true }); }, 350);
       const have = new Set(S.rows.map((x) => x.id));
       for (const id of [...S.sel]) if (!have.has(id)) S.sel.delete(id);
       renderRows();
@@ -395,6 +424,8 @@ function renderListHead() {
       h('h1', { id: 'liste', tabIndex: -1 }, title),
       S.total > 0 && h('span.lh-count', String(S.total)),
       ibtn('sort', t('Trier et filtrer'), (e) => sortMenu(e.currentTarget), { class: 'lh-sort' })),
+    ...(S.searching ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', t('Recherche en cours : {0} sur {1} dossiers', S.searching.done, S.searching.total)))]
+      : S.skipped ? [h('p.lh-note', t('Dossiers qui n’ont pas pu être fouillés : {0}', S.skipped))] : []),
     h('div.chips', { role: 'group', 'aria-label': t('Filtrer') },
       chip('all', t('Tous')), chip('unread', t('Non lus')), chip('flagged', t('Avec indicateur')), chip('attach', t('Pièces jointes')),
       S.cat && h('button.chipbtn', { type: 'button', 'aria-pressed': 'true', title: t('Retirer ce filtre'), onclick: () => { S.cat = null; loadList(); } },
@@ -424,7 +455,7 @@ export function renderRows() {
     if (g && g !== group) { group = g; kids.push(h('div.group', { role: 'presentation' }, g)); }
     kids.push(rowEl(row));
   }
-  if (S.loading && !S.rows.length) kids.push(...skeleton());
+  if ((S.loading || S.searching) && !S.rows.length) kids.push(...skeleton());
   else if (!S.rows.length) kids.push(h('div.empty', icon(S.search ? 'search' : 'mailOpen', 44), h('p', S.search ? t('Aucun résultat') : S.filter !== 'all' || S.cat ? t('Rien ne correspond à ce filtre') : t('Ce dossier est vide'))));
   if (S.pos < S.total) kids.push(els.more);
   keepFocus(els.rows, () => els.rows.replaceChildren(...kids));
@@ -767,7 +798,7 @@ export async function switchAccount(id, then) {
   L.active = acc; L.allOn = false;
   setAccount(id); scopePrefs(mailPath('/prefs'));
   Object.assign(S, { pos: 0, cat: null, view: 'mail', headersOk: true, identities: [], boxes: new Map(), boxId: null, filter: 'all', search: '', searchAll: false,
-    rows: [], total: 0, loading: false, sel: new Set(), openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map() });
+    rows: [], total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map() });
   S.listToken++; S.readToken++;
   if (els.nav) renderOpening(acc);
   try {
@@ -1005,7 +1036,7 @@ function buildShell() {
 export async function start(gen = S.gen) {
   S.acc = S.session.accountId;
   setCaps(S.session.caps);
-  initRules({ accountId: () => S.acc, boxPath, catKeyword: catKw });
+  initRules({ accountId: () => S.acc, boxes: () => S.boxes, catKeyword: catKw });
   const me = { id: null, name: '', email: S.session.username };
   let mine = [me];
   try {
@@ -1064,11 +1095,11 @@ export async function start(gen = S.gen) {
       .catch((e) => { diag('push-erreur', e.message); if (prefs.pushOn) { prefs.pushOn = false; savePrefs(); } })
       .finally(() => setTimeout(() => reportPush(S.session.vapidKey, prefs.notify), 4000));
   } else reportPush(S.session.vapidKey, prefs.notify);
-  loadRules().then(() => { if (S.thread && !composer.isOpen()) renderReader(); }).catch(() => {});
+  alignRules().then(() => { if (S.thread && !composer.isOpen()) renderReader(); }).catch(() => {});
   if (L.on) {
     // Les pastilles des autres comptes sont tenues à jour toutes les 45 secondes tant que la page est visible.
     clearInterval(unreadTimer);
-    unreadTimer = setInterval(() => { if (!document.hidden && L.accounts.length > 1) { unreadAt = Date.now(); refreshUnread().catch(() => {}); } }, 45000);
+    unreadTimer = setInterval(() => { if (!document.hidden && L.accounts.length > 1 && !locked()) { unreadAt = Date.now(); refreshUnread().catch(() => {}); } }, 45000);
     L.showAll = (on = true) => setView(on ? 'all' : 'mail');
     L.switch = switchAccount;
     const pending = takePendingOpen();
@@ -1083,6 +1114,7 @@ export async function start(gen = S.gen) {
 }
 // Les non-lus des autres comptes : au plus une fois par minute, et quand le compte ouvert change de compte.
 let unreadAt = 0, unreadTimer = 0;
+const locked = () => document.body.classList.contains('locked'); // session expirée, reconnexion demandée
 function refreshUnreadSoon(n) {
   L.unread.set(L.active.id, n);
   if (Date.now() - unreadAt < 20000) return;
@@ -1104,11 +1136,18 @@ async function boot() {
     renderProblem(t(e.message), boot, { logout: true });
   }
 }
-onUnauthorized(() => { if (S.started) location.reload(); });
+// Session expirée. Rien en cours : retour à l'écran de connexion. Une rédaction, un envoi qui attend ou une fenêtre
+// ouverte : on se reconnecte sur place, sans rien perdre, et l'appel refusé repart (voir « api »).
+onUnauthorized((path) => {
+  if (!S.started || path === '/api/login') return false;
+  if (composer?.isOpen() || composer?.isWaiting() || document.querySelector('dialog[open]')) return signInAgain(() => { connectEvents(); syncSoon(); });
+  location.reload();
+  return false;
+});
 // Une erreur de programme imprévue est écrite dans la console et signalée au journal du serveur.
 addEventListener('error', (e) => { if (/ResizeObserver loop/.test(e.message || '')) return; trace.error('erreur imprévue :', e.message, `${(e.filename || '').split('/').pop()}:${e.lineno}`); if (S.started) diag('erreur-js', `${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`, 'error'); });
 addEventListener('unhandledrejection', (e) => { const m = e.reason?.message || String(e.reason); if (e.reason?.auth) return; trace.error('promesse rejetée :', m); if (S.started) diag('erreur-js', 'promesse : ' + m, 'error'); });
 document.addEventListener('keydown', onKey);
 darkMq.addEventListener('change', () => { if (S.thread && prefs.theme === 'auto') renderReader(); });
-addEventListener('beforeunload', (e) => { if (composer?.isDirty() || composer?.isWaiting()) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', (e) => { if (!S.leaving && (composer?.isDirty() || composer?.isWaiting())) { e.preventDefault(); e.returnValue = ''; } });
 boot();

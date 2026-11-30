@@ -1,6 +1,7 @@
 // Garde-fous de l'interface : chaque étape rejoue, dans un vrai navigateur, une situation qui a déjà fait perdre
 // des données, mêlé deux comptes ou laissé une fonction sans effet. Suite de scripts/ui-test.mjs.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
+import { fauxImap } from './dev/faux-imap.mjs';
 import { pilot, HELP, PREFS, sleep } from './dev/pilote.mjs';
 
 const { browser, start, up, tmp, ok, step: raw, stepThenReload: rawReload, crash, finish } = await pilot(9337);
@@ -11,6 +12,12 @@ const MORE = HELP + `
   const write = async (subject, text) => { $('.compose-btn').click(); await until(() => $('.comp-editor')); type($('.comp-subject'), subject); $('.comp-editor').focus(); document.execCommand('insertText', false, text); };
   const open = async (text) => { (await until(() => row(text))).click(); await until(() => $('.msg-actions .ibtn')); await wait(400); };
   const module = (name) => import(document.querySelector('script[type=module]').src.replace('app.js', name));
+  const script = async () => { const s = (await jm([['SieveScript/get', { accountId: 'a1' }, 's']]))[0][1].list.find((x) => x.name === 'harfang'); return fetch('/api/blob/' + s.blobId + '/x.txt?type=text/plain').then((x) => x.text()); };
+  const folder = (name) => byText('.nav [role=treeitem]', name);
+  const folderAct = async (name, label) => { folder(name).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 200 })); (await item(label)).click(); return until(() => dlg()); };
+  // Session expirée pendant un travail : la fenêtre qui redemande le mot de passe, et la réponse à y donner.
+  const locked = (ms = 9000) => until(() => dlg()?.matches('.relogin') && dlg(), ms);
+  const answer = async (d, password) => { d.querySelector('input[name=password]').value = password; d.querySelector('form').requestSubmit(); };
 `;
 // Comptes locaux : appels d'un compte précis, et réponses ralenties ou refusées pour imiter un serveur lent ou en panne.
 const LOCAL = HELP + `
@@ -135,6 +142,35 @@ try {
     return { shown, named, kept: /src="https:\\/\\/picsum\\.photos/.test(html), clean: !/data-harfang-src/.test(html) };`);
   ok(r?.shown && !r.named && r.kept && r.clean, 'transférer : les images externes suivent, sans être chargées à l’écran', r);
 
+  r = await step('images intégrées', `
+    const png = (w) => new Promise((yes) => { const c = document.createElement('canvas'); c.width = w; c.height = 4; c.getContext('2d').fillRect(0, 0, w, 4); c.toBlob(yes, 'image/png'); });
+    const put = async (w) => (await fetch('/api/upload', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'image/png' }, body: await png(w) }).then((x) => x.json())).blobId;
+    const attachments = [];
+    for (const [cid, w] of [['image1', 11], ['image10', 22], ['image100@x', 33], ['image2', 44], ['ph&oto(1)', 55], ['a%20b@x', 66]]) attachments.push({ blobId: await put(w), name: 'n' + w + '.png', type: 'image/png', cid, disposition: 'inline' });
+    await jm([['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { 'm-inbox': true }, keywords: { $seen: true }, from: [{ name: 'Images Numérotées', email: 'images@exemple.test' }], to: [], subject: 'Garde images', htmlBody: [{ partId: 'h', type: 'text/html' }], attachments,
+      bodyValues: { h: { value: '<img id="a" src="cid:image10"><img id="b" src=\\'cid:image1\\'><img id="c" src=cid:image100@x><img id="d" src="cid:image22"><img id="e" src="CID:ph&amp;oto(1)"><img id="f" src="cid:a%20b@x"><div id="g" style="background:url(cid:image1)">Texte : cid:image1</div>' } } } } }, 's']]);
+    await open('Garde images'); const d = () => $('.reader iframe.mailframe').contentDocument; await until(() => d().getElementById('c')?.naturalWidth); await wait(400);
+    return { w: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => d().getElementById(id)?.naturalWidth).join(), bg: /blob/.test(d().getElementById('g').style.background), text: d().getElementById('g').textContent, listed: $$('.msg .att-name').map((x) => x.textContent).join() };`);
+  ok(r?.w === '22,11,33,0,55,66' && r.bg && r.text === 'Texte : cid:image1', 'images intégrées : « image1 » n’est pas prise pour « image10 »', r);
+  ok(r?.listed === 'n44.png', 'une image que le texte ne montre pas reste parmi les pièces jointes', r);
+
+  r = await step('règle et dossier renommé', `
+    const m = await module('rules.js'); await m.loadRules(); await m.saveRule({ id: 'rx', name: 'Vers le chalet', enabled: true, match: 'all', conds: [{ field: 'from', op: 'is', value: 'maude@exemple.test' }], move: 'm-chalet', stop: true });
+    const before = await script(); let d = await folderAct('Projets', 'Renommer'); type(d.querySelector('input'), 'Travaux'); d.querySelector('form').requestSubmit(); await until(() => folder('Travaux'));
+    for (let i = 0; i < 40 && !/Travaux/.test(await script()); i++) await wait(100); const after = await script();
+    d = await folderAct('Factures', 'Renommer'); type(d.querySelector('input'), 'Comptes'); d.querySelector('form').requestSubmit(); await until(() => folder('Comptes')); await wait(700);
+    return { before: /fileinto "Projets\\/Chalet"/.test(before), after: /fileinto "Travaux\\/Chalet"/.test(after), stale: /"Projets/.test(after), same: (await script()) === after };`);
+  ok(r?.before && r.after && !r.stale, 'renommer un dossier : la règle qui range dans un de ses sous-dossiers suit', r);
+  ok(r?.same, 'renommer un dossier sans règle ne touche pas au script', r);
+  await step('dossier renommé ailleurs', `await jm([['Mailbox/set', { accountId: 'a1', update: { 'm-chalet': { name: 'Cabane' } } }, 's']]);`);
+  await browser.open(A + '/', 2200);
+  r = await step('dossier renommé ailleurs', `
+    await until(() => rows() > 3); for (let i = 0; i < 40 && !/Cabane/.test(await script()); i++) await wait(100); const s = await script(), active = (await jm([['SieveScript/get', { accountId: 'a1' }, 's']]))[0][1].list.map((x) => x.name + x.isActive).join();
+    clearToasts(); if (!folder('Cabane')) folder('Travaux').querySelector('.twisty').click(); const d = await folderAct('Cabane', 'Supprimer le dossier'); d.querySelector('.btn.primary').click(); const says = await until(() => /Vers le chalet/.test(toasts()) && toasts());
+    return { followed: /fileinto "Travaux\\/Cabane"/.test(s), active, says, gone: !/fileinto/.test((await script()).replace(/require[^;]*;/, '')) };`);
+  ok(r?.followed && r.active === 'harfangtrue', 'dossier renommé par un autre logiciel : le script est remis à jour à l’ouverture', r);
+  ok(r?.says && r.gone, 'supprimer un dossier : la règle qui s’en servait est signalée et ne le vise plus', r);
+
   await browser.viewport(1100, 520);
   r = await step('position de lecture', `
     await open('Fin de semaine'); for (const m of $$('.msg:not(.is-open) .msg-head')) { m.click(); await wait(350); }
@@ -213,6 +249,32 @@ try {
   ok(r?.menu && r.opened, 'téléphone : après un appui long, le toucher suivant ouvre bien le message', r);
   await browser.viewport(1360, 860);
 
+  // ----- session expirée -----
+  r = await step('session expirée, rédaction', `
+    await write('Garde session', 'Début du texte. '); await saved(); await api('/api/logout'); $('.comp-editor').focus(); document.execCommand('insertText', false, 'Dernières frappes. ');
+    const d = await locked(); if (!d) return null;
+    const look = () => { const s = getComputedStyle($('#app')); return s.visibility + s.opacity; }, out = { hidden: look(), name: d.querySelector('input[name=username]').value, title: document.title };
+    await answer(d, 'mauvais'); out.refused = await until(() => d.querySelector('.form-error').textContent); d.dispatchEvent(new Event('cancel', { cancelable: true })); d.close(); await wait(200); out.stays = !!dlg()?.matches('.relogin');
+    $('.comp-status').textContent = ''; await answer(d, 'demo'); await until(() => !dlg()); out.back = look(); out.resumed = !!(await saved()); out.drafts = (await idsIn('m-drafts', 'Dernières frappes')).length;
+    out.focus = document.activeElement === $('.comp-editor'); $('.comp-status').textContent = ''; document.execCommand('insertText', false, 'Et la suite.'); await saved(); out.more = (await idsIn('m-drafts', 'Et la suite')).length; out.text = $('.comp-editor').textContent.replace(/\u00a0/g, ' ');
+    $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); return out;`);
+  ok(r?.hidden === 'hidden0' && r.name === 'demo@exemple.test' && r.title === 'Harfang' && r.refused === 'Identifiants refusés' && r.stays, 'session expirée pendant une rédaction : mot de passe redemandé sur place, courrier caché', r);
+  ok(r?.back === 'visible1' && r.resumed && r.drafts === 1 && r.focus && r.more === 1 && /Début du texte\. Dernières frappes\. Et la suite\./.test(r.text), '… puis la rédaction reprend, dernières frappes comprises', r);
+  r = await step('session expirée, envoi', `
+    const ui = await module('ui.js'); ui.prefs.undoSend = '5'; await write('Garde envoi', 'À envoyer.'); const i = $('.comp-fields .recips input'); i.focus(); i.value = 'ami@exemple.test;'; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(150);
+    $('.comp-bar .btn.primary').click(); await until(() => /5 secondes/.test(toasts())); await api('/api/logout');
+    const d = await locked(12000); if (!d) return null; clearToasts(); await answer(d, 'demo'); const says = await until(() => /Message envoyé/.test(toasts()) && toasts(), 9000); ui.prefs.undoSend = '0';
+    return { says, sent: (await idsIn('m-sent', 'Garde envoi')).length, drafts: (await idsIn('m-drafts', 'Garde envoi')).length };`);
+  ok(r?.says && r.sent === 1 && r.drafts === 0, 'session expirée pendant le délai d’annulation : le message part après la reconnexion', r);
+  r = await step('page à l’arrière-plan', `
+    await write('Garde arrière-plan', 'Tapé juste avant de changer d’application.'); Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); await wait(900);
+    const n = (await idsIn('m-drafts', 'juste avant')).length; delete document.hidden; $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); return n;`);
+  ok(r === 1, 'passer à une autre application enregistre le brouillon aussitôt', String(r));
+  await rawReload('session expirée, lecture', `await api('/api/logout'); $('.top-actions .ibtn[aria-label="Actualiser"]').click();`, 2500, MORE);
+  r = await step('session expirée, lecture', `return !!$('.login-card input[type=password]') && !dlg();`);
+  ok(r, 'session expirée sans rien en cours : retour à l’écran de connexion');
+  await login(A);
+
   // ----- anglais, déconnexion pendant le délai d'annulation, panne -----
   await browser.run(`localStorage.setItem('harfang.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('harfang.prefs')), lang: 'en' }));`);
   await browser.open(A + '/', 2200);
@@ -266,6 +328,40 @@ try {
     const arch = (await jm([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-archive' }, limit: 2000 }, 'q']]))[0][1].ids.length; return { sel, toast: toasts(), arch };`);
   ok(r?.sel > 300 && /déplacées/.test(r.toast) && r.arch > 600, 'actions groupées : autant de messages qu’il faut, par lots', r);
   ok(/« Tous les messages »/.test(r?.toast || ''), 'archiver sans dossier d’archives, comme chez Gmail : vers « Tous les messages »', r);
+
+  // =====================================================================================================
+  // Serveur IMAP : recherche dans tous les dossiers, dossiers renommés, copies d'un même message
+  // =====================================================================================================
+  const imap = await fauxImap({ boxes: [['INBOX'], ['Sent', '\\Sent'], ['Drafts', '\\Drafts'], ['Trash', '\\Trash'], ['Junk', '\\Junk'], ['Archive', '\\Archive'], ['Projets'], ['Projets/Terrasse'], ['Lent']] });
+  const ago = (h) => new Date(Date.now() - h * 3600e3);
+  for (let i = 0; i < 12; i++) imap.add('INBOX', { subject: 'Reçu ' + i, name: 'Personne ' + i, text: i === 3 ? 'Une aubergine.' : 'Rien.', date: ago(i + 1), flags: ['\\Seen'] });
+  for (let i = 0; i < 5; i++) imap.add('Projets/Terrasse', { subject: 'Terrasse ' + i, text: i === 2 ? 'Deux aubergines.' : 'Rien.', date: ago(100 + i), flags: ['\\Seen'] });
+  imap.add('Lent', { subject: 'Très lent', text: 'Une aubergine.', date: ago(200), flags: ['\\Seen'] });
+  imap.add(['INBOX', 'Projets'], { subject: 'En deux endroits', text: 'Le même message.', date: ago(0.5), flags: ['\\Seen'] });
+  imap.slow = { Lent: 4000 };
+  start('server.js', { PORT: '18867', JMAP_URL: '', IMAP_HOST: '127.0.0.1', IMAP_PORT: String(imap.port), IMAP_SECURITY: 'none', SMTP_SECURITY: 'none', SIEVE_HOST: 'off', DATA_DIR: tmp('harfang-garde-imap-'), LOG_LEVEL: 'off' });
+  await up(18867);
+  await login('http://127.0.0.1:18867');
+  r = await step('recherche IMAP', `
+    await until(() => rows() > 8); const s = $('form.search input'); s.value = 'aubergine'; s.form.requestSubmit(); await until(() => row('Reçu 3') && rows() === 1); byText('.chips .chipbtn', 'Tous les dossiers').click();
+    await until(() => row('Terrasse 2')); const out = { partial: $$('.rows .row:not(.skel)').length, note: $('.lh-note')?.textContent };
+    const t0 = Date.now(); row('Terrasse 2').click(); await until(() => $('.reader iframe.mailframe')?.contentDocument?.body?.textContent.includes('Deux aubergines')); out.opened = Date.now() - t0; out.still = !!$('.lh-note');
+    await until(() => row('Très lent'), 9000); await until(() => !$('.lh-note')); out.all = $$('.rows .row').map((x) => x.querySelector('.row-subj').textContent).join(); out.open = !!$('.reader iframe.mailframe') && $('.rows .row.is-open')?.textContent.includes('Terrasse 2');
+    s.value = ''; s.form.requestSubmit(); await until(() => rows() > 8); return out;`);
+  ok(r?.partial === 2 && /Recherche en cours/.test(r.note) && r.opened < 2500 && r.still, 'IMAP, tous les dossiers : premiers résultats aussitôt, et un message s’ouvre pendant la recherche', r);
+  ok(r?.all === 'Reçu 3,Terrasse 2,Très lent' && r.open, 'IMAP, tous les dossiers : la liste se complète sans fermer le message ouvert', r);
+  r = await step('dossier IMAP renommé', `
+    folder('Projets').querySelector('.folder-more').click(); (await item('Ajouter aux favoris')).click(); await wait(300);
+    if (!folder('Terrasse')) folder('Projets').querySelector('.twisty').click(); folder('Terrasse').click(); await until(() => row('Terrasse 0')); row('Terrasse 0').click(); await until(() => $('.reader iframe.mailframe'));
+    const d = await folderAct('Projets', 'Renommer'); type(d.querySelector('input'), 'Travaux'); d.querySelector('form').requestSubmit(); await until(() => folder('Travaux') && !folder('Projets')); await until(() => row('Terrasse 1')); await wait(300); clearToasts();
+    const out = { favs: $$('.nav [role=tree]')[0].textContent, here: $('.lh-top h1').textContent, active: $('.nav [role=treeitem][aria-selected="true"]')?.textContent };
+    row('Terrasse 1').click(); await until(() => $('.reader iframe.mailframe')?.contentDocument?.body?.textContent.includes('Rien')); out.opens = /Terrasse 1/.test($('.rd-head h2')?.textContent); out.toasts = toasts(); return out;`);
+  ok(/Travaux/.test(r?.favs || '') && r.here === 'Terrasse' && /Terrasse/.test(r.active) && r.opens && !r.toasts, 'IMAP : renommer un dossier garde favori, dossier ouvert et messages', r);
+  r = await step('copies d’un message', `
+    folder('Boîte de réception').click(); await until(() => row('En deux endroits')); folder('Travaux').click(); await until(() => row('En deux endroits') && rows() === 1); folder('Boîte de réception').click(); await until(() => rows() > 8);
+    const pill = row('En deux endroits').querySelector('.pill')?.textContent || ''; row('En deux endroits').click(); await until(() => $('.msg iframe.mailframe')); await wait(400); return { pill, cards: $$('.reader .msg').length };`);
+  ok(r && !r.pill && r.cards === 1, 'un message visible dans deux dossiers ne compte qu’une fois dans sa conversation', r);
+  imap.close();
 
   // =====================================================================================================
   // Comptes locaux : rien ne passe d'un compte à l'autre
@@ -345,6 +441,22 @@ try {
     $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); return out;`);
   ok(r?.kept && r.one === 1, 'choisir un compte d’envoi en panne : le message reste, avec son brouillon', r);
   ok(r?.moved && r.text && r.old === 0, 'choisir un autre compte d’envoi : texte et images suivent, le premier brouillon disparaît', r);
+
+  r = await lstep('session expirée, comptes locaux', `
+    await goto('Maison'); const a = await acc('Maison'); await write('Garde session locale', 'Début. '); await until(() => /enregistré/.test($('.comp-status').textContent), 9000); await api('/api/logout'); $('.comp-editor').focus(); document.execCommand('insertText', false, 'Fin de phrase.');
+    const d = await until(() => dlg()?.matches('.relogin') && dlg(), 9000); if (!d) return null; const name = d.querySelector('input[name=username]').value;
+    $('.comp-status').textContent = ''; d.querySelector('input[name=password]').value = 'essais-interface-1'; d.querySelector('form').requestSubmit(); await until(() => !dlg()); await until(() => /enregistré/.test($('.comp-status').textContent), 9000);
+    const left = (await jm(a, [['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-drafts' } }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['subject', 'preview'] }, 'e']]))[1][1].list.map((x) => x.subject + ' : ' + x.preview);
+    $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); return { name, left, n: left.filter((x) => /Garde session locale : .*Fin de phrase/.test(x)).length };`);
+  ok(r?.name === 'camille' && r.n === 1, 'comptes locaux : se reconnecter sur place, sans rien perdre', r);
+  await lstep('autre personne', `await api('/api/admin/users', { username: 'autre', display: 'Autre', password: 'essais-interface-2', role: 'user' });`);
+  await rawReload('autre personne', `
+    await goto('Maison'); await write('Garde autre personne', 'Texte privé.'); await until(() => /enregistré/.test($('.comp-status').textContent), 9000); await api('/api/logout'); $('.comp-editor').focus(); document.execCommand('insertText', false, ' Encore.');
+    await until(() => dlg()?.matches('.relogin'), 9000); await api('/api/login', { username: 'autre', password: 'essais-interface-2' }); dispatchEvent(new Event('focus'));`, 2500, LOCAL);
+  r = await lstep('autre personne', `return { text: document.body.textContent.includes('Texte privé'), welcome: /Bienvenue, Autre/.test(document.body.textContent), dialog: !!dlg() };`);
+  ok(r && !r.text && r.welcome && !r.dialog, 'si une autre personne s’est connectée entre-temps, elle ne voit rien de la page', r);
+  await browser.run(`await fetch('/api/login', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'camille', password: 'essais-interface-1', remember: true }) });`);
+  await browser.open(B + '/', 2500);
 
   r = await lstep('couleurs', `$('.rail .acct.add').click(); const d = await until(() => dlg()); const l = $$('.swatch-btn', d).map((x) => x.getAttribute('aria-label')).join(); await closeAll(); await api('/api/accounts/' + await acc('Travail'), null, 'DELETE'); return l;`);
   ok(r === 'Or,Corail,Turquoise,Violet,Vert,Bleu,Rose,Gris', 'couleurs des pastilles nommées en français', r);

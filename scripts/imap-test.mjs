@@ -216,6 +216,7 @@ try {
   ok(r.s.created?.n?.id && mine?.isActive, 'règles déposées et activées', JSON.stringify(r));
   b = await fetch(`${BASE}/api/blob/${encodeURIComponent(mine.blobId)}/texte.txt?type=text/plain`, { headers: H() });
   ok((await b.text()).replace(/\r/g, '') === script, 'règles relues à l’identique');
+  ok(b.headers.get('cache-control') === 'no-store', 'un script de règles n’est jamais gardé en mémoire par le navigateur', b.headers.get('cache-control'));
   const bad = await up('ceci n’est pas du sieve {', 'application/sieve');
   r = await jmap([['SieveScript/set', { update: { [mine.id]: { blobId: bad.blobId } }, onSuccessActivateScript: mine.id }, 's']]);
   ok(r.s.notUpdated?.[mine.id]?.description, 'script invalide refusé par le serveur, avec son explication', JSON.stringify(r.s));

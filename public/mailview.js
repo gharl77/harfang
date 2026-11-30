@@ -11,24 +11,42 @@ export function plainToHtml(text) {
   return `<div class="plain">${html}</div>`;
 }
 
+// Remplace chaque « cid:… » d'un texte HTML par l'adresse de la pièce qu'il désigne. Le nom doit être entier :
+// « cid:image1 » n'est pas le début de « cid:image10 ». Il peut être écrit tel quel, encodé comme une adresse, ou
+// avec ses « & » échappés. Une seule passe : ce qui est remplacé n'est pas relu, et le texte visible reste intact.
+function withParts(html, parts, used) {
+  const by = new Map(), list = parts.map((a) => [a.cid?.trim().replace(/^<|>$/g, ''), a]).filter(([cid, a]) => cid && a.blobId);
+  const know = (name, a) => { for (const v of [name, name.replace(/&/g, '&amp;')]) if (!by.has(v)) by.set(v, a); };
+  for (const [cid, a] of list) know(cid, a);
+  for (const [cid, a] of list) for (const form of [decodeURIComponent, encodeURI, encodeURIComponent]) {
+    try { know(form(cid), a); } catch { /* un « % » ordinaire, par exemple : cette forme n'existe pas */ }
+  }
+  if (!by.size || !/cid:/i.test(html)) return html;
+  const names = [...by.keys()].sort((x, y) => y.length - x.length).map((k) => k.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'));
+  return html.replace(new RegExp(`(["'=(;,]\\s*)cid:(${names.join('|')})(?=["'\\s<>)&,;]|$)`, 'gi'), (found, before, name) => {
+    const a = by.get(name);
+    if (!a) return found; // même nom à la casse près : ce n'est pas lui
+    used.add(a.blobId);
+    return before + blobUrl(a.blobId, a.name, a.type);
+  });
+}
 // Assemble le corps affichable ; remplace les images « cid: » par leurs pièces.
 export function bodyOf(e) {
   const parts = e.htmlBody?.length ? e.htmlBody : (e.textBody || []);
-  let isHtml = false;
-  const used = new Set();
-  let html = parts.map((p) => {
+  const isHtml = parts.some((p) => p.type === 'text/html');
+  const used = new Set(), shown = new Set();
+  const picture = (p) => p.type?.startsWith('image/') && p.blobId;
+  const text = new Map(parts.filter((p) => !picture(p)).map((p) => {
     const v = e.bodyValues?.[p.partId]?.value ?? '';
-    if (p.type === 'text/html') { isHtml = true; return v; }
-    if (p.type?.startsWith('image/') && p.blobId) { used.add(p.blobId); return `<p><img src="${blobUrl(p.blobId, p.name, p.type)}" alt=""></p>`; }
-    return plainToHtml(v);
+    return [p, p.type === 'text/html' ? withParts(v, [...(e.attachments || []), ...parts.filter(picture)], shown) : plainToHtml(v)];
+  }));
+  // Une image du corps que le texte place lui-même n'est pas répétée à la suite.
+  const html = parts.map((p) => {
+    if (!picture(p)) return text.get(p);
+    used.add(p.blobId);
+    return shown.has(p.blobId) ? '' : `<p><img src="${blobUrl(p.blobId, p.name, p.type)}" alt=""></p>`;
   }).join('\n');
-  for (const a of e.attachments || []) {
-    const cid = a.cid?.replace(/^<|>$/g, '');
-    if (cid && html.includes('cid:' + cid)) {
-      html = html.split('cid:' + cid).join(blobUrl(a.blobId, a.name, a.type));
-      used.add(a.blobId);
-    }
-  }
+  for (const id of shown) used.add(id);
   const hasRemote = isHtml && /(?:src|background|srcset|poster)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//i.test(html);
   return { html, isHtml, used, hasRemote };
 }

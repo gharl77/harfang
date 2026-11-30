@@ -95,6 +95,11 @@ Vous pouvez préciser avec des opérateurs, ou passer par le bouton de recherche
 | `avant:` `après:` | `après:2026-11-01 avant:2026-12-01` (à partir de minuit, heure locale) |
 | `pj` | `facture pj` (avec pièce jointe) |
 
+Avec un serveur IMAP, chercher dans tous les dossiers d'une grosse boîte peut prendre quelques secondes : les
+premiers résultats s'affichent aussitôt, la liste se complète dossier par dossier (une ligne sous le titre dit
+où elle en est), et vous pouvez ouvrir un message entre-temps. Chez Gmail, les messages archivés sont trouvés
+aussi.
+
 ## Écrire
 
 « Nouveau message » ouvre la rédaction ; Répondre, Répondre à tous et Transférer reprennent le message
@@ -111,7 +116,8 @@ elles gardent leur place dans la rédaction sans être chargées, et accompagnen
 - **Brouillon** : enregistré tout seul pendant que vous écrivez. Fermer la rédaction le garde dans
   Brouillons. Si le réseau manque, la rédaction reste ouverte avec votre texte, et Harfang réessaie. Le bouton
   corbeille demande confirmation, puis range le brouillon dans les éléments supprimés, d'où l'on peut le
-  rouvrir.
+  rouvrir. Si votre session expire pendant que vous écrivez, Harfang redemande votre mot de passe sur place :
+  une fois reconnecté, vous reprenez là où vous en étiez.
 - **Modèles** : enregistrez un texte que vous réutilisez souvent, puis insérez-le d'un clic.
 - **Annuler l'envoi** : si vous activez ce délai dans les réglages, un bandeau permet de rattraper le
   message pendant quelques secondes. Gardez la page ouverte jusqu'à l'envoi ; changer de compte ou se
@@ -155,7 +161,8 @@ Les règles classent automatiquement les nouveaux messages. Elles se trouvent da
 ![La liste des règles](../images/fr/regles.jpg)
 
 Depuis un message, « ⋯ → Créer une règle… » ouvre l'éditeur avec l'expéditeur déjà rempli. Les règles
-s'appliquent aux messages qui arrivent ; elles ne reclassent pas ceux déjà reçus.
+s'appliquent aux messages qui arrivent ; elles ne reclassent pas ceux déjà reçus. Renommer un dossier met à jour
+celles qui y rangent des messages ; le supprimer le signale.
 
 ## Contacts et agenda
 
