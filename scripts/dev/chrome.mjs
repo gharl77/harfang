@@ -12,12 +12,19 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const problems = [];
 
 export async function launchChrome(port = 9334) {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-captures-'));
-  const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--hide-scrollbars', '--no-first-run', ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
-    '--disable-extensions', '--mute-audio', 'about:blank'], { stdio: 'ignore' });
-  for (let i = 0; i < 50; i++) {
-    try { await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); break; } catch { await sleep(200); }
+  // Sur un poste très chargé (celui de GitHub), Chrome met parfois plus de dix secondes à répondre, ou ne démarre pas
+  // du premier coup : on patiente, puis on recommence avec un profil neuf.
+  let profile, chrome, ready = false;
+  for (let n = 0; n < 3 && !ready; n++) {
+    profile = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-captures-'));
+    chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--hide-scrollbars', '--no-first-run', ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
+      '--disable-extensions', '--mute-audio', 'about:blank'], { stdio: 'ignore' });
+    for (let i = 0; i < 150 && !ready; i++) {
+      try { await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); ready = true; } catch { await sleep(200); }
+    }
+    if (!ready) { chrome.kill('SIGKILL'); await sleep(1000); }
   }
+  if (!ready) throw new Error('Chrome n’a pas démarré');
   const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
