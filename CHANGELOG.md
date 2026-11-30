@@ -2,7 +2,7 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.11.6 — 29 novembre 2026
 
 - **Message coupé sur téléphone** : un courriel dont le gabarit impose une hauteur de 100 % à la page (avis bancaires, infolettres) s'affichait tronqué après son bandeau, ou s'allongeait sans fin. Il s'affiche maintenant en entier.
 
