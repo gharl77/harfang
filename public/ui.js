@@ -52,7 +52,8 @@ const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 
 const PER_ACCOUNT = ['signatures', 'favs', 'snoozeBox'];
 // Un lieu où des réglages sont gardés : son adresse, lesquels, ce que le serveur en a (« base »), et les retouches
 // qui restent à envoyer. Rien n'y est écrit tant qu'il n'a pas été lu.
-const place = (path, keys) => ({ path, keys, base: {}, unsent: [], ready: false, sending: null });
+// « tag » : l'empreinte de ce que le serveur a, pour ne pas tout retélécharger quand rien n'a changé.
+const place = (path, keys) => ({ path, keys, base: {}, unsent: [], ready: false, sending: null, tag: '' });
 const shared = place('/api/prefs', SYNCED);
 let mine = null, pushTimer = 0, pulledAt = 0, changed = () => {};
 const pick = (o, keys) => structuredClone(Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]])));
@@ -74,14 +75,18 @@ export function flushPrefs(keep = false) {
     return (s.sending ||= deliver(s, keep).finally(() => { s.sending = null; }));
   }));
 }
+let tooBig = false;
 async function deliver(s, keep) {
   while (s.unsent.length) {
     const ops = s.unsent, body = JSON.stringify({ ops });
     s.unsent = [];
     try {
-      adopt(s, (await api(s.path, { method: 'PATCH', body, ...(keep && body.length < 20000 ? { keepalive: true } : {}) })).prefs);
+      const r = await api(s.path + '?tag=' + s.tag, { method: 'PATCH', body, ...(keep && body.length < 20000 ? { keepalive: true } : {}) });
+      s.tag = r.tag;
+      adopt(s, r.prefs); // rien à reprendre si personne d'autre n'y a touché
     } catch (e) {
       s.unsent = [...ops, ...s.unsent]; // pas parties : on réessaiera
+      if (e.status === 413 && !tooBig) { tooBig = true; toast(t('Vos signatures et vos modèles prennent trop de place : le serveur ne peut pas les garder. Retirez une image ou un modèle.'), { error: true, timeout: 15 * 60e3 }); }
       if (!e.auth) setTimeout(() => { if (s === shared || s === mine) flushPrefs(); }, 30000);
       return;
     }
@@ -106,10 +111,12 @@ function pushPrefs() {
 export async function pullPrefs() {
   const own = mine;
   try {
-    const { prefs: remote } = await api(shared.path);
-    const theirs = own ? (await api(own.path)).prefs : null;
+    const { prefs: remote, tag } = await api(shared.path);
+    const theirs = own ? await api(own.path) : null;
     if (own !== mine) return; // on est passé à un autre compte entre-temps
     pulledAt = Date.now();
+    shared.tag = tag;
+    if (own) own.tag = theirs.tag;
     const take = (s, data) => {
       if (s.ready) return adopt(s, data);
       s.ready = true; s.base = pick(data, s.keys);
@@ -117,7 +124,7 @@ export async function pullPrefs() {
     };
     // Ce que l'appareil a gardé vient peut-être d'un autre compte : on repart des valeurs de celui-ci.
     if (own && !own.ready) for (const k of PER_ACCOUNT) prefs[k] = structuredClone(DEFAULTS[k]);
-    if (own) take(own, theirs);
+    if (own) take(own, theirs.prefs);
     take(shared, remote);
     // Ancienne signature en texte simple : elle rejoint les autres, qui suivent la personne.
     if (prefs.signature.trim()) { if (!Object.keys(prefs.signatures).length) prefs.signatures['*'] = signatureFor(null); prefs.signature = ''; }
@@ -131,9 +138,12 @@ export async function refreshPrefs() {
   pulledAt = Date.now();
   for (const s of places()) {
     if (s.sending || s.unsent.length) continue;
-    try { const r = await api(s.path); if (!s.sending) adopt(s, r.prefs); } catch { return; }
+    try { const r = await api(s.path + '?tag=' + s.tag); if (!s.sending && !s.unsent.length) { s.tag = r.tag; adopt(s, r.prefs); } } catch { return; }
   }
 }
+// Le serveur garde jusqu'à cette taille, par endroit : ce qu'il reste pour une image ou un modèle de plus.
+const PREFS_MAX = 600e3;
+export const prefsRoom = () => PREFS_MAX - Math.max(0, ...places().map((s) => JSON.stringify(pick(prefs, s.keys)).length));
 export function savePrefs() {
   store();
   if (shared.ready) pushPrefs();

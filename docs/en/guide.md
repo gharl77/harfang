@@ -110,7 +110,7 @@ without being loaded, and still go with what you send.
   including those from your address book. Names in the “Last, First” form are recognized.
 - **Formatting**: bold, italic, underline, color, size, lists, link.
 - **Attachments**: the “Attach” button, or drag files into the window. An image pasted or dropped into the
-  text stays there, at the cursor. An attachment stays valid for as long as you write. If the server loses it
+  text, or chosen with the “Insert an image” button, stays there, at the cursor. An attachment stays valid for as long as you write. If the server loses it
   anyway, it is struck through and marked “missing”: your text is still saved, but the message does not leave
   until you have removed it or attached it again.
 - **Draft**: saved on its own while you write. Closing the editor keeps it in Drafts. Without a network, the
@@ -124,7 +124,8 @@ without being loaded, and still go with what you send.
   checks first. Nothing goes out twice without your agreement.
 - **Refused address** (IMAP server): if the sending server refuses one address among others, the message goes
   to the others. A notice names the refused address and stays on screen; “Details” gives the reason.
-- **Templates**: save a text you reuse often, then insert it with one click.
+- **Templates**: save a text you reuse often, then insert it with one click, images included, on all your
+  devices.
 - **Undo send**: if you turn this delay on in the settings, a banner lets you take the message back for a
   few seconds. Keep the page open until it is sent; switching accounts or signing out sends it at once.
 
@@ -278,6 +279,11 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | | About | The Harfang version, how it is running, the open account and what it offers, links to help |
 
 ![The signature and its formatting bar](../images/en/reglages-redaction.jpg)
+
+A **signature** can hold an image (a logo, a photo): paste it, drop it, or choose it with the “Insert an image”
+button. Harfang makes it lighter; it follows you from one device to another, and leaves as a real part of the
+message, which every mail program shows. An image copied from a website stays a link to that site. Signatures and
+templates share a limited room (a few images): Harfang says so when it is full.
 
 The **About** section shows the installed version. Its **Copy this information** button prepares what to
 attach to a problem report: version, mode, account type and browser — never an address or a name.

@@ -1,9 +1,10 @@
 // Panneau des réglages, organisé par sections comme dans Outlook et Gmail.
-import { h, icon, ibtn, t, toast, dialog, confirmDialog, copyText, prefs, savePrefs, fmtSize, signatureFor, lang } from './ui.js';
+import { h, icon, ibtn, t, toast, dialog, confirmDialog, copyText, prefs, prefsRoom, savePrefs, fmtSize, signatureFor, lang } from './ui.js';
 import { richTools } from './richtext.js';
 import { pushSupported, enablePush, disablePush, pushStatus, testNotification, reportPush } from './push.js';
 import { jmap, has, CAP, diag, debugOn, setDebug } from './jmap.js';
 import { sanitize } from './mailview.js';
+import { FULL, acceptImages } from './images.js';
 import { rulesAvailable, loadRules, rules, addSender, removeSender, saveRule, deleteRule, shiftRule, newId, isDomain } from './rules.js';
 
 export function openSettings(ctx) {
@@ -84,12 +85,17 @@ export function openSettings(ctx) {
     write: [t('Rédaction'), 'compose', () => {
       const sigs = ctx.identities.map((idn) => {
         const key = idn.id || '*';
-        const ed = h('div.sig-edit', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': t('Signature pour {0}', idn.email), html: sanitize(signatureFor(idn.id)),
-          oninput: () => { prefs.signatures[key] = sanitize(ed.innerHTML); savePrefs(); },
+        const keepSig = () => {
+          const html = sanitize(ed.innerHTML, { images: 'show' }), old = prefs.signatures[key] || '';
+          if (html.length > 50e3 && html.length - old.length > prefsRoom()) { ed.innerHTML = sanitize(old, { images: 'show' }); toast(t(FULL), { error: true }); return; }
+          prefs.signatures[key] = html; savePrefs();
+        };
+        const ed = h('div.sig-edit', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': t('Signature pour {0}', idn.email), html: sanitize(signatureFor(idn.id), { images: 'show' }),
+          oninput: () => keepSig(),
           onkeydown: (e) => { if ((e.ctrlKey || e.metaKey) && ['b', 'i', 'u'].includes(e.key.toLowerCase())) { e.preventDefault(); document.execCommand({ b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()]); } } });
         return h('div.setting.col', h('span.setting-label', ctx.identities.length > 1 ? t('Signature pour {0}', idn.email) : t('Signature'),
           h('small', t('Ajoutée à vos nouveaux messages et à vos réponses.'))),
-          h('div.sig-box', h('div.comp-tools', { role: 'toolbar', 'aria-label': t('Mise en forme') }, richTools(ed, () => { prefs.signatures[key] = sanitize(ed.innerHTML); savePrefs(); })), ed));
+          h('div.sig-box', h('div.comp-tools', { role: 'toolbar', 'aria-label': t('Mise en forme') }, richTools(ed, keepSig, acceptImages(ed, keepSig))), ed));
       });
       const tplList = h('div.items');
       const paintTpl = () => tplList.replaceChildren(...(prefs.templates.length ? prefs.templates.map((tp) => h('div.item', icon('template', 16), h('span.item-name', tp.name),

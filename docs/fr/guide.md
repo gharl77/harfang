@@ -112,7 +112,8 @@ elles gardent leur place dans la rédaction sans être chargées, et accompagnen
   sont suggérées, y compris celles de votre carnet. Les noms de la forme « Nom, Prénom » sont reconnus.
 - **Mise en forme** : gras, italique, souligné, couleur, taille, listes, lien.
 - **Pièces jointes** : bouton « Joindre », ou glissez des fichiers dans la fenêtre. Une image collée ou
-  déposée dans le texte y reste, à l'endroit du curseur. Une pièce reste valable aussi longtemps que vous
+  déposée dans le texte, ou choisie avec le bouton « Insérer une image », y reste, à l'endroit du curseur. Une
+  pièce reste valable aussi longtemps que vous
   écrivez. Si le serveur la perd malgré tout, elle est barrée et marquée « introuvable » : votre texte est
   quand même enregistré, mais le message ne part pas sans que vous l'ayez retirée ou jointe de nouveau.
 - **Brouillon** : enregistré tout seul pendant que vous écrivez. Fermer la rédaction le garde dans
@@ -127,7 +128,8 @@ elles gardent leur place dans la rédaction sans être chargées, et accompagnen
   est revenu, il vérifiera d'abord. Rien ne part deux fois sans votre accord.
 - **Adresse refusée** (serveur IMAP) : si le serveur d'envoi refuse une adresse parmi d'autres, le message part
   aux autres. Un avis nomme l'adresse refusée et reste affiché ; « Détails » donne la raison.
-- **Modèles** : enregistrez un texte que vous réutilisez souvent, puis insérez-le d'un clic.
+- **Modèles** : enregistrez un texte que vous réutilisez souvent, puis insérez-le d'un clic, images comprises,
+  sur tous vos appareils.
 - **Annuler l'envoi** : si vous activez ce délai dans les réglages, un bandeau permet de rattraper le
   message pendant quelques secondes. Gardez la page ouverte jusqu'à l'envoi ; changer de compte ou se
   déconnecter fait partir le message tout de suite.
@@ -292,6 +294,11 @@ affichées.
 | | À propos | La version de Harfang, le mode de fonctionnement, le compte ouvert et ce qu'il offre, les liens vers l'aide |
 
 ![La signature et sa barre de mise en forme](../images/fr/reglages-redaction.jpg)
+
+Une **signature** peut contenir une image (un logo, une photo) : collez-la, glissez-la, ou choisissez-la avec le
+bouton « Insérer une image ». Harfang l'allège ; elle vous suit d'un appareil à l'autre, et part comme une vraie
+pièce du message, que tous les logiciels de courriel affichent. Une image copiée d'un site reste un lien vers ce
+site. Signatures et modèles ont ensemble une place limitée (quelques images) : Harfang le dit quand elle est pleine.
 
 La section **À propos** indique la version installée. Son bouton **Copier ces informations** prépare ce
 qu'il faut joindre à un signalement de problème : version, mode, type de compte et navigateur — jamais

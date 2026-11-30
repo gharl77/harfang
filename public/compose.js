@@ -1,8 +1,9 @@
 // Rédaction : nouveau message, réponse, transfert, reprise d'un brouillon.
-import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss, undoLabel } from './ui.js';
+import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss, undoLabel, prefsRoom } from './ui.js';
 import { bind, upload, blobOf, blobUrl, mailPath, ref } from './jmap.js';
 import { bodyOf, sanitize } from './mailview.js';
 import { richTools } from './richtext.js';
+import { FULL, IMAGE, dataFile, imageFile, lasting, pastedFiles } from './images.js';
 
 
 // Découpe une liste d'adresses. Une virgule entre guillemets, ou dans un nom (« Tremblay, Marie <m@…> »), ne
@@ -69,7 +70,7 @@ export function createComposer(ctx) {
     return re.test(s) ? s : `${p}: ${s}`;
   };
   function signatureHtml(identityId) {
-    const s = sanitize(signatureFor(identityId));
+    const s = sanitize(signatureFor(identityId), { images: 'show' });
     return s ? `<div><br></div><div>-- <br>${s}</div>` : '';
   }
   function quoteHtml(e, identityId) {
@@ -86,6 +87,7 @@ export function createComposer(ctx) {
     if (c && !(await close())) return false;
     const ids = ctx.identities();
     const me = myEmails();
+    for (const url of previews.splice(0)) URL.revokeObjectURL(url); // celles du message précédent
     // « run » et « acc » : le compte où ce message est rédigé ; tout ce qui le concerne y reste.
     // « pics » : les images que le texte peut montrer (l'adresse affichée → la pièce à joindre, et le fichier si on l'a) ;
     // « old » : les versions précédentes du brouillon, à retirer ; « lost » : les enregistrements dont la réponse s'est perdue.
@@ -135,6 +137,7 @@ export function createComposer(ctx) {
     if (Date.now() - c.seenAt > AWAY) c.doubt = true;
     c.seenAt = Date.now();
     c.dirty = true; autosave();
+    if (loose(c).length) embed(c).catch(() => {}); // une image de la signature, d'un modèle…
   };
   // Réseau coupé : on réessaie de temps en temps, sans attendre la prochaine frappe.
   const autosave = debounce(() => save().catch(() => retry()), 2500);
@@ -187,21 +190,35 @@ export function createComposer(ctx) {
     const editor = h('div.comp-editor', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': t('Corps du message'), spellcheck: 'true', html: c.html,
       oninput: touch,
       onkeydown: (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(); } },
-      onpaste: (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); placeFiles(f); } else setTimeout(adoptImages); },
+      onpaste: (e) => { const f = pastedFiles(e); if (f.length) { e.preventDefault(); placeFiles(f); } else setTimeout(adoptImages); },
       ondrop: (e) => { const f = [...(e.dataTransfer?.files || [])]; if (f.some(isImage)) { e.preventDefault(); e.stopPropagation(); editor.focus(); placeFiles(f); } else if (!f.length) setTimeout(adoptImages); } });
     c.editor = editor;
     editor.style.cssText = fontCss();
     const tplMenu = (e) => menu(e.currentTarget, [
-      ...prefs.templates.map((tp) => ({ label: tp.name, icon: 'template', fn: () => { editor.focus(); document.execCommand('insertHTML', false, sanitize(tp.html)); touch(); adoptImages(); } })),
+      ...prefs.templates.map((tp) => ({ label: tp.name, icon: 'template', fn: () => useTemplate(tp) })),
       prefs.templates.length ? '-' : null,
       { label: t('Enregistrer comme modèle…'), icon: 'plus', fn: async () => {
         const name = await promptDialog(t('Nouveau modèle'), t('Nom du modèle'));
         if (!name) return;
-        prefs.templates = [...prefs.templates.filter((x) => x.name !== name), { name, html: sanitize(editor.innerHTML) }];
+        // Ses images y sont écrites en entier : il s'insère ainsi sur tous les appareils, même dans un an.
+        const { html, lost } = await lasting(editor.innerHTML), clean = sanitize(html, { images: 'show' });
+        if (clean.length > prefsRoom()) return toast(t(FULL), { error: true });
+        prefs.templates = [...prefs.templates.filter((x) => x.name !== name), { name, html: clean }];
         savePrefs(); toast(t('Modèle « {0} » enregistré', name));
+        if (lost) toast(t('Une image du texte n’a pas pu être reprise.'), { error: true });
       } },
     ]);
     const fileInput = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { addFiles([...fileInput.files]); fileInput.value = ''; } });
+    const useTemplate = async (tp) => {
+      const cur = c, { html, lost, kept } = await lasting(tp.html);
+      // Ancien modèle, dont les images n'étaient que des liens : elles y sont maintenant écrites.
+      if (kept && !lost && html.length - tp.html.length < prefsRoom()) { prefs.templates = prefs.templates.map((x) => (x.name === tp.name ? { ...x, html } : x)); savePrefs(); }
+      if (c !== cur) return;
+      if (lost) toast(t('Une image du texte n’a pas pu être reprise.'), { error: true });
+      editor.focus();
+      document.execCommand('insertHTML', false, sanitize(html, { images: 'show' }));
+      touch();
+    };
     const row = (label, f, key, extra) => h('div.comp-row', { hidden: key !== 'to' && !c[key].length, 'data-row': key }, h('span.comp-label', label), f.box, extra);
     const reveal = (key) => h('button.linkbtn', { type: 'button', onclick: (e) => { el.querySelector(`[data-row=${key}]`).hidden = false; fields[key].input.focus(); e.currentTarget.remove(); } }, key === 'cc' ? t('Cc') : t('Cci'));
     c.statusEl = h('span.comp-status', { role: 'status' });
@@ -227,7 +244,7 @@ export function createComposer(ctx) {
         row(t('À'), fields.to, 'to', h('span.comp-more', !c.cc.length && reveal('cc'), !c.bcc.length && reveal('bcc'))),
         row(t('Cc'), fields.cc, 'cc'), row(t('Cci'), fields.bcc, 'bcc'),
         h('div.comp-row', subject)),
-      h('div.comp-tools', { role: 'toolbar', 'aria-label': t('Mise en forme') }, richTools(editor, touch), h('span.tool-sep'),
+      h('div.comp-tools', { role: 'toolbar', 'aria-label': t('Mise en forme') }, richTools(editor, touch, (files) => placeFiles(files)), h('span.tool-sep'),
         h('button.tool.tool-wide', { type: 'button', onclick: tplMenu }, icon('template', 16), h('span', t('Modèles')))),
       editor, c.attsEl,
       h('datalist', { id: 'harfang-contacts' }, ctx.contacts().slice(0, 400).map((a) => h('option', { value: fmtAddr(a) }))));
@@ -250,26 +267,60 @@ export function createComposer(ctx) {
 
 
   // Une image collée ou déposée dans le texte y reste (image « en ligne ») ; le reste devient pièce jointe.
-  const isImage = (f) => /^image\/(png|jpe?g|gif|webp)$/.test(f.type);
+  const isImage = (f) => IMAGE.test(f.type);
   function placeFiles(files) {
     const cur = c;
     addFiles(files.filter((f) => !isImage(f)));
     for (const file of files.filter(isImage)) {
       if (file.size > ctx.maxUpload()) { toast(t('« {0} » dépasse la taille permise ({1}).', file.name, fmtSize(ctx.maxUpload())), { error: true }); continue; }
-      setStatus(t('envoi…'));
-      upload(file).then((r) => {
-        if (c !== cur) return;
-        cur.pics.set(r.blobId, { blobId: r.blobId, file });
-        cur.editor.focus();
-        document.execCommand('insertHTML', false, `<img src="${escapeHtml(blobUrl(r.blobId, file.name || 'image', file.type))}" alt="" style="max-width:100%">`);
-        setStatus(''); touch();
-      }).catch((e) => { setStatus(''); toast(t('Échec de l’envoi de « {0} » : {1}', file.name, t(e.message)), { error: true }); });
+      // Elle paraît aussitôt ; elle est déposée pendant qu'on continue, et l'envoi l'attend.
+      const url = URL.createObjectURL(file);
+      previews.push(url);
+      cur.pics.set(url, { blobId: '', file });
+      cur.editor.focus();
+      document.execCommand('insertHTML', false, `<img src="${url}" alt="" style="max-width:100%">`);
+      touch();
     }
+    embed(cur).catch(() => {});
+  }
+  const previews = [];
+  // Ce qui désigne une image du texte : sa pièce, sinon l'image elle-même (écrite en entier, ou tirée d'un fichier).
+  const LOOSE = /^(?:data:image\/|blob:)/i;
+  const keyOf = (src) => blobOf(src)?.blobId || (LOOSE.test(src) ? src : '');
+  // Les images qui ne sont pas encore sur le serveur (collées, venues d'une signature ou d'un modèle) y sont déposées :
+  // elles partiront comme des pièces, que tous les logiciels affichent. Écrites dans le texte, Gmail et Outlook les cachent.
+  const loose = (cur) => [...cur.editor.querySelectorAll('img')].filter((img) => {
+    const src = img.getAttribute('src') || '', known = cur.pics.get(src);
+    return LOOSE.test(src) && !img.hasAttribute('data-harfang-src') && !known?.blobId && !known?.plain;
+  });
+  function embed(cur) {
+    const job = async () => {
+      for (const img of loose(cur)) {
+        const src = img.getAttribute('src'), known = cur.pics.get(src);
+        if (known?.blobId || known?.plain) continue; // la même image, deux fois dans le texte
+        const file = known?.file || dataFile(src) || await imageFile(img).catch(() => null);
+        // Un espaceur de quelques octets, dans un message cité, reste où il est.
+        if (file && /^data:/i.test(src) && file.size < 200) { cur.pics.set(src, { plain: true }); continue; }
+        try {
+          if (!file) throw new Error('Pièce introuvable');
+          const id = (await upload(file, cur.run.base)).blobId;
+          cur.pics.set(src, { blobId: id, file });
+        } catch (e) {
+          if (e.unsure || e.auth) throw e;
+          if (/^data:/i.test(src)) { cur.pics.set(src, { plain: true }); continue; }
+          cur.pics.delete(src); img.remove();
+          toast(t('Échec de l’envoi de « {0} » : {1}', file?.name || 'image', t(e.message)), { error: true });
+        }
+      }
+    };
+    cur.embedding = (cur.embedding || Promise.resolve()).catch(() => {}).then(job);
+    return cur.embedding;
   }
   // Les images du texte partent avec le message : elles deviennent des pièces « en ligne » référencées par cid.
   function inlineImages(cur) {
     const doc = new DOMParser().parseFromString(cur.editor.innerHTML, 'text/html');
     const parts = [], pics = [];
+    let short = false;
     // Les images externes du message cité, gardées sans être chargées, retrouvent leur adresse.
     for (const img of doc.querySelectorAll('img[data-harfang-src]')) {
       const src = img.getAttribute('data-harfang-src');
@@ -277,16 +328,17 @@ export function createComposer(ctx) {
       if (/^https?:\/\//i.test(src)) img.setAttribute('src', src); else img.remove();
     }
     for (const img of doc.querySelectorAll('img')) {
-      const p = blobOf(img.getAttribute('src') || '');
-      if (!p) continue;
-      const known = cur.pics.get(p.blobId);
-      if (!known) { img.remove(); continue; } // ni déposée ici, ni pièce du message cité : rien ne doit la joindre
+      const src = img.getAttribute('src') || '', p = blobOf(src), key = keyOf(src);
+      if (!key) continue;
+      const known = cur.pics.get(key);
+      // Ni déposée ici, ni pièce du message cité : rien ne doit la joindre. Ou pas encore déposée : à la prochaine fois.
+      if (!known?.blobId) { if (p || /^blob:/i.test(src)) img.remove(); if (!p && !known?.plain) short = true; continue; }
       const cid = `img${parts.length + 1}.${Date.now().toString(36)}@harfang`;
-      parts.push({ blobId: known.blobId, name: p.name, type: p.type, cid, disposition: 'inline' });
-      pics.push({ key: p.blobId, cid });
+      parts.push({ blobId: known.blobId, name: p?.name || known.file?.name || 'image', type: p?.type || known.file?.type || 'image/png', cid, disposition: 'inline' });
+      pics.push({ key, cid });
       img.setAttribute('src', 'cid:' + cid);
     }
-    return { html: doc.body.innerHTML, parts, pics };
+    return { html: doc.body.innerHTML, parts, pics, short };
   }
   function paintAtts() {
     if (!c) return;
@@ -317,9 +369,9 @@ export function createComposer(ctx) {
   // Le message tel qu'on l'enregistre, et les pièces qu'il emporte (pour les retrouver ensuite dans le brouillon).
   function packed(cur) {
     const ident = ctx.identities().find((i) => i.id === cur.identityId) || ctx.identities()[0];
-    const { html, parts, pics } = inlineImages(cur), atts = cur.atts.filter((a) => a.blobId), text = cur.editor.innerText;
+    const { html, parts, pics, short } = inlineImages(cur), atts = cur.atts.filter((a) => a.blobId), text = cur.editor.innerText;
     const files = [...parts, ...atts.map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, disposition: 'attachment' }))];
-    return { pics, atts, subject: cur.subject, text, email: {
+    return { pics, atts, short, subject: cur.subject, text, email: {
       mailboxIds: { [cur.box]: true }, keywords: { $draft: true, $seen: true },
       // Ni valeur nulle ni liste vide : certains serveurs les refusent à la création.
       from: [addr({ name: ident.name, email: ident.email })],
@@ -339,6 +391,9 @@ export function createComposer(ctx) {
     try {
       place(cur);
       // La page se ferme peut-être : pas le temps de vérifier quoi que ce soit, on enregistre sans rien retirer de douteux.
+      // Une image encore en route n'empêche pas d'enregistrer le texte : elle sera dans la version suivante.
+      const images = embed(cur);
+      if (force && !keep) await images; else images.catch(() => {});
       if (!keep) await tidy(cur);
       if (cur.already && !cur.sending && !cur.told) { cur.told = true; toast(t('Ce message a déjà été envoyé. Ce que vous écrivez ici devient un nouveau brouillon.'), { timeout: 15000 }); }
       try { await store(cur, keep); } catch (e) {
@@ -346,6 +401,7 @@ export function createComposer(ctx) {
         await store(cur);
       }
       const rest = settle(cur, keep).catch(() => {}); // sinon, au prochain enregistrement
+      if (cur.short) { cur.dirty = true; embed(cur).then(() => { if (c === cur && cur.dirty) autosave(); }, () => retry()); }
       if (c === cur && !cur.sending) setStatus(t('Brouillon enregistré à {0}', new Date().toLocaleTimeString(lang() === 'fr' ? 'fr-CA' : 'en-CA', { hour: '2-digit', minute: '2-digit' })));
       if (!cur.sending) await rest;
     } catch (e) {
@@ -366,7 +422,7 @@ export function createComposer(ctx) {
       throw e;
     }
     if (cur.draftId) cur.old.push(cur.draftId);
-    cur.draftId = r.s.created.d.id; cur.seenAt = Date.now();
+    cur.draftId = r.s.created.d.id; cur.seenAt = Date.now(); cur.short = pack.short;
     cur.pack = pack.pics.length || pack.atts.length ? pack : null;
   }
   // La nouvelle version est enregistrée : on retire les précédentes (une ancienne déjà disparue n'est pas un échec), et
@@ -455,7 +511,7 @@ export function createComposer(ctx) {
       if (cur.atts.includes(x)) { x.blobId = ''; x.gone = true; toast(t('La pièce « {0} » n’existe plus sur le serveur : retirez-la, ou joignez-la de nouveau.', x.name), { error: true }); continue; }
       for (const [key, pic] of cur.pics) if (pic === x) {
         cur.pics.delete(key);
-        for (const img of cur.editor.querySelectorAll('img')) if (blobOf(img.getAttribute('src') || '')?.blobId === key) { img.remove(); toast(t('Une image du texte n’existe plus sur le serveur : elle a été retirée.'), { error: true }); }
+        for (const img of cur.editor.querySelectorAll('img')) if (keyOf(img.getAttribute('src') || '') === key) { img.remove(); toast(t('Une image du texte n’existe plus sur le serveur : elle a été retirée.'), { error: true }); }
       }
     }
     if (changed && c === cur) paintAtts();
@@ -685,15 +741,11 @@ export function createComposer(ctx) {
     if (!cur) return;
     let some = false;
     for (const img of [...cur.editor.querySelectorAll('img')]) {
-      const p = blobOf(img.getAttribute('src') || '');
-      if (!p || (cur.pics.has(p.blobId) && p.base + '/blob/' === mailPath('/blob/'))) continue;
+      const src = img.getAttribute('src') || '', p = blobOf(src);
+      if (p ? cur.pics.has(p.blobId) && p.base + '/blob/' === mailPath('/blob/') : /^(?:https?:|data:image\/)/i.test(src) || cur.pics.has(src)) continue;
       some = true;
       try {
-        const r = await fetch(img.src);
-        if (!r.ok) throw new Error('Pièce introuvable');
-        const file = new File([await r.blob()], 'image', { type: r.headers.get('content-type') || 'image/png' });
-        await createImageBitmap(file);
-        const id = (await upload(file, cur.run.base)).blobId;
+        const file = await imageFile(img), id = (await upload(file, cur.run.base)).blobId;
         cur.pics.set(id, { blobId: id, file });
         img.setAttribute('src', blobUrl(id, 'image', file.type, false, cur.run.base));
       } catch { img.remove(); cur.moved = null; toast(t('Une image du texte n’a pas pu être reprise.'), { error: true }); }
@@ -708,8 +760,8 @@ export function createComposer(ctx) {
     const copy = c.editor.cloneNode(true);
     // Les images sont désignées par la pièce qu'elles sont maintenant, dans la dernière version du brouillon.
     for (const img of copy.querySelectorAll('img')) {
-      const p = blobOf(img.getAttribute('src') || ''), now = p && c.pics.get(p.blobId);
-      if (now) img.setAttribute('src', blobUrl(now.blobId, p.name, p.type, false, p.base));
+      const src = img.getAttribute('src') || '', p = blobOf(src), now = c.pics.get(keyOf(src));
+      if (now?.blobId && !/^data:/i.test(src)) img.setAttribute('src', blobUrl(now.blobId, p?.name || 'image', p?.type || now.file?.type, false, c.run.base));
     }
     const sig = [...copy.children].reverse().find((d) => d.textContent.startsWith('-- ') || d.textContent.trim() === '--' || d.innerHTML.startsWith('-- <br>'));
     if (sig) { const prev = sig.previousElementSibling; if (prev && !prev.textContent.trim()) prev.remove(); sig.remove(); }

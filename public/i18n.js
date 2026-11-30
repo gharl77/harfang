@@ -372,3 +372,8 @@ Object.assign(EN, {
   'Il a été envoyé lors d’un premier essai, ou depuis un autre appareil. L’envoyer encore une fois ?': 'It was sent on a first try, or from another device. Send it once more?',
   'Une autre personne est maintenant connectée dans ce navigateur': 'Another person is now signed in in this browser',
 });
+Object.assign(EN, {
+  'Insérer une image': 'Insert an image', 'Cette image n’a pas pu être lue.': 'This image could not be read.',
+  'Vos signatures et vos modèles prennent toute la place prévue : retirez une image ou un modèle.': 'Your signatures and templates use all the room there is: remove an image or a template.',
+  'Vos signatures et vos modèles prennent trop de place : le serveur ne peut pas les garder. Retirez une image ou un modèle.': 'Your signatures and templates take too much room: the server cannot keep them. Remove an image or a template.',
+});

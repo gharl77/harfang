@@ -23,6 +23,9 @@ const MORE = HELP + `
   const to = async (v) => { const i = $('.comp-fields .recips input'); i.focus(); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(150); };
   const more = async (text) => { $('.comp-status').textContent = ''; $('.comp-editor').focus(); getSelection().selectAllChildren($('.comp-editor')); getSelection().collapseToEnd(); document.execCommand('insertText', false, text); };
   const drop = (name, text) => { const d = new DataTransfer(); d.items.add(new File([text], name, { type: 'text/plain' })); $('.composer').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); return until(() => byText('.comp-atts .att:not(.is-pending)', name)); };
+  const picture = (w, h) => new Promise((yes) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); for (let i = 0; i < w; i += 2) for (let k = 0; k < h; k += 8) { x.fillStyle = 'hsl(' + ((i * 37 + k * 91) % 360) + ' 70% ' + (30 + (i * k) % 40) + '%)'; x.fillRect(i, k, 2, 8); } c.toBlob((b) => yes(new File([b], 'photo.png', { type: 'image/png' }))); });
+  const photograph = (w, h) => new Promise((yes) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), d = x.createImageData(w, h); for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 60; d.data[i] = 90 + v + (i / 4 % w) / w * 90; d.data[i + 1] = 80 + v; d.data[i + 2] = 60 + v; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); c.toBlob((b) => yes(new File([b], 'photo.png', { type: 'image/png' }))); });
+  const bring = (...files) => { const d = new DataTransfer(); for (const f of files) d.items.add(f); return d; };
   const send = () => { clearToasts(); $('.comp-bar .btn.primary').click(); };
   const outcome = () => until(() => $$('.toast > span:first-child').map((x) => x.textContent).find((x) => !/vérifie si/.test(x)), 20000);
   const shut = async () => { $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); };
@@ -221,11 +224,14 @@ try {
     const x = await stored('m-sent', 'Garde piège'); return { atts: x?.parts.length, leak: x?.html.includes(secret) };`);
   ok(r?.atts === 0 && !r.leak, 'un courriel piégé ne fait pas joindre à la réponse une pièce d’un autre message', r);
   r = await step('image collée puis déplacée', `
-    await write('Garde image', 'Avant '); const c = document.createElement('canvas'); c.width = c.height = 30; c.getContext('2d').fillRect(0, 0, 30, 30); const png = await new Promise((yes) => c.toBlob(yes)); const d = new DataTransfer(); d.items.add(new File([png], 'logo.png', { type: 'image/png' }));
-    $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); const img = await until(() => $('.comp-editor img')); await saved(); const src = img.getAttribute('src'); img.remove();
-    await more('Après '); document.execCommand('insertHTML', false, '<img src="' + location.origin + src + '">'); await until(() => /enregistré/.test($('.comp-status').textContent), 9000); await wait(400); await more('Fin.'); await saved(); await wait(400);
-    const x = await stored('m-drafts', 'Garde image'); await shut(); return { parts: x.parts.map((p) => p.disposition + ' ' + p.size).join(), cid: /src="cid:/.test(x.html), link: x.html.includes('/api/blob/'), size: png.size };`);
-  ok(r?.parts === 'inline ' + r?.size && r.cid && !r.link, 'image coupée puis collée ailleurs dans le texte : elle part avec le message', r);
+    await write('Garde image', 'Avant '); const png = await picture(30, 30); $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: bring(png), bubbles: true, cancelable: true }));
+    const img = await until(() => $('.comp-editor img')), shown = img.getAttribute('src'); await saved(); await wait(300); const first = await stored('m-drafts', 'Garde image');
+    img.remove(); await more('Après '); document.execCommand('insertHTML', false, '<img src="' + shown + '">'); await until(() => /enregistré/.test($('.comp-status').textContent), 9000); await wait(400); await shut();
+    folder('Brouillons').click(); (await until(() => row('Garde image'))).click(); const again = await until(() => $('.comp-editor img')); await wait(300); const src = again.getAttribute('src'); again.remove();
+    await more('Fin '); document.execCommand('insertHTML', false, '<img src="' + location.origin + src + '">'); await until(() => /enregistré/.test($('.comp-status').textContent), 9000); await wait(400); await more('.'); await saved(); await wait(400);
+    const x = await stored('m-drafts', 'Garde image'); await shut(); folder('Boîte de réception').click(); await until(() => row('Hydro'));
+    return { first: first.parts.map((p) => p.disposition + ' ' + p.size).join(), path: src.startsWith('/api/'), parts: x.parts.map((p) => p.disposition + ' ' + p.size).join(), cid: /src="cid:/.test(x.html), link: /api.blob|blob:|data:/.test(x.html), size: png.size };`);
+  ok(r?.first === 'inline ' + r?.size && r.path && r.parts === r.first && r.cid && !r.link, 'image coupée puis collée ailleurs dans le texte, aussitôt ou dans un brouillon rouvert : elle part avec le message', r);
   r = await step('envoyé d’un autre appareil', `
     const now = Date.now, later = (ms) => { Date.now = () => now() + ms; };
     const elsewhere = async (subject) => { await write(subject, 'Début. '); await saved(); await wait(300); const [id] = await idsIn('m-drafts', subject); await jm([['Email/set', { accountId: 'a1', update: { [id]: { mailboxIds: { 'm-sent': true }, keywords: { $seen: true } } } }, 's']]); };
@@ -244,6 +250,67 @@ try {
     $('.top-actions .ibtn[aria-label="Paramètres"]').click(); const d = await until(() => dlg()); byText('.set-tab', 'À propos', d).click(); const b = await until(() => byText('button', 'Copier ces informations', d)); clearToasts(); b.focus(); b.click(); const says = await until(() => toasts(), 3000);
     const out = { says, got: got.split('\\n')[0], place: document.activeElement === b, left: $$('textarea', d).length }; delete document.execCommand; delete navigator.clipboard; await closeAll(); return out;`);
   ok(r?.says === 'Informations copiées' && /^Harfang \d/.test(r.got) && r.place && !r.left, '« Copier ces informations » fonctionne aussi sans HTTPS', r);
+
+  // ----- images des modèles et des signatures -----
+  await step('modèle avec image', `
+    await write('Garde modèle source', 'Texte du modèle '); $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: bring(await picture(1600, 400)), bubbles: true, cancelable: true })); await until(() => $('.comp-editor img')); await saved();
+    byText('.comp-tools button', 'Modèles').click(); (await item('Enregistrer comme modèle')).click(); const d = await until(() => dlg()); type(d.querySelector('input'), 'Avec image'); d.querySelector('form').requestSubmit(); await until(() => /enregistré/.test(toasts())); await wait(1800); await shut();`);
+  await control('expire');
+  await browser.send('Network.enable'); await browser.send('Network.clearBrowserCache');
+  await browser.run(`const lang = localStorage.getItem('harfang.prefs'); localStorage.clear(); ${PREFS}`); // un autre appareil
+  await browser.open(A + '/', 2500);
+  r = await step('modèle avec image', `
+    await until(() => rows() > 3); await write('Garde modèle', ''); byText('.comp-tools button', 'Modèles').click(); clearToasts(); (await item('Avec image')).click(); const img = await until(() => $('.comp-editor img')?.naturalWidth && $('.comp-editor img'));
+    const shown = img?.naturalWidth, says = toasts(); await more(' Suite.'); await saved(); await wait(500); const x = await stored('m-drafts', 'Garde modèle'); await shut();
+    return { shown, says, n: x.n, part: x.parts.map((p) => p.disposition + ' ' + p.type + ' ' + (p.size < 80000)).join(), cid: /src="cid:/.test(x.html), raw: /data:image|api.blob/.test(x.html), text: /Texte du modèle/.test(x.html) };`);
+  ok(r?.shown > 100 && r.shown <= 1000 && !r.says && /^inline image\/(png|jpeg) true$/.test(r.part) && r.cid && !r.raw && r.text, 'modèle avec une image : utilisable sur un autre appareil, longtemps après ; l’image part comme une pièce', r);
+  r = await step('ancien modèle', `
+    const ui = await module('ui.js'), up = await net.real('/api/upload', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'image/png' }, body: await picture(40, 40) }).then((x) => x.json());
+    ui.prefs.templates = [...ui.prefs.templates, { name: 'Ancien', html: 'Ancien <img src="/api/blob/' + up.blobId + '/logo.png?type=image%2Fpng">' }]; ui.savePrefs(); await wait(1600);
+    await write('Garde ancien', ''); byText('.comp-tools button', 'Modèles').click(); (await item('Ancien')).click(); await until(() => $('.comp-editor img')); await wait(1800); await shut(); const html = (await api('/api/prefs', null, 'GET')).prefs.templates.find((x) => x.name === 'Ancien').html;
+    ui.prefs.templates = ui.prefs.templates.filter((x) => !/Ancien|Avec image/.test(x.name)); ui.savePrefs(); await wait(1600); return { whole: /src="data:image\\/png/.test(html), link: /api.blob/.test(html) };`);
+  ok(r?.whole && !r.link, 'ancien modèle, dont l’image n’était qu’un lien : elle y est écrite dès qu’on s’en sert', r);
+  r = await step('signature avec image', `
+    const section = async () => { $('.top-actions .ibtn[aria-label="Paramètres"]').click(); const d = await until(() => dlg()); byText('.set-tab', 'Rédaction', d).click(); return until(() => $('.sig-edit', d)); };
+    let ed = await section(); ed.focus(); ed.innerHTML = '<b>Camille</b>'; getSelection().selectAllChildren(ed); getSelection().collapseToEnd(); const photo = await photograph(1400, 600);
+    const e = new ClipboardEvent('paste', { clipboardData: bring(photo), bubbles: true, cancelable: true }); ed.dispatchEvent(e); const img = await until(() => ed.querySelector('img'), 15000); await wait(1800);
+    const out = { heavy: photo.size > 200000, took: e.defaultPrevented, width: img.getAttribute('width'), size: Math.round(img.getAttribute('src').length / 1000) };
+    document.execCommand('insertHTML', false, '<img src="https://exemple.test/logo.png" alt="Logo du site">'); ed.dispatchEvent(new Event('input', { bubbles: true })); await wait(1800); await closeAll();
+    out.kept = (await api('/api/prefs', null, 'GET')).prefs.signatures.i1; out.site = /https:\\/\\/exemple\\.test\\/logo\\.png/.test(out.kept); out.name = /<b>Camille<\\/b>/.test(out.kept); out.kept = out.kept.length; return out;`);
+  ok(r?.heavy && r.took && r.width === '320' && r.size < 112 && r.kept < 115000 && r.name, 'photo collée dans la signature : allégée, et gardée sur le serveur', r);
+  ok(r?.site, 'image d’un site dans la signature : gardée, au lieu d’être remplacée par son nom', r);
+  await browser.run(`localStorage.clear(); ${PREFS}`);
+  await browser.open(A + '/', 2500);
+  r = await step('message signé', `
+    await until(() => rows() > 3); const ui = await module('ui.js'); ui.prefs.signatures.i1 = ui.prefs.signatures.i1.replace(/<img src="https[^>]*>/, ''); await write('Garde signée', 'Bonjour. '); const shown = !!(await until(() => $('.comp-editor img')?.naturalWidth)); await saved(); await wait(500); await more('Encore.'); await saved(); await wait(500);
+    const x = await stored('m-drafts', 'Garde signée'); await shut(); ui.prefs.signatures = {}; ui.savePrefs(); await wait(1600); return { shown, n: x.n, parts: x.parts.map((p) => p.disposition).join(), cid: /src="cid:/.test(x.html), raw: /data:image/.test(x.html) };`);
+  ok(r?.shown && r.n === 1 && r.parts === 'inline' && r.cid && !r.raw, 'signature avec image : elle part comme une pièce, que Gmail et Outlook affichent', r);
+  r = await step('collage d’un tableur', `
+    await write('Garde tableur', ''); const d = bring(await picture(20, 20)); d.setData('text/html', '<table><tr><td>Total</td><td>12</td></tr></table>'); const e = new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }); $('.comp-editor').dispatchEvent(e);
+    const d2 = bring(await picture(20, 20)); d2.setData('text/html', '<img src="https://exemple.test/x.png">'); const e2 = new ClipboardEvent('paste', { clipboardData: d2, bubbles: true, cancelable: true }); $('.comp-editor').dispatchEvent(e2); await wait(300);
+    const out = { table: e.defaultPrevented, picture: e2.defaultPrevented, images: $$('.comp-editor img').length }; await saved(); await shut(); return out;`);
+  ok(r && !r.table && r.picture && r.images === 1, 'coller depuis un tableur : le tableau, et non son image', r);
+  r = await step('images collées d’ailleurs', `
+    await write('Garde ailleurs images', 'Texte '); const url = URL.createObjectURL(await picture(50, 50)); clearToasts(); $('.comp-editor').insertAdjacentHTML('beforeend', '<img src="' + url + '"><img src="file:///C:/image001.png"><img src="https://exemple.test/site.png">');
+    $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true })); await until(() => /n’a pas pu être reprise/.test(toasts())); await saved(); await wait(500);
+    const x = await stored('m-drafts', 'Garde ailleurs images'), out = { parts: x.parts.map((p) => p.disposition).join(), site: /src="https:\\/\\/exemple\\.test\\/site/.test(x.html), broken: /file:|blob:/.test(x.html) }; await shut(); return out;`);
+  ok(r?.parts === 'inline' && r.site && !r.broken, 'images collées d’un autre logiciel : reprises si on peut les lire, sinon retirées et dites', r);
+  r = await step('image et envoi rapide', `
+    const ui = await module('ui.js'); await write('Garde rapide', 'Voici : '); await to('ami@exemple.test;'); const slowUp = window.fetch; window.fetch = async (u, o) => { if (/api.upload/.test(u)) await wait(1500); return net.real(u, o); };
+    $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: bring(await picture(60, 60)), bubbles: true, cancelable: true })); const at = !!$('.comp-editor img'); send(); await until(() => /Message envoyé/.test(toasts()), 15000); heal(); await wait(600);
+    const x = await stored('m-sent', 'Garde rapide'); return { at, parts: x.parts.map((p) => p.disposition).join(), cid: /src="cid:/.test(x.html) };`);
+  ok(r?.at && r.parts === 'inline' && r.cid, 'image collée puis envoi aussitôt : elle paraît tout de suite, et le message l’attend', r);
+  r = await step('image lente à déposer', `
+    await write('Garde lente', 'Voici : '); window.fetch = async (u, o) => { if (/api.upload/.test(u)) await wait(9000); return net.real(u, o); };
+    $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: bring(await picture(60, 60)), bubbles: true, cancelable: true })); await more('texte à garder.'); const t0 = Date.now(); await saved(); const before = await stored('m-drafts', 'Garde lente'), ms = Date.now() - t0;
+    for (let i = 0; i < 80 && !(await stored('m-drafts', 'Garde lente'))?.parts.length; i++) await wait(200); await wait(500); heal(); const after = await stored('m-drafts', 'Garde lente'); await shut();
+    return { ms, text: /texte à garder/.test(before?.html), early: before?.parts.length, broken: /blob:/.test(before?.html), n: after?.n, parts: after?.parts.map((p) => p.disposition).join() };`);
+  ok(r?.ms < 6000 && r.text && r.early === 0 && !r.broken && r.n === 1 && r.parts === 'inline', 'image lente à déposer : le texte est enregistré sans l’attendre, puis l’image le rejoint', r);
+  r = await step('réglages trop lourds', `
+    const ui = await module('ui.js'); ui.prefs.templates = [{ name: 'Lourd', html: 'x'.repeat(560000) }]; ui.savePrefs(); await wait(2200); await write('Garde place', ''); $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: bring(await picture(900, 300)), bubbles: true, cancelable: true })); await until(() => $('.comp-editor img'));
+    byText('.comp-tools button', 'Modèles').click(); (await item('Enregistrer comme modèle')).click(); const d = await until(() => dlg()); type(d.querySelector('input'), 'De trop'); clearToasts(); d.querySelector('form').requestSubmit(); const says = await until(() => toasts(), 9000); await saved(); await shut();
+    const out = { says, n: ui.prefs.templates.length }; ui.prefs.templates = []; ui.savePrefs(); await wait(1800); out.left = (await api('/api/prefs', null, 'GET')).prefs.templates.length; return out;`);
+  ok(/toute la place prévue/.test(r?.says || '') && r.n === 1 && r.left === 0, 'signatures et modèles trop lourds : refusé clairement, au lieu de bloquer les réglages', r);
 
   r = await step('règle et dossier renommé', `
     const m = await module('rules.js'); await m.loadRules(); await m.saveRule({ id: 'rx', name: 'Vers le chalet', enabled: true, match: 'all', conds: [{ field: 'from', op: 'is', value: 'maude@exemple.test' }], move: 'm-chalet', stop: true });

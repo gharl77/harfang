@@ -451,7 +451,7 @@ Le volume `/data` contient deux choses :
 | Élément | Contenu |
 |---|---|
 | `session.key` | La clé qui chiffre les sessions. Si elle disparaît, tout le monde doit se reconnecter. |
-| `prefs/` | Un fichier par personne : signatures, modèles, dossiers favoris, noms des catégories, préférences de lecture. |
+| `prefs/` | Un fichier par personne : signatures et modèles (images comprises), dossiers favoris, noms des catégories, préférences de lecture. |
 | `identities/` | Comptes IMAP seulement. Un fichier par personne : nom affiché et adresse d'envoi. |
 | `vapid.json` | Comptes locaux seulement. La paire de clés qui identifie ce Harfang auprès des services de notifications des navigateurs. Si elle est perdue, les appareils doivent réactiver les notifications. |
 | `harfang.db` | Comptes locaux seulement. Les personnes, leurs comptes de courriel et les mots de passe de courriel chiffrés. Sauvegardez avec elle ses fichiers compagnons `harfang.db-wal` et `harfang.db-shm`. |

@@ -85,6 +85,14 @@ try {
   assert.deepEqual(await patch([['del', 'favs', 'm-proj', null, 'list'], ['del', 'signatures', 'i1', null, 'map'], ['put', 'templates', 'Bonjour', { name: 'Bonjour', html: 'y' }, 'list'], ['set', '__proto__', { x: 1 }], ['put', 'signatures', '__proto__', { x: 1 }, 'map'], 'rien', null]),
     { favs: ['m-chalet'], signatures: { i2: 'B' }, templates: [{ name: 'Bonjour', html: 'y' }], sort: 'size' }, 'retraits, remplacements, et retouches insensées ignorées');
   assert.equal((await call('/api/prefs', { method: 'PATCH', body: '{}' })).status, 400);
+  // Qui a déjà la dernière version ne retélécharge rien (signatures et modèles ont des images).
+  const { tag: mark } = await (await call('/api/prefs')).json();
+  assert.deepEqual(await (await call('/api/prefs?tag=' + mark)).json(), { tag: mark }, 'réglages inchangés');
+  const edit = async (known, v) => (await call('/api/prefs?tag=' + known, { method: 'PATCH', body: JSON.stringify({ ops: [['set', 'sort', v]] }) })).json();
+  const own = await edit(mark, 'from');
+  assert.ok(own.tag && own.tag !== mark && !own.prefs, 'personne d’autre n’y a touché : rien à reprendre');
+  assert.equal((await edit(mark, 'size')).prefs.sort, 'size', 'un autre appareil y a touché : tout est rendu');
+  assert.equal((await call('/api/prefs', { method: 'PATCH', body: JSON.stringify({ ops: [['set', 'gros', 'x'.repeat(850e3)]] }) })).status, 413, 'réglages trop volumineux');
   const { diffPrefs, applyOps } = await import('../public/merge.js');
   const before = { signatures: { a: '1', b: '2' }, templates: [{ name: 'T1', html: 'x' }, { name: 'T2', html: 'y' }], favs: ['f1'], quick: ['x'], sort: 'date' };
   const pc = { ...before, signatures: { a: '1', b: 'pc' }, sort: 'size', quick: ['x', 'y'] };

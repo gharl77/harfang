@@ -437,7 +437,7 @@ The `/data` volume holds two things:
 | Item | Content |
 |---|---|
 | `session.key` | The key that encrypts sessions. If it disappears, everyone must sign in again. |
-| `prefs/` | One file per person: signatures, templates, favorite folders, category names, reading preferences. |
+| `prefs/` | One file per person: signatures and templates (images included), favorite folders, category names, reading preferences. |
 | `identities/` | IMAP accounts only. One file per person: display name and sending address. |
 | `vapid.json` | Local accounts only. The key pair that identifies this Harfang to the browsers' notification services. If it is lost, devices must turn notifications on again. |
 | `harfang.db` | Local accounts only. People, their mail accounts and the encrypted mail passwords. Back up its companion files `harfang.db-wal` and `harfang.db-shm` with it. |

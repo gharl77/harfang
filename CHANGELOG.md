@@ -2,6 +2,22 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+- **Images dans les signatures** : collez, glissez ou choisissez une image (nouveau bouton « Insérer une image », aussi dans la rédaction). Elle est allégée, suit la personne d'un appareil à l'autre, et part comme une vraie pièce du message ; auparavant, Gmail et Outlook ne l'affichaient pas, une image venue d'un site était remplacée par son nom, et une grande image empêchait, sans le dire, d'enregistrer tous les réglages.
+- **Images dans les modèles** : elles y sont écrites en entier. Un modèle s'insère avec ses images sur tous les appareils ; elles disparaissaient au bout de quelques heures.
+- **Image collée dans un message** : elle paraît aussitôt et l'envoi l'attend. Envoyer trop vite après l'avoir collée la laissait de côté. Les images écrites dans le texte (signature, autre logiciel, message cité) partent comme des pièces, que tous les logiciels de courriel affichent ; celles qu'on ne peut pas lire sont retirées, et Harfang le dit.
+- **Coller depuis un tableur ou un traitement de texte** insère le tableau ou le texte, et non son image.
+- **Réglages** : quand rien n'a changé ailleurs, ils ne sont plus retéléchargés.
+- **Essais** : 137 parcours de l'interface (38, plus 99 garde-fous).
+
+- **Images in signatures**: paste, drop or choose an image (new “Insert an image” button, in the editor too). It is made lighter, follows the person from one device to another, and leaves as a real part of the message; before, Gmail and Outlook did not show it, an image from a website was replaced by its name, and a large image silently kept all settings from being saved.
+- **Images in templates** are written in full. A template is inserted with its images on every device; they used to vanish after a few hours.
+- **Image pasted into a message**: it shows at once and sending waits for it. Sending too soon after pasting left it out. Images written in the text (signature, other software, quoted message) leave as parts, which every mail program shows; those that cannot be read are removed, and Harfang says so.
+- **Pasting from a spreadsheet or a word processor** inserts the table or the text, not a picture of it.
+- **Settings** are no longer downloaded again when nothing changed elsewhere.
+- **Tests**: 137 interface flows (38, plus 99 safeguards).
+
 ## 2026.11.7 — 30 novembre 2026
 
 Version de corrections : la relecture de l'interface, annoncée terminée dans la 2026.11.5, ne l'était pas. Elle a été

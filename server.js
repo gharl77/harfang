@@ -341,36 +341,40 @@ async function handleMail(req, res, url, p, ctx) {
   // Réglages qui suivent l'utilisateur d'un appareil à l'autre (signatures, modèles, favoris…).
   if (p === '/api/prefs') {
     const file = path.join(DATA_DIR, 'prefs', crypto.createHash('sha256').update(userKey.trim().toLowerCase()).digest('hex') + '.json');
+    // L'empreinte de ce qui est gardé : qui l'a déjà ne retélécharge pas tout (signatures et modèles ont des images).
+    const tagOf = (text) => (text ? crypto.createHash('sha1').update(text).digest('base64url').slice(0, 12) : '');
+    const known = url.searchParams.get('tag');
+    let text = '';
+    try { text = fs.readFileSync(file, 'utf8'); } catch {}
     if (req.method === 'GET') {
       let data = null;
-      try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-      return json(res, 200, { prefs: data });
+      try { data = JSON.parse(text); } catch {}
+      return json(res, 200, known && known === tagOf(text) ? { tag: known } : { prefs: data, tag: tagOf(text) });
     }
     const write = (data) => {
       const text = JSON.stringify(data);
-      if (text.length > 400e3) throw new HttpError(413, 'Réglages trop volumineux');
+      if (text.length > 800e3) throw new HttpError(413, 'Réglages trop volumineux');
       try {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file + '.tmp', text, { mode: 0o600 });
         fs.renameSync(file + '.tmp', file);
       } catch (e) { log('error', 'reglages.ecriture', { raison: e.code || e.message }); throw new HttpError(507, 'Impossible d’enregistrer les réglages sur le serveur'); }
+      return tagOf(text);
     };
     if (req.method === 'PUT') {
-      const body = await readJson(req, 400e3);
+      const body = await readJson(req, 1e6);
       if (Array.isArray(body)) throw new HttpError(400, 'Réglages invalides');
-      write(body);
-      return json(res, 200, { ok: true });
+      return json(res, 200, { ok: true, tag: write(body) });
     }
     // Seulement ce qu'un appareil a changé, ajouté à ce que les autres ont enregistré. La lecture et l'écriture se
     // suivent sans attente : deux appareils ne peuvent pas se croiser.
     if (req.method === 'PATCH') {
-      const body = await readJson(req, 400e3);
+      const body = await readJson(req, 1e6);
       if (!Array.isArray(body.ops)) throw new HttpError(400, 'Réglages invalides');
-      let data = {};
-      try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-      const next = applyOps(data, body.ops);
-      write(next);
-      return json(res, 200, { prefs: next });
+      let data = {}, before = '';
+      try { before = fs.readFileSync(file, 'utf8'); data = JSON.parse(before); } catch {}
+      const next = applyOps(data, body.ops), tag = write(next);
+      return json(res, 200, known != null && known === tagOf(before) ? { tag } : { prefs: next, tag });
     }
   }
 
