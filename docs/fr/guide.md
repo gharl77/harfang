@@ -40,7 +40,12 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
 - **Pièces jointes** : un clic ouvre un aperçu pour les images, les PDF et le texte ; la flèche télécharge
   le fichier. « Tout télécharger » apparaît quand il y en a plusieurs.
 - **Se désabonner** : le lien apparaît à côté des destinataires quand l'infolettre le permet.
-- **Invitations** : une carte résume l'événement, avec « Ajouter à l'agenda ».
+- **Invitations** : une carte résume l'événement, à votre heure, avec « Ajouter à l'agenda ». Une invitation
+  répétée est ajoutée avec toutes ses dates ; si votre serveur d'agenda n'en prend qu'une, Harfang le dit.
+- **Liens** : une adresse de courriel ouvre la rédaction de Harfang (dans Safari et sur iPhone, l'application de
+  courriel de l'appareil) ; un lien vers une autre partie du message y mène.
+- **Conversation très longue** : au-delà de ce que votre serveur rend d'un coup (500 messages d'ordinaire), ses
+  cent messages les plus récents s'affichent.
 
 ![Une invitation reçue](../images/fr/invitation.jpg)
 
@@ -110,7 +115,10 @@ elles gardent leur place dans la rédaction sans être chargées, et accompagnen
 
 - **Destinataires** : tapez une adresse puis Entrée, une virgule ou un point-virgule. Les adresses connues
   sont suggérées, y compris celles de votre carnet. Les noms de la forme « Nom, Prénom » sont reconnus.
-- **Mise en forme** : gras, italique, souligné, couleur, taille, listes, lien.
+- **Plusieurs identités** : changer « De » change aussi la signature, tant que vous n'y avez pas touché.
+- **Mise en forme** : gras, italique, souligné, couleur, taille, listes, lien. Un passage collé garde ses couleurs,
+  sauf un texte presque blanc ou presque noir : il prend celle du message, pour rester lisible chez qui le reçoit.
+  En thème sombre, un texte cité qui choisit ses couleurs s'affiche sur du papier blanc ; l'envoi n'en garde rien.
 - **Pièces jointes** : bouton « Joindre », ou glissez des fichiers dans la fenêtre. Une image collée ou
   déposée dans le texte, ou choisie avec le bouton « Insérer une image », y reste, à l'endroit du curseur. Une
   pièce reste valable aussi longtemps que vous
@@ -182,8 +190,9 @@ offre.
 
 ![Les contacts](../images/fr/contacts.jpg)
 
-**Contacts** : créer, modifier, supprimer, écrire à un contact, et importer un carnet existant au format
-vCard (`.vcf`). Une fiche peut avoir autant de courriels et de téléphones qu'il faut. La modifier ne change que
+**Contacts** : créer, modifier, supprimer, écrire à un contact, le chercher (sans ses accents s'il le faut, par
+son numéro ou son entreprise), et importer un carnet existant au format vCard (`.vcf`). Les fiches déjà présentes
+ne sont pas répétées : un import interrompu se reprend. Une fiche peut avoir autant de courriels et de téléphones qu'il faut. La modifier ne change que
 ce que vous touchez : étiquettes, photo, adresses et autres détails venus d'ailleurs sont gardés.
 
 ![L'agenda](../images/fr/agenda.jpg)

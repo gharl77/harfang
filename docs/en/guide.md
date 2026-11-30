@@ -40,7 +40,12 @@ the others expand with a click on their header.
 - **Attachments**: a click opens a preview for images, PDFs and text; the arrow downloads the file.
   “Download all” appears when there are several.
 - **Unsubscribe**: the link appears next to the recipients when the newsletter allows it.
-- **Invitations**: a card summarizes the event, with “Add to calendar”.
+- **Invitations**: a card summarizes the event, at your time, with “Add to calendar”. A repeated invitation is
+  added with all its dates; if your calendar server takes only one, Harfang says so.
+- **Links**: an email address opens Harfang's editor (in Safari and on iPhone, the device's mail app); a link to
+  another part of the message leads there.
+- **Very long conversation**: beyond what your server returns at once (500 messages as a rule), its hundred most
+  recent messages are shown.
 
 ![A received invitation](../images/en/invitation.jpg)
 
@@ -108,7 +113,10 @@ without being loaded, and still go with what you send.
 
 - **Recipients**: type an address then Enter, a comma or a semicolon. Known addresses are suggested,
   including those from your address book. Names in the “Last, First” form are recognized.
-- **Formatting**: bold, italic, underline, color, size, lists, link.
+- **Several identities**: changing “From” also changes the signature, as long as you have not edited it.
+- **Formatting**: bold, italic, underline, color, size, lists, link. A pasted passage keeps its colors, except
+  nearly white or nearly black text: it takes the message's, to stay readable for whoever receives it. In the dark
+  theme, quoted text that chooses its colors is shown on white paper; what you send keeps none of it.
 - **Attachments**: the “Attach” button, or drag files into the window. An image pasted or dropped into the
   text, or chosen with the “Insert an image” button, stays there, at the cursor. An attachment stays valid for as long as you write. If the server loses it
   anyway, it is struck through and marked “missing”: your text is still saved, but the message does not leave
@@ -173,8 +181,9 @@ The buttons under “New message” switch between mail, contacts and calendar, 
 
 ![Contacts](../images/en/contacts.jpg)
 
-**Contacts**: create, edit, delete, write to a contact, and import an existing address book in vCard format
-(`.vcf`). A card can hold as many emails and phones as needed. Editing it only changes what you touch: labels,
+**Contacts**: create, edit, delete, write to a contact, find one (without its accents if need be, by number or by
+company), and import an existing address book in vCard format (`.vcf`). Cards already there are not repeated: an
+interrupted import can be resumed. A card can hold as many emails and phones as needed. Editing it only changes what you touch: labels,
 photo, addresses and other details coming from elsewhere are kept.
 
 ![The calendar](../images/en/agenda.jpg)

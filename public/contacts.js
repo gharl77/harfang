@@ -1,6 +1,8 @@
 // Contacts : le carnet d'adresses du serveur (JMAP pour les contacts, format JSContact).
 import { h, icon, ibtn, t, toast, dialog, confirmDialog, avatar, locale } from './ui.js';
-import { jmap, ref, CAP } from './jmap.js';
+import { allCards, bind, jmap, CAP } from './jmap.js';
+import { textOf } from './parts.js';
+import { cardKey, plain, readCards } from './vcard.js';
 
 const vals = (o) => Object.values(o || {});
 const nameOf = (c) => c.name?.full || (c.name?.components || []).map((x) => x.value).join(' ').trim() || vals(c.emails)[0]?.address || t('(sans nom)');
@@ -11,64 +13,54 @@ export async function mountContacts(host, ctx) {
   const st = { cards: [], book: null, sel: null, q: '' };
   const listEl = h('div.c-list', { role: 'listbox', 'aria-label': t('Contacts') });
   const detail = h('section.c-detail', { 'aria-label': t('Fiche du contact') });
-  const search = h('input', { type: 'search', placeholder: t('Rechercher un contact'), 'aria-label': t('Rechercher un contact'), oninput: () => { st.q = search.value.toLowerCase(); paintList(); } });
-  const picker = h('input', { type: 'file', accept: '.vcf,text/vcard,text/x-vcard', hidden: true, onchange: async () => { const f = picker.files[0]; picker.value = ''; if (f) importVcf(await f.text()); } });
-  // Import d'un carnet existant : on lit nom, courriels, téléphones, entreprise et note de chaque fiche vCard.
+  const search = h('input', { type: 'search', placeholder: t('Rechercher un contact'), 'aria-label': t('Rechercher un contact'), oninput: () => { st.q = plain(search.value).trim(); paintList(); } });
+  const picker = h('input', { type: 'file', accept: '.vcf,text/vcard,text/x-vcard', hidden: true, onchange: async () => { const f = picker.files[0]; picker.value = ''; if (f) importVcf(textOf(new Uint8Array(await f.arrayBuffer()))); } });
+  const importLabel = h('span', t('Importer')), importBtn = h('button.btn', { type: 'button', title: t('Importer un fichier vCard (.vcf)'), onclick: () => picker.click() }, icon('download', 16), importLabel);
+  // Import d'un carnet existant : on lit nom, courriels, téléphones, entreprise et note de chaque fiche vCard. Celles
+  // qui sont déjà là ne sont pas répétées : un import interrompu peut être repris.
   async function importVcf(text) {
-    const cards = [];
-    for (const block of text.replace(/\r?\n[ \t]/g, '').split(/BEGIN:VCARD/i).slice(1)) {
-      const c = { emails: [], phones: [] };
-      for (const line of block.split(/\r?\n/)) {
-        const m = /^(?:[\w-]+\.)?([\w-]+)((?:;[^:]*)?):(.*)$/.exec(line);
-        if (!m) continue;
-        const key = m[1].toUpperCase(), val = m[3].replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1').trim();
-        if (!val) continue;
-        if (key === 'FN') c.full = val;
-        else if (key === 'N' && !c.full) c.full = val.split(';').slice(0, 2).reverse().join(' ').trim();
-        else if (key === 'EMAIL') c.emails.push(val);
-        else if (key === 'TEL') c.phones.push(val);
-        else if (key === 'ORG') c.org = val.split(';')[0];
-        else if (key === 'NOTE') c.note = val;
-      }
-      if (c.full || c.emails.length) cards.push(c);
+    const found = readCards(text), known = new Set(st.cards.map(cardKey));
+    const cards = found.filter((c) => { const k = cardKey(c); return !known.has(k) && known.add(k); }), already = found.length - cards.length;
+    if (!found.length) return toast(t('Aucune fiche lisible dans ce fichier.'), { error: true });
+    if (!cards.length) return toast(t('Ces contacts sont déjà dans votre carnet.'));
+    const run = bind(), accountId = ctx.accountId(), before = st.cards.length;
+    let refused = '', broken = null;
+    importBtn.disabled = true;
+    for (let i = 0; i < cards.length && !broken; i += 50) {
+      importLabel.textContent = t('Importation… {0} sur {1}', i, cards.length);
+      const create = Object.fromEntries(cards.slice(i, i + 50).map((c, n) => ['c' + n, { ...c, ...(st.book ? { addressBookIds: { [st.book]: true } } : {}) }]));
+      // Une fiche refusée n'empêche pas les autres.
+      try { await run([['ContactCard/set', { accountId, create }, 's']], [CAP.contacts]); } catch (e) { if (e.jmap) refused = e.message; else broken = e; }
     }
-    if (!cards.length) return toast(t('Aucune fiche lisible dans ce fichier.'), { error: true });
-    try {
-      for (let i = 0; i < cards.length; i += 50) {
-        await jmap([['ContactCard/set', { accountId: ctx.accountId(), create: Object.fromEntries(cards.slice(i, i + 50).map((c, n) => ['c' + n, {
-          '@type': 'Card', version: '1.0', kind: 'individual', ...(st.book ? { addressBookIds: { [st.book]: true } } : {}), name: { full: c.full || c.emails[0] },
-          ...(c.emails.length ? { emails: Object.fromEntries(c.emails.map((address, k) => ['e' + (k + 1), { address }])) } : {}),
-          ...(c.phones.length ? { phones: Object.fromEntries(c.phones.map((number, k) => ['p' + (k + 1), { number }])) } : {}),
-          ...(c.org ? { organizations: { o1: { name: c.org } } } : {}), ...(c.note ? { notes: { n1: { note: c.note } } } : {}) }])) }, 's']], [CAP.contacts]);
-      }
-      toast(t('{0} contacts importés', cards.length));
-    } catch (e) { ctx.fail(e); }
-    load();
+    importBtn.disabled = false; importLabel.textContent = t('Importer');
+    await load();
+    if (broken) return ctx.fail(broken);
+    const n = Math.max(0, st.cards.length - before), left = cards.length - n;
+    if (n || !left) toast([n > 1 ? t('{0} contacts importés', n) : n ? t('1 contact importé') : '', already > 1 ? t('{0} étaient déjà là', already) : already ? t('1 était déjà là') : ''].filter(Boolean).join(' · '));
+    if (refused && left > 0) toast(left > 1 ? t('{0} fiches refusées par le serveur : {1}', left, t(refused)) : t('1 fiche refusée par le serveur : {0}', t(refused)), { error: true });
   }
   document.title = `${t('Contacts')} — Harfang`;
   host.replaceChildren(h('div.mod',
     h('div.mod-bar', h('h1', t('Contacts')), h('div.search.mod-search', icon('search'), search),
-      h('button.btn', { type: 'button', title: t('Importer un fichier vCard (.vcf)'), onclick: () => picker.click() }, icon('download', 16), h('span', t('Importer'))), picker,
+      importBtn, picker,
       h('button.btn.primary', { type: 'button', onclick: () => edit(null) }, icon('plus', 16), h('span', t('Nouveau contact')))),
     h('div.c-panes', listEl, detail)));
 
   async function load() {
     listEl.replaceChildren(h('p.muted.pad', t('Chargement…')));
     try {
-      const r = await jmap([
-        ['AddressBook/get', { accountId: ctx.accountId(), ids: null }, 'b'],
-        ['ContactCard/query', { accountId: ctx.accountId() }, 'q'],
-        ['ContactCard/get', { accountId: ctx.accountId(), '#ids': ref('q', 'ContactCard/query', '/ids') }, 'c'],
-      ], [CAP.contacts]);
-      st.book = (r.b.list.find((b) => b.isDefault) || r.b.list[0])?.id || null;
-      st.cards = r.c.list.sort((a, b) => nameOf(a).localeCompare(nameOf(b), locale()));
+      const run = bind(), accountId = ctx.accountId();
+      const books = (await run([['AddressBook/get', { accountId, ids: null }, 'b']], [CAP.contacts])).b.list, cards = await allCards(run, accountId);
+      st.book = (books.find((b) => b.isDefault) || books[0])?.id || null;
+      st.cards = cards.sort((a, b) => nameOf(a).localeCompare(nameOf(b), locale()));
+      st.texts = new Map(cards.map((c) => [c, plain([nameOf(c), ...emailsOf(c), ...phonesOf(c), ...vals(c.organizations).map((o) => o.name || '')].join(' '))]));
       ctx.remember(st.cards.flatMap((c) => emailsOf(c).map((email) => ({ name: nameOf(c), email }))));
       if (!st.cards.some((c) => c.id === st.sel)) st.sel = null;
     } catch (e) { ctx.fail(e); st.cards = []; }
     paintList(); paintDetail();
   }
   function paintList() {
-    const shown = st.cards.filter((c) => !st.q || `${nameOf(c)} ${emailsOf(c).join(' ')}`.toLowerCase().includes(st.q));
+    const shown = st.cards.filter((c) => !st.q || st.texts.get(c).includes(st.q));
     listEl.replaceChildren(...(shown.length ? shown.map((c) => h('button.c-row', { type: 'button', role: 'option', 'aria-selected': String(c.id === st.sel),
       onclick: () => { st.sel = c.id; paintList(); paintDetail(); host.querySelector('.mod').classList.add('is-detail'); } },
       avatar({ name: nameOf(c), email: emailsOf(c)[0] }), h('span.c-row-main', h('strong', nameOf(c)), h('span.muted', emailsOf(c)[0] || phonesOf(c)[0] || ''))))

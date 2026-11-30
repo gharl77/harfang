@@ -1,10 +1,12 @@
 // Essais de la recherche dans tous les dossiers d'un compte IMAP : elle ne bloque pas le reste, se complète au fur et
 // à mesure, ne lit que ce qui correspond, suit ce qu'on déplace, et sait trouver les messages archivés chez Gmail.
-// Puis la tenue devant un serveur capricieux : annonces au milieu d'une réponse, coupures, refus d'envoi ou de copie.
+// Puis la tenue devant un serveur capricieux : annonces au milieu d'une réponse, coupures, refus d'envoi ou de copie ;
+// et devant un service qui ne sait pas compter ses dossiers d'un coup (Outlook), ou dont les contacts sont lents.
 // Le serveur IMAP est factice (scripts/dev/faux-imap.mjs) : on en règle la lenteur, les coupures et les refus.
 // Usage : npm run test:search   (VERBOSE=1 pour le détail)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,7 +50,9 @@ async function harfang(port, imap, more = {}) {
   const wide = (...conditions) => ({ operator: 'AND', conditions: [{ inMailboxOtherThan: skip }, ...conditions] });
   const read = async (id) => { const t = Date.now(); const r2 = await jmap(['Email/get', { ids: [id], properties: ['subject', 'bodyValues', 'textBody', 'htmlBody'], fetchTextBodyValues: true }, 'e']); return { ms: Date.now() - t, text: Object.values(r2.e.list[0]?.bodyValues || {})[0]?.value }; };
   const move = (id, name) => jmap(['Email/set', { update: { [id]: { mailboxIds: { [box(name).id]: true } } } }, 's']);
-  return { jmap, raw, page, search, wide, box, read, move };
+  // Annonces du flux en direct.
+  const listen = () => { const ac = new AbortController(), heard = { n: 0, close: () => ac.abort() }; (async () => { const x = await fetch(base + '/api/events', { headers: H(), signal: ac.signal }); for await (const b of x.body) if (/event: state/.test(Buffer.from(b).toString())) heard.n++; })().catch(() => {}); return heard; };
+  return { jmap, raw, page, search, wide, box, read, move, listen };
 }
 const hours = (n) => new Date(Date.now() - n * 3600e3);
 
@@ -67,6 +71,7 @@ try {
   imap.add('Archive', { subject: 'Re: Plan', id: '<c2@x>', reply: '<c1@x>', text: 'Une aubergine au plan.', date: hours(49), flags: ['\\Seen'] });
   imap.add('Archive', { subject: 'Re: Plan', id: '<c3@x>', reply: '<c2@x>', text: 'Troisième.', date: hours(48), flags: ['\\Seen'] });
   for (let i = 0; i < 2600; i++) imap.add('Gros', { subject: 'Gros ' + i, from: 'masse@exemple.test', text: 'Pareil.', date: hours(9000 - i), flags: ['\\Seen'] });
+  for (let i = 0; i < 1600; i++) imap.add('Gros', { subject: 'Plus ' + i, from: 'lot@exemple.test', text: i === 5 ? 'La perle rare.' : 'Pareil.', date: hours(6000 - i), flags: ['\\Seen'] });
   imap.slow = { Lent: 2500 };
   const h = await harfang(18911, imap);
   const inbox = (await h.page({ inMailbox: h.box('inbox').id })).e.list;
@@ -143,9 +148,7 @@ try {
   ok(Date.now() - t0 < 2500 && r.subjects.join() === 'Tout neuf', 'une nouvelle recherche n’attend pas celle qu’on a abandonnée', `${Date.now() - t0} ms ${r.subjects}`);
 
   // ----- un seul très gros dossier -----
-  for (let i = 0; i < 1600; i++) imap.add('Gros', { subject: 'Plus ' + i, from: 'masse@exemple.test', text: i === 5 ? 'La perle rare.' : 'Pareil.', date: hours(6000 - i), flags: ['\\Seen'] });
   imap.slow = { Gros: 2500 };
-  await sleep(100); await h.jmap(['Mailbox/set', { create: { n: { name: 'Neuf' } } }, 's']);
   const single = h.search({ operator: 'AND', conditions: [{ inMailbox: h.box('Gros').id }, { text: 'perle' }] });
   await sleep(400);
   const meanwhile = await h.read(inbox[5].id);
@@ -250,6 +253,66 @@ try {
   odd.refuse.clear();
   r = await o.jmap(['Email/set', { create: { d: { mailboxIds: { [o.box('drafts').id]: true }, keywords: { $draft: true }, from: [{ email: 'demo@exemple.test' }], subject: 'Pièce', bodyValues: { t: { value: 'x' } }, textBody: [{ partId: 't', type: 'text/plain' }], attachments: [{ blobId: 'udisparu', name: 'a.txt', type: 'text/plain' }] } } }, 's']);
   ok(r.s.notCreated?.d?.type === 'blobNotFound' && r.s.notCreated.d.notFound?.join() === 'udisparu', 'pièce qui n’existe plus : refus nommé, avec la pièce en cause', r.s);
+
+  // ===================================================================================================
+  // Service sans LIST-STATUS ni CONDSTORE (Outlook, Microsoft 365) : chaque dossier se compte à part
+  // ===================================================================================================
+  const slow = await fauxImap({ boxes: [['INBOX'], ['Sent', '\\Sent'], ['Drafts', '\\Drafts'], ['Trash', '\\Trash'], ['Junk', '\\Junk'], ['Vrac'], ...Array.from({ length: 90 }, (_, i) => ['Classeur ' + i])] });
+  for (let i = 0; i < 20; i++) slow.add('INBOX', { subject: 'M' + i, text: 'Texte ' + i, date: hours(i + 1) });
+  for (let i = 0; i < 2600; i++) slow.add('Vrac', { subject: 'V' + i, text: 'x', date: hours(3000 - i) });
+  slow.add('Classeur 89', { subject: 'Perle', text: 'Une aiguille.', date: hours(2) });
+  slow.lag = 60;
+  const contacts = http.createServer(async (req, res) => { await sleep(2500); res.writeHead(207, { 'Content-Type': 'application/xml' }); res.end('<d:multistatus xmlns:d="DAV:"></d:multistatus>'); });
+  await new Promise((r) => contacts.listen(0, '127.0.0.1', r));
+  const davUrl = `http://127.0.0.1:${contacts.address().port}/`;
+  const ms = await harfang(18916, slow, { CARDDAV_URL: davUrl, CALDAV_URL: davUrl });
+  const boxes = async () => { const t = Date.now(), l = (await ms.jmap(['Mailbox/get', {}, 'm'])).m.list; return { ms: Date.now() - t, of: (n) => l.find((b) => b.name === n) }; };
+  const heard = ms.listen();
+  let l = await boxes();
+  ok(l.ms < 1500 && l.of('INBOX').totalEmails === 20, 'cent dossiers à compter un à un : la liste n’attend que la boîte de réception', l.ms + ' ms');
+  const opened = Date.now();
+  await ms.page({ inMailbox: ms.box('Vrac').id });
+  r = await ms.search(ms.wide({ text: 'aiguille' }));
+  ok(r.subjects.join() === 'Perle', 'une recherche n’oublie pas un dossier qu’on n’a pas encore compté', r.subjects);
+  for (let i = 0; i < 60 && !(await boxes()).of('Classeur 89').totalEmails; i++) await sleep(300);
+  l = await boxes();
+  ok(l.of('Classeur 89').totalEmails === 1 && l.of('Classeur 89').unreadEmails === 1 && l.of('Vrac').unreadEmails === 2600 && l.ms < 1500, 'les comptes arrivent peu à peu', [l.of('Classeur 89'), l.of('Vrac')].map((b) => [b.totalEmails, b.unreadEmails]));
+  ok(heard.n >= 1, '… et l’interface l’apprend par le flux en direct', String(heard.n));
+  await sleep(600);
+  const asked = slow.count('STATUS');
+  await boxes(); await boxes();
+  ok(slow.count('STATUS') - asked <= 8, 'une actualisation ne recompte pas tout', String(slow.count('STATUS') - asked));
+  await ms.jmap(['Email/set', { update: { [r.e.list[0].id]: { 'keywords/$seen': true } } }, 'u']);
+  ok((await boxes()).of('Classeur 89').unreadEmails === 0, 'un dossier où l’on vient d’agir est recompté tout de suite');
+  slow.add('Classeur 7', { subject: 'Arrivé entre-temps', date: new Date() });
+  const gone = (await ms.jmap(['Mailbox/set', { destroy: [l.of('Classeur 7').id] }, 'd'])).d;
+  ok(gone.notDestroyed?.[l.of('Classeur 7').id]?.type === 'mailboxHasEmail', 'un dossier qui vient de recevoir un message n’est pas supprimé comme s’il était vide', gone);
+
+  // ----- contacts lents -----
+  const card = ms.jmap(['ContactCard/query', {}, 'q']);
+  await sleep(200);
+  t0 = Date.now();
+  const during2 = await ms.page({ inMailbox: ms.box('inbox').id });
+  ok(Date.now() - t0 < 1200 && during2.e.list.length === 20, 'des contacts lents à venir ne retiennent pas le courriel', `${Date.now() - t0} ms`);
+  r = await card;
+  ok(!r.q.error && r.q.total === 0, '… et finissent par arriver', r.q);
+
+  // ----- drapeaux changés ailleurs, dans un gros dossier -----
+  await sleep(Math.max(0, 21500 - (Date.now() - opened)));
+  const vrac = slow.box('Vrac').rows;
+  vrac.at(-3).msg.flags.add('\\Seen');
+  slow.log.length = 0;
+  r = await ms.page({ inMailbox: ms.box('Vrac').id });
+  const reread = slow.log.filter((x) => x.cmd === 'FETCH').map((x) => x.text.split(' ')[2]);
+  ok(reread.join() === '1:*' && r.e.list.find((e) => e.subject === 'V2597').keywords.$seen, 'sans CONDSTORE : drapeaux changés ailleurs, relus', reread);
+  await sleep(20500);
+  vrac.at(-4).msg.flags.add('\\Seen'); slow.box('Vrac').rows = vrac.filter((x) => x !== vrac.at(-5));
+  slow.log.length = 0;
+  r = await ms.page({ inMailbox: ms.box('Vrac').id });
+  const near = slow.log.filter((x) => x.cmd === 'FETCH').map((x) => x.text.split(' ')[2]);
+  ok(near.join() === '601:*' && r.e.list.find((e) => e.subject === 'V2596').keywords.$seen && !r.e.list.some((e) => e.subject === 'V2595') && r.q.total === 2599, '… puis seulement ceux des messages récents, sans en perdre', [near, r.q.total]);
+  heard.close();
+  contacts.close();
 } catch (e) { failed++; console.error('ERREUR', e); }
 console.log(`${passed} réussis, ${failed} échoués`);
 kids.forEach((k) => k.kill());

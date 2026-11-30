@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { applyOps } from './public/merge.js';
+import { tidyName } from './public/parts.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -69,6 +70,7 @@ function seal(obj) {
 function unseal(s) {
   try {
     const b = Buffer.from(s, 'base64url');
+    if (closed.has(markOf(b))) return null;
     const d = crypto.createDecipheriv('aes-256-gcm', KEY, b.subarray(0, 12));
     d.setAuthTag(b.subarray(12, 28));
     const o = JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'));
@@ -76,6 +78,26 @@ function unseal(s) {
   } catch {
     return null;
   }
+}
+
+// ---------- sessions fermées ----------
+// Un témoin copié (poste partagé, sauvegarde du navigateur) ne doit plus rien ouvrir une fois la session fermée : on
+// retient ceux qu'on a fermés, par leur début, qui est propre à chacun, jusqu'à leur échéance.
+const CLOSED_FILE = path.join(DATA_DIR, 'sessions-fermees.json');
+const closed = new Map(); // début du témoin → échéance
+const markOf = (bytes) => bytes.subarray(0, 12).toString('base64url');
+try { for (const [k, exp] of Object.entries(JSON.parse(fs.readFileSync(CLOSED_FILE, 'utf8')))) if (exp > Date.now()) closed.set(k, exp); } catch {}
+function closeToken(token) {
+  const o = unseal(token || '');
+  if (!o) return null;
+  for (const [k, exp] of closed) if (exp <= Date.now()) closed.delete(k);
+  closed.set(markOf(Buffer.from(token, 'base64url')), o.exp);
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(CLOSED_FILE + '.tmp', JSON.stringify(Object.fromEntries(closed)), { mode: 0o600 });
+    fs.renameSync(CLOSED_FILE + '.tmp', CLOSED_FILE);
+  } catch (e) { log('warn', 'session.fermeture', { raison: e.code || e.message }); }
+  return o;
 }
 
 // ---------- utilitaires HTTP ----------
@@ -104,16 +126,21 @@ function json(res, status, obj, headers = {}) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
   res.end(JSON.stringify(obj));
 }
-function readBody(req, limit) {
+// « ms » : le temps laissé à la demande pour arriver. Un fichier, sur une connexion lente, en demande bien plus qu'un texte.
+const SLOW = 30 * 60e3;
+function readBody(req, limit, ms = 120000) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let n = 0;
+    const timer = setTimeout(() => { reject(new HttpError(408, 'La demande a mis trop de temps à arriver')); req.destroy(); }, ms);
+    const over = (fn) => (v) => { clearTimeout(timer); fn(v); };
     req.on('data', (c) => {
       n += c.length;
-      if (n > limit) { reject(new HttpError(413, 'Requête trop volumineuse')); req.destroy(); } else chunks.push(c);
+      if (n > limit) { over(reject)(new HttpError(413, 'Requête trop volumineuse')); req.destroy(); } else chunks.push(c);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
+    req.on('end', over(() => resolve(Buffer.concat(chunks))));
+    req.on('error', over(reject));
+    req.on('close', () => clearTimeout(timer));
   });
 }
 function cookies(req) {
@@ -208,17 +235,31 @@ function imapFor(c) {
 const credsOf = (authz) => { const t = Buffer.from(String(authz).replace(/^Basic /, ''), 'base64').toString('utf8'); const i = t.indexOf(':'); return [t.slice(0, i), t.slice(i + 1)]; };
 
 // ---------- limitation des tentatives ----------
-const fails = new Map();
-function checkRate(ip) {
-  const f = fails.get(ip);
-  if (f && f.n >= 8 && Date.now() < f.until) throw new HttpError(429, 'Trop de tentatives. Réessayez dans quelques minutes.');
-  if (f && Date.now() >= f.until) fails.delete(ip);
-}
-function noteFail(ip) {
-  const f = fails.get(ip) || { n: 0, until: 0 };
-  f.n += 1; f.until = Date.now() + 10 * 60e3;
-  fails.set(ip, f);
-  if (fails.size > 5000) fails.clear();
+// Huit essais ratés par clé (adresse, compte visé), puis dix minutes d'attente. Un essai compte dès qu'il commence : cent
+// demandes lancées ensemble ne font pas cent essais. Rend de quoi dire comment il a fini : réussi (true : le compteur
+// repart de zéro), raté (false), ou ni l'un ni l'autre (serveur injoignable…).
+const TRIES = 8;
+const fails = new Map(); // clé → { n : ratés, busy : en cours, until }
+function takeTry(...keys) {
+  const now = Date.now();
+  for (const k of keys) { const f = fails.get(k); if (f && !f.busy && now >= f.until) fails.delete(k); }
+  if (keys.some((k) => { const f = fails.get(k); return f && f.n + f.busy >= TRIES; })) throw new HttpError(429, 'Trop de tentatives. Réessayez dans quelques minutes.');
+  for (const k of keys) { const f = fails.get(k) || { n: 0, busy: 0, until: 0 }; f.busy++; fails.set(k, f); }
+  let open = true;
+  return (won) => {
+    if (!open) return;
+    open = false;
+    for (const k of keys) {
+      const f = fails.get(k);
+      if (!f) continue;
+      f.busy--;
+      if (won) f.n = 0; else if (won === false) { f.n++; f.until = Date.now() + 10 * 60e3; }
+      if (!f.n && !f.busy) fails.delete(k);
+    }
+    // Une rafale d'adresses inventées ne fait pas oublier les comptes déjà bloqués.
+    if (fails.size > 5000) for (const [k, f] of fails) if (!f.busy && (f.n < TRIES || Date.now() >= f.until)) fails.delete(k);
+    if (fails.size > 20000) for (const k of fails.keys()) { if (fails.size <= 10000) break; fails.delete(k); }
+  };
 }
 // Le corps d'une requête doit être du JSON valide : sinon c'est une erreur du client (400), pas du serveur.
 async function readJson(req, limit) {
@@ -276,7 +317,8 @@ async function handleApi(req, res, url) {
     if (!user || !pass) throw new HttpError(400, 'Nom d’utilisateur et mot de passe requis');
     // Deux compteurs : par adresse IP et par compte visé (l'adresse IP peut être usurpée derrière un proxy).
     const who = 'u:' + user.toLowerCase();
-    try { checkRate(ip); checkRate(who); } catch (e) { log('warn', 'connexion.bloquee', { utilisateur: mask(user), ip }); throw e; }
+    let done;
+    try { done = takeTry(ip, who); } catch (e) { log('warn', 'connexion.bloquee', { utilisateur: mask(user), ip }); throw e; }
     let authz = 'Basic ' + Buffer.from(user + ':' + pass, 'utf8').toString('base64');
     let s, name = user;
     try {
@@ -294,11 +336,11 @@ async function handleApi(req, res, url) {
         }
       }
     } catch (e) {
-      if (e.status === 401) { noteFail(ip); noteFail(who); }
+      done(e.status === 401 ? false : undefined);
       log(e.status === 401 ? 'warn' : 'error', 'connexion.echec', { utilisateur: mask(user), ip, raison: e.message });
       throw e;
     }
-    fails.delete(ip); fails.delete(who);
+    done(true);
     log('info', 'connexion.ok', { utilisateur: mask(name), ip, duree: b.remember ? '30j' : 'session', ...(authz.startsWith('Bearer') ? { par: 'jeton' } : {}) });
     const days = b.remember ? 30 : 1;
     const token = seal({ u: name, a: authz, exp: Date.now() + days * DAY });
@@ -306,9 +348,9 @@ async function handleApi(req, res, url) {
   }
   if (p === '/api/logout' && req.method === 'POST') {
     log('info', 'deconnexion', { ip: clientIp(req) });
+    const old = closeToken(cookies(req)[COOKIE]);
     // En mode IMAP, la connexion au serveur de courriel et l'index en mémoire sont rendus tout de suite.
-    const old = imap && unseal(cookies(req)[COOKIE] || '');
-    if (old) imap.forget(...credsOf(old.a));
+    if (old && imap) imap.forget(...credsOf(old.a));
     return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0), ...FORGET });
   }
 
@@ -402,7 +444,7 @@ async function handleMail(req, res, url, p, ctx) {
   if (p === '/api/upload' && req.method === 'POST') {
     const len = Number(req.headers['content-length'] || 0);
     if (len > s.maxSizeUpload) throw new HttpError(413, 'Fichier trop volumineux');
-    if (imap) return json(res, 201, imap.upload(...creds, await readBody(req, s.maxSizeUpload), String(req.headers['content-type'] || 'application/octet-stream').slice(0, 200)));
+    if (imap) return json(res, 201, imap.upload(...creds, await readBody(req, s.maxSizeUpload, SLOW), String(req.headers['content-type'] || 'application/octet-stream').slice(0, 200)));
     const r = await upstream(s.uploadUrl.replace('{accountId}', encodeURIComponent(s.accountId)), {
       method: 'POST', body: Readable.toWeb(req), duplex: 'half',
       headers: { Authorization: auth.a, 'Content-Type': req.headers['content-type'] || 'application/octet-stream' },
@@ -416,7 +458,7 @@ async function handleMail(req, res, url, p, ctx) {
     let parts;
     try { parts = p.slice('/api/blob/'.length).split('/').map(decodeURIComponent); } catch { throw new HttpError(400, 'Requête invalide'); }
     const [blobId, rawName = 'fichier'] = parts;
-    const name = rawName.replace(/[\r\n"\\/]/g, '_') || 'fichier';
+    const name = tidyName(rawName).replace(/["\\/]/g, '_') || 'fichier';
     const asked = url.searchParams.get('type') || '';
     const type = /^[\w.+-]+\/[\w.+-]+$/.test(asked) ? asked.toLowerCase() : 'application/octet-stream';
     // Le navigateur garde la pièce, mais redemande chaque fois s'il peut la montrer : après une déconnexion, ou pour une
@@ -483,7 +525,7 @@ async function handleMail(req, res, url, p, ctx) {
 
 // ---------- mode comptes locaux ----------
 // Connexion à Harfang, comptes de courriel de chaque personne, administration : voir lib/local.js.
-const local = LOCAL ? (await import('./lib/local.js')).createLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, cookieHeader, clientIp, checkRate, noteFail, fails, samePerson,
+const local = LOCAL ? (await import('./lib/local.js')).createLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, takeTry, samePerson,
   handleMail, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
 const store = local?.store ?? null;
 
@@ -549,7 +591,7 @@ const server = http.createServer(async (req, res) => {
     json(res, status, { error: e instanceof HttpError ? e.message : 'Erreur interne' }, headers);
   }
 });
-server.requestTimeout = 120000;
+server.requestTimeout = SLOW;
 server.headersTimeout = 30000;
 server.listen(PORT, () => {
   log('info', 'demarrage', { version: VERSION, port: PORT, mode: LOCAL ? 'comptes-locaux' : imap ? 'imap' : 'jmap', serveur: LOCAL ? `${store.userCount()} personne(s)` : imap ? imap.describe() : JMAP_URL, donnees: DATA_DIR, journal: Object.keys(LEVELS)[LOG_LEVEL] });

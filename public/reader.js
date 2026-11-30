@@ -1,9 +1,10 @@
 // Volet de lecture : ouverture d'une conversation, affichage des messages, actions sur un message.
 import { CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, moveMenu, moveRows, remember, renderRows, role, rowById, setKeyword, settingsCtx, sync, targets, toggleRead, unique } from './app.js';
-import { parseIcs } from './calendar.js';
+import { describeRule, parseIcs } from './calendar.js';
 import { parseMailto } from './compose.js';
 import { CAP, bind, blobText, blobUrl, has, jmap, ref } from './jmap.js';
-import { bodyOf, mailFrame } from './mailview.js';
+import { attName, bodyOf, mailFrame } from './mailview.js';
+import { flowedOf, tidyName, unflow } from './parts.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
 import { editRule } from './settings.js';
 import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, locale, menu, prefs, shortDate, t, toast, who } from './ui.js';
@@ -44,18 +45,29 @@ export async function openRow(row) {
   }
 }
 export const newest = (emails) => (prefs.convOrder === 'oldest' ? emails[emails.length - 1] : emails[0]);
+const LONG = 100; // conversation plus longue que ce que le serveur rend d'un coup : ses messages les plus récents
 async function fetchThread(row) {
+  let only = prefs.threads === 'on' ? null : [row.id];
   const run = (properties) => {
     const body = { properties, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 };
-    return prefs.threads === 'on' ? jmap([
+    return !only ? jmap([
       ['Thread/get', { accountId: S.acc, ids: [row.email.threadId] }, 't'],
       ['Email/get', { accountId: S.acc, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), ...body }, 'e'],
-    ]) : jmap([['Email/get', { accountId: S.acc, ids: [row.id], ...body }, 'e']]);
+    ]) : jmap([['Email/get', { accountId: S.acc, ids: only, ...body }, 'e']]);
   };
   // L'en-tête de désabonnement est un plus : si le serveur le refuse, on lit le message sans lui.
+  const read = async () => {
+    try { return await run(S.headersOk ? [...FULL_PROPS, UNSUB] : FULL_PROPS); }
+    catch (err) { if (!S.headersOk || err.auth || err.type === 'requestTooLarge') throw err; S.headersOk = false; return run(FULL_PROPS); }
+  };
   let r;
-  try { r = await run(S.headersOk ? [...FULL_PROPS, UNSUB] : FULL_PROPS); }
-  catch (err) { if (!S.headersOk || err.auth) throw err; S.headersOk = false; r = await run(FULL_PROPS); }
+  try { r = await read(); } catch (err) {
+    if (err.type !== 'requestTooLarge' || only) throw err;
+    const ids = (await jmap([['Thread/get', { accountId: S.acc, ids: [row.email.threadId] }, 't']])).t.list[0]?.emailIds || [];
+    only = [...new Set([...ids.slice(-LONG), row.id])];
+    r = await read();
+    toast(t('Conversation très longue : ses {0} messages les plus récents sont affichés.', LONG));
+  }
   const trash = role('trash');
   const inTrash = trash && row.email.mailboxIds[trash.id];
   // Si la conversation n'est plus connue du serveur (index reconstruit), on lit au moins le message demandé.
@@ -64,9 +76,28 @@ async function fetchThread(row) {
   if (!emails.length) emails = r.e.list;
   if (!emails.length) throw new Error('Message introuvable');
   emails = unique(emails, row.email);
+  await joinLines(emails);
   emails.sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1) * (prefs.convOrder === 'oldest' ? -1 : 1));
   for (const e of emails) { remember(e.from); remember(e.to); remember(e.cc); }
   return emails;
+}
+// Un texte « coulant » (format=flowed) arrive coupé en lignes courtes : on les recolle. Il faut l'en-tête de la partie,
+// qu'on ne demande que pour un texte simple dont des lignes finissent par un espace. (En mode IMAP, c'est déjà fait.)
+async function joinLines(emails) {
+  if (S.session.backend === 'imap') return;
+  const plain = (e) => ((e.htmlBody?.length ? e.htmlBody : e.textBody) || []).filter((p) => p.type === 'text/plain' && / \r?\n/.test(e.bodyValues?.[p.partId]?.value || ''));
+  const soft = emails.filter((e) => plain(e).length);
+  if (!soft.length) return;
+  try {
+    const r = await jmap([['Email/get', { accountId: S.acc, ids: soft.map((e) => e.id), properties: ['textBody'], bodyProperties: ['partId', 'header:Content-Type'] }, 'f']]);
+    for (const x of r.f.list) {
+      const e = soft.find((y) => y.id === x.id);
+      for (const p of e ? plain(e) : []) {
+        const how = flowedOf(x.textBody?.find((y) => y.partId === p.partId)?.['header:Content-Type']);
+        if (how) e.bodyValues[p.partId].value = unflow(e.bodyValues[p.partId].value, how.delsp);
+      }
+    }
+  } catch (err) { if (err.auth) throw err; /* le texte reste tel qu'il est écrit */ }
 }
 const memberKey = (row) => row.members.map((m) => m.id).sort().join();
 export function refreshOpenThread() {
@@ -168,7 +199,7 @@ function msgCard(e) {
   const atts = (e.attachments || []).filter((a) => !body.used.has(a.blobId));
   if (atts.length) {
     card.append(h('div.atts', { 'aria-label': t('Pièces jointes') }, atts.map((a) => {
-      const name = a.name || t('pièce jointe');
+      const name = attName(a);
       return h('div.att',
         h('a.att-open', { href: blobUrl(a.blobId, name, a.type), target: '_blank', rel: 'noopener', title: t('Ouvrir « {0} »', name),
           onclick: (ev) => { if (canPreview(a) && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); viewAttachment(a); } } },
@@ -197,7 +228,7 @@ function msgMenu(e, anchor, card) {
     sender && rulesAvailable() && { label: t('Créer une règle…'), icon: 'move', fn: () => editRule(settingsCtx(), { id: newId(), name: who(e.from[0]), enabled: true, match: 'all', conds: [{ field: 'from', op: 'is', value: sender }], stop: true }, true) },
     '-',
     { label: t('Imprimer'), icon: 'print', fn: () => printMessage(e, card) },
-    e.blobId && { label: t('Télécharger le message (.eml)'), icon: 'download', fn: () => { h('a', { href: blobUrl(e.blobId, (e.subject || 'message').slice(0, 80) + '.eml', 'message/rfc822', true), download: '' }).click(); } },
+    e.blobId && { label: t('Télécharger le message (.eml)'), icon: 'download', fn: () => { h('a', { href: blobUrl(e.blobId, (tidyName(e.subject) || 'message').slice(0, 80) + '.eml', 'message/rfc822', true), download: '' }).click(); } },
   ]);
 }
 // Imprime le message seul, précédé de son objet, de son expéditeur, de ses destinataires et de sa date.
@@ -235,7 +266,7 @@ async function reportPhishing(e) {
 // ----- pièces jointes : aperçu sur place, téléchargement groupé -----
 const canPreview = (a) => /^(image\/(png|jpe?g|gif|webp|avif|bmp)|application\/pdf|text\/plain)$/.test(a.type || '');
 function viewAttachment(a) {
-  const name = a.name || t('pièce jointe');
+  const name = attName(a);
   const url = blobUrl(a.blobId, name, a.type);
   dialog({ title: name, ok: null, cancel: t('Fermer'), wide: true, body: h('div.viewer',
     a.type.startsWith('image/') ? h('img.viewer-img', { src: url, alt: name }) : h('iframe.viewer-frame', { src: url, title: name }),
@@ -243,7 +274,7 @@ function viewAttachment(a) {
 }
 async function downloadAll(atts) {
   for (const a of atts) {
-    const name = a.name || 'fichier';
+    const name = attName(a);
     const link = h('a', { href: blobUrl(a.blobId, name, a.type, true), download: name, hidden: true });
     document.body.append(link); link.click(); link.remove();
     await new Promise((r) => setTimeout(r, 450));
@@ -257,7 +288,8 @@ function inviteCard(att) {
     if (!ev) return box.remove();
     const day = new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const time = new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit' });
-    const lastDay = new Date(ev.endDate.getTime() - (ev.allDay ? 86400e3 : 0));
+    const lastDay = new Date(ev.endDate);
+    if (ev.allDay) lastDay.setDate(lastDay.getDate() - 1);
     const sameDay = day.format(ev.startDate) === day.format(lastDay);
     const when = ev.allDay ? (sameDay ? day.format(ev.startDate) : `${day.format(ev.startDate)} – ${day.format(lastDay)}`)
       : `${day.format(ev.startDate)}, ${time.format(ev.startDate)} – ${sameDay ? time.format(ev.endDate) : `${day.format(ev.endDate)}, ${time.format(ev.endDate)}`}`;
@@ -268,18 +300,47 @@ function inviteCard(att) {
         const c = await jmap([['Calendar/get', { accountId: S.acc, ids: null }, 'c']], [CAP.calendars]);
         const cal = c.c.list.find((x) => x.isDefault) || c.c.list[0];
         if (!cal) throw new Error('Aucun calendrier sur le serveur');
-        await jmap([['CalendarEvent/set', { accountId: S.acc, create: { n: { '@type': 'Event', calendarIds: { [cal.id]: true }, ...(ev.uid ? { uid: ev.uid } : {}), title: ev.title || t('(sans titre)'),
-          start: ev.start, timeZone: ev.timeZone, showWithoutTime: ev.allDay, duration: ev.duration, description: ev.description,
-          ...(ev.location ? { locations: { l1: { '@type': 'Location', name: ev.location } } } : {}) } } }, 's']], [CAP.calendars]);
+        const whole = await addInvite(cal, ev, att, text);
         add.replaceWith(h('span.muted', t('Ajouté à votre agenda')));
-        toast(t('Événement enregistré'));
+        toast(whole ? t('Événement enregistré') : t('Seule la première date a pu être ajoutée : ce serveur d’agenda ne prend pas cette répétition.'), { timeout: whole ? 6000 : 12000 });
       } catch (err) { add.disabled = false; fail(err); }
     } }, icon('plus', 16), h('span', t('Ajouter à l’agenda')));
     box.replaceChildren(icon('calendar', 22), h('div.invite-main',
       h('strong', cancelled ? t('Annulé : {0}', ev.title) : ev.title || t('(sans titre)')), h('span', when),
+      ev.repeats && h('span.muted', t('Se répète : {0}', describeRule(ev.rule))),
       ev.location && h('span.muted', ev.location), ev.organizer && h('span.muted', t('Organisé par {0}', ev.organizer.name || ev.organizer.email))), add);
   }).catch(() => box.remove());
   return box;
+}
+// Range l'invitation dans l'agenda, répétitions comprises. Un serveur JMAP qui sait lire le fichier le fait mieux que nous ;
+// sinon, on lui décrit la répétition, dans l'une ou l'autre forme de la norme. Rend faux si seule la première date a été prise.
+const KEPT = ['@type', 'uid', 'title', 'description', 'descriptionContentType', 'start', 'timeZone', 'duration', 'showWithoutTime', 'locations', 'virtualLocations', 'links', 'recurrenceRules', 'recurrenceRule', 'recurrenceOverrides', 'excludedRecurrenceRules', 'timeZones'];
+async function addInvite(cal, ev, att, text) {
+  const calendarIds = { [cal.id]: true };
+  const base = { '@type': 'Event', calendarIds, ...(ev.uid ? { uid: ev.uid } : {}), title: ev.title || t('(sans titre)'),
+    start: ev.start, timeZone: ev.timeZone, showWithoutTime: ev.allDay, duration: ev.duration, description: ev.description,
+    ...(ev.location ? { locations: { l1: { '@type': 'Location', name: ev.location } } } : {}) };
+  const tries = [];
+  if (S.session.backend === 'imap') tries.push({ ...base, icalendar: text });
+  else {
+    if (has(CAP.calParse)) {
+      const r = await jmap([['CalendarEvent/parse', { accountId: S.acc, blobIds: [att.blobId] }, 'p']], [CAP.calendars, CAP.calParse]).catch(() => null);
+      const got = [].concat(r?.p?.parsed?.[att.blobId] || [])[0];
+      if (got?.start) tries.push({ ...Object.fromEntries(KEPT.filter((k) => got[k] != null).map((k) => [k, got[k]])), calendarIds });
+    }
+    if (ev.rule) {
+      const over = ev.excluded.length ? { recurrenceOverrides: Object.fromEntries(ev.excluded.map((x) => [x, { excluded: true }])) } : {};
+      tries.push({ ...base, recurrenceRules: [ev.rule], ...over }, { ...base, recurrenceRule: ev.rule, ...over });
+    }
+    tries.push(base);
+  }
+  for (const one of tries) {
+    try {
+      await jmap([['CalendarEvent/set', { accountId: S.acc, create: { n: one } }, 's']], [CAP.calendars]);
+      return !ev.repeats || one !== base;
+    } catch (e) { if (one === tries.at(-1) || !(e.jmap || e.type)) throw e; }
+  }
+  return false;
 }
 // ----- désabonnement d'une liste de diffusion -----
 async function unsubscribe(e) {

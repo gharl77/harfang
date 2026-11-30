@@ -4,12 +4,17 @@
 // n'a pas accepté les images.
 import { h, t, escapeHtml } from './ui.js';
 import { blobOf, blobUrl, mailPath } from './jmap.js';
+import { partName } from './parts.js';
+import { plainCopy } from './paste.js';
 
 export function plainToHtml(text) {
   const html = escapeHtml(text).replace(/\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g, (u) => `<a href="${u}">${u}</a>`)
     .replace(/(^|[\s(<;])([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g, (_, pre, m) => `${pre}<a href="mailto:${m}">${m}</a>`);
   return `<div class="plain">${html}</div>`;
 }
+
+// Le nom sous lequel montrer une pièce et l'enregistrer.
+export const attName = (a) => partName(a.name, a.type, a.type === 'message/rfc822' ? t('message joint') : a.type === 'text/calendar' ? 'invitation' : t('pièce jointe'));
 
 // Remplace chaque « cid:… » d'un texte HTML par l'adresse de la pièce qu'il désigne. Le nom doit être entier :
 // « cid:image1 » n'est pas le début de « cid:image10 ». Il peut être écrit tel quel, encodé comme une adresse, ou
@@ -120,21 +125,25 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}
       onHeight?.(last);
     };
     const fit = () => { if (!pending) pending = requestAnimationFrame(measure); };
-    // Facultatif : replier l'historique cité, comme les « … » de Gmail. Rien n'est retiré du message.
+    // Safari n'exécute aucun écouteur dans un cadre fermé aux scripts, même posé par la page. Ce qui suit s'en passe donc :
+    // un lien vers une autre partie du message, qui désigne le cadre lui-même…
+    for (const a of doc.querySelectorAll('a[href^="#"]')) { a.setAttribute('href', 'about:srcdoc' + a.getAttribute('href')); a.target = '_self'; }
+    // … et, facultatif, l'historique cité replié, comme les « … » de Gmail : une case à cocher et son étiquette. Rien n'est
+    // retiré ni déplacé du message.
     if (foldQuotes) {
-      const sel = 'blockquote[type="cite"], .gmail_quote, .yahoo_quoted, #divRplyFwdMsg, .moz-cite-prefix';
+      const sel = 'blockquote[type="cite"], .gmail_quote, .yahoo_quoted, #divRplyFwdMsg, .moz-cite-prefix', rules = [];
       for (const q of doc.querySelectorAll(sel)) {
         if (q.parentElement?.closest(sel)) continue;
-        const hidden = [q];
-        if (q.matches('#divRplyFwdMsg, .moz-cite-prefix')) for (let n = q.nextElementSibling; n; n = n.nextElementSibling) hidden.push(n);
-        const btn = doc.createElement('button');
-        btn.type = 'button'; btn.textContent = '•••'; btn.title = t('Afficher ou masquer le texte cité');
-        btn.style.cssText = 'display:block;margin:8px 0;padding:0 10px;height:20px;line-height:14px;border:1px solid #c5c9d6;border-radius:10px;background:#eef0f5;color:#555b68;font-size:12px;cursor:pointer';
-        let open = false;
-        const apply = () => { for (const n of hidden) n.style.display = open ? '' : 'none'; };
-        btn.addEventListener('click', () => { open = !open; apply(); fit(); });
-        q.before(btn); apply();
+        const hidden = [q], n = rules.length + 1, box = doc.createElement('input'), label = doc.createElement('label');
+        if (q.matches('#divRplyFwdMsg, .moz-cite-prefix')) for (let x = q.nextElementSibling; x; x = x.nextElementSibling) hidden.push(x);
+        box.type = 'checkbox'; box.id = label.htmlFor = 'harfang-pli-' + n; box.setAttribute('aria-label', t('Afficher ou masquer le texte cité')); label.textContent = '•••'; label.title = t('Afficher ou masquer le texte cité');
+        box.style.cssText = 'position:absolute!important;width:1px!important;height:1px!important;margin:0!important;opacity:0!important';
+        label.style.cssText = 'display:table!important;margin:8px 0;padding:0 10px;height:18px;line-height:14px;border:1px solid #c5c9d6;border-radius:10px;background:#eef0f5;color:#555b68;font:12px/14px system-ui,sans-serif;cursor:pointer;user-select:none;-webkit-user-select:none';
+        for (const x of hidden) x.setAttribute('data-harfang-pli', n);
+        rules.push(`#harfang-pli-${n}:not(:checked)~[data-harfang-pli="${n}"]{display:none!important}#harfang-pli-${n}:focus-visible+label{outline:2px solid #3b4bd0}`);
+        q.before(box, label);
       }
+      doc.head.append(Object.assign(doc.createElement('style'), { textContent: rules.join('') }));
     }
     measure();
     const watch = new ResizeObserver(fit);
@@ -149,15 +158,17 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}
       // Un numéro de téléphone s'ouvre dans l'application de l'appareil, qui demande confirmation.
       else if (/^(tel|sms):/i.test(href)) { ev.preventDefault(); location.href = href; }
       // Lien vers une autre partie du même message (table des matières d'une infolettre).
-      else if (href.startsWith('#')) {
+      else if (/^(about:srcdoc)?#/i.test(href)) {
         ev.preventDefault();
-        let id = href.slice(1);
+        let id = href.slice(href.indexOf('#') + 1);
         try { id = decodeURIComponent(id); } catch { /* ancre mal encodée : telle quelle */ }
         (id ? doc.getElementById(id) || doc.getElementsByName(id)[0] : doc.body)?.scrollIntoView({ block: 'start' });
       }
       else if (!/^https?:/i.test(href)) ev.preventDefault();
       else a.rel = 'noopener noreferrer';
     });
+    // Un courriel en texte simple se copie en texte simple : sa couleur est celle de Harfang, pas la sienne.
+    if (!body.isHtml) plainCopy(doc);
     // Les raccourcis clavier doivent fonctionner même quand le cadre a le focus.
     doc.addEventListener('keydown', (ev) => { document.dispatchEvent(new KeyboardEvent('keydown', { key: ev.key, shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey, bubbles: true })); });
     return () => { lastWidth = -1; measure(); };

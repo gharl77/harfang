@@ -141,6 +141,13 @@ export async function refreshPrefs() {
     try { const r = await api(s.path + '?tag=' + s.tag); if (!s.sending && !s.unsent.length) { s.tag = r.tag; adopt(s, r.prefs); } } catch { return; }
   }
 }
+// Deux onglets de la même personne : ce qui tient à l'appareil (style, largeurs…) et qu'on change dans l'un vaut dans
+// l'autre, au lieu d'y revenir en arrière à son prochain réglage.
+export function adoptDevice(theirs) {
+  let news = false;
+  for (const k of DEVICE) if (theirs[k] !== undefined && JSON.stringify(theirs[k]) !== JSON.stringify(prefs[k])) { prefs[k] = theirs[k]; news = true; }
+  if (news) { applyPrefs(); changed(); }
+}
 // Le serveur garde jusqu'à cette taille, par endroit : ce qu'il reste pour une image ou un modèle de plus.
 const PREFS_MAX = 600e3;
 export const prefsRoom = () => PREFS_MAX - Math.max(0, ...places().map((s) => JSON.stringify(pick(prefs, s.keys)).length));
@@ -158,8 +165,8 @@ export function t(s, ...args) {
   let out = s;
   if (lang() !== 'fr') {
     out = EN[s];
-    // Messages du serveur qui se terminent par un détail variable : on traduit le début.
-    if (out === undefined) { const p = EN_PREFIX.find(([fr]) => String(s).startsWith(fr)); out = p ? p[1] + String(s).slice(p[0].length) : s; }
+    // Messages du serveur qui se terminent par un détail variable : on traduit le début, et le détail s'il est connu.
+    if (out === undefined) { const p = EN_PREFIX.find(([fr]) => String(s).startsWith(fr)); out = p ? p[1] + t(String(s).slice(p[0].length)) : s; }
   }
   return args.length ? out.replace(/\{(\d)\}/g, (_, i) => args[i]) : out;
 }

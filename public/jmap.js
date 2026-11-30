@@ -1,4 +1,6 @@
 // Accès au serveur : appels d'API, JMAP, pièces jointes.
+import { textOf } from './parts.js';
+
 const hooks = { unauthorized: null, other: null };
 export const onUnauthorized = (fn) => { hooks.unauthorized = fn; };
 // Cette page est à une personne. Chaque appel dit laquelle : si une autre s'est connectée depuis, dans un autre onglet
@@ -53,7 +55,7 @@ export const setAccount = (id) => { mailBase = id ? `/api/a/${encodeURIComponent
 export const mailPath = (sub) => mailBase + sub;
 export const BLOB_PATH = /^\/api\/(?:a\/[\w-]+\/)?blob\//;
 const P = 'urn:ietf:params:jmap:';
-export const CAP = { sieve: P + 'sieve', vacation: P + 'vacationresponse', quota: P + 'quota', contacts: P + 'contacts', calendars: P + 'calendars' };
+export const CAP = { sieve: P + 'sieve', vacation: P + 'vacationresponse', quota: P + 'quota', contacts: P + 'contacts', calendars: P + 'calendars', calParse: P + 'calendars:parse' };
 let serverCaps = new Set();
 export const setCaps = (list) => { serverCaps = new Set(list || []); };
 export const has = (cap) => serverCaps.has(cap);
@@ -105,6 +107,22 @@ export async function setEmails(run, accountId, { update = {}, destroy = [] }) {
   for (let i = 0; i < calls.length; i += 4) await run(calls.slice(i, i + 4));
 }
 
+// Toutes les fiches du carnet, page après page : bien des serveurs n'en rendent que quelques centaines à la fois.
+const PAGE = 400;
+export async function allCards(run, accountId, properties = null) {
+  const list = [], seen = new Set();
+  for (let position = 0; position < 50000;) {
+    const { q, c } = await run([['ContactCard/query', { accountId, position, limit: PAGE }, 'q'],
+      ['ContactCard/get', { accountId, '#ids': ref('q', 'ContactCard/query', '/ids'), ...(properties ? { properties } : {}) }, 'c']], [CAP.contacts]);
+    const fresh = c.list.filter((x) => !seen.has(x.id));
+    for (const x of fresh) seen.add(x.id);
+    list.push(...fresh);
+    position += q.ids.length;
+    if (!fresh.length || q.ids.length < (q.limit || PAGE)) break;
+  }
+  return list;
+}
+
 export function blobUrl(blobId, name = 'fichier', type = '', download = false, base = mailBase) {
   return `${base}/blob/${encodeURIComponent(blobId)}/${encodeURIComponent(name || 'fichier')}?type=${encodeURIComponent(type || '')}${download ? '&dl=1' : ''}`;
 }
@@ -123,5 +141,5 @@ export async function upload(file, base = mailBase) {
 export async function blobText(blobId, base = mailBase) {
   const r = await fetch(blobUrl(blobId, 'texte.txt', 'text/plain', false, base), { cache: 'no-store' });
   if (!r.ok) throw new Error('Pièce introuvable');
-  return r.text();
+  return textOf(new Uint8Array(await r.arrayBuffer()));
 }

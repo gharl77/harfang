@@ -1,6 +1,6 @@
 {
   "name": "harfang",
-  "version": "2026.11.7",
+  "version": "2026.11.8",
   "private": true,
   "type": "module",
   "description": "Harfang — self-hosted webmail for JMAP and IMAP mail servers, three-pane reading experience.",
@@ -12,7 +12,7 @@
     "test:imap": "node scripts/imap-test.mjs",
     "test:search": "node scripts/search-test.mjs",
     "test:local": "node scripts/local-test.mjs",
-    "test:ui": "node scripts/ui-test.mjs && node scripts/ui-gardefous.mjs",
+    "test:ui": "node scripts/ui-test.mjs && node scripts/ui-gardefous.mjs && node scripts/ui-contenu.mjs",
     "demo:imap": "node scripts/demo-imap.mjs"
   },
   "license": "MIT",

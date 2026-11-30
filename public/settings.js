@@ -5,6 +5,7 @@ import { pushSupported, enablePush, disablePush, pushStatus, testNotification, r
 import { jmap, has, CAP, diag, debugOn, setDebug } from './jmap.js';
 import { sanitize } from './mailview.js';
 import { FULL, acceptImages } from './images.js';
+import { watchPaste } from './paste.js';
 import { rulesAvailable, loadRules, rules, addSender, removeSender, saveRule, deleteRule, shiftRule, newId, isDomain } from './rules.js';
 
 export function openSettings(ctx) {
@@ -93,6 +94,7 @@ export function openSettings(ctx) {
         const ed = h('div.sig-edit', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': t('Signature pour {0}', idn.email), html: sanitize(signatureFor(idn.id), { images: 'show' }),
           oninput: () => keepSig(),
           onkeydown: (e) => { if ((e.ctrlKey || e.metaKey) && ['b', 'i', 'u'].includes(e.key.toLowerCase())) { e.preventDefault(); document.execCommand({ b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()]); } } });
+        watchPaste(ed, keepSig);
         return h('div.setting.col', h('span.setting-label', ctx.identities.length > 1 ? t('Signature pour {0}', idn.email) : t('Signature'),
           h('small', t('Ajoutée à vos nouveaux messages et à vos réponses.'))),
           h('div.sig-box', h('div.comp-tools', { role: 'toolbar', 'aria-label': t('Mise en forme') }, richTools(ed, keepSig, acceptImages(ed, keepSig))), ed));

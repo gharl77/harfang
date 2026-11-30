@@ -16,6 +16,12 @@ const say = (fr, en) => (FR ? fr : en);
 const diag = (event, detail = '') => fetch('/api/log', { method: 'POST', credentials: 'same-origin', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ event, detail: String(detail) }) }).catch(() => {});
 const show = (title, body, tag) => self.registration.showNotification(title, { body, tag, icon: '/harfang-180.png', badge: '/harfang-180.png' });
 
+// Rien de nouveau à dire : le navigateur veut quand même voir une notification, sinon il finit par couper l'abonnement
+// (Safari, après trois fois). Elle est muette, et refermée aussitôt.
+async function hush() {
+  await self.registration.showNotification('Harfang', { body: say('À jour', 'Up to date'), tag: 'harfang-discret', silent: true, icon: '/harfang-180.png', badge: '/harfang-180.png' });
+  for (const n of await self.registration.getNotifications({ tag: 'harfang-discret' })) n.close();
+}
 async function onPush(event) {
   let data = null;
   try { data = event.data ? event.data.json() : null; } catch {}
@@ -42,7 +48,7 @@ async function onPush(event) {
         // Ne pas annoncer deux fois le même message (le serveur peut prévenir pour d'autres changements).
         const memo = await caches.open('harfang-etat');
         const last = await memo.match('/dernier').then((x) => (x ? x.text() : ''));
-        if (!e || e.id === last) return undefined;
+        if (!e || e.id === last) return await hush();
         await memo.put('/dernier', new Response(e.id));
         return show((e.from && e.from[0] && (e.from[0].name || e.from[0].email)) || say('Nouveau courriel', 'New email'), e.subject || '', 'harfang-courriel');
       }

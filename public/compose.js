@@ -1,8 +1,10 @@
 // Rédaction : nouveau message, réponse, transfert, reprise d'un brouillon.
 import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss, undoLabel, prefsRoom } from './ui.js';
 import { bind, upload, blobOf, blobUrl, mailPath, ref } from './jmap.js';
-import { bodyOf, sanitize } from './mailview.js';
+import { attName, bodyOf, sanitize } from './mailview.js';
 import { richTools } from './richtext.js';
+import { watchPaste } from './paste.js';
+import { plain } from './vcard.js';
 import { FULL, IMAGE, dataFile, imageFile, lasting, pastedFiles } from './images.js';
 
 
@@ -97,7 +99,7 @@ export function createComposer(ctx) {
     for (const id of from?.used || []) c.pics.set(id, { blobId: id });
     if (mode === 'draft') {
       Object.assign(c, { draftId: email.id, to: [...(email.to || [])], cc: [...(email.cc || [])], bcc: [...(email.bcc || [])], subject: email.subject || '', html: sanitize(from.html, { images: 'hold', own: from.used }), orig: null });
-      c.atts = (email.attachments || []).filter((a) => !from.used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size }));
+      c.atts = (email.attachments || []).filter((a) => !from.used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: attName(a), type: a.type, size: a.size }));
       if (email.inReplyTo) c.refs = { inReplyTo: email.inReplyTo, references: email.references || email.inReplyTo };
       const sender = email.from?.[0]?.email?.toLowerCase();
       c.identityId = ids.find((i) => i.email.toLowerCase() === sender)?.id || c.identityId;
@@ -108,7 +110,7 @@ export function createComposer(ctx) {
       const fw = mode === 'forward';
       c.subject = prefix(fw ? 'fw' : 're', email.subject);
       if (fw) {
-        c.atts = (email.attachments || []).filter((a) => !from.used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size }));
+        c.atts = (email.attachments || []).filter((a) => !from.used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: attName(a), type: a.type, size: a.size }));
       } else {
         const sender = email.replyTo?.length ? email.replyTo : (email.from || []);
         const iSent = (email.from || []).some((a) => me.has(a.email.toLowerCase()));
@@ -152,6 +154,13 @@ export function createComposer(ctx) {
     if (c === cur && cur.dirty) save(false, cur, true).catch(() => retry());
   });
 
+  // Le navigateur propose les adresses de cette liste. Un gros carnet n'y tient pas : on y met ce qui répond à la frappe.
+  const SUGGESTED = 400;
+  function suggest(typed = '') {
+    const all = ctx.contacts(), q = plain(typed).trim(), list = c.suggestions;
+    if (!list || (list.childElementCount && all.length <= SUGGESTED)) return;
+    list.replaceChildren(...all.filter((a) => !q || plain(`${a.name} ${a.email}`).includes(q)).slice(0, q ? 60 : SUGGESTED).map((a) => h('option', { value: fmtAddr(a) })));
+  }
   function recipField(label, arr) {
     const input = h('input', { type: 'text', list: 'harfang-contacts', 'aria-label': label, autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none' });
     const box = h('div.recips', { onclick: (e) => { if (e.target === box) input.focus(); } }, input);
@@ -174,7 +183,7 @@ export function createComposer(ctx) {
       else if (e.key === 'Enter') e.preventDefault();
       else if (e.key === 'Backspace' && !input.value && arr.length) { arr.pop(); paint(); touch(); }
     });
-    input.addEventListener('input', () => { input.classList.remove('is-bad'); if (/<[^<>\s]+@[^<>\s]+>\s*$/.test(input.value) || (/[,;]\s*$/.test(input.value) && whole())) commit(); });
+    input.addEventListener('input', () => { suggest(input.value); input.classList.remove('is-bad'); if (/<[^<>\s]+@[^<>\s]+>\s*$/.test(input.value) || (/[,;]\s*$/.test(input.value) && whole())) commit(); });
     input.addEventListener('blur', commit);
     input.addEventListener('paste', () => setTimeout(commit));
     paint();
@@ -239,16 +248,17 @@ export function createComposer(ctx) {
       h('div.comp-fields',
         ctx.fromAccounts?.(c),
         ids.length > 1 && h('div.comp-row', h('span.comp-label', t('De')),
-          h('select.comp-from', { 'aria-label': t('De'), onchange: (e) => { c.identityId = e.target.value; touch(); } },
+          h('select.comp-from', { 'aria-label': t('De'), onchange: (e) => { swapSignature(c.identityId, e.target.value); c.identityId = e.target.value; touch(); } },
             ids.map((i) => h('option', { value: i.id, selected: i.id === c.identityId }, fmtAddr(i))))),
         row(t('À'), fields.to, 'to', h('span.comp-more', !c.cc.length && reveal('cc'), !c.bcc.length && reveal('bcc'))),
         row(t('Cc'), fields.cc, 'cc'), row(t('Cci'), fields.bcc, 'bcc'),
         h('div.comp-row', subject)),
       h('div.comp-tools', { role: 'toolbar', 'aria-label': t('Mise en forme') }, richTools(editor, touch, (files) => placeFiles(files)), h('span.tool-sep'),
         h('button.tool.tool-wide', { type: 'button', onclick: tplMenu }, icon('template', 16), h('span', t('Modèles')))),
-      editor, c.attsEl,
-      h('datalist', { id: 'harfang-contacts' }, ctx.contacts().slice(0, 400).map((a) => h('option', { value: fmtAddr(a) }))));
+      editor, c.attsEl, c.suggestions = h('datalist', { id: 'harfang-contacts' }));
     c.el = el;
+    suggest();
+    watchPaste(editor, touch);
     ctx.host.replaceChildren(el);
     paintAtts();
     // Un message cité plus large que l'écran d'un téléphone est réduit pour tenir, comme à la lecture. La réduction
@@ -266,6 +276,21 @@ export function createComposer(ctx) {
   }
 
 
+  // Changer d'identité change aussi la signature, tant qu'on n'y a pas touché.
+  function swapSignature(from, to) {
+    const blocks = (id) => { const box = document.createElement('div'); box.innerHTML = signatureHtml(id); return [...box.children]; };
+    const old = blocks(from).at(-1), next = blocks(to);
+    // Dans un brouillon rouvert, ses images sont devenues des pièces : le texte et leur nombre suffisent à la reconnaître.
+    const said = (d) => `${d.textContent.replace(/\s+/g, ' ').trim()}|${d.querySelectorAll('img').length}`;
+    if (old) {
+      const here = [...c.editor.querySelectorAll('div')].find((d) => (d.innerHTML === old.innerHTML || said(d) === said(old)) && !d.closest('.harfang-cite'));
+      if (!here) return;
+      if (next.length) here.innerHTML = next.at(-1).innerHTML; else { const gap = here.previousElementSibling; if (gap && !gap.textContent.trim() && !gap.querySelector('img')) gap.remove(); here.remove(); }
+    } else if (next.length) {
+      const cite = c.editor.querySelector('.harfang-cite'), hr = cite && [...cite.parentElement.children].find((x) => x.tagName === 'HR');
+      if (hr) (hr.previousElementSibling || hr).before(...next); else c.editor.append(...next);
+    }
+  }
   // Une image collée ou déposée dans le texte y reste (image « en ligne ») ; le reste devient pièce jointe.
   const isImage = (f) => IMAGE.test(f.type);
   function placeFiles(files) {
@@ -343,7 +368,7 @@ export function createComposer(ctx) {
   function paintAtts() {
     if (!c) return;
     c.attsEl.replaceChildren(...c.atts.map((a) => h('div.att', { class: a.pending ? 'is-pending' : a.gone ? 'is-gone' : '' },
-      icon(a.type?.startsWith('image/') ? 'image' : 'draft', 16), h('span.att-name', a.name || t('pièce jointe')),
+      icon(a.type?.startsWith('image/') ? 'image' : 'draft', 16), h('span.att-name', attName(a)),
       h('span.muted', a.pending ? t('envoi…') : a.gone ? t('introuvable') : fmtSize(a.size || 0)),
       ibtn('x', t('Retirer {0}', a.name), () => { c.atts.splice(c.atts.indexOf(a), 1); paintAtts(); touch(); }))));
   }
@@ -458,7 +483,9 @@ export function createComposer(ctx) {
     if (!cur.doubt) return;
     const ids = [cur.draftId, ...cur.old].filter(Boolean);
     if (ids.length) {
-      const r = await cur.run(ids.map((id, i) => ['Email/get', { accountId: cur.acc, ids: [id], properties: ['mailboxIds', 'keywords'] }, 'e' + i]));
+      // Une question par version (chez IMAP, l'identifiant rendu peut différer de celui qu'on demande), dix à la fois.
+      const r = {};
+      for (let n = 0; n < ids.length; n += 10) Object.assign(r, await cur.run(ids.slice(n, n + 10).map((id, i) => ['Email/get', { accountId: cur.acc, ids: [id], properties: ['mailboxIds', 'keywords'] }, 'e' + (n + i)])));
       const is = new Map(ids.map((id, i) => [id, fate(cur, r['e' + i].list[0])]));
       const last = cur.draftId && is.get(cur.draftId);
       if (last === 'sent' || (last === 'gone' && cur.tried)) cur.already = true;

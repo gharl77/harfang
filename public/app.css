@@ -298,6 +298,10 @@ body.dragging .row-actions { display: none !important; }
 .comp-editor img { max-width: 100%; height: auto; }
 /* Le message cité tient dans la page ; ses images externes gardent leur place sans être chargées. */
 .comp-editor .harfang-cite { zoom: var(--cite, 1); }
+/* Un courriel cité qui choisit ses couleurs les a choisies pour du papier blanc : il y reste, lisible, aussi en thème sombre.
+   Le message envoyé n'en garde rien. */
+.comp-editor .harfang-cite:has([style*="color" i], [bgcolor], [color], [style*="background" i]) { color-scheme: light; background: #fff; color: #1b1e25; border-radius: 8px; padding: 12px 14px; }
+.comp-editor .harfang-cite:has([style*="color" i], [bgcolor], [color], [style*="background" i]) a { color: #3b4bd0; }
 .comp-editor img[data-harfang-src] { min-width: 28px; min-height: 20px; border: 1px dashed var(--muted); background: repeating-linear-gradient(45deg, transparent 0 6px, color-mix(in srgb, var(--muted) 18%, transparent) 6px 12px); }
 .comp-editor blockquote { margin: .6em 0 .6em .2em; padding-left: 1em; border-left: 3px solid var(--border); color: var(--muted); }
 .comp-editor a { color: var(--accent); }

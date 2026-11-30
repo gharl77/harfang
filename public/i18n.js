@@ -159,6 +159,8 @@ export const EN_PREFIX = [
   ['Serveur de contacts et d’agenda injoignable : ', 'Contacts and calendar server unreachable: '],
   ['Réponse inattendue du serveur de contacts et d’agenda (', 'Unexpected answer from the contacts and calendar server ('],
   ['Enregistrement refusé (', 'Saving refused ('],
+  ['Suppression refusée (', 'Deletion refused ('],
+  ['flux refusé (', 'stream refused ('],
   ['Le fournisseur a refusé la connexion : ', 'The provider refused the sign-in: '],
   ['Fournisseur de connexion injoignable : ', 'Sign-in provider unreachable: '],
   ['Le service de règles a refusé l’opération : ', 'The rules service refused the operation: '],
@@ -376,4 +378,20 @@ Object.assign(EN, {
   'Insérer une image': 'Insert an image', 'Cette image n’a pas pu être lue.': 'This image could not be read.',
   'Vos signatures et vos modèles prennent toute la place prévue : retirez une image ou un modèle.': 'Your signatures and templates use all the room there is: remove an image or a template.',
   'Vos signatures et vos modèles prennent trop de place : le serveur ne peut pas les garder. Retirez une image ou un modèle.': 'Your signatures and templates take too much room: the server cannot keep them. Remove an image or a template.',
+});
+Object.assign(EN, {
+  'Se répète : {0}': 'Repeats: {0}', 'plusieurs fois': 'several times', 'chaque jour': 'every day', 'tous les {0} jours': 'every {0} days', 'chaque semaine': 'every week', 'toutes les {0} semaines': 'every {0} weeks',
+  'chaque mois': 'every month', 'tous les {0} mois': 'every {0} months', 'chaque année': 'every year', 'tous les {0} ans': 'every {0} years', '{0} fois': '{0} times', 'jusqu’au {0}': 'until {0}',
+  'Seule la première date a pu être ajoutée : ce serveur d’agenda ne prend pas cette répétition.': 'Only the first date could be added: this calendar server does not take this repetition.',
+  'Cet élément existe déjà': 'This item already exists',
+});
+Object.assign(EN, {
+  'Conversation très longue : ses {0} messages les plus récents sont affichés.': 'Very long conversation: its {0} most recent messages are shown.',
+  'Ces contacts sont déjà dans votre carnet.': 'These contacts are already in your address book.', 'Importation… {0} sur {1}': 'Importing… {0} of {1}', '1 contact importé': '1 contact imported',
+  '{0} étaient déjà là': '{0} were already there', '1 était déjà là': '1 was already there',
+  '{0} fiches refusées par le serveur : {1}': '{0} cards refused by the server: {1}', '1 fiche refusée par le serveur : {0}': '1 card refused by the server: {0}',
+});
+Object.assign(EN, {
+  'Réglages trop volumineux': 'Settings too large', 'déplacement refusé': 'move refused', 'Référence introuvable': 'Reference not found', 'recherche refusée par le serveur': 'search refused by the server',
+  'délai dépassé': 'timed out', 'connexion fermée': 'connection closed', 'La demande a mis trop de temps à arriver': 'The request took too long to arrive', 'message joint': 'attached message',
 });

@@ -93,7 +93,7 @@ Harfang now answers on `http://<server>:8780`.
 | Tag | Content |
 |---|---|
 | `latest` | The latest published version |
-| `2026.11.7` | A specific version (`year.month.number` format) |
+| `2026.11.8` | A specific version (`year.month.number` format) |
 | `test` | The development branch, to try things before a release |
 
 ### Building the image yourself
@@ -256,9 +256,13 @@ operation was refused.
 - **First opening** of a folder holding tens of thousands of messages takes a few seconds; afterwards only
   the changes are read.
 - **Folders**: Drafts, Sent and Trash are created at first sign-in if the server has none.
+- **Message counts**: some services (Outlook, Microsoft 365, Exchange) give them only folder by folder. They then
+  arrive little by little after opening; a folder is counted again as soon as you act in it, otherwise every five
+  minutes.
 - **Sent copies**: Harfang files a copy of each sent message in Sent — except with Gmail, which does it
   itself.
-- **Contacts and calendar** go through CardDAV and CalDAV. Harfang reads and writes the fields it shows
+- **Contacts and calendar** go through CardDAV and CalDAV; if they are slow, mail does not wait for them. An
+  invitation you add is stored there as written, without its guests or its reminders. Harfang reads and writes the fields it shows
   (name, emails, phones, organization, note; title, time, place, description) and leaves the rest of a card
   untouched. Recurring events are displayed, each occurrence at its date, and are edited in a calendar
   application. With local accounts, the two addresses are entered when adding the mail account, and can be
@@ -307,8 +311,8 @@ and switches between them from a bar of colored badges.
   number of listening accounts and subscribed devices, the latest notifications sent and the recent warnings
   — the first place to look when something seems wrong.
 - **Backup and restore**: the same page downloads a consistent copy of the database, and restores one. A
-  restore asks for your password, replaces everything — people, mail accounts, security settings — and makes
-  everyone sign in again; the previous database is kept in the volume as `harfang.db.avant-restauration`.
+  restore asks for your password, replaces everything — people, mail accounts, security settings — and closes
+  every session, including those opened before the backup; the previous database is kept in the volume as `harfang.db.avant-restauration`.
   Restored on another server, or with another `SESSION_SECRET`, the accounts set to listen while Harfang is
   closed must be switched on again.
 - **Coming from a fixed-server installation**: keep the same `/data` volume and remove `JMAP_URL` (or
@@ -396,6 +400,8 @@ Harfang speaks **HTTP** on its port; the proxy provides HTTPS.
   Most proxies do this on their own.
 - **Do not buffer `/api/events`**: this is the stream that makes new mail appear live. Harfang sends the
   `X-Accel-Buffering: no` header and a signal every 20 seconds, which is enough for nginx.
+- **Attachments**: let request bodies of at least 25 MB through (`client_max_body_size` with nginx, 1 MB by
+  default). Harfang gives an upload half an hour on a slow connection.
 - **Static file caching**: safe. Interface files carry a version number in their address, and the
   notification file (`/sw`) is served without an extension so caches leave it alone.
 
@@ -432,17 +438,19 @@ if someone is writing, a banner offers to reload.
 
 ## Data and backup
 
-The `/data` volume holds two things:
+The `/data` volume holds:
 
 | Item | Content |
 |---|---|
 | `session.key` | The key that encrypts sessions. If it disappears, everyone must sign in again. |
+| `sessions-fermees.json` | The sessions closed by signing out, until they expire: a sign-in cookie copied before opens nothing any more. |
 | `prefs/` | One file per person: signatures and templates (images included), favorite folders, category names, reading preferences. |
 | `identities/` | IMAP accounts only. One file per person: display name and sending address. |
 | `vapid.json` | Local accounts only. The key pair that identifies this Harfang to the browsers' notification services. If it is lost, devices must turn notifications on again. |
 | `harfang.db` | Local accounts only. People, their mail accounts and the encrypted mail passwords. Back up its companion files `harfang.db-wal` and `harfang.db-shm` with it. |
 
-No email is written there, and no password in a readable form. To back up, copy the volume; to start over, delete it.
+No email is written there, and no password in a readable form. With local accounts, removing a mail account or
+deleting a person also erases their files in `prefs/` and `identities/`. To back up, copy the volume; to start over, delete it.
 
 Everything else lives on the mail server: email, folders, contacts, calendar, rules (a Sieve script named
 `harfang`), out-of-office reply, notification subscriptions.
@@ -456,7 +464,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.7 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.8 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
@@ -469,6 +477,7 @@ Event names are in French. The main ones:
 | `demarrage`, `arret` | Service start and stop |
 | `connexion.ok`, `connexion.echec`, `connexion.bloquee` | Sign-in succeeded, failed, or blocked by the attempt limit |
 | `deconnexion` | Sign-out |
+| `session.fermeture` | The list of closed sessions could not be written to `/data`: it will last only until the restart |
 | `direct.interrompu` | The live update stream to the mail server was cut |
 | `amont`, `jmap.refus` | The mail server was unreachable or refused a request |
 | `imap.erreur` | IMAP mode: the mail server refused an operation (the line names it) |
@@ -513,7 +522,9 @@ to the server log as `client.erreur-js`.
   Signing out in one tab also closes the others.
 - **Forged requests**: every write requires a Harfang-specific header, and calls coming from another site
   are refused.
-- **Sign-in attempts**: limited per IP address and per account (8 failures, then a 10-minute wait).
+- **Sign-in attempts**: limited per IP address and per account (8 failures, then a 10-minute wait). An attempt
+  counts as soon as it starts: launching a hundred at once gives only eight.
+- **Signing out** makes the session useless, even for someone who copied its cookie beforehand.
 - **Container**: unprivileged user, read-only file system, no Linux capabilities.
 - **Headers**: strict content security policy, `X-Frame-Options: DENY`, `nosniff`, HSTS over HTTPS.
 
@@ -591,7 +602,7 @@ npm run test:search
 ```
 
 tests searching all the folders of an IMAP account against a mock server whose slowness, refusals and cuts can be
-set (`scripts/dev/faux-imap.mjs`), and which can imitate Gmail;
+set (`scripts/dev/faux-imap.mjs`), and which can imitate Gmail or a slow service such as Outlook;
 
 ```bash
 npm run test:local
@@ -607,7 +618,8 @@ npm run test:ui
 plays the interface in a real browser (Chrome, without a window): signing in, reading, writing and sending,
 undoing, searching, switching accounts, the settings, the phone layout. A second part
 (`scripts/ui-gardefous.mjs`) replays every situation that once lost data, mixed two accounts or left a feature
-without effect. Set `CHROME` to the browser's path if it is not found; `UI_SLOW=6` imitates a slow machine.
+without effect; a third one (`scripts/ui-contenu.mjs`) covers what people read and write: colors, texts,
+attachments, invitations, contacts. Set `CHROME` to the browser's path if it is not found; `UI_SLOW=6` imitates a slow machine.
 
 The code is organized so that each file has one subject: `server.js` serves the pages and relays mail;
 `lib/` holds the IMAP/SMTP translation (`imap.js`, `search.js`, `threads.js`, `mime.js`, `sieve.js`, `dav.js`), local

@@ -69,7 +69,7 @@ function addEmail(o) {
     from: o.from || [ME], to: o.to || [ME], cc: o.cc || null, bcc: o.bcc || null, replyTo: o.replyTo || null,
     subject: o.subject || '', receivedAt: o.receivedAt || new Date().toISOString(), sentAt: o.receivedAt || new Date().toISOString(),
     messageId: [id + '@exemple.test'], inReplyTo: o.inReplyTo || null, references: o.references || null,
-    html: o.html || null, text, attachments: o.attachments || [],
+    html: o.html || null, text, flowed: o.flowed || '', attachments: o.attachments || [],
     hasAttachment: (o.attachments || []).some((a) => a.disposition !== 'inline'), newsletter: !!o.newsletter,
     size: 1200 + text.length + (o.html || '').length, preview: text.slice(0, 200),
   };
@@ -197,12 +197,13 @@ function mailboxOut(m) {
     totalThreads: new Set(mine.map((e) => e.threadId)).size, unreadThreads: new Set(unread.map((e) => e.threadId)).size,
     isSubscribed: true, myRights: { mayReadItems: true, mayAddItems: true, mayRemoveItems: true, maySetSeen: true, maySetKeywords: true, mayCreateChild: true, mayRename: !m.role, mayDelete: !m.role, maySubmit: true } };
 }
-function emailOut(e, props) {
+function emailOut(e, props, partProps = []) {
+  const plain = { partId: 't', type: 'text/plain', ...(partProps?.includes('header:Content-Type') ? { 'header:Content-Type': ` text/plain; charset=utf-8${e.flowed ? '; format=flowed' + (e.flowed === 'delsp' ? '; delsp=yes' : '') : ''}` } : {}) };
   const full = { ...e,
     bodyValues: { t: { value: e.text, isTruncated: false }, ...(e.html ? { h: { value: e.html, isTruncated: false } } : {}) },
-    textBody: [{ partId: 't', type: 'text/plain' }],
-    htmlBody: [e.html ? { partId: 'h', type: 'text/html' } : { partId: 't', type: 'text/plain' }] };
-  delete full.html; delete full.text;
+    textBody: [plain],
+    htmlBody: [e.html ? { partId: 'h', type: 'text/html' } : plain] };
+  delete full.html; delete full.text; delete full.flowed;
   delete full.newsletter;
   if (e.newsletter) full['header:List-Unsubscribe:asURLs'] = ['https://exemple.test/desabonnement', 'mailto:stop@exemple.test?subject=unsubscribe'];
   if (!props) return full;
@@ -257,7 +258,7 @@ function createEmail(o) {
   const bv = o.bodyValues || {};
   const val = (parts) => (parts || []).map((p) => bv[p.partId]?.value || '').join('');
   return addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords, from: o.from, to: o.to || [], cc: o.cc, bcc: o.bcc, subject: o.subject,
-    inReplyTo: o.inReplyTo, references: o.references, html: val(o.htmlBody) || null, text: val(o.textBody) || undefined,
+    inReplyTo: o.inReplyTo, references: o.references, html: val(o.htmlBody) || null, text: val(o.textBody) || undefined, flowed: o.flowed,
     threadId: o.inReplyTo ? [...emails.values()].find((e) => o.inReplyTo.includes(e.messageId[0]))?.threadId : undefined,
     attachments: (o.attachments || []).map((a) => { const b = blobs.get(a.blobId); return { cid: null, disposition: 'attachment', size: b.data.length, ...a, blobId: addBlob(b.type, b.data) }; }) });
 }
@@ -288,7 +289,7 @@ const methods = {
     bump();
     return { accountId: ACC, created, updated, destroyed };
   },
-  'Identity/get': () => ({ accountId: ACC, state: '1', list: [{ id: 'i1', name: ME.name, email: ME.email, replyTo: null, bcc: null, textSignature: '', htmlSignature: '', mayDelete: false }] }),
+  'Identity/get': () => ({ accountId: ACC, state: '1', list: [{ id: 'i1', name: ME.name, email: ME.email }, ...(process.env.MOCK_TWO ? [{ id: 'i2', name: 'Boutique Boréale', email: 'boutique@exemple.test' }] : [])].map((i) => ({ ...i, replyTo: null, bcc: null, textSignature: '', htmlSignature: '', mayDelete: false })) }),
   'Email/query': (a) => {
     const key = a.sort?.[0]?.property || 'receivedAt', asc = !!a.sort?.[0]?.isAscending;
     const val = (e) => (key === 'from' ? (e.from?.[0]?.name || e.from?.[0]?.email || '').toLowerCase() : key === 'subject' ? e.subject.toLowerCase() : e[key]);
@@ -300,7 +301,7 @@ const methods = {
       ids: list.slice(pos, pos + (a.limit || 50)).map((e) => e.id) };
   },
   'Email/get': (a) => ({ accountId: ACC, state: String(state),
-    list: (a.ids || []).map((id) => emails.get(id)).filter(Boolean).map((e) => emailOut(e, a.properties)),
+    list: (a.ids || []).map((id) => emails.get(id)).filter(Boolean).map((e) => emailOut(e, a.properties, a.bodyProperties)),
     notFound: (a.ids || []).filter((id) => !emails.has(id)) }),
   'Thread/get': (a) => ({ accountId: ACC, state: String(state), notFound: [],
     list: [...new Set(a.ids || [])].map((id) => ({ id,
@@ -338,7 +339,7 @@ const methods = {
   'Quota/get': () => ({ accountId: ACC, state: '1', notFound: [], list: [{ id: 'q1', resourceType: 'octets', scope: 'account', name: 'Stockage', used: 318000000, hardLimit: 2000000000, types: ['Email'] }] }),
   // ----- carnet d'adresses -----
   'AddressBook/get': () => ({ accountId: ACC, state: '1', notFound: [], list: [{ id: 'ab1', name: 'Contacts', isDefault: true }] }),
-  'ContactCard/query': () => ({ accountId: ACC, queryState: '1', position: 0, ids: [...cards.keys()] }),
+  'ContactCard/query': (a) => { const at = a.position || 0; return { accountId: ACC, queryState: '1', position: at, ids: [...cards.keys()].slice(at, at + (a.limit || 1e9)) }; },
   'ContactCard/get': (a) => ({ accountId: ACC, state: '1', notFound: [], list: (a.ids || [...cards.keys()]).map((id) => cards.get(id)).filter(Boolean) }),
   'ContactCard/set': (a) => {
     const created = {}, updated = {}, destroyed = [];
@@ -388,7 +389,10 @@ const submissions = new Map();
 if (process.env.MOCK_BIG) for (let i = 0; i < 350; i++) for (let k = 0; k < 2; k++) {
   addEmail({ threadId: 'gros' + i, from: [{ name: 'Expéditeur ' + i, email: `e${i}@exemple.test` }], subject: 'Conversation ' + String(i).padStart(3, '0'), text: 'Texte', receivedAt: new Date(Date.now() - (i * 10 + k + 600) * 60e3).toISOString(), keywords: { $seen: true } });
 }
-if (process.env.MOCK_LIMIT) for (const m of ['Email/get', 'Email/set', 'Thread/get']) {
+// … une conversation plus longue que ce que le serveur rend d'un coup, et un gros carnet.
+if (process.env.MOCK_LONG) for (let i = 0; i < Number(process.env.MOCK_LONG); i++) addEmail({ threadId: 'longue', from: [{ name: 'Liste', email: 'liste@exemple.test' }], subject: 'Très longue conversation', text: 'Message ' + i, receivedAt: new Date(Date.now() - (i + 1) * 60e3).toISOString(), keywords: { $seen: true } });
+if (process.env.MOCK_CARDS) for (let i = 0; i < Number(process.env.MOCK_CARDS); i++) { const id = nid('c'); cards.set(id, { id, '@type': 'Card', version: '1.0', kind: 'individual', addressBookIds: { ab1: true }, name: { full: 'Personne ' + String(i).padStart(4, '0') }, emails: { e1: { address: `personne${i}@exemple.test` } } }); }
+if (process.env.MOCK_LIMIT) for (const m of ['Email/get', 'Email/set', 'Thread/get', 'ContactCard/get']) {
   const real = methods[m];
   methods[m] = (a, ctx) => { if ((a.ids || []).length + Object.keys(a.update || {}).length + (a.destroy || []).length > 500) throw Object.assign(new Error('requestTooLarge'), { type: 'requestTooLarge' }); return real(a, ctx); };
 }

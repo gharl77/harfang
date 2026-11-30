@@ -1,6 +1,6 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
-import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
-import { api, jmap, bind, setEmails, ref, blobUrl, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
+import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
+import { allCards, api, jmap, bind, setEmails, ref, blobUrl, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
 import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, takePendingOpen, repaintBars, accountDialog, COLORS } from './local.js';
 import { alignRules, followFolders, initRules } from './rules.js';
 import { openSettings as openSettingsDialog } from './settings.js';
@@ -8,6 +8,7 @@ import { mountContacts } from './contacts.js';
 import { pushSupported, enablePush, disablePush, reportPush } from './push.js';
 import { mountCalendar } from './calendar.js';
 import { attachPull, attachSwipe } from './gestures.js';
+import { plainCopy } from './paste.js';
 import { bootLocal, renderLogin, renderProblem, signInAgain, signOut } from './login.js';
 import { closeReader, imagesAllowed, newest, openRow, refreshOpenThread, renderReader, renderThreadHead } from './reader.js';
 import { scheduledDialog } from './scheduled.js';
@@ -1119,8 +1120,8 @@ export async function start(gen = S.gen) {
   connectEvents();
   wakeSnoozed(); // ceux dont l'heure est passée pendant que Harfang était fermé
   // Les adresses du carnet du serveur servent de suggestions dès la rédaction.
-  if (has(CAP.contacts)) jmap([['ContactCard/query', { accountId: S.acc }, 'q'], ['ContactCard/get', { accountId: S.acc, '#ids': ref('q', 'ContactCard/query', '/ids'), properties: ['name', 'emails'] }, 'c']], [CAP.contacts])
-    .then((r) => remember(r.c.list.flatMap((c) => Object.values(c.emails || {}).map((e) => ({ name: c.name?.full || (c.name?.components || []).map((x) => x.value).join(' '), email: e.address })))))
+  if (has(CAP.contacts)) allCards(bind(), S.acc, ['name', 'emails'])
+    .then((list) => remember(list.flatMap((c) => Object.values(c.emails || {}).map((e) => ({ name: c.name?.full || (c.name?.components || []).map((x) => x.value).join(' '), email: e.address })))))
     .catch(() => {});
   // Si les notifications sont voulues et autorisées, on s'assure que l'abonnement existe et reste valable.
   // Avec plusieurs comptes, un seul prévient l'appareil quand Harfang est fermé : celui où on l'a demandé.
@@ -1187,14 +1188,15 @@ addEventListener('storage', (e) => {
   if (!S.started) return;
   if (e.key === 'harfang.sortie') api('/api/session').catch(() => {});
   if (e.key !== 'harfang.prefs' || !e.newValue) return;
-  let owner = '';
-  try { owner = JSON.parse(e.newValue).owner; } catch {}
-  if (owner && owner !== prefs.owner) leave();
+  let theirs = {};
+  try { theirs = JSON.parse(e.newValue) || {}; } catch {}
+  if (theirs.owner && theirs.owner !== prefs.owner) leave(); else adoptDevice(theirs);
 });
 // Une erreur de programme imprévue est écrite dans la console et signalée au journal du serveur.
 addEventListener('error', (e) => { if (/ResizeObserver loop/.test(e.message || '')) return; trace.error('erreur imprévue :', e.message, `${(e.filename || '').split('/').pop()}:${e.lineno}`); if (S.started) diag('erreur-js', `${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`, 'error'); });
 addEventListener('unhandledrejection', (e) => { const m = e.reason?.message || String(e.reason); if (e.reason?.auth) return; trace.error('promesse rejetée :', m); if (S.started) diag('erreur-js', 'promesse : ' + m, 'error'); });
 document.addEventListener('keydown', onKey);
+plainCopy(document);
 darkMq.addEventListener('change', () => { if (S.thread && prefs.theme === 'auto') renderReader(); });
 addEventListener('beforeunload', (e) => { if (!S.leaving && (composer?.isDirty() || composer?.isWaiting())) { e.preventDefault(); e.returnValue = ''; } });
 boot();

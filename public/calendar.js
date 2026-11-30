@@ -2,6 +2,7 @@
 // (JMAP pour les calendriers, format JSCalendar). Les événements récurrents sont affichés, pas modifiés.
 import { h, icon, ibtn, t, toast, dialog, confirmDialog, locale } from './ui.js';
 import { jmap, ref, CAP } from './jmap.js';
+import { durationMs, icsParam, icsStamp, icsText, readInvite, ruleOf, utcToWall, wallToUtc, zoneOf } from './ical.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -10,74 +11,62 @@ const upFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const LOCAL_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export function durationMs(iso) {
-  const m = /^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(iso || '');
-  if (!m) return 0;
-  return ((((+m[1] || 0) * 7 + (+m[2] || 0)) * 24 + (+m[3] || 0)) * 60 + (+m[4] || 0)) * 60e3 + (+m[5] || 0) * 1000;
-}
 function durationIso(ms) {
   const min = Math.max(0, Math.round(ms / 60e3));
   const d = Math.floor(min / 1440), hh = Math.floor((min % 1440) / 60), mm = min % 60;
   return 'P' + (d ? d + 'D' : '') + (hh || mm || !d ? 'T' + (hh ? hh + 'H' : '') + (mm || !hh ? mm + 'M' : '') : '');
 }
-// Heure « murale » d'un fuseau → instant réel.
+// Heure « murale » d'un fuseau → instant réel. Un fuseau inconnu vaut celui d'ici.
 function zoned(local, tz) {
+  const zone = tz && tz !== LOCAL_TZ ? zoneOf(tz) : null, ms = zone ? wallToUtc(local, zone) : null;
+  if (ms != null) return new Date(ms);
   const [y, mo, d, hh, mi, s] = local.split(/[-T:]/).map(Number);
-  const asUtc = Date.UTC(y, mo - 1, d, hh || 0, mi || 0, s || 0);
-  if (!tz || tz === LOCAL_TZ) return new Date(y, mo - 1, d, hh || 0, mi || 0, s || 0);
-  try {
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
-      .formatToParts(new Date(asUtc)).map((x) => [x.type, x.value]));
-    const seen = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
-    return new Date(asUtc - (seen - asUtc));
-  } catch { return new Date(y, mo - 1, d, hh || 0, mi || 0, s || 0); }
+  return new Date(y, mo - 1, d, hh || 0, mi || 0, s || 0);
 }
+// Une journée entière se compte en jours du calendrier : celles du changement d'heure n'ont pas vingt-quatre heures.
+const daysOf = (iso) => Math.max(1, Math.round((durationMs(iso) || 86400e3) / 86400e3));
 function spanOf(e) {
   const allDay = !!e.showWithoutTime;
   const start = e.utcStart && !allDay ? new Date(e.utcStart) : zoned(e.start, allDay ? null : e.timeZone);
-  const end = new Date(start.getTime() + (durationMs(e.duration) || (allDay ? 86400e3 : 0)));
-  return { start, end, allDay };
+  return { start, end: allDay ? addDays(start, daysOf(e.duration)) : new Date(start.getTime() + durationMs(e.duration)), allDay };
 }
 
-// Lit le premier événement d'un fichier iCalendar (invitation reçue par courriel).
+// Lit l'événement d'un fichier iCalendar (invitation reçue par courriel).
 export function parseIcs(text) {
-  const lines = String(text).replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
-  const ev = {};
-  let method = '', depth = 0, seen = false;
-  for (const line of lines) {
-    const m = /^([^:;]+)((?:;[^:]*)?):(.*)$/.exec(line);
-    if (!m) continue;
-    const name = m[1].toUpperCase(), val = m[3];
-    if (name === 'METHOD') method = val.toUpperCase();
-    if (name === 'BEGIN') { if (val.toUpperCase() === 'VEVENT' && !seen) { seen = true; depth = 1; } else if (depth) depth++; continue; }
-    if (name === 'END') { if (depth) depth--; if (seen && !depth) break; continue; }
-    if (depth === 1 && !ev[name]) ev[name] = { params: m[2], val };
-  }
+  const { method, event: ev, skip, zones } = readInvite(text);
   if (!ev.DTSTART) return null;
-  const txt = (k) => (ev[k]?.val || '').replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1').trim();
   const point = (p) => {
-    const d = /^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(Z)?)?$/.exec(p.val.trim());
-    if (!d) return null;
-    if (!d[4]) return { local: `${d[1]}-${d[2]}-${d[3]}T00:00:00`, tz: null, allDay: true };
-    const local = `${d[1]}-${d[2]}-${d[3]}T${d[4]}:${d[5]}:${d[6] || '00'}`;
-    if (d[7]) { const u = new Date(local + 'Z'); return { local: `${ymd(u)}T${hm(u)}:00`, tz: LOCAL_TZ, allDay: false }; }
-    let tz = /TZID=("?)([^;:"]+)\1/i.exec(p.params)?.[2] || LOCAL_TZ;
-    try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { tz = LOCAL_TZ; }
-    return { local, tz, allDay: false };
+    const s = icsStamp(p.value);
+    if (!s) return null;
+    if (s.date) return { local: s.local, tz: null, allDay: true, at: zoned(s.local, null) };
+    const zone = s.utc ? { name: 'Etc/UTC' } : zoneOf(icsParam(p.params, 'TZID'), zones), ms = zone ? wallToUtc(s.local, zone) : null;
+    if (ms == null) return { local: s.local, tz: LOCAL_TZ, allDay: false, at: zoned(s.local, LOCAL_TZ) };
+    // Un instant universel, ou un fuseau que seul le fichier décrit : on le garde à l'heure d'ici.
+    return zone.name && !s.utc ? { local: s.local, tz: zone.name, allDay: false, at: new Date(ms) } : { local: utcToWall(ms, LOCAL_TZ), tz: LOCAL_TZ, allDay: false, at: new Date(ms) };
   };
   const a = point(ev.DTSTART);
   if (!a) return null;
-  const startDate = zoned(a.local, a.tz);
   const b = ev.DTEND && point(ev.DTEND);
-  let ms = b ? zoned(b.local, b.tz) - startDate : durationMs(ev.DURATION?.val);
+  let ms = b ? b.at - a.at : durationMs(ev.DURATION?.value);
   if (!(ms > 0)) ms = a.allDay ? 86400e3 : 3600e3;
-  const org = ev.ORGANIZER;
+  const days = Math.max(1, Math.round(ms / 86400e3)), org = ev.ORGANIZER;
+  const rule = ev.RRULE ? ruleOf(ev.RRULE.value, a.tz) : null;
+  const excluded = skip.flatMap((p) => p.value.split(',').map((v) => point({ ...p, value: v }))).filter(Boolean).map((x) => (a.tz ? utcToWall(x.at.getTime(), a.tz) : x.local));
   return {
-    method, uid: txt('UID'), title: txt('SUMMARY'), location: txt('LOCATION'), description: txt('DESCRIPTION'),
-    start: a.local, timeZone: a.tz, allDay: a.allDay, duration: a.allDay ? `P${Math.max(1, Math.round(ms / 86400e3))}D` : durationIso(ms),
-    startDate, endDate: new Date(startDate.getTime() + ms),
-    organizer: org ? { name: (/CN=("?)([^;:"]+)\1/i.exec(org.params)?.[2] || '').trim(), email: org.val.replace(/^mailto:/i, '') } : null,
+    method, uid: icsText(ev.UID?.value), title: icsText(ev.SUMMARY?.value), location: icsText(ev.LOCATION?.value), description: icsText(ev.DESCRIPTION?.value),
+    start: a.local, timeZone: a.tz, allDay: a.allDay, duration: a.allDay ? `P${days}D` : durationIso(ms),
+    startDate: a.at, endDate: a.allDay ? addDays(a.at, days) : new Date(a.at.getTime() + ms),
+    repeats: !!ev.RRULE, rule, excluded,
+    organizer: org ? { name: icsParam(org.params, 'CN'), email: org.value.trim().replace(/^mailto:/i, '') } : null,
   };
+}
+// « Chaque semaine (mar., jeu.), 10 fois »
+export function describeRule(rule) {
+  if (!rule) return t('plusieurs fois');
+  const n = rule.interval || 1, every = { daily: [t('chaque jour'), t('tous les {0} jours', n)], weekly: [t('chaque semaine'), t('toutes les {0} semaines', n)], monthly: [t('chaque mois'), t('tous les {0} mois', n)], yearly: [t('chaque année'), t('tous les {0} ans', n)] }[rule.frequency][n > 1 ? 1 : 0];
+  const order = ['su', 'mo', 'tu', 'we', 'th', 'fr', 'sa'], name = new Intl.DateTimeFormat(locale(), { weekday: 'short' }), long = new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long', year: 'numeric' });
+  const days = rule.frequency === 'weekly' && rule.byDay?.length ? ` (${rule.byDay.map((d) => name.format(new Date(2026, 1, 1 + order.indexOf(d.day)))).join(', ')})` : '';
+  return every + days + (rule.count ? ', ' + t('{0} fois', rule.count) : rule.until ? ', ' + t('jusqu’au {0}', long.format(zoned(rule.until, null))) : '');
 }
 
 export async function mountCalendar(host, ctx) {

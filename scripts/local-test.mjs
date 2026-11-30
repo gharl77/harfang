@@ -232,8 +232,32 @@ try {
   [st, r] = await anna('PATCH', `/api/accounts/${hers.id}`, { password: 'demo' });
   ok(st === 200 && r.account.needsPassword === false && (await anna('GET', `/api/a/${hers.id}/session`))[0] === 200, 'mot de passe de courriel ressaisi');
 
-  // Validation en deux étapes
+  // Ce qu'une personne et un compte laissent sur le disque, effacé avec eux (voir plus bas).
   const crypto = await import('node:crypto');
+  const prefsFile = (key) => path.join(data, 'prefs', crypto.createHash('sha256').update(key).digest('hex') + '.json'), left = (...keys) => keys.map((k) => fs.existsSync(prefsFile(k))).join();
+  await anna('PUT', '/api/prefs', { templates: [{ name: 'Privé', html: 'secret' }] });
+  await anna('PUT', `/api/a/${hers.id}/prefs`, { signatures: { i1: 'Signature privée' } });
+  await admin('PUT', `/api/a/${jm.id}/prefs`, { signatures: { i1: 'Signature' } });
+  [, r] = await admin('GET', '/api/session');
+  const adminId = r.user.id, annaKeys = ['local:' + annaId.toLowerCase(), `local:${annaId}:${hers.id}`.toLowerCase()], adminKey = `local:${adminId}:${jm.id}`.toLowerCase();
+  ok(left(...annaKeys, adminKey) === 'true,true,true', 'réglages enregistrés, par personne et par compte', left(...annaKeys, adminKey));
+
+  // Un témoin copié avant la déconnexion ne rouvre rien après ; une retouche de son texte n'y change rien.
+  const brief = client();
+  await brief('POST', '/api/login', { username: 'anna', password: 'reinitialise-par-admin' });
+  const stolen = brief.cookie(), reuse = async (c) => (await fetch(BASE + '/api/session', { headers: { 'X-Harfang': '1', Cookie: c } })).status;
+  ok(await reuse(stolen) === 200, 'témoin valable avant la déconnexion');
+  await brief('POST', '/api/logout');
+  ok([await reuse(stolen), await reuse(stolen + '='), await reuse(stolen + '.')].join() === '401,401,401' && (await anna('GET', '/api/session'))[0] === 200, 'témoin copié : plus rien après la déconnexion, sans toucher aux autres appareils');
+
+  // Cent demandes lancées ensemble ne font pas cent essais de mot de passe.
+  const [, target] = await admin('POST', '/api/admin/users', { username: 'cible', password: 'mot-de-passe-cible' });
+  const guess = (password, i) => fetch(BASE + '/api/login', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.' + i }, body: JSON.stringify({ username: 'cible', password }) }).then((x) => x.status);
+  const rush = await Promise.all(Array.from({ length: 30 }, (_, i) => guess('faux', i)));
+  ok(rush.filter((s) => s === 401).length === 8 && rush.filter((s) => s === 429).length === 22 && await guess('mot-de-passe-cible', 99) === 429, 'trente essais à la fois : huit seulement sont faits', JSON.stringify(rush));
+  await admin('DELETE', '/api/admin/users/' + target.user.id);
+
+  // Validation en deux étapes
   const unb32 = (t) => { let bits = ''; for (const ch of t) bits += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(ch).toString(2).padStart(5, '0'); return Buffer.from(bits.match(/.{8}/g).map((x) => parseInt(x, 2))); };
   const codeFor = (secret, shift = 0) => { const m = Buffer.alloc(8); m.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + shift)); const mac = crypto.createHmac('sha1', unb32(secret)).update(m).digest(), o = mac[19] & 15; return String((mac.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0'); };
   [st, r] = await anna('POST', '/api/me/totp', { action: 'start' });
@@ -277,7 +301,9 @@ try {
   ok((await send(copy, 'mauvais-mot-de-passe')).status === 403, 'restauration : le mot de passe est redemandé');
   ok((await send(Buffer.from('pas une base'), 'un-bon-mot-de-passe')).status === 400, 'restauration : un fichier quelconque est refusé');
   await admin('POST', '/api/admin/users', { username: 'ephemere', password: 'mot-de-passe-ephemere' });
+  const epoch = await leo('GET', '/api/session');
   ok((await send(copy, 'un-bon-mot-de-passe')).status === 200, 'sauvegarde restaurée');
+  ok(epoch[0] === 200 && (await leo('GET', '/api/session'))[0] === 401, 'après restauration : toutes les sessions sont à rouvrir');
   ok((await admin('POST', '/api/login', { username: 'camille', password: 'un-bon-mot-de-passe' }))[0] === 200 && !(await admin('GET', '/api/admin/users'))[1].users.some((u) => u.name === 'ephemere'), 'après restauration : on se reconnecte, la base est celle de la sauvegarde');
   await anna('POST', '/api/login', { username: 'anna', password: 'reinitialise-par-admin' });
   [st] = await anna('GET', '/api/admin/backup');
@@ -295,7 +321,9 @@ try {
   [st, r] = await admin('GET', '/api/session');
   ok((await admin('PATCH', `/api/admin/users/${r.user.id}`, { role: 'user' }))[0] === 409 && (await admin('DELETE', `/api/admin/users/${r.user.id}`))[0] === 409, 'le dernier administrateur ne peut pas se retirer');
   ok((await admin('DELETE', `/api/admin/users/${annaId}`))[0] === 200 && (await admin('GET', '/api/admin/users'))[1].users.length === 2, 'personne supprimée, ses comptes avec elle');
+  ok(left(...annaKeys, adminKey) === 'false,false,true', '… et ce qu’elle laissait sur le disque', left(...annaKeys, adminKey));
   ok((await admin('DELETE', `/api/accounts/${jm.id}`))[0] === 200 && (await admin('GET', `/api/a/${jm.id}/session`))[0] === 404, 'compte de courriel retiré');
+  ok(left(adminKey) === 'false', '… avec ses signatures', left(adminKey));
 } catch (e) { failed++; console.error('ERREUR', e); }
 console.log(`${passed} réussis, ${failed} échoués`);
 stop();

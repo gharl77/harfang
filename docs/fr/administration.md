@@ -95,7 +95,7 @@ Harfang répond alors sur `http://<serveur>:8780`.
 | Étiquette | Contenu |
 |---|---|
 | `latest` | La dernière version publiée |
-| `2026.11.7` | Une version précise (format `année.mois.numéro`) |
+| `2026.11.8` | Une version précise (format `année.mois.numéro`) |
 | `test` | La branche de développement, pour essayer avant une version |
 
 ### Construire l'image soi-même
@@ -263,9 +263,13 @@ du conteneur (`LOG_LEVEL=debug`) montre quelle opération a été refusée.
   ensuite, seuls les changements sont lus.
 - **Dossiers** : Brouillons, Envoyés et Corbeille sont créés à la première connexion si le serveur n'en a
   pas.
+- **Nombres de messages** : certains services (Outlook, Microsoft 365, Exchange) ne les donnent que dossier par
+  dossier. Ils arrivent alors peu à peu après l'ouverture ; un dossier est recompté dès que vous y agissez, sinon
+  toutes les cinq minutes.
 - **Copies des envois** : Harfang range une copie de chaque message envoyé dans les envoyés — sauf avec
   Gmail, qui le fait lui-même.
-- **Contacts et agenda** passent par CardDAV et CalDAV. Harfang lit et écrit les champs qu'il affiche (nom,
+- **Contacts et agenda** passent par CardDAV et CalDAV ; s'ils tardent, le courriel ne les attend pas. Une
+  invitation ajoutée y est rangée telle qu'elle est écrite, sans ses invités ni ses rappels. Harfang lit et écrit les champs qu'il affiche (nom,
   courriels, téléphones, entreprise, note ; titre, heure, lieu, description) et laisse intact le reste d'une
   fiche. Les événements récurrents s'affichent, chaque occurrence à sa date, et se modifient dans une
   application d'agenda. Avec les comptes locaux, les deux adresses se saisissent à l'ajout du compte de
@@ -317,7 +321,7 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
   semble clocher.
 - **Sauvegarde et restauration** : la même page télécharge une copie cohérente de la base, et en restaure
   une. Une restauration redemande votre mot de passe, remplace tout — personnes, comptes de courriel,
-  réglages de sécurité — et oblige tout le monde à se reconnecter ; la base précédente est gardée dans le
+  réglages de sécurité — et ferme toutes les sessions, y compris celles ouvertes avant la sauvegarde ; la base précédente est gardée dans le
   volume sous le nom `harfang.db.avant-restauration`. Restaurée sur un autre serveur, ou avec un autre
   `SESSION_SECRET`, il faut réactiver l'écoute des comptes qui préviennent quand Harfang est fermé.
 - **En venant d'une installation à serveur fixé** : gardez le même volume `/data` et retirez `JMAP_URL` (ou
@@ -409,6 +413,8 @@ Harfang parle **HTTP** sur son port ; c'est le proxy qui apporte HTTPS.
 - **Ne mettez pas `/api/events` en tampon** : c'est le flux qui fait apparaître les nouveaux courriels en
   direct. Harfang envoie l'en-tête `X-Accel-Buffering: no` et un signal toutes les 20 secondes, ce qui suffit
   à nginx.
+- **Pièces jointes** : laissez passer des demandes d'au moins 25 Mo (`client_max_body_size` chez nginx, 1 Mo par
+  défaut). Harfang laisse une demi-heure à un envoi sur une connexion lente.
 - **Cache des fichiers statiques** : sans risque. Les fichiers de l'interface portent un numéro de version
   dans leur adresse, et le fichier des notifications (`/sw`) est servi sans extension pour échapper aux
   caches.
@@ -446,17 +452,19 @@ dérange pas ; si quelqu'un est en train d'écrire, un bandeau lui propose de re
 
 ## Données et sauvegarde
 
-Le volume `/data` contient deux choses :
+Le volume `/data` contient :
 
 | Élément | Contenu |
 |---|---|
 | `session.key` | La clé qui chiffre les sessions. Si elle disparaît, tout le monde doit se reconnecter. |
+| `sessions-fermees.json` | Les sessions fermées par une déconnexion, jusqu'à leur échéance : un témoin de connexion copié avant n'ouvre plus rien. |
 | `prefs/` | Un fichier par personne : signatures et modèles (images comprises), dossiers favoris, noms des catégories, préférences de lecture. |
 | `identities/` | Comptes IMAP seulement. Un fichier par personne : nom affiché et adresse d'envoi. |
 | `vapid.json` | Comptes locaux seulement. La paire de clés qui identifie ce Harfang auprès des services de notifications des navigateurs. Si elle est perdue, les appareils doivent réactiver les notifications. |
 | `harfang.db` | Comptes locaux seulement. Les personnes, leurs comptes de courriel et les mots de passe de courriel chiffrés. Sauvegardez avec elle ses fichiers compagnons `harfang.db-wal` et `harfang.db-shm`. |
 
-Aucun courriel n'y est écrit, ni aucun mot de passe sous une forme lisible. Pour sauvegarder, copiez le volume ; pour repartir de zéro,
+Aucun courriel n'y est écrit, ni aucun mot de passe sous une forme lisible. Avec les comptes locaux, retirer un
+compte de courriel ou supprimer une personne efface aussi ses fichiers de `prefs/` et `identities/`. Pour sauvegarder, copiez le volume ; pour repartir de zéro,
 supprimez-le.
 
 Tout le reste vit sur le serveur de courriel : courriels, dossiers, contacts, agenda, règles (un script Sieve nommé
@@ -471,7 +479,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.7 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.8 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
@@ -484,6 +492,7 @@ Les principaux événements :
 | `demarrage`, `arret` | Démarrage et arrêt du service |
 | `connexion.ok`, `connexion.echec`, `connexion.bloquee` | Connexion réussie, refusée, ou bloquée par la limite de tentatives |
 | `deconnexion` | Déconnexion |
+| `session.fermeture` | La liste des sessions fermées n'a pas pu être écrite dans `/data` : elle ne tiendra que jusqu'au redémarrage |
 | `direct.interrompu` | Le flux en direct vers le serveur de courriel a été coupé |
 | `amont`, `jmap.refus` | Le serveur de courriel était injoignable ou a refusé une demande |
 | `imap.erreur` | Mode IMAP : le serveur de courriel a refusé une opération (la ligne la nomme) |
@@ -529,7 +538,9 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
   et l'onglet se recharge. Se déconnecter dans un onglet ferme aussi les autres.
 - **Requêtes forgées** : toute écriture exige un en-tête propre à Harfang, et les appels venant d'un autre
   site sont refusés.
-- **Tentatives de connexion** : limitées par adresse IP et par compte (8 échecs, puis 10 minutes d'attente).
+- **Tentatives de connexion** : limitées par adresse IP et par compte (8 échecs, puis 10 minutes d'attente). Un
+  essai compte dès qu'il commence : en lancer cent à la fois n'en donne que huit.
+- **Déconnexion** : elle rend la session inutile, même pour qui aurait copié son témoin auparavant.
 - **Conteneur** : utilisateur non privilégié, système de fichiers en lecture seule, aucune capacité Linux.
 - **En-têtes** : politique de sécurité du contenu stricte, `X-Frame-Options: DENY`, `nosniff`, HSTS en HTTPS.
 
@@ -608,7 +619,8 @@ npm run test:search
 ```
 
 éprouve la recherche dans tous les dossiers d'un compte IMAP contre un serveur factice dont on règle la lenteur,
-les refus et les coupures (`scripts/dev/faux-imap.mjs`), et qui sait imiter Gmail ;
+les refus et les coupures (`scripts/dev/faux-imap.mjs`), et qui sait imiter Gmail ou un service lent comme
+Outlook ;
 
 ```bash
 npm run test:local
@@ -624,7 +636,8 @@ npm run test:ui
 joue l'interface dans un vrai navigateur (Chrome, sans fenêtre) : connexion, lecture, rédaction et envoi,
 annulation, recherche, changement de compte, réglages, affichage téléphone. Une seconde partie
 (`scripts/ui-gardefous.mjs`) rejoue chaque situation qui a déjà fait perdre des données, mêlé deux comptes ou
-laissé une fonction sans effet. Indiquez le chemin du navigateur dans `CHROME` s'il n'est pas trouvé ;
+laissé une fonction sans effet ; une troisième (`scripts/ui-contenu.mjs`) porte sur ce qu'on lit et ce qu'on écrit :
+couleurs, textes, pièces, invitations, contacts. Indiquez le chemin du navigateur dans `CHROME` s'il n'est pas trouvé ;
 `UI_SLOW=6` imite un poste lent.
 
 Le code est rangé pour que chaque fichier ait un seul sujet : `server.js` sert les pages et relaie le

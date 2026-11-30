@@ -2,21 +2,119 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.11.8 — 30 novembre 2026
 
-- **Images dans les signatures** : collez, glissez ou choisissez une image (nouveau bouton « Insérer une image », aussi dans la rédaction). Elle est allégée, suit la personne d'un appareil à l'autre, et part comme une vraie pièce du message ; auparavant, Gmail et Outlook ne l'affichaient pas, une image venue d'un site était remplacée par son nom, et une grande image empêchait, sans le dire, d'enregistrer tous les réglages.
-- **Images dans les modèles** : elles y sont écrites en entier. Un modèle s'insère avec ses images sur tous les appareils ; elles disparaissaient au bout de quelques heures.
-- **Image collée dans un message** : elle paraît aussitôt et l'envoi l'attend. Envoyer trop vite après l'avoir collée la laissait de côté. Les images écrites dans le texte (signature, autre logiciel, message cité) partent comme des pièces, que tous les logiciels de courriel affichent ; celles qu'on ne peut pas lire sont retirées, et Harfang le dit.
+Images dans les signatures et les modèles, invitations et agenda à la bonne heure, courriels de vieux logiciels lisibles,
+services lents (Outlook), contacts, et quatre corrections de sécurité.
+
+**Sécurité**
+
+- **Essais de mot de passe** : la limite de huit essais se contournait en lançant les demandes toutes à la fois. Un essai compte maintenant dès qu'il commence.
+- **Session fermée** : un témoin de connexion copié avant la déconnexion (poste partagé, sauvegarde du navigateur) restait valable jusqu'à son échéance. La déconnexion le rend inutile, même après un redémarrage de Harfang.
+- **Compte retiré, personne supprimée** (comptes locaux) : signatures, modèles et nom affiché restaient sur le disque ; ils sont effacés avec eux. **Restaurer une sauvegarde** ferme vraiment toutes les sessions, y compris celles fermées depuis.
+- **Pièces jointes** : un nom qu'un caractère invisible fait lire à l'envers (un programme « .exe » montré comme un « .pdf ») est remis à l'endroit.
+
+**Images**
+
+- **Dans les signatures** : collez, glissez ou choisissez une image (nouveau bouton « Insérer une image », aussi dans la rédaction). Elle est allégée, suit la personne d'un appareil à l'autre, et part comme une vraie pièce du message ; auparavant, Gmail et Outlook ne l'affichaient pas, une image venue d'un site était remplacée par son nom, et une grande image empêchait, sans le dire, d'enregistrer tous les réglages.
+- **Dans les modèles** : elles y sont écrites en entier. Un modèle s'insère avec ses images sur tous les appareils ; elles disparaissaient au bout de quelques heures.
+- **Collée dans un message** : elle paraît aussitôt et l'envoi l'attend. Envoyer trop vite après l'avoir collée la laissait de côté. Les images écrites dans le texte (signature, autre logiciel, message cité) partent comme des pièces, que tous les logiciels de courriel affichent ; celles qu'on ne peut pas lire sont retirées, et Harfang le dit.
+
+**Invitations et agenda**
+
+- **Invitations d'Outlook et d'Exchange** : leurs fuseaux (« W. Europe Standard Time »…) étaient ignorés, et la réunion s'affichait à une mauvaise heure, dans l'invitation comme dans un agenda CalDAV. Les fuseaux décrits dans le fichier sont compris aussi.
+- **Invitation répétée** : Harfang dit comment elle se répète et l'ajoute avec toutes ses dates ; seule la première l'était. Si votre serveur d'agenda n'en prend qu'une, il vous le dit. La même invitation n'est plus ajoutée deux fois (CalDAV).
+- **Journées entières** : celles qui touchent au changement d'heure occupaient un jour de trop. Un événement à cheval sur deux fuseaux, comme un vol, a la bonne durée (CalDAV).
+
+**Lire**
+
+- **Accents** (IMAP) : les courriels dont l'alphabet est absent, inconnu ou faux se lisent (texte, aperçu, objet, expéditeur, noms de pièces) ; ils montraient des « � ».
+- **Lignes coupées** : un texte simple écrit en lignes « coulantes » (Apple Mail, Thunderbird…) se lit d'un seul tenant, et une réponse le cite de même.
+- **Pièces sans nom** : elles en reçoivent un, avec l'extension de leur type ; un courriel joint prend son objet pour nom. Sans extension, l'appareil ne savait pas les ouvrir.
+- **Conversation de plus de 500 messages** : elle s'ouvre, par ses cent messages les plus récents.
+- **Safari, iPhone** : dans un message, un lien vers une autre partie du texte y mène, et le « ••• » du texte cité replié s'ouvre ; ils étaient sans effet.
+
+**Écrire**
+
+- **Thème sombre, copier et coller** : un passage copié d'un courriel en texte simple, ou de l'interface, se collait en presque blanc, illisible pour qui recevait le message.
+- **Thème sombre, répondre** : le texte cité d'un courriel écrit en noir (Outlook le fait presque toujours) était noir sur fond sombre. Il s'affiche sur du papier blanc ; le message envoyé n'en garde rien.
+- **Plusieurs identités** : changer d'expéditeur change aussi la signature, tant que vous n'y avez pas touché.
+- **Grosse pièce jointe, connexion lente** : un envoi de plus de deux minutes était coupé. Il a maintenant une demi-heure.
 - **Coller depuis un tableur ou un traitement de texte** insère le tableau ou le texte, et non son image.
-- **Réglages** : quand rien n'a changé ailleurs, ils ne sont plus retéléchargés.
-- **Essais** : 137 parcours de l'interface (38, plus 99 garde-fous).
 
-- **Images in signatures**: paste, drop or choose an image (new “Insert an image” button, in the editor too). It is made lighter, follows the person from one device to another, and leaves as a real part of the message; before, Gmail and Outlook did not show it, an image from a website was replaced by its name, and a large image silently kept all settings from being saved.
-- **Images in templates** are written in full. A template is inserted with its images on every device; they used to vanish after a few hours.
-- **Image pasted into a message**: it shows at once and sending waits for it. Sending too soon after pasting left it out. Images written in the text (signature, other software, quoted message) leave as parts, which every mail program shows; those that cannot be read are removed, and Harfang says so.
+**Contacts**
+
+- **Gros carnet** : au-delà de quelques centaines de fiches, il ne s'ouvrait plus du tout sur un serveur JMAP. Il se lit page par page, et les suggestions d'adresses le couvrent en entier.
+- **Importer (vCard)** : accents des vieux fichiers, numéros, prénom et nom, usages (maison, travail, cellulaire) sont lus ; les groupes sont écartés, et les fiches déjà présentes ne sont pas répétées. Une fiche refusée n'arrête plus les autres.
+- **Chercher** un contact sans ses accents, par son numéro ou par son entreprise.
+
+**Serveurs IMAP**
+
+- **Outlook, Microsoft 365, Exchange** : ces services font compter chaque dossier à part, et chaque actualisation retenait toute l'interface (6,5 secondes pour une centaine de dossiers d'essai ; un dixième de seconde maintenant). Les nombres arrivent peu à peu, et les drapeaux d'un gros dossier ne sont plus tous relus à chaque fois.
+- **Contacts ou agenda lents** (CardDAV, CalDAV) : ils ne retiennent plus le courriel.
+
+**Et aussi**
+
+- **Deux onglets** : un réglage d'affichage changé dans l'un (thème, densité, largeurs…) ne revient plus en arrière dans l'autre.
+- **Notifications** : une annonce du serveur qui n'apportait rien de nouveau ne montrait rien ; Safari finit alors par couper l'abonnement. Harfang montre une notification muette et la referme aussitôt.
+- **Réglages** : quand rien n'a changé ailleurs, ils ne sont plus retéléchargés. **Anglais** : les derniers refus du serveur encore en français sont traduits.
+- **Essais** : 167 parcours de l'interface (38, plus 99 garde-fous et 30 sur le contenu), 87 essais des comptes locaux, 87 essais IMAP, CardDAV et CalDAV, 51 essais de la recherche et d'un serveur IMAP capricieux ou lent.
+
+Images in signatures and templates, invitations and calendar at the right time, messages from old software readable, slow
+services (Outlook), contacts, and four security fixes.
+
+**Security**
+
+- **Password attempts**: the limit of eight attempts could be bypassed by sending the requests all at once. An attempt now counts as soon as it starts.
+- **Closed session**: a sign-in cookie copied before signing out (shared computer, browser backup) stayed valid until it expired. Signing out makes it useless, even after Harfang restarts.
+- **Account removed, person deleted** (local accounts): signatures, templates and display name stayed on disk; they are erased with them. **Restoring a backup** really closes every session, including those closed since.
+- **Attachments**: a name that an invisible character makes read backwards (an “.exe” program shown as a “.pdf”) is put back in order.
+
+**Images**
+
+- **In signatures**: paste, drop or choose an image (new “Insert an image” button, in the editor too). It is made lighter, follows the person from one device to another, and leaves as a real part of the message; before, Gmail and Outlook did not show it, an image from a website was replaced by its name, and a large image silently kept all settings from being saved.
+- **In templates**: they are written in full. A template is inserted with its images on every device; they used to vanish after a few hours.
+- **Pasted into a message**: it shows at once and sending waits for it. Sending too soon after pasting left it out. Images written in the text (signature, other software, quoted message) leave as parts, which every mail program shows; those that cannot be read are removed, and Harfang says so.
+
+**Invitations and calendar**
+
+- **Outlook and Exchange invitations**: their time zones (“W. Europe Standard Time”…) were ignored, and the meeting showed at the wrong time, in the invitation and in a CalDAV calendar. Time zones described in the file are understood too.
+- **Repeated invitation**: Harfang says how it repeats and adds it with all its dates; only the first one was. If your calendar server takes only one, it tells you. The same invitation is no longer added twice (CalDAV).
+- **All-day events**: those touching a clock change took one day too many. An event across two time zones, such as a flight, has the right duration (CalDAV).
+
+**Reading**
+
+- **Accents** (IMAP): messages whose character set is missing, unknown or wrong are readable (text, preview, subject, sender, attachment names); they showed “�”.
+- **Broken lines**: plain text written in “flowed” lines (Apple Mail, Thunderbird…) reads in one piece, and a reply quotes it that way.
+- **Unnamed attachments** get a name, with the extension of their type; an attached message takes its subject as its name. Without an extension, the device did not know how to open them.
+- **Conversation of more than 500 messages**: it opens, with its hundred most recent messages.
+- **Safari, iPhone**: in a message, a link to another part of the text leads there, and the “•••” of folded quoted text opens; they had no effect.
+
+**Writing**
+
+- **Dark theme, copy and paste**: a passage copied from a plain-text message, or from the interface, was pasted almost white, unreadable for whoever received the message.
+- **Dark theme, replying**: the quoted text of a message written in black (Outlook nearly always does) was black on a dark background. It shows on white paper; the sent message keeps none of it.
+- **Several identities**: changing the sender also changes the signature, as long as you have not edited it.
+- **Large attachment, slow connection**: an upload of more than two minutes was cut off. It now has half an hour.
 - **Pasting from a spreadsheet or a word processor** inserts the table or the text, not a picture of it.
-- **Settings** are no longer downloaded again when nothing changed elsewhere.
-- **Tests**: 137 interface flows (38, plus 99 safeguards).
+
+**Contacts**
+
+- **Large address book**: beyond a few hundred cards, it no longer opened at all on a JMAP server. It is read page by page, and address suggestions cover all of it.
+- **Importing (vCard)**: accents in old files, numbers, first and last names, uses (home, work, mobile) are read; groups are left out, and cards already there are not repeated. A refused card no longer stops the others.
+- **Finding** a contact without its accents, by number or by company.
+
+**IMAP servers**
+
+- **Outlook, Microsoft 365, Exchange**: these services require each folder to be counted separately, and every refresh held up the whole interface (6.5 seconds for about a hundred test folders; a tenth of a second now). Counts arrive little by little, and the flags of a large folder are no longer all read again each time.
+- **Slow contacts or calendar** (CardDAV, CalDAV): they no longer hold up mail.
+
+**Also**
+
+- **Two tabs**: a display setting changed in one (theme, density, widths…) no longer reverts in the other.
+- **Notifications**: an announcement from the server that brought nothing new showed nothing; Safari ends up cancelling the subscription. Harfang shows a silent notification and closes it at once.
+- **Settings** are no longer downloaded again when nothing changed elsewhere. **English**: the last server refusals still in French are translated.
+- **Tests**: 167 interface flows (38, plus 99 safeguards and 30 on content), 87 local accounts tests, 87 IMAP, CardDAV and CalDAV tests, 51 tests of search and of a capricious or slow IMAP server.
 
 ## 2026.11.7 — 30 novembre 2026
 

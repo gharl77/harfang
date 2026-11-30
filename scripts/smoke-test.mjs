@@ -116,6 +116,35 @@ try {
   assert.equal((await again({ 'If-None-Match': tag })).status, 304, 'pièce inchangée : rien à retélécharger');
   assert.equal((await fetch(`${base}/api/blob/${att.blobId}/x.pdf?type=application/pdf`, { headers: { 'If-None-Match': tag } })).status, 401, 'sans session, la pièce gardée ne se montre plus');
 
+  // Trente essais de mot de passe lancés ensemble n'en font que huit, quelle que soit l'adresse annoncée.
+  const rush = await Promise.all(Array.from({ length: 30 }, (_, i) => fetch(base + '/api/login', { method: 'POST', headers: { ...H, 'X-Forwarded-For': '203.0.113.' + i }, body: JSON.stringify({ username: 'cible@exemple.test', password: 'faux' }) }).then((x) => x.status)));
+  assert.equal(rush.filter((s) => s === 401).length, 8, 'huit essais au plus');
+  assert.equal(rush.filter((s) => s === 429).length, 22, 'les autres attendent');
+
+  // Travailleur de service : une annonce reçue montre toujours quelque chose, sinon le navigateur coupe l'abonnement.
+  const vm = await import('node:vm');
+  const worker = (unread) => {
+    const shown = [], closed = [], on = {}, kept = new Map(), answer = (o) => ({ ok: true, json: async () => o });
+    const self = { location: { href: 'http://h/sw' }, navigator: { language: 'fr' }, addEventListener: (k, f) => { on[k] = f; }, clients: {}, registration: {
+      showNotification: async (title, o) => { shown.push({ title, ...o }); }, getNotifications: async ({ tag }) => shown.filter((n) => n.tag === tag).map((n) => ({ close: () => closed.push(n.tag) })) } };
+    const server = async (u, o) => {
+      const calls = o?.body ? JSON.parse(o.body).methodCalls : null;
+      if (!calls) return answer({ accountId: 'a1' });
+      return answer({ methodResponses: calls.map(([m, , id]) => [m, m === 'Mailbox/get' ? { list: [{ id: 'm', role: 'inbox' }] } : m === 'Email/get' ? { list: unread } : { ids: unread.map((e) => e.id) }, id]) });
+    };
+    const caches = { open: async () => ({ match: async (k) => (kept.has(k) ? { text: async () => kept.get(k) } : undefined), put: async (k, r) => { kept.set(k, await r.text()); } }) };
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8'), { self, fetch: server, caches, URL, Response });
+    const push = async (data) => { let p; on.push({ data: { json: () => data }, waitUntil: (x) => { p = x; } }); await p; return shown.length; };
+    return { push, shown, closed };
+  };
+  const change = { '@type': 'StateChange', changed: { a1: { Email: '2' } } }, w = worker([{ id: 'e1', from: [{ name: 'Léa' }], subject: 'Salut' }]), calm = worker([]);
+  assert.equal(await w.push(change), 1);
+  assert.equal(w.shown[0].title, 'Léa', 'un message non lu est annoncé');
+  assert.equal(await w.push(change), 2, 'la même annonce, encore : une notification quand même');
+  assert.ok(w.shown[1].silent && w.closed.includes('harfang-discret'), '… muette, et refermée aussitôt');
+  assert.equal(await calm.push(change), 1, 'rien de non lu : pareil');
+  assert.ok(calm.shown[0].silent && calm.closed.length === 1);
+
   const es = await call('/api/events');
   assert.match(es.headers.get('content-type'), /event-stream/);
   await es.body.cancel();
@@ -128,6 +157,13 @@ try {
   const bye = await call('/api/logout', { method: 'POST' });
   assert.equal(bye.status, 200);
   assert.equal(bye.headers.get('clear-site-data'), '"cache"', 'à la déconnexion, le navigateur oublie ce qu’il gardait');
+  // Un témoin copié avant la déconnexion ne rouvre rien après, même si Harfang redémarre ou si on en retouche le texte.
+  assert.equal((await call('/api/prefs')).status, 401, 'témoin copié, après la déconnexion');
+  kids[1].kill();
+  await new Promise((r) => kids[1].once('exit', r));
+  kids.push(spawn(process.execPath, ['server.js'], { cwd: root, env, stdio: 'ignore' }));
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch {} await new Promise((r) => setTimeout(r, 100)); }
+  for (const tail of ['', '=', '.']) assert.equal((await fetch(base + '/api/prefs', { headers: { ...H, Cookie: cookie + tail } })).status, 401, 'témoin copié, après un redémarrage');
   console.log('OK — tous les contrôles passent');
 } finally {
   for (const k of kids) k.kill();

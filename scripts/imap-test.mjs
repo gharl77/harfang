@@ -257,6 +257,15 @@ try {
     after = await rawLines('carnet/riche.vcf');
     ok(after.some((l) => /^N:Côté;Marie;Lou;Dre;M\.D\.$/.test(l)) && after.some((l) => /^ORG:Hôpital;Cardiologie$/.test(l)) && after.some((l) => /^EMAIL;.*HOME.*:marie@maison\.test$/i.test(l)), 'changer le nom ou l’entreprise ne touche pas au reste', JSON.stringify(after));
     await jmap([['ContactCard/set', { destroy: [rich.id] }, 's']]);
+    // Des fiches importées : leurs usages sont écrits, et le carnet se lit par pages.
+    r = await jmap([['ContactCard/set', { create: { a: { '@type': 'Card', version: '1.0', kind: 'individual', addressBookIds: { [book.id]: true }, name: { full: 'M. René Lévesque', components: [{ kind: 'title', value: 'M.' }, { kind: 'given', value: 'René' }, { kind: 'surname', value: 'Lévesque' }] }, emails: { e1: { address: 'rene@exemple.test', contexts: { work: true } } }, phones: { p1: { number: '514 555-0100', features: { mobile: true }, contexts: { private: true } } }, notes: { n1: { note: 'Dossier C:\\nouveau\nfin' } } },
+      b: { '@type': 'Card', version: '1.0', kind: 'individual', addressBookIds: { [book.id]: true }, name: { full: 'Anne' } }, c: { '@type': 'Card', version: '1.0', kind: 'individual', addressBookIds: { [book.id]: true }, name: { full: 'Zoé' } } } }, 's'],
+    ['ContactCard/query', { position: 0, limit: 2 }, 'q'], ['ContactCard/get', { '#ids': ref('q', 'ContactCard/query', '/ids') }, 'c'], ['ContactCard/query', { position: 2, limit: 2 }, 'p'], ['ContactCard/get', { '#ids': ref('p', 'ContactCard/query', '/ids') }, 'd']]);
+    ok(r.q.ids.length === 2 && r.q.total === 3 && r.p.ids.length === 1 && r.p.position === 2 && r.c.list.map((x) => x.name.full).join() === 'Anne,M. René Lévesque' && r.d.list[0]?.name.full === 'Zoé', 'le carnet se lit page par page', JSON.stringify([r.q, r.p]));
+    const made = await rawLines(Buffer.from(r.s.created.a.id, 'base64url').toString().split('/demo@exemple.test/').pop().replace(/^.*demo%40exemple\.test\//, ''));
+    ok(made.some((l) => /^TEL;TYPE=HOME(,|;TYPE=)CELL:514 555-0100$/i.test(l)) && made.some((l) => /^EMAIL;.*WORK:rene@exemple\.test$/i.test(l)) && made.includes('N:Lévesque;René;;M.;'), 'une fiche importée garde prénom, nom et usages', JSON.stringify(made));
+    ok(r.c.list[1].notes.n1.note === 'Dossier C:\\nouveau\nfin', 'une barre oblique inverse dans une note n’avale pas la lettre suivante', JSON.stringify(r.c.list[1].notes));
+    await jmap([['ContactCard/set', { destroy: Object.values(r.s.created).map((x) => x.id) }, 's']]);
 
     r = await jmap([['Calendar/get', {}, 'c']]);
     const cal = r.c.list?.[0];
@@ -293,6 +302,24 @@ try {
     const eventAfter = await rawLines('agenda/riche.ics'), gone = lost(eventBefore, eventAfter, /^SUMMARY|^DTSTAMP|^SEQUENCE|^PRODID|^LAST-MOD/);
     ok(!gone.length && eventAfter.includes('SUMMARY:Réunion reportée'), 'renommer un événement garde invités, rappel, lieu et fuseau', JSON.stringify(gone));
     await jmap([['CalendarEvent/set', { destroy: [meeting.id] }, 's']]);
+    // Fuseaux d'Outlook, deux fuseaux pour un vol, et une invitation répétée rangée telle qu'elle est écrite.
+    const single = (uid, ...body) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:essai', 'BEGIN:VEVENT', 'UID:' + uid, 'DTSTAMP:20261101T000000Z', ...body, 'END:VEVENT', 'END:VCALENDAR'];
+    await put('agenda/outlook.ics', 'text/calendar', single('outlook-1', 'SUMMARY:Appel Berlin', 'DTSTART;TZID=W. Europe Standard Time:20261216T140000', 'DTEND;TZID=W. Europe Standard Time:20261216T150000'));
+    await put('agenda/vol.ics', 'text/calendar', single('vol-1', 'SUMMARY:Vol', 'DTSTART;TZID=America/Toronto:20261217T180000', 'DTEND;TZID=Europe/Paris:20261218T070000'));
+    r = await jmap([['CalendarEvent/query', { filter: win }, 'q'], ['CalendarEvent/get', { '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e']]);
+    const berlin = r.e.list.find((x) => x.title === 'Appel Berlin'), flight = r.e.list.find((x) => x.title === 'Vol');
+    ok(berlin?.utcStart === '2026-12-16T13:00:00.000Z' && berlin.duration === 'PT1H', 'événement d’Outlook : à la bonne heure', JSON.stringify(berlin));
+    ok(flight?.utcStart === '2026-12-17T23:00:00.000Z' && flight.duration === 'PT7H', 'événement à cheval sur deux fuseaux : la bonne durée', JSON.stringify(flight));
+    const invitation = ['BEGIN:VCALENDAR', 'METHOD:REQUEST', 'VERSION:2.0', 'PRODID:-//Outlook', 'BEGIN:VTIMEZONE', 'TZID:Berlin', 'BEGIN:STANDARD', 'DTSTART:16010101T030000', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10', 'END:STANDARD', 'BEGIN:DAYLIGHT', 'DTSTART:16010101T020000', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3', 'END:DAYLIGHT', 'END:VTIMEZONE',
+      'BEGIN:VEVENT', 'UID:invitation-1', 'DTSTAMP:20261101T000000Z', 'SUMMARY:Suivi', 'DTSTART;TZID=Berlin:20261202T140000', 'DTEND;TZID=Berlin:20261202T150000', 'RRULE:FREQ=WEEKLY;COUNT=4', 'EXDATE;TZID=Berlin:20261209T140000', 'ORGANIZER:mailto:lea@exemple.test', 'ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:demo@exemple.test', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Rappel', 'TRIGGER:-PT15M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    const take = { '@type': 'Event', calendarIds: { [cal.id]: true }, title: 'Suivi', start: '2026-12-02T14:00:00', timeZone: null, duration: 'PT1H', icalendar: invitation };
+    r = await jmap([['CalendarEvent/set', { create: { n: take } }, 's'], ['CalendarEvent/set', { create: { n: take } }, 't'], ['CalendarEvent/query', { filter: win }, 'q'], ['CalendarEvent/get', { '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e']]);
+    const series = r.e.list.filter((x) => x.title === 'Suivi').map((x) => x.utcStart).sort();
+    ok(series.join() === '2026-12-02T13:00:00.000Z,2026-12-16T13:00:00.000Z,2026-12-23T13:00:00.000Z', 'invitation répétée : toutes ses dates, sauf celle qui est annulée', JSON.stringify(series));
+    ok(/existe déjà/.test(r.t.notCreated?.n?.description || ''), 'la même invitation n’est pas ajoutée deux fois', JSON.stringify(r.t));
+    const kept = await rawLines('agenda/invitation-1.ics');
+    ok(kept.some((l) => /^RRULE:/.test(l)) && kept.includes('TZID:Berlin') && !kept.some((l) => /^(ATTENDEE|ORGANIZER|METHOD|BEGIN:VALARM)/.test(l)), '… sans invités ni rappel : le serveur n’écrit à personne', JSON.stringify(kept));
+    for (const f of ['outlook', 'vol', 'invitation-1']) await fetch(DAV + `demo@exemple.test/agenda/${f}.ics`, { method: 'DELETE', headers: davAuth });
     r = await jmap([['CalendarEvent/set', { destroy: [moved.id, off.id] }, 's'], ['CalendarEvent/query', { filter: win }, 'q']]);
     ok(r.s.destroyed.length === 2 && r.q.total === 3, 'événements supprimés');
   } else console.log('  (Radicale absent : contacts et agenda non essayés)');
@@ -311,6 +338,33 @@ try {
   ok(heard, 'nouveau message signalé en direct');
   r = await list({ inMailbox: role('inbox').id });
   ok(r.e.list[0].subject === 'Arrivage', 'nouveau message visible sans recharger l’index', r.e.list[0].subject);
+
+  // Courriels de vieux logiciels : alphabets absents, inconnus ou faux, octets bruts, lignes coupées, pièces sans nom.
+  const L1 = (s) => Buffer.from(s, 'latin1'), U8 = (s) => Buffer.from(s, 'utf8'), mix = (...p) => Buffer.concat(p.map((x) => (typeof x === 'string' ? L1(x.replace(/\n/g, '\r\n')) : x)));
+  const aged = (subject, head, body, from = 'X <x@exemple.test>') => mix('From: ', from, '\nTo: demo@exemple.test\nSubject: ', subject, `\nDate: Mon, 30 Nov 2026 10:00:00 -0500\nMIME-Version: 1.0\n${head}\n\n`, body, '\n');
+  const nested = (subject, head, body = 'contenu') => mix('From: X <x@exemple.test>\nSubject: ', subject, '\nDate: Mon, 30 Nov 2026 10:00:00 -0500\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=b\n\n--b\nContent-Type: text/plain\n\nBonjour\n--b\n', head, '\n\n', body, '\n--b--\n');
+  const FR = 'Été à Montréal : façade', head8 = (cs) => `Content-Type: text/plain${cs ? `; charset=${cs}` : ''}\nContent-Transfer-Encoding: 8bit`;
+  const alphabets = [['us-ascii', L1(FR), FR], ['', L1(FR), FR], ['', U8(FR + ' œuvre'), FR + ' œuvre'], ['x-unknown', L1(FR), FR], ['unknown-8bit', U8(FR), FR], ['utf-8', L1(FR), FR], ['iso-8859-1', L1(FR), FR], ['utf-8', U8(FR), FR]];
+  const mails = [...alphabets.map(([cs, body], i) => aged('Alphabet ' + i, head8(cs), body)),
+    aged('Page 1', 'Content-Type: text/html\nContent-Transfer-Encoding: 8bit', mix('<html><head><meta charset="windows-1251"></head><body>', Buffer.from([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]), '</body></html>')),
+    aged(L1('Objet brut é'), head8('utf-8'), U8('x'), L1('"René, Côté" <r@exemple.test>')),
+    aged('Coulant', 'Content-Type: text/plain; charset=utf-8; format=flowed\nContent-Transfer-Encoding: 8bit', U8('Une phrase coupée \r\nen deux.\r\n> Une citation \r\n> coupée.\r\n')),
+    nested('Nom brut', mix('Content-Type: application/pdf\nContent-Disposition: attachment; filename="', L1('résumé.pdf'), '"')),
+    nested('Courriel joint', 'Content-Type: message/rfc822\nContent-Disposition: attachment', 'From: B <b@exemple.test>\nSubject: =?utf-8?Q?Devis_=C3=A9t=C3=A9_1/2?=\n\nTexte joint')];
+  const put2 = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false });
+  await put2.connect();
+  for (const m of mails) await put2.append('INBOX', m);
+  await put2.logout();
+  r = await jmap([['Email/query', { filter: { inMailbox: role('inbox').id }, sort: [{ property: 'receivedAt', isAscending: false }], limit: 60 }, 'q'],
+    ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: FULL, fetchTextBodyValues: true, fetchHTMLBodyValues: true }, 'e']]);
+  const found = (re) => r.e.list.find((e) => re.test(e.subject)), textOf = (e) => Object.values(e?.bodyValues || {}).map((v) => v.value).join('');
+  const wrong = alphabets.map(([cs, , want], i) => [cs, textOf(found(new RegExp(`^Alphabet ${i}$`))).trim(), want, found(new RegExp(`^Alphabet ${i}$`))?.preview]).filter(([, got, want, preview]) => got !== want || preview !== want);
+  ok(!wrong.length, 'accents : alphabet absent, inconnu ou faux, dans le texte comme dans l’aperçu', JSON.stringify(wrong));
+  ok(/Привет/.test(textOf(found(/^Page 1$/))), 'l’alphabet que dit la page elle-même', textOf(found(/^Page 1$/)));
+  ok(found(/^Objet brut é$/)?.from[0].name === 'René, Côté', 'objet et nom écrits en octets bruts', JSON.stringify(r.e.list.map((e) => [e.subject, e.from?.[0]?.name]).slice(0, 8)));
+  ok(/Une phrase coupée en deux\.\r?\n> Une citation coupée\./.test(textOf(found(/^Coulant$/))), 'texte « coulant » : lignes recollées', textOf(found(/^Coulant$/)));
+  ok(found(/^Nom brut$/)?.attachments[0]?.name === 'résumé.pdf', 'nom de pièce écrit en octets bruts', JSON.stringify(found(/^Nom brut$/)?.attachments));
+  ok(found(/^Courriel joint$/)?.attachments[0]?.name === 'Devis été 1 2.eml', 'un courriel joint prend le nom de son objet', JSON.stringify(found(/^Courriel joint$/)?.attachments));
 } catch (e) { failed++; console.error('ERREUR', e); }
 console.log(`${passed} réussis, ${failed} échoués`);
 stop();
