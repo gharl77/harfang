@@ -36,7 +36,9 @@ export function bodyOf(e) {
 export function mailFrame(body, { showImages = false, dark = false, onMailto, foldQuotes = false } = {}) {
   const img = `${location.origin} data:${showImages ? ' https: http:' : ''}`;
   const plainDark = !body.isHtml && dark;
-  const css = `html{color-scheme:${plainDark ? 'dark' : 'light'}}
+  // Bien des gabarits imposent « height:100% » à la page : dans un cadre dont la hauteur suit le contenu,
+  // cela coupe le message (Safari) ou l'allonge sans fin (Chrome). La page prend donc la hauteur de son contenu.
+  const css = `html{color-scheme:${plainDark ? 'dark' : 'light'}}html,body{height:auto!important;min-height:0!important;max-height:none!important}
 body{margin:0;padding:${body.isHtml && dark ? '16px' : '2px'};font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:${plainDark ? '#e8eaf0' : '#1b1e25'};background:${body.isHtml ? '#fff' : 'transparent'};overflow-wrap:anywhere}
 img{max-width:100%;height:auto}table{max-width:100%}a{color:${plainDark ? '#9aa7ff' : '#3b4bd0'}}
 blockquote{margin:.6em 0 .6em .2em;padding-left:1em;border-left:3px solid #c5c9d6;color:#555b68}

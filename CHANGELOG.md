@@ -2,6 +2,12 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+- **Message coupé sur téléphone** : un courriel dont le gabarit impose une hauteur de 100 % à la page (avis bancaires, infolettres) s'affichait tronqué après son bandeau, ou s'allongeait sans fin. Il s'affiche maintenant en entier.
+
+- **Message cut off on a phone**: an email whose template forces the page to 100% height (bank notices, newsletters) was shown truncated after its banner, or grew endlessly. It is now shown in full.
+
 ## 2026.11.5 — 29 novembre 2026
 
 Version de consolidation, avec une nouvelle section dans les réglages.

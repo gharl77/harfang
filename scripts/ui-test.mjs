@@ -224,6 +224,14 @@ try {
     const overflow = document.documentElement.scrollWidth > innerWidth + 1;
     return { list, reading, overflow, fab: !!$('.fab') };`);
   ok(r?.list > 3 && r.reading && !r.overflow, 'téléphone : liste, lecture plein écran, pas de défilement horizontal', r);
+  r = await step('téléphone, message entier', `
+    $('.rd-head .ibtn').click(); await wait(300);
+    $('.rows').scrollTop = 1e6; await wait(400);
+    (await until(() => row('Caisse'))).click();
+    const f = await until(() => $('.reader iframe.mailframe')); await wait(900);
+    const d = f.contentDocument, end = d.getElementById('fin').getBoundingClientRect();
+    return { frame: f.clientHeight, content: d.documentElement.scrollHeight, end: Math.round(end.bottom), zoom: d.body.style.zoom };`);
+  ok(r && r.frame > 400 && r.end <= r.frame + 2 && r.content <= r.frame + 2, 'téléphone : un message « pleine hauteur » plus large que l’écran s’affiche en entier', r);
   await browser.run(`await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } });`);
 
   // =====================================================================================================

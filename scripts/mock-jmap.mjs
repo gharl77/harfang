@@ -103,6 +103,11 @@ function seed() {
       { blobId: txtBlob, name: L('materiel.txt', 'supplies.txt'), type: 'text/plain', size: 52, cid: null, disposition: 'attachment' },
     ] });
 
+  // Gabarit courant des avis bancaires : page et corps « à 100 % de hauteur », tableau plus large qu'un téléphone.
+  addEmail({ from: P('Caisse Boréale', 'avis@caisse.exemple.test'), subject: L('Avis de dépôt', 'Deposit notice'), receivedAt: ago(24 * 45), keywords: { $seen: true },
+    html: `<style>html,body{height:100%;margin:0}</style><table width="640" height="100%" cellpadding="0" cellspacing="0" style="background:#000;color:#fff"><tr><td height="90">${L('Vue navigateur', 'Browser view')}</td></tr></table>
+<table width="640" cellpadding="0" cellspacing="0"><tr><td style="padding:24px;font-family:Arial,sans-serif"><p>${L('Bonjour Camille,', 'Hello Camille,')}</p>` + '<p>Ligne du relevé.</p>'.repeat(30) + `<p id="fin">${L('Fin de l’avis', 'End of notice')}</p></td></tr></table>` });
+
   addEmail({ from: P('Hydro Service', 'factures@hydro.exemple.test'), subject: L('Votre facture de novembre est disponible', 'Your November bill is ready'), receivedAt: ago(8),
     keywords: { $flagged: true },
     html: `<table width="100%" cellpadding="0" cellspacing="0" style="background:#f2f6f9;padding:24px;font-family:Arial,sans-serif"><tr><td align="center">
