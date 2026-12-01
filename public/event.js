@@ -36,9 +36,9 @@ export const joinButton = (m, cls = 'btn primary') => h('a', { class: cls, href:
 export const partOfSeries = (e) => !!(e && (e.recurrenceId || isSeries(e) || (e.baseEventId && e.baseEventId !== e.id)));
 const calOf = (cal, e) => cal.cals().find((c) => e.calendarIds?.[c.id]);
 export const writable = (c) => !c?.myRights || ['mayWriteAll', 'mayWriteOwn', 'mayUpdateAll', 'mayUpdateOwn', 'mayAddItems'].some((k) => c.myRights[k]) || !Object.keys(c.myRights).some((k) => /^may(?:Write|Update|Add)/.test(k));
-const mineToo = (cal, p) => cal.ctx.identities().some((i) => i.email?.toLowerCase() === p.email.toLowerCase());
+const mineToo = (cal, p) => (cal.ctx.identities?.() || []).some((i) => i.email?.toLowerCase() === p.email.toLowerCase());
 const foreign = (cal, e) => { const o = ownerOf(e); return !!o && !mineToo(cal, o); };
-const inviter = (cal, e) => { const ids = cal.ctx.canSubmit() ? cal.ctx.identities().filter((i) => i.id && i.email) : [], o = ownerOf(e); return ids.find((i) => i.email.toLowerCase() === o?.email.toLowerCase()) || ids[0] || null; };
+const inviter = (cal, e) => { const ids = cal.ctx.canSubmit?.() ? cal.ctx.identities().filter((i) => i.id && i.email) : [], o = ownerOf(e); return ids.find((i) => i.email.toLowerCase() === o?.email.toLowerCase()) || ids[0] || null; };
 
 async function baseOf(cal, e) {
   const accountId = cal.ctx.accountId(), get = async (id) => (await jmap([['CalendarEvent/get', { accountId, ids: [id] }, 'e']], [CAP.calendars])).e.list[0];
@@ -116,7 +116,8 @@ async function card(cal, x, base) {
 const guestList = (people) => h('ul.ev-guests', people.map((p) => h('li', { class: 'is-' + p.status, title: p.email }, icon(statusIcon(p.status), 14), h('span', p.name || p.email), h('span.muted', statusWord(p.status)))));
 
 // ---------- supprimer ----------
-async function remove(cal, x, base) {
+// « done » : ce qui suit une suppression faite (fermer le formulaire d'où elle vient, resté ouvert derrière la question).
+async function remove(cal, x, base, done = null) {
   const { e } = x, accountId = cal.ctx.accountId(), whole = base || e, guests = guestsOf(whole), me = !foreign(cal, whole) && guests.length ? inviter(cal, whole) : null;
   const key = base ? keyOf(e, base) : '', firstKey = base ? base.start : '', limited = base && !rulesOf(base).some((r) => r.unreadable);
   const pick = h('div.stack.thin', base && [['date', t('Cette date seulement')], ...(limited && key > firstKey ? [['next', t('Cette date et les suivantes')]] : []), ['series', t('Toute la série')]].map(([v, label], i) => h('label.inline', h('input', { type: 'radio', name: 'ev-del', value: v, checked: !i }), h('span', label))));
@@ -138,6 +139,7 @@ async function remove(cal, x, base) {
       await put(cal, base.id, patch);
       if (me && tell.checked) await tellGuests(cal.ctx, clean(patched(base, patch)), { kind: 'change', me, guests, all: guests }).catch((err) => toast(t('Agenda mis à jour, mais les invités n’ont pas pu être prévenus : {0}', t(err.message)), { error: true }));
     }
+    done?.();
     toast(t('Événement supprimé'));
     cal.reload(); readAlarms(true);
     if (what === 'series' && me && tell.checked) await tellGuests(cal.ctx, clean({ ...whole, sequence: (Number(whole.sequence) || 0) + 1 }), { kind: 'cancel', me, guests, all: guests }).catch((err) => toast(t('Agenda mis à jour, mais les invités n’ont pas pu être prévenus : {0}', t(err.message)), { error: true }));
@@ -218,7 +220,7 @@ async function form(cal, { mode, e = null, x = null, base = null, start = null, 
   const name2 = () => { tellRow.hidden = !guests.length && before === '[]'; const b = dlg?.querySelector('.dlg-actions .btn.primary'); if (b) b.textContent = !tellRow.hidden && tell.checked && guests.length ? (before === '[]' ? t('Enregistrer et inviter') : t('Enregistrer et prévenir')) : t('Enregistrer'); };
   const people = me && guestField(guests, () => ctx.contacts(), name2);
   const row = (label, ...el) => h('label.stack', h('span', label), h('div.two', el)), join = meetingOf(e);
-  const del = e && !alone && h('button.btn.danger-text', { type: 'button', onclick: () => { dlg.close(); remove(cal, x, null); } }, icon('trash', 16), t('Supprimer'));
+  const del = e && !alone && h('button.btn.danger-text', { type: 'button', onclick: () => remove(cal, x, null, () => dlg.close()) }, icon('trash', 16), t('Supprimer'));
   const ok = await dialog({ title: { new: t('Nouvel événement'), one: t('Événement'), date: t('Cette date seulement'), series: t('Toute la série') }[mode], ok: t('Enregistrer'),
     onOpen: (d) => { dlg = d; name2(); name.focus(); d.querySelector('form').addEventListener('submit', (ev) => { if (people && !people.commit()) { ev.preventDefault(); ev.stopImmediatePropagation(); people.box.querySelector('input').reportValidity(); } }, true); },
     body: h('div.form-grid', join && h('div.ev-acts', joinButton(join)),

@@ -26,7 +26,8 @@ export const HELP = `
   const closeAll = async () => { $$('dialog[open]').forEach((d) => d.close()); $$('.menu').forEach((m) => m.remove()); await wait(150); };
   const api = (p, body, method = 'POST') => fetch(p, { method, headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }).then((r) => r.json());
 `;
-export const PREFS = `localStorage.setItem('harfang.prefs', JSON.stringify({ lang: 'fr', theme: 'dark', look: 'bd' }));`;
+// (La semaine commence le dimanche : sinon, cela tiendrait au poste qui fait l'essai.)
+export const PREFS = `localStorage.setItem('harfang.prefs', JSON.stringify({ lang: 'fr', theme: 'dark', look: 'bd', weekStart: '0' }));`;
 
 export async function pilot(port) {
   if (!CHROME) { console.error('Chrome introuvable : indiquez son chemin dans la variable CHROME.'); process.exit(2); }

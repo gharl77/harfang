@@ -33,9 +33,10 @@ const SUNDAY = /^(?:CA|US|MX|JP|KR|TW|HK|IL|IN|BR|CO|PE|VE|ZA|PH|TH|ID|SG|PR|DO|
 export function weekStart() {
   if (/^[016]$/.test(String(prefs.weekStart))) return Number(prefs.weekStart);
   try {
-    // Une langue sans pays (« fr ») ne dit pas où l'on est ; le fuseau, un peu mieux.
+    // Le fuseau dit mieux que la langue où l'on est : un navigateur en français de France, au Québec, y commence sa semaine le dimanche.
+    if (/^(?:America|Canada|US)\//.test(LOCAL_TZ)) return /Argentina|Buenos_Aires|Santiago|Punta_Arenas|Montevideo|Guayaquil|La_Paz|Costa_Rica|Martinique|Guadeloupe|Cayenne|Miquelon/.test(LOCAL_TZ) ? 1 : 0;
     const l = [navigator.language, ...(navigator.languages || [])].filter(Boolean).map((x) => new Intl.Locale(x)).find((x) => x.region);
-    if (!l) return /^(?:America|US|Canada)\//.test(LOCAL_TZ) ? 0 : 1;
+    if (!l) return 1;
     const w = l.getWeekInfo?.() || l.weekInfo;
     return w?.firstDay ? w.firstDay % 7 : SUNDAY.test(l.region) ? 0 : 1;
   } catch { return 0; }

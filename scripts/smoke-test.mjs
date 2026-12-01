@@ -130,21 +130,25 @@ try {
   // coupe l'abonnement. Il dit l'expéditeur, jamais Harfang, et pas plus que ce que l'appareil accepte.
   const vm = await import('node:vm'), code = await (await fetch(base + '/sw')).text();
   assert.ok(!/^(import|export) /m.test(code), 'le travailleur est d’un seul tenant');
-  const worker = (unread, kept = new Map()) => {
+  const worker = (unread, kept = new Map(), { room = 0, refuse = false } = {}) => {
     const shown = [], closed = [], on = {}, badge = [], answer = (o) => ({ ok: true, json: async () => o });
     const live = () => shown.filter((n) => !closed.includes(n));
     const self = { location: { href: 'http://h/sw' }, navigator: { language: 'fr', userAgent: 'AppleWebKit Safari', setAppBadge: async (n) => { badge.push(n); }, clearAppBadge: async () => { badge.push(0); } }, addEventListener: (k, f) => { on[k] = f; }, clients: { matchAll: async () => [], openWindow: async (u) => { on.opened = u; } }, registration: {
       showNotification: async (title, o) => { const n = { title, ...o }; n.close = () => closed.push(n); for (const x of live()) if (x.tag === o.tag) closed.push(x); shown.push(n); }, getNotifications: async ({ tag } = {}) => live().filter((n) => !tag || n.tag === tag) } };
+    const asked = [];
     const server = async (u, o) => {
       const calls = o?.body ? JSON.parse(o.body).methodCalls : null;
+      if (refuse && calls) return { ok: false, status: 401 };
+      if (calls) asked.push(...calls.map(([m, a]) => [String(u), m, a]));
       if (!calls) return answer({ accountId: 'a1' });
-      return answer({ methodResponses: calls.map(([m, , id]) => [m, m === 'Mailbox/get' ? { list: [{ id: 'm', role: 'inbox', unreadEmails: unread.length }] } : m === 'Email/get' ? { list: unread } : { ids: unread.map((e) => e.id) }, id]) });
+      return answer({ methodResponses: calls.map(([m, , id]) => [m, m === 'Email/set' ? { updated: Object.fromEntries(Object.keys(calls.find((c) => c[0] === 'Email/set')[1].update).map((k) => [k, null])) } : m === 'Mailbox/get' ? { list: [{ id: 'm', role: 'inbox', unreadEmails: unread.length }, { id: 'arch', role: 'archive', unreadEmails: 0 }] } : m === 'Email/get' ? { list: unread } : { ids: unread.map((e) => e.id) }, id]) });
     };
     const caches = { open: async () => ({ match: async (k) => (kept.has(k) ? { json: async () => JSON.parse(kept.get(k)) } : undefined), put: async (k, r) => { kept.set(k, await r.text()); } }) };
+    if (room) self.Notification = { maxActions: room };
     vm.runInNewContext(code, { self, fetch: server, caches, URL, URLSearchParams, Response });
     const push = async (data) => { let p; on.push({ data: { json: () => data }, waitUntil: (x) => { p = x; } }); await p; return shown.length; };
-    const click = async (n) => { let p; on.notificationclick({ notification: n, waitUntil: (x) => { p = x; } }); await p; return on.opened; };
-    return { push, click, shown, closed, live, badge };
+    const click = async (n, action = '') => { let p; on.opened = ''; on.notificationclick({ notification: n, action, waitUntil: (x) => { p = x; } }); await p; return on.opened; };
+    return { push, click, shown, closed, live, badge, asked };
   };
   const day = (n) => `2026-11-30T10:00:0${n}Z`, change = { '@type': 'StateChange', changed: { a1: { Email: '2' } } };
   const box = [{ id: 'e1', from: [{ name: 'Léa' }], subject: 'Salut', preview: 'Ça va ?', receivedAt: day(1) }], w = worker(box), calm = worker([]);
@@ -166,6 +170,25 @@ try {
   const ours = worker([]);
   await ours.push({ harfang: 2, title: 'Léa (Travail)', body: 'Salut', tag: 't1', account: 'c1', email: 'm1', unread: 4, keep: [] });
   assert.deepEqual([ours.live()[0].title, ours.badge.at(-1), await ours.click(ours.live()[0])], ['Léa (Travail)', 4, '/?compte=c1&message=m1'], 'annonce préparée par Harfang : titre, pastille, message à ouvrir');
+  // Des boutons, là où le système en montre : c'est fait sans ouvrir Harfang ; si ça n'aboutit pas, le message s'ouvre.
+  const acts = worker([], new Map(), { room: 2 }), note = { harfang: 2, title: 'Léa', body: 'Salut', tag: 't2', account: 'c1', email: 'm1', keep: ['x'], acts: 1 };
+  await acts.push(note);
+  assert.deepEqual([...acts.live()[0].actions].map((x) => x.action + ' ' + x.title), ['archive Archiver', 'read Marquer comme lu'], 'deux boutons sur un courriel');
+  assert.equal(await acts.click(acts.live()[0], 'archive'), '', 'archiver n’ouvre rien');
+  assert.deepEqual(acts.asked.filter((x) => x[1] === 'Email/set').map((x) => [x[0], x[2].update]), [['/api/a/c1/jmap', { m1: { 'keywords/$seen': true, mailboxIds: { arch: true } } }]], '… et range le message, dans le compte qui l’a reçu');
+  await acts.push({ ...note, tag: 't3' }); await acts.click(acts.live().at(-1), 'read');
+  assert.deepEqual(acts.asked.filter((x) => x[1] === 'Email/set').at(-1)[2].update, { m1: { 'keywords/$seen': true } }, 'marquer comme lu');
+  await acts.push({ harfang: 2, title: 'Réunion', body: '14 h', tag: 't4', remind: 'r1', join: 'https://meet.jit.si/x' });
+  assert.deepEqual([[...acts.live().at(-1).actions].map((x) => x.title), await acts.click(acts.live().at(-1), 'join')], [['Rejoindre'], 'https://meet.jit.si/x'], 'une réunion se rejoint de sa notification');
+  await acts.push({ harfang: 2, title: 'Max', body: 'Sans réponse', tag: 't5', email: 'm9' });
+  assert.equal(acts.live().at(-1).actions, undefined, 'une relance n’a pas de boutons');
+  const cold = worker([], new Map(), { room: 2, refuse: true });
+  await cold.push(note);
+  assert.equal(await cold.click(cold.live()[0], 'read'), '/?compte=c1&message=m1', 'session fermée : le message s’ouvre');
+  assert.equal(ours.shown[0].actions, undefined, 'sans place pour des boutons, il n’y en a pas');
+  // Un partage qui arrive sans travailleur de service n'est pas gardé ; la page le saura.
+  const lost = await fetch(base + '/partage', { method: 'POST', body: new URLSearchParams({ titre: 'x' }), redirect: 'manual' });
+  assert.deepEqual([lost.status, lost.headers.get('location')], [303, '/?partage=0']);
   assert.ok(![...w.shown, ...calm.shown, ...none.shown, ...ours.shown].some((n) => /harfang/i.test(n.title + (n.body || ''))), 'aucune ne nomme Harfang');
 
   // L'interface voyage comprimée, et dit la même chose.

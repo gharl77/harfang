@@ -18,6 +18,13 @@ import { pieces } from '../public/find.js';
 import { inviteOf } from '../public/rsvp.js';
 import { boxWanted, excerpt, fromHtml, fromWanted, notice, quietNow } from '../public/notice.js';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
+import { createBook } from '../lib/carnet.js';
+import { meetingIn, meetingOf } from '../public/meet.js';
+import { choiceOf, occurrences, ruleFrom, ruleText, spread, zoneLines } from '../public/recur.js';
+import { ruleOf, wallToUtc, zonesIn } from '../public/ical.js';
+import { inviteIcs, replyMime } from '../public/rsvp.js';
+import { isAnswer, nudgeAt, nudgeWords, reviewNudges } from '../public/relance.js';
+import { decide, ruleHolds } from '../public/ruleset.js';
 import { createPusher } from '../lib/webpush.js';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -118,6 +125,87 @@ try {
   }
   ok(await took(() => { for (const s of ['<', '<!--', '<style ', '&#', ' ']) fromHtml(s.repeat(2e5)); excerpt(' '.repeat(1e6), 600); }) < 400, '… le début d’un message, pour une notification, aussi');
   ok(await took(() => { icsToJs('BEGIN:VEVENT\r\nDTSTART:20261210T000000Z\r\n' + 'BEGIN:VALARM\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\n'.repeat(20000) + 'END:VEVENT', 'i', 'c'); for (const s of ['(', '()', ';', 'dmarc=']) authOf([s.repeat(2e5)]); inviteOf('BEGIN:VEVENT\r\n'.repeat(5e4)); pieces('a'.repeat(2e5), ['aa', 'aaa']); }) < 900, '… un agenda, une invitation, un en-tête d’authentification ou un texte fabriqués aussi');
+  // ---------- l'agenda : répétitions, exceptions, invitations ----------
+  {
+    const D = (x) => Date.parse(x + (x.length > 10 ? '' : 'T00:00:00') + 'Z'), ev = (o) => ({ id: 'e', start: '2026-12-01T09:00:00', timeZone: 'America/Toronto', duration: 'PT1H', ...o });
+    const dates = (o, a, b) => occurrences(ev(o), D(a), D(b)).map((x) => x.start.slice(0, 10)).join(), rule = (r) => ({ recurrenceRules: [r] });
+    const cases = [
+      ['chaque jour', rule({ frequency: 'daily' }), '2026-12-03', '2026-12-06', '2026-12-03,2026-12-04,2026-12-05'],
+      ['tous les trois jours, trois fois', rule({ frequency: 'daily', interval: 3, count: 3 }), '2026-11-01', '2027-02-01', '2026-12-01,2026-12-04,2026-12-07'],
+      ['mardi et jeudi', rule({ frequency: 'weekly', byDay: [{ day: 'tu' }, { day: 'th' }] }), '2026-12-01', '2026-12-12', '2026-12-01,2026-12-03,2026-12-08,2026-12-10'],
+      ['une semaine sur deux, celle du lundi', rule({ frequency: 'weekly', interval: 2, byDay: [{ day: 'su' }, { day: 'tu' }], firstDayOfWeek: 'mo' }), '2026-12-01', '2026-12-31', '2026-12-01,2026-12-06,2026-12-15,2026-12-20,2026-12-29'],
+      ['le 31 : les mois qui en ont un', { start: '2026-01-31T09:00:00', ...rule({ frequency: 'monthly', byMonthDay: [31] }) }, '2026-01-01', '2026-08-01', '2026-01-31,2026-03-31,2026-05-31,2026-07-31'],
+      ['le deuxième mardi', { start: '2026-12-08T09:00:00', ...rule({ frequency: 'monthly', byDay: [{ day: 'tu', nthOfPeriod: 2 }] }) }, '2026-12-01', '2027-04-01', '2026-12-08,2027-01-12,2027-02-09,2027-03-09'],
+      ['le dernier jour ouvrable', rule({ frequency: 'monthly', byDay: ['mo', 'tu', 'we', 'th', 'fr'].map((day) => ({ day })), bySetPosition: [-1] }), '2026-12-01', '2027-03-01', '2026-12-01,2026-12-31,2027-01-29,2027-02-26'],
+      ['le 29 février', { start: '2024-02-29T09:00:00', ...rule({ frequency: 'yearly' }) }, '2024-01-01', '2033-01-01', '2024-02-29,2028-02-29,2032-02-29'],
+      ['jusqu’au 15', rule({ frequency: 'weekly', until: '2026-12-15T23:59:59' }), '2026-11-01', '2027-02-01', '2026-12-01,2026-12-08,2026-12-15'],
+      ['journées entières, à cheval', { showWithoutTime: true, timeZone: null, start: '2026-12-01T00:00:00', duration: 'P2D', ...rule({ frequency: 'weekly' }) }, '2026-12-09', '2026-12-10', '2026-12-08'],
+    ];
+    const wrong = cases.filter(([, o, a, b, want]) => dates(o, a, b) !== want).map(([label, o, a, b]) => [label, dates(o, a, b)]);
+    ok(!wrong.length, 'répétitions : chaque jour, certains jours, le énième, le dernier, jusqu’à', JSON.stringify(wrong));
+    const over = occurrences(ev({ ...rule({ frequency: 'weekly' }), recurrenceOverrides: { '2026-12-08T09:00:00': { excluded: true }, '2026-12-15T09:00:00': { start: '2026-12-16T14:00:00', title: 'Déplacé', 'locations/l1/name': 'Ailleurs' }, '2026-12-19T10:00:00': {} } }), D('2026-12-01'), D('2026-12-23'));
+    ok(over.map((x) => x.start).join() === '2026-12-01T09:00:00,2026-12-16T14:00:00,2026-12-19T10:00:00,2026-12-22T09:00:00' && over[1].locations.l1.name === 'Ailleurs' && over[1].recurrenceId === '2026-12-15T09:00:00' && over[1].baseEventId === 'e', '… une date retirée, une déplacée, une ajoutée', JSON.stringify(over));
+    const old = occurrences(ev({ start: '2001-01-01T09:00:00', ...rule({ frequency: 'daily' }) }), D('2027-03-12'), D('2027-03-17'));
+    ok(old.length === 5 && old.every((x) => x.start.endsWith('T09:00:00')) && await took(() => { occurrences(ev({ start: '1990-01-01T09:00:00', ...rule({ frequency: 'daily' }) }), D('2027-03-12'), D('2027-03-17')); occurrences(ev(rule({ frequency: 'yearly', byMonth: ['2'], byMonthDay: [30] })), D('2026-01-01'), D('2030-01-01')); occurrences(ev(rule({ frequency: 'daily', byMonth: ['13'] })), D('2026-01-01'), D('2030-01-01')); }) < 600, '… une vieille série reste à la même heure, et une règle impossible ne coûte rien');
+    ok(spread([ev({}), { ...ev(rule({ frequency: 'daily' })), recurrenceId: 'x' }], 0, 1).length === 2, '… ce que le serveur a déjà déplié ne l’est pas deux fois');
+    const round = [['daily', '2026-12-01'], ['weekly', '2026-12-01', { days: ['mo', 'we'] }], ['biweekly', '2026-12-01'], ['monthly', '2026-12-12'], ['nth', '2026-12-08'], ['nth', '2026-12-29'], ['yearly', '2026-12-12']].filter(([c, day, o]) => { const r = ruleFrom(c, day + 'T09:00:00', o); return choiceOf(r) !== c || choiceOf(ruleOf(ruleText(r))) !== c; });
+    ok(!round.length && choiceOf({ frequency: 'weekly', interval: 3 }) === 'keep' && choiceOf(null) === 'never', '… le choix du formulaire s’écrit et se relit', JSON.stringify(round));
+    const until = ruleFrom('weekly', '2026-12-01T09:00:00', { end: { until: '2027-01-15' } });
+    ok(ruleText(until, (l) => wallToUtc(l, { name: 'America/Toronto' })) === 'FREQ=WEEKLY;UNTIL=20270116T045959Z;BYDAY=TU' && ruleText(until, null, true) === 'FREQ=WEEKLY;UNTIL=20270115;BYDAY=TU', '… sa fin, en temps universel ou en simple date');
+    const told = (name, list) => { const parts = { parts: zonesIn(zoneLines(name, D('2026-12-01'))).get(name).parts }; return list.filter((l) => wallToUtc(l, parts) !== wallToUtc(l, { name })); };
+    ok(!told('America/Toronto', ['2026-01-15T12:00:00', '2026-07-15T12:00:00', '2027-03-14T12:00:00', '2028-11-05T12:00:00']).length && !told('Australia/Sydney', ['2026-01-15T12:00:00', '2026-07-15T12:00:00']).length && !zoneLines('Etc/UTC', 0).length, '… un fuseau décrit pour les autres dit la même heure');
+    // Une série, en iCalendar : elle se relit telle qu'elle a été écrite, et ce qu'on ne gère pas reste.
+    const series = { title: 'Cours', start: '2026-12-01T18:00:00', timeZone: 'America/Toronto', duration: 'PT1H', recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'weekly', byDay: [{ '@type': 'NDay', day: 'tu' }] }], recurrenceOverrides: { '2026-12-08T18:00:00': { excluded: true }, '2026-12-15T18:00:00': { title: 'Récital', start: '2026-12-15T19:30:00' } }, participants: { p1: { name: 'Léa', email: 'lea@x.test', roles: { attendee: true }, participationStatus: 'accepted' }, p2: { email: 'moi@x.test', roles: { owner: true, attendee: true }, participationStatus: 'accepted' } } };
+    const one = jsToIcs(series).text, back = icsToJs(one, 'i', 'c')[0], flat = one.replace(/\r\n[ \t]/g, '');
+    ok(/DTSTART;TZID=America\/Toronto:20261201T180000/.test(flat) && /EXDATE;TZID=America\/Toronto:20261208T180000/.test(flat) && /RECURRENCE-ID;TZID=America\/Toronto:20261215T180000/.test(flat) && (flat.match(/SCHEDULE-AGENT=CLIENT/g) || []).length === 6 && back.start === series.start && back.recurrenceRules[0].byDay[0].day === 'tu' && back.recurrenceOverrides['2026-12-08T18:00:00'].excluded && back.recurrenceOverrides['2026-12-15T18:00:00'].title === 'Récital', 'une série CalDAV s’écrit et se relit : fuseau, dates retirées, dates changées, invités', flat);
+    const kept = one.replace('SUMMARY:Cours', 'SUMMARY:Cours\r\nCATEGORIES:École\r\nSEQUENCE:4'), noted = jsToIcs({ ...icsToJs(kept, 'i', 'c')[0], participants: { ...back.participants, p1: { ...back.participants.p1, participationStatus: 'declined' } } }, kept).text, moved = jsToIcs({ ...icsToJs(kept, 'i', 'c')[0], title: 'Cours de chant' }, kept).text;
+    ok(/SEQUENCE:4/.test(noted) && /PARTSTAT=DECLINED/.test(noted) && /CATEGORIES:École/.test(noted) && /SEQUENCE:5/.test(moved) && /SUMMARY:Cours de chant/.test(moved) && /SUMMARY:Récital/.test(moved), '… noter une réponse n’en fait pas une nouvelle version ; changer le titre, oui, et l’exception garde le sien', moved);
+    const strange = jsToIcs({ ...icsToJs(kept.replace(/RRULE:.*\r\n/, 'RRULE:FREQ=HOURLY;BYHOUR=9\r\n'), 'i', 'c')[0], title: 'X' }, kept.replace(/RRULE:.*\r\n/, 'RRULE:FREQ=HOURLY;BYHOUR=9\r\n')).text;
+    ok(/RRULE:FREQ=HOURLY;BYHOUR=9/.test(strange), '… une répétition que Harfang ne lit pas est gardée telle quelle', strange.slice(0, 600));
+    const days = jsToIcs({ title: 'Congé', start: '2026-12-24T00:00:00', showWithoutTime: true, timeZone: null, duration: 'P2D', recurrenceRules: [ruleFrom('yearly', '2026-12-24T00:00:00', { end: { until: '2030-01-01' } })], recurrenceOverrides: { '2027-12-24T00:00:00': { excluded: true } } }).text;
+    ok(/DTSTART;VALUE=DATE:20261224/.test(days) && /UNTIL=20300101\r/.test(days) && /EXDATE;VALUE=DATE:20271224/.test(days), '… des journées entières aussi', days);
+    // L'invitation elle-même : à plusieurs, sans nos rappels, avec la réunion.
+    const ics = inviteIcs({ ...series, uid: 'u1', alerts: { a: { trigger: { offset: '-PT15M' } } }, virtualLocations: { v: { uri: 'https://meet.jit.si/salle' } } }, { people: { p0: { name: 'Moi', email: 'moi@x.test', roles: { owner: true, attendee: true }, participationStatus: 'accepted' }, p1: { name: 'Léa', email: 'lea@x.test', roles: { attendee: true }, participationStatus: 'needs-action' } } }).replace(/\r\n[ \t]/g, '');
+    ok(/METHOD:REQUEST/.test(ics) && /ORGANIZER;CN="Moi":mailto:moi@x\.test/.test(ics) && /ATTENDEE;CN="Léa";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:lea@x\.test/.test(ics) && !/VALARM|SCHEDULE-AGENT/.test(ics) && /meet\.jit\.si/.test(ics) && /STATUS:CONFIRMED/.test(ics), 'une invitation : organisateur, invités, lien de réunion, aucun rappel', ics);
+    const mime = replyMime({ from: { name: 'Moi', email: 'moi@x.test' }, to: [{ name: 'Léa', email: 'lea@x.test' }, { email: 'max@x.test' }], subject: 'Invitation : Été', text: 'Bonjour', ics, method: 'REQUEST' });
+    ok(/^To: =\?UTF-8\?B\?[^?]+\?= <lea@x\.test>,\r\n max@x\.test\r$/m.test(mime) && /text\/calendar; charset=utf-8; method=REQUEST/.test(mime), '… un seul courriel, à tous', mime.slice(0, 400));
+    ok(meetingIn('Voir <https://teams.microsoft.com/l/meetup-join/19%3a/0?x=1>.')?.name === 'Teams' && meetingIn('https://can01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fus02web.zoom.us%2Fj%2F1&data=x')?.host === 'us02web.zoom.us' && meetingIn('https://zoom.us.mechant.test/j/1 https://zoom.us@mechant.test/j/1 http://zoom.us/j/1 https://exemple.test/') === null && meetingOf({ virtualLocations: { v: { uri: 'https://conf.x.test/a' } } })?.url === 'https://conf.x.test/a' && await took(() => meetingIn('https://'.repeat(1e5))) < 400, 'le lien d’une réunion se reconnaît, ses imitations non');
+  }
+  // ---------- relances ----------
+  {
+    const me = new Set(['moi@x.test']), sent = { id: 's', threadId: 't', keywords: { 'harfang-relance': true, ...nudgeWords(Date.parse('2026-12-01T09:00:00Z')) }, messageId: ['a@x'], sentAt: '2026-11-28T10:00:00Z', receivedAt: '2026-11-28T10:00:00Z', from: [{ email: 'moi@x.test' }], to: [{ email: 'lea@x.test' }] };
+    const msg = (o) => ({ id: 'r', threadId: 't', keywords: {}, messageId: ['b@x'], receivedAt: '2026-11-29T10:00:00Z', from: [{ email: 'lea@x.test' }], ...o });
+    ok(nudgeAt(sent) === Date.parse('2026-12-01T09:00:00Z') && isAnswer(msg({}), sent, me) && !isAnswer(msg({ 'header:Auto-Submitted:asText': 'auto-replied' }), sent, me) && !isAnswer(msg({ from: [{ email: 'MAILER-DAEMON@x.test' }] }), sent, me) && !isAnswer(msg({ keywords: { $draft: true } }), sent, me) && !isAnswer(msg({ receivedAt: '2026-11-20T10:00:00Z' }), sent, me) && !isAnswer(msg({ messageId: ['a@x'] }), sent, me) && isAnswer(msg({ from: [{ email: 'moi@x.test' }], sentAt: '2026-11-30T10:00:00Z' }), sent, me), 'relance : une vraie réponse, ou la nôtre ; ni absence, ni avis d’échec, ni brouillon, ni copie');
+    const play = async (thread, found, now) => {
+      const sets = [];
+      const call = async (calls) => Object.fromEntries(calls.map(([m, a, tag]) => [tag, m === 'Email/query' ? { ids: [] } : m === 'Email/get' ? { list: a.properties?.includes('subject') ? [sent] : calls[0][0] === 'Thread/get' ? thread : found } : m === 'Email/set' ? (sets.push(a.update), {}) : { list: [] }]));
+      return { r: await reviewNudges({ call, accountId: 'a', sentId: 'b', places: ['inbox'], mine: me, now }), sets };
+    };
+    const late = Date.parse('2026-12-01T10:00:00Z'), none = await play([sent], [], late), yes = await play([sent, msg({})], [], late), far = await play([sent], [msg({ threadId: 'autre' })], late), early = await play([sent], [], Date.parse('2026-11-30T10:00:00Z'));
+    ok(none.r.fresh.length === 1 && none.sets[0].s['keywords/harfang-relance-due'] === true && none.sets[0].s['keywords/harfang-relance-1796115600'] === null, '… sans réponse, l’heure venue : c’est dit', JSON.stringify(none.sets));
+    ok(!yes.r.due.length && yes.sets[0].s['keywords/harfang-relance'] === null && !far.r.due.length && far.sets[0].s['keywords/harfang-relance'] === null, '… une réponse, dans la conversation ou retrouvée à part : plus rien à rappeler', JSON.stringify([yes.sets, far.sets]));
+    ok(early.r.waiting.length === 1 && !early.sets.length, '… avant l’heure, rien');
+  }
+  // ---------- règles et carnet tenus par Harfang ----------
+  {
+    const m = { from: [{ name: 'Hydro Service', email: 'factures@hydro.test' }], to: [{ name: 'Camille', email: 'moi@x.test' }], subject: 'Réunion de l’École', body: 'Voici votre facture' };
+    const cond = (field, op, value) => ({ id: 'r', enabled: true, match: 'all', conds: [{ field, op, value }] });
+    ok([cond('from', 'contains', 'hydro service'), cond('from', 'is', '@hydro.test'), cond('to', 'contains', 'camille'), cond('subject', 'contains', "l'école"), cond('body', 'contains', 'FACTURE'), cond('subject', 'notcontains', 'solde')].every((r) => ruleHolds(r, m)) && ![cond('from', 'is', 'hydro'), cond('subject', 'contains', 'ecole'), cond('body', 'contains', '')].some((r) => ruleHolds(r, m)), 'une règle : nom, adresse, domaine, objet, texte, « ne contient pas »');
+    const set = { blocked: ['@pub.test'], safe: ['ami@pub.test'], rules: [{ ...cond('from', 'contains', 'hydro'), move: 'a', flag: true, stop: false }, { ...cond('subject', 'contains', 'école'), move: 'b', stop: true }, { ...cond('subject', 'contains', 'école'), read: true }] };
+    const got = decide(set, m);
+    ok(got.dest === 'b' && got.flag && !got.read && decide(set, { from: [{ email: 'x@pub.test' }] }).junk && !decide(set, { from: [{ email: 'ami@pub.test' }] }).junk, '… la dernière qui déplace l’emporte, l’arrêt arrête, un approuvé n’est jamais bloqué', JSON.stringify(got));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-carnet-')), book = createBook({ dataDir: dir, log: () => {}, env: {} }), ask = (calls, who = 'a@x.test') => book.answer(who, calls, 'acc').methodResponses;
+    const made = ask([['ContactCard/set', { create: { n: { name: { full: 'Zoé Élie' }, emails: { e1: { address: 'zoe@x.test' } } } } }, 's']])[0][1].created.n.id;
+    ask([['ContactCard/set', { update: { [made]: { 'phones/p1': { number: '1' }, '__proto__/x': 1, uid: 'autre' } } }, 's']]);
+    const found = ask([['ContactCard/query', { filter: { text: 'elie' } }, 'q'], ['ContactCard/get', { '#ids': { resultOf: 'q', name: 'ContactCard/query', path: '/ids' } }, 'g']])[1][1].list[0], file = path.join(dir, 'carnets', fs.readdirSync(path.join(dir, 'carnets'))[0]);
+    ok(found?.phones?.p1.number === '1' && found.uid !== 'autre' && {}.x === undefined && (fs.statSync(file).mode & 0o777) === 0o600 && !ask([['ContactCard/get', { ids: null }, 'g']], 'b@x.test')[0][1].list.length, 'carnet de Harfang : à chacun le sien, lisible de lui seul, sans piège dans une retouche', JSON.stringify(found));
+    fs.writeFileSync(file, '{"cards":');
+    const hurt = ask([['ContactCard/set', { create: { n: { name: { full: 'X' } } } }, 's']])[0];
+    ok(hurt[0] === 'error' && fs.readFileSync(file, 'utf8') === '{"cards":', '… un fichier abîmé n’est pas remplacé par un carnet vide', JSON.stringify(hurt));
+    const off = createBook({ dataDir: dir, log: () => {}, env: { ADDRESS_BOOK: 'off' } });
+    ok(book.serves([]) && !book.serves(['urn:ietf:params:jmap:contacts']) && !off.serves([]) && book.asked([['ContactCard/get', {}, 'x']]) && !book.asked([['ContactCard/get', {}, 'x'], ['Email/get', {}, 'y']]), '… seulement pour qui n’en a pas, et si on le veut');
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
   const turn = String.fromCharCode(0x202e), odd = tidyMail({ subject: 'Votre ' + turn + 'erutcaf', from: [{ name: 'Banque ' + turn + 'x', email: 'a@b.c' }], to: [{ name: null, email: 'd@e.f' }] });
   ok(odd.subject === 'Votre erutcaf' && odd.from[0].name === 'Banque x' && odd.to[0].name === null, 'un caractère qui retourne le texte est retiré de l’objet et des noms', odd);
 

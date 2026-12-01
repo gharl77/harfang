@@ -215,6 +215,25 @@ try {
     const bell = received.length ? opened(received[0]) : {};
     ok(received.length === 1 && bell.title === 'Banque (Perso)' && /^Rappel\s: Payer la facture$/.test(bell.body) && bell.email, 'rappel envoyé à l’appareil, une seule fois', JSON.stringify(bell));
     await admin('PATCH', `/api/accounts/${im.id}`, { watch: false });
+    // « Me rappeler si personne ne répond » : l'heure passée, c'est annoncé ; une réponse arrivée, on n'en dit rien.
+    const c3 = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false });
+    await c3.connect();
+    const outbox = (await c3.list()).find((b) => b.specialUse === '\\Sent')?.path || 'Sent', past = Math.floor(Date.now() / 1000) - 60, then = new Date(Date.now() - 3 * 86400e3);
+    const wrote = (subject, mid, to) => c3.append(outbox, `From: Camille <demo@exemple.test>\r\nTo: ${to}\r\nSubject: ${subject}\r\nMessage-ID: <${mid}>\r\nDate: ${then.toUTCString().replace('GMT', '+0000')}\r\n\r\nBonjour\r\n`, ['\\Seen', 'harfang-relance', 'harfang-relance-' + past], then);
+    await wrote('Devis sans nouvelle', 'relance1@exemple.test', 'Lea Fortin <lea@exemple.test>'); await wrote('Devis avec nouvelle', 'relance2@exemple.test', 'Max <max@exemple.test>');
+    await c3.append('INBOX', 'From: Max <max@exemple.test>\r\nTo: demo@exemple.test\r\nSubject: RE: Devis avec nouvelle\r\nIn-Reply-To: <relance2@exemple.test>\r\nMessage-ID: <relance2r@exemple.test>\r\n\r\nOui\r\n', ['\\Seen']);
+    await c3.logout();
+    received.length = 0;
+    await admin('PATCH', `/api/accounts/${im.id}`, { watch: true });
+    for (let i = 0; i < 60 && !received.length; i++) await new Promise((res) => setTimeout(res, 150));
+    await new Promise((res) => setTimeout(res, 1500));
+    const nags = received.map((x) => opened(x));
+    [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Mailbox/get', {}, 'm']] });
+    const sentId = r.methodResponses[0][1].list.find((b) => b.role === 'sent').id;
+    [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Email/query', { filter: { operator: 'AND', conditions: [{ inMailbox: sentId }, { subject: 'nouvelle' }] } }, 'q'], ['Email/get', { '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['keywords', 'subject'] }, 'e']] });
+    const left = Object.fromEntries(r.methodResponses[1][1].list.map((e) => [e.subject, Object.keys(e.keywords).filter((k) => /relance/.test(k)).sort().join()]));
+    ok(nags.length === 1 && nags[0].title === 'Lea Fortin (Perso)' && /^Sans réponse\s: Devis sans nouvelle$/.test(nags[0].body) && !nags[0].acts && left['Devis sans nouvelle'] === 'harfang-relance,harfang-relance-due' && left['Devis avec nouvelle'] === '', 'un message resté sans réponse est annoncé, l’heure venue ; celui qui en a une, non', JSON.stringify([nags, left]));
+    await admin('PATCH', `/api/accounts/${im.id}`, { watch: false });
   }
   // Rappel d'agenda, poussé par Harfang quand l'application est fermée
   {
