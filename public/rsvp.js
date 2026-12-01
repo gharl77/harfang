@@ -62,6 +62,13 @@ function word(text) {
 const person = (a) => (a.name ? (/^[\x20-\x7e]*$/.test(a.name) ? `"${a.name.replace(/["\\\r\n]/g, '')}"` : word(a.name.replace(/[\r\n]/g, ' '))) + ` <${a.email}>` : a.email);
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], two = (n) => String(n).padStart(2, '0');
 const dateLine = (d) => `${DAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())} +0000`;
+// Un courriel en texte simple. « headers » : lignes d'en-tête à ajouter, en ASCII.
+export function plainMime({ from, to, subject, text, inReplyTo = [], headers = [], now = new Date() }) {
+  const mark = [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join(''), house = from.email.split('@').pop().replace(/[^\w.-]/g, '') || 'harfang.invalid';
+  const refs = inReplyTo.filter((x) => /^[^\s<>]+$/.test(x)).map((x) => `<${x}>`).join(' ');
+  return [`From: ${person(from)}`, `To: ${person(to)}`, `Subject: ${word(subject.replace(/[\r\n]+/g, ' '))}`, `Date: ${dateLine(now)}`, `Message-ID: <${mark}@${house}>`,
+    ...(refs ? [`In-Reply-To: ${refs}`, `References: ${refs}`] : []), ...headers, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', lines76(text), ''].join('\r\n');
+}
 export function replyMime({ from, to, subject, text, ics, inReplyTo = [], now = new Date() }) {
   const mark = [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join(''), cut = 'harfang-' + mark, house = from.email.split('@').pop().replace(/[^\w.-]/g, '') || 'harfang.invalid';
   const refs = inReplyTo.filter((x) => /^[^\s<>]+$/.test(x)).map((x) => `<${x}>`).join(' ');

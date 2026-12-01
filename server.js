@@ -13,6 +13,7 @@ import { applyOps } from './public/merge.js';
 import { tidyName } from './public/parts.js';
 import { CONTACTS, createBook } from './lib/carnet.js';
 import { createHolds } from './lib/holds.js';
+import { RULES, createRules } from './lib/regles.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -232,9 +233,11 @@ async function jmapSession(authz, fresh = false, base = JMAP_URL) {
 }
 // Le carnet d'adresses de qui n'en a pas (voir lib/carnet.js).
 const book = createBook({ dataDir: DATA_DIR, log });
+// Les règles de qui n'en a pas (voir lib/regles.js).
+const rules = createRules({ dataDir: DATA_DIR, log, mask, HttpError });
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
-  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, ...(book.serves(s.caps) ? { caps: [...s.caps, CONTACTS], ownBook: true } : { caps: s.caps }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
+  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
 });
 
 // ---------- mode IMAP/SMTP ----------
@@ -463,13 +466,29 @@ async function handleApi(req, res, url) {
   return handleMail(req, res, url, p, { auth, creds, s, imap, userKey: auth.u, person: auth.u });
 }
 
+// De quoi parler au serveur de courriel d'un compte, et y déposer un message, pour ce que Harfang fait de lui-même.
+function toolsOf({ s, auth, creds, imap }) {
+  const ended = { on() {}, destroyed: false };
+  const ask = async (url, body, type) => {
+    const done = await turn(s, auth, CALL, ended);
+    const r = await whenRoom(() => upstream(url, { method: 'POST', body, headers: { Authorization: auth.a, 'Content-Type': type, Accept: 'application/json' } })).finally(done);
+    upstreamFailed(r);
+    if (!r.ok) throw new HttpError(502, 'Le serveur de courriel a répondu ' + r.status);
+    return r.json();
+  };
+  return {
+    accountId: s.accountId,
+    call: async (methodCalls, extra = []) => (imap ? await imap.jmap(...creds, { methodCalls }) : await ask(s.apiUrl, JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail', ...extra], methodCalls }), 'application/json')).methodResponses,
+    upload: async (data) => (imap ? imap.upload(...creds, data, 'message/rfc822') : ask(s.uploadUrl.replace('{accountId}', encodeURIComponent(s.accountId)), data, 'message/rfc822')),
+  };
+}
 // Les appels qui touchent au courriel, pour un compte donné (ctx) : celui du mode à serveur fixé, ou l'un
 // des comptes de la personne en mode comptes locaux.
 async function handleMail(req, res, url, p, ctx) {
   const { auth, creds, s, imap, userKey, person } = ctx;
   if (p === '/api/session') {
     const unsent = holds.unseen(userKey);
-    return json(res, 200, { ...publicSession(s, auth.u), ...(unsent.length ? { unsent } : {}) }, LOCAL ? {} : device.welcome(req, auth.u, renewable(req, auth) && cookieHeader(req, seal({ ...auth, exp: Date.now() + 30 * DAY }), 30 * 86400)));
+    return json(res, 200, { ...publicSession(s, auth.u), ...(rules.serves(s.caps) ? { rulesActive: rules.active(userKey) } : {}), ...(unsent.length ? { unsent } : {}) }, LOCAL ? {} : device.welcome(req, auth.u, renewable(req, auth) && cookieHeader(req, seal({ ...auth, exp: Date.now() + 30 * DAY }), 30 * 86400)));
   }
 
   // Envoi retenu quelques secondes, le temps de pouvoir l'annuler (voir lib/holds.js).
@@ -490,6 +509,15 @@ async function handleMail(req, res, url, p, ctx) {
     };
     holds.add(userKey, id, { seconds, run, name: auth.u, emailId: String(Object.values(call[1]?.create || {})[0]?.emailId || '') });
     return json(res, 200, { ok: true });
+  }
+
+  // Règles tenues par Harfang : les lire, les enregistrer, les appliquer à ce qui vient d'arriver.
+  if (p === '/api/rules' || p === '/api/rules/run') {
+    if (!rules.serves(s.caps)) throw new HttpError(404, 'Introuvable');
+    if (p === '/api/rules' && req.method === 'GET') return json(res, 200, rules.get(userKey));
+    if (p === '/api/rules' && req.method === 'PUT') { const b = await readJson(req, 3e6); return json(res, 200, rules.save(userKey, b.rules, b.rev)); }
+    if (p === '/api/rules/run' && req.method === 'POST') { await readJson(req, 1000); return json(res, 200, { changed: await rules.run(userKey, { ...toolsOf(ctx), who: mask(auth.u) }) }); }
+    throw new HttpError(405, 'Méthode non permise');
   }
 
   // Journal de diagnostic : l'interface y note l'état des notifications (jamais de contenu de courriel),
@@ -690,7 +718,7 @@ function cannotStart(e) {
 const localModule = LOCAL ? await import('./lib/local.js') : null;
 const makeLocal = (deps) => { try { return localModule.createLocal(deps); } catch (e) { return cannotStart(e); } };
 const local = LOCAL ? makeLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, takeTry, device, samePerson, renewable,
-  handleMail, book, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
+  handleMail, book, rules, toolsOf, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
 const store = local?.store ?? null;
 
 if (!LOCAL) (await import('./lib/backup.js')).createBackup({ dataDir: DATA_DIR, store: null, log });

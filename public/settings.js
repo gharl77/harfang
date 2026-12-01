@@ -6,7 +6,9 @@ import { jmap, has, CAP, diag, debugOn, setDebug } from './jmap.js';
 import { sanitize } from './mailview.js';
 import { FULL, acceptImages } from './images.js';
 import { watchPaste } from './paste.js';
-import { rulesAvailable, loadRules, rules, addSender, removeSender, saveRule, deleteRule, shiftRule, newId, isDomain } from './rules.js';
+import { addSender, deleteRule, isDomain, loadRules, newId, ownRules, removeSender, rules, rulesAvailable, saveRule, shiftRule } from './rules.js';
+import { awayKind, readAway, writeAway } from './absence.js';
+import { applyRule } from './applyrule.js';
 
 export function openSettings(ctx) {
   const fail = (e) => toast(t(e?.message || 'Erreur'), { error: true });
@@ -172,6 +174,7 @@ export function openSettings(ctx) {
   }
 
   // ----- expéditeurs bloqués et approuvés -----
+  const WHO = () => t('Votre serveur de courriel n’a pas de règles : Harfang les applique lui-même, en tout temps si ce compte est à l’écoute, sinon pendant qu’il est ouvert.');
   function unavailable() { return [h('p.muted', t('Votre serveur n’annonce pas la gestion des règles (Sieve) : cette section n’est pas disponible.'))]; }
   function senders() {
     if (!rulesAvailable()) return unavailable();
@@ -190,9 +193,9 @@ export function openSettings(ctx) {
         h('div.items', list.length ? list.map((a) => h('div.item', icon(isDomain(a) ? 'users' : 'mail', 16), h('span.item-name', a),
           ibtn('x', t('Retirer {0}', a), async () => { try { if (await removeSender(kind, a)) { paint(); ctx.refresh(); } } catch (e) { fail(e); } }))) : h('p.muted', t('Liste vide.'))));
     };
-    const paint = () => box.replaceChildren(
+    const paint = () => box.replaceChildren(...(ownRules() ? [h('p.muted', WHO())] : []),
       block('blocked', t('Expéditeurs bloqués'), t('Leurs messages vont directement dans le courrier indésirable.')),
-      block('safe', t('Expéditeurs approuvés'), t('Leurs messages restent dans la boîte de réception et leurs images s’affichent toujours.')));
+      block('safe', t('Expéditeurs approuvés'), t('Leurs messages ne vont jamais aux indésirables et leurs images s’affichent toujours. Vos règles s’appliquent à eux aussi.')));
     loadRules().then(paint).catch((e) => box.replaceChildren(h('p.form-error', t(e.message))));
     return [box];
   }
@@ -203,12 +206,13 @@ export function openSettings(ctx) {
     const paint = () => {
       const list = rules().rules;
       box.replaceChildren(
-        h('div.rules-head', h('p.muted', t('Les règles s’appliquent aux nouveaux messages, dans l’ordre, de haut en bas.')),
+        h('div.rules-head', h('p.muted', t('Les règles s’appliquent aux nouveaux messages, dans l’ordre, de haut en bas.'), ownRules() && ' ' + WHO()),
           h('button.btn.primary', { type: 'button', onclick: async () => { if (await editRule(ctx, null)) paint(); } }, icon('plus', 16), h('span', t('Nouvelle règle')))),
         h('div.items', list.length ? list.map((r, i) => h('div.item.rule', { class: r.enabled === false ? 'is-off' : '' },
           h('input.switch', { type: 'checkbox', role: 'switch', checked: r.enabled !== false, 'aria-label': t('Activer la règle « {0} »', r.name),
             onchange: (e) => act(() => saveRule({ ...r, enabled: e.target.checked })) }),
           h('button.rule-main', { type: 'button', onclick: async () => { if (await editRule(ctx, r)) paint(); } }, h('strong', r.name || t('(sans nom)')), h('span.muted', describe(ctx, r))),
+          ibtn('play', t('Appliquer aux messages déjà reçus'), () => applyRule({ accountId: () => ctx.session.accountId, boxes: ctx.boxes, flatBoxes: ctx.flatBoxes, boxName: ctx.boxName, role: ctx.role, fail, changed: ctx.sync }, r)),
           ibtn('chevDown', t('Descendre'), () => act(() => shiftRule(r.id, 1)), { disabled: i === list.length - 1 }),
           h('span.flip', ibtn('chevDown', t('Monter'), () => act(() => shiftRule(r.id, -1)), { disabled: i === 0 })),
           ibtn('trash', t('Supprimer cette règle'), async () => {
@@ -224,8 +228,8 @@ export function openSettings(ctx) {
     const s = ctx.session;
     const REPO = 'https://github.com/gharl77/harfang';
     const mode = ctx.extraSections ? t('Comptes locaux') : s.backend === 'imap' ? t('Serveur IMAP et SMTP') : t('Serveur JMAP');
-    const can = [[true, t('Courriel')], [has(CAP.contacts), t('Contacts')], [has(CAP.calendars), t('Agenda')], [has(CAP.sieve), t('Règles')],
-      [has(CAP.vacation), t('Réponse automatique')], [s.maxDelayedSend > 0, t('Envoi programmé')], [!!s.vapidKey, t('Notifications application fermée')]].filter(([ok]) => ok).map(([, l]) => l);
+    const can = [[true, t('Courriel')], [has(CAP.contacts), t('Contacts')], [has(CAP.calendars), t('Agenda')], [rulesAvailable(), t('Règles')],
+      [!!awayKind(), t('Réponse automatique')], [s.maxDelayedSend > 0, t('Envoi programmé')], [!!s.vapidKey, t('Notifications application fermée')]].filter(([ok]) => ok).map(([, l]) => l);
     const rows = [
       [t('Version'), s.version],
       [t('Compilation'), s.build],
@@ -286,31 +290,27 @@ export function openSettings(ctx) {
           h('p.muted', max ? t('{0} utilisés sur {1}', fmtSize(q.used), fmtSize(max)) : t('{0} utilisés', fmtSize(q.used)))));
       }).catch(() => box.remove());
     }
-    if (has(CAP.vacation)) {
+    if (awayKind()) {
       const on = h('input.switch', { type: 'checkbox', role: 'switch' });
       const subject = h('input.field', { type: 'text', placeholder: t('Absent du bureau'), maxlength: '200' });
       const text = h('textarea.field', { rows: 5, placeholder: t('Votre message d’absence') });
       const from = h('input.field', { type: 'date' }), to = h('input.field', { type: 'date' });
-      // Les jours d'ici ; le serveur, lui, compte en temps universel. (Une date gardée par une version d'avant était déjà universelle.)
-      const edge = (day, time) => (day ? new Date(`${day}T${time}`).toISOString().replace(/\.\d+/, '') : null), two = (n) => String(n).padStart(2, '0');
-      const dayOf = (iso) => { const d = new Date(iso); return !iso ? '' : /T(?:00:00:00|23:59:59)Z$/.test(iso) ? iso.slice(0, 10) : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
       const save = h('button.btn.primary', { type: 'button', disabled: true, onclick: async () => {
+        if (on.checked && !text.value.trim()) { text.focus(); return toast(t('Écrivez d’abord votre message d’absence.'), { error: true }); }
+        if (from.value && to.value && to.value < from.value) { to.focus(); return toast(t('La fin doit suivre le début.'), { error: true }); }
         save.disabled = true;
         try {
-          await jmap([['VacationResponse/set', { accountId: ctx.session.accountId, update: { singleton: { isEnabled: on.checked, subject: subject.value.trim() || null, textBody: text.value || null,
-            fromDate: edge(from.value, '00:00:00'), toDate: edge(to.value, '23:59:59') } } }, 'v']], [CAP.vacation]);
-          toast(on.checked ? t('Réponse automatique activée') : t('Réponse automatique désactivée'));
+          if (await writeAway(ctx.session.accountId, { on: on.checked, subject: subject.value.trim(), text: text.value, from: from.value, to: to.value })) { toast(on.checked ? t('Réponse automatique activée') : t('Réponse automatique désactivée')); ctx.away?.(); }
         } catch (e) { fail(e); }
         save.disabled = false;
+        return undefined;
       } }, t('Enregistrer'));
-      out.push(h('div.setting.col', h('span.setting-label', t('Réponse automatique d’absence'), h('small', t('Envoyée une fois à chaque personne qui vous écrit pendant la période.'))),
+      out.push(h('div.setting.col', { id: 'absence' }, h('span.setting-label', t('Réponse automatique d’absence'), h('small', awayKind() === 'harfang' ? t('Envoyée par Harfang, une fois par semaine à chaque personne qui vous écrit : en tout temps si ce compte est à l’écoute, sinon pendant que Harfang est ouvert.') : t('Envoyée une fois à chaque personne qui vous écrit pendant la période.'))),
         h('label.inline', on, h('span', t('Activer la réponse automatique'))),
         h('div.two', h('label.stack', h('span', t('Du')), from), h('label.stack', h('span', t('Au')), to)),
         subject, text, h('div', save)));
-      jmap([['VacationResponse/get', { accountId: ctx.session.accountId, ids: ['singleton'] }, 'v']], [CAP.vacation]).then((r) => {
-        const v = r.v.list[0] || {};
-        on.checked = !!v.isEnabled; subject.value = v.subject || ''; text.value = v.textBody || '';
-        from.value = dayOf(v.fromDate); to.value = dayOf(v.toDate);
+      readAway(ctx.session.accountId).then((v) => {
+        on.checked = v.on; subject.value = v.subject; text.value = v.text; from.value = v.from; to.value = v.to;
         save.disabled = false;
       }).catch(fail);
     }

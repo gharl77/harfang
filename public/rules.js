@@ -3,18 +3,21 @@
 // petite liste de règles ; cette liste voyage dans le script lui-même (ligne « # harfang: »),
 // de sorte que le serveur reste la seule source de vérité.
 import { t, confirmDialog } from './ui.js';
-import { bind, has, CAP, upload, blobText, trace } from './jmap.js';
+import { api, bind, has, CAP, upload, blobText, trace } from './jmap.js';
+import { inList } from './ruleset.js';
 
 const NAME = 'harfang';
 const MARK = '# harfang:';
-const blank = () => ({ loaded: false, loading: null, scriptId: null, other: null, text: '', rules: { blocked: [], safe: [], rules: [] } });
+// « own » : le serveur de courriel n'a pas de règles ; Harfang les garde et les applique (lib/regles.js).
+const blank = () => ({ own: !has(CAP.sieve), rev: 0, loaded: false, loading: null, scriptId: null, other: null, text: '', rules: { blocked: [], safe: [], rules: [], vacation: null } });
 let state = blank();
 let accountId = () => '';
 let boxPath = () => null;
 let boxes = () => new Map();
 let catKeyword = (k) => k;
 
-export const rulesAvailable = () => has(CAP.sieve);
+export const rulesAvailable = () => has(CAP.sieve) || has(CAP.rules);
+export const ownRules = () => !has(CAP.sieve) && has(CAP.rules);
 export const rules = () => state.rules;
 // Un compte s'ouvre : on repart de zéro. Les règles, les expéditeurs bloqués et approuvés du compte précédent ne
 // valent rien ici ; une réponse qui le concerne encore finira dans son ancien état, et nulle part ailleurs.
@@ -73,9 +76,17 @@ function condTest(c) {
 // Le script de ces règles. Un message n'a qu'une place : si plusieurs règles le déplacent, la dernière qui s'applique l'emporte
 // (« vars » : le serveur sait la retenir ; sinon, la première arrête les suivantes). Un expéditeur approuvé n'est jamais rangé aux
 // indésirables ; les règles, elles, valent pour lui comme pour les autres.
+const away = (v) => {
+  // Le décalage de ce jour-là, dans le fuseau de la personne.
+  const zone = (day) => { const m = -new Date(day + 'T12:00:00').getTimezoneOffset(); return `${m < 0 ? '-' : '+'}${String(Math.floor(Math.abs(m) / 60)).padStart(2, '0')}${String(Math.abs(m) % 60).padStart(2, '0')}`; };
+  const when = [[v.from, 'ge'], [v.to, 'le']].filter(([d]) => /^\d{4}-\d{2}-\d{2}$/.test(d || '')).map(([d, op]) => `currentdate :zone "${zone(d)}" :value "${op}" "date" "${d}"`);
+  const act = `vacation :days 7${v.subject ? ` :subject ${q(v.subject.replace(/[\r\n]+/g, ' '))}` : ''} ${q(v.text.replace(/\r?\n/g, '\r\n'))};`;
+  return { need: when.length ? ['vacation', 'date', 'relational'] : ['vacation'], text: when.length ? `if ${when.length > 1 ? `allof (${when.join(', ')})` : when[0]} { ${act} }` : act };
+};
 export function buildScript(r, path = boxPath, vars = true) {
   const need = new Set(['fileinto']), body = [], junk = path('junk');
   if (r.blocked.length && junk) body.push('# Expéditeurs bloqués', `if ${r.safe.length ? `allof (not ${test(r.safe)}, ${test(r.blocked)})` : test(r.blocked)} { fileinto ${q(junk)}; stop; }`, '');
+  if (r.vacation?.on && r.vacation.text?.trim()) { const a = away(r.vacation); a.need.forEach((x) => need.add(x)); body.push('# Réponse d’absence', a.text, ''); }
   const list = r.rules.map((rule) => ({ rule, conds: (rule.conds || []).filter((c) => String(c.value || '').trim()), dest: rule.trash ? path('trash') : rule.move ? path(rule.move) : null })).filter((x) => x.rule.enabled !== false && x.conds.length);
   const LATER = '${harfang}', file = `if not string :is "${LATER}" "" { fileinto "${LATER}"; stop; }`;
   let held = false; // une règle d'avant a pu retenir une destination
@@ -100,7 +111,7 @@ export function buildScript(r, path = boxPath, vars = true) {
 }
 // Anciennes règles « déplacer les messages de X » → nouveau format.
 function migrate(r) {
-  const out = { blocked: r.blocked || [], safe: r.safe || [], rules: r.rules || [] };
+  const out = { blocked: r.blocked || [], safe: r.safe || [], rules: r.rules || [], vacation: r.vacation || null };
   for (const m of r.moves || []) out.rules.push({ id: newId(), name: m.from, enabled: true, match: 'all', conds: [{ field: 'from', op: 'is', value: m.from }], move: m.boxId, stop: true });
   return out;
 }
@@ -113,6 +124,11 @@ export function loadRules(force = false) {
 }
 function load(st, run, acc) {
   st.loading ||= (async () => {
+    if (st.own) {
+      const r = await api(run.base + '/rules', { read: true });
+      st.rules = migrate(r.rules || {}); st.rev = r.rev; st.loaded = true;
+      return st.rules;
+    }
     const r = await run([['SieveScript/get', { accountId: acc }, 's']], [CAP.sieve]);
     const mine = r.s.list.find((x) => x.name === NAME);
     st.other = r.s.list.find((x) => x.isActive && x.name !== NAME) || null;
@@ -133,6 +149,11 @@ const turn = (st, fn) => { const p = (st.turn || Promise.resolve()).then(fn, fn)
 // Dépose le script de ces règles. « activate » : en faire le script actif du compte. Un serveur qui n'a pas les variables de Sieve
 // reçoit un script qui s'en passe.
 async function put(st, run, acc, next, activate, path = boxPath) {
+  if (st.own) {
+    const r = await api(run.base + '/rules', { method: 'PUT', body: JSON.stringify({ rules: next, rev: st.rev }) });
+    st.rules = migrate(r.rules); st.rev = r.rev;
+    return;
+  }
   let script = buildScript(next, path);
   try { await drop(st, run, acc, script, activate); } catch (e) {
     if (!/variables/i.test(e.message) || !/"variables"/.test(script)) throw e;
@@ -163,10 +184,14 @@ export function followFolders() {
   return (moved = {}) => turn(st, async () => {
     if (!can) return [];
     await load(st, run, acc);
-    if (!st.scriptId) return [];
+    if (!st.scriptId && !st.own) return [];
     const after = pathIn(new Map((await run([['Mailbox/get', { accountId: acc }, 'm']])).m.list.map((b) => [b.id, b])));
     const next = JSON.parse(JSON.stringify(st.rules));
     for (const r of next.rules) if (moved[r.move]) r.move = moved[r.move];
+    if (st.own) {
+      if (JSON.stringify(next) !== JSON.stringify(st.rules)) await put(st, run, acc, next, false);
+      return next.rules.filter((r) => r.enabled !== false && r.move && !r.trash && !after(r.move));
+    }
     if (destinations(buildScript(st.rules, before)).join() !== destinations(buildScript(next, after)).join()) await put(st, run, acc, next, false, after);
     return next.rules.filter((r) => r.enabled !== false && r.move && !r.trash && !after(r.move) && before(r.move));
   });
@@ -176,7 +201,7 @@ export async function alignRules() {
   const st = state, run = bind(), acc = accountId();
   await loadRules();
   return turn(st, async () => {
-    if (st !== state || !st.scriptId || !boxes().size) return;
+    if (st !== state || st.own || !st.scriptId || !boxes().size) return;
     // Un script écrit autrement par une version d'avant est récrit : les règles d'aujourd'hui y valent aussi.
     const script = buildScript(st.rules), known = new Set(destinations(st.text));
     if (destinations(script).every((d) => known.has(d)) && (script === st.text || buildScript(st.rules, boxPath, false) === st.text)) return;
@@ -193,6 +218,17 @@ function edit(change) {
     if (st !== state) return false; // on est passé à un autre compte entre-temps
     const next = JSON.parse(JSON.stringify(st.rules));
     if (change(next) === false) return false;
+    if (st.own) {
+      // Un autre appareil a pu les modifier : on relit, et l'on recommence une fois.
+      try { await put(st, run, acc, next, true); } catch (e) {
+        if (e.status !== 409) throw e;
+        st.loading = null;
+        const again = JSON.parse(JSON.stringify(await load(st, run, acc)));
+        if (change(again) === false) return false;
+        await put(st, run, acc, again, true);
+      }
+      return true;
+    }
     if (st.other && !(await confirmDialog(t('Remplacer le script actif ?'),
       t('Un autre script de filtrage (« {0} ») est actif sur le serveur. Harfang activera le sien à la place ; l’autre n’est pas supprimé.', st.other.name), t('Remplacer'), false))) return false;
     await put(st, run, acc, next, true);
@@ -200,8 +236,11 @@ function edit(change) {
   });
 }
 
-export const isBlocked = (email) => { const a = norm(email); return state.rules.blocked.some((x) => x === a || (isDomain(x) && a.endsWith(x))); };
-export const isSafe = (email) => { const a = norm(email); return state.rules.safe.some((x) => x === a || (isDomain(x) && a.endsWith(x))); };
+export const isBlocked = (email) => inList(state.rules.blocked, email);
+export const isSafe = (email) => inList(state.rules.safe, email);
+// Y a-t-il quelque chose à appliquer à ce qui arrive ?
+export const hasRules = (r = state.rules) => r.blocked.length > 0 || r.safe.length > 0 || !!r.vacation?.on || r.rules.some((x) => x.enabled !== false);
+export const saveAway = (a) => edit((next) => { next.vacation = a; });
 
 // kind : 'blocked' | 'safe'. Une adresse ne peut pas être dans les deux listes.
 export async function addSender(kind, addr) {

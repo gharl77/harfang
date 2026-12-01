@@ -5,7 +5,9 @@ import { onNet, onWake } from './net.js';
 import { follow } from './live.js';
 import { dropRescue, findRescue } from './rescue.js';
 import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, takePendingOpen, repaintBars, accountDialog, COLORS } from './local.js';
-import { alignRules, followFolders, initRules, isSafe } from './rules.js';
+import { alignRules, followFolders, hasRules, initRules, isSafe, ownRules } from './rules.js';
+import { isAway, readAway, writeAway } from './absence.js';
+import { catKw } from './ruleset.js';
 import { openSettings as openSettingsDialog } from './settings.js';
 import { mountContacts } from './contacts.js';
 import { applyChoices, pushSupported, enablePush, disablePush, reportPush, rules, setBadge, setKnownPeople, showHere, shownNotices } from './push.js';
@@ -39,7 +41,7 @@ export const BACK = 'harfang-back'; // de retour d'un report (voir snooze.js)
 const BACK_DAYS = 3;                // … lu depuis longtemps, il reprend sa place
 // Catégories de couleur : des mots-clés sur le serveur ; les noms se changent dans les réglages.
 export const CATS = [['red', 'Rouge', '#d8453f'], ['orange', 'Orange', '#d9822b'], ['yellow', 'Jaune', '#c9a400'], ['green', 'Vert', '#2f9e5b'], ['blue', 'Bleu', '#3b7ddd'], ['purple', 'Violet', '#8a5bd6']];
-export const catKw = (key) => 'harfang-cat-' + key;
+export { catKw };
 export const catName = (key) => prefs.catNames[key] || t(CATS.find((c) => c[0] === key)?.[1] || key);
 export const catColor = (key) => CATS.find((c) => c[0] === key)?.[2] || '#888';
 export const UNSUB = 'header:List-Unsubscribe:asURLs', AUTH = 'header:Authentication-Results:all';
@@ -55,6 +57,7 @@ export const S = {
   calm: null,        // messages dont on a masqué l'avertissement (voir reader.js)
   read: new Map(),   // conversations déjà lues depuis l'ouverture de la page (voir reader.js)
   cards: new Map(),  // adresse → { id, name } : les fiches du carnet
+  away: null,        // la réponse d'absence, si elle répond en ce moment
 };
 export const els = {};
 export let composer;
@@ -542,6 +545,8 @@ function renderListHead() {
       h('h1', { id: 'liste', tabIndex: -1 }, title),
       S.total > 0 && h('span.lh-count', String(S.total)),
       ibtn('sort', t('Trier et filtrer'), (e) => sortMenu(e.currentTarget), { class: 'lh-sort' })),
+    ...(S.away && S.boxes.get(S.boxId)?.role === 'inbox' && !S.search ? [h('p.lh-note.is-away', icon('send', 16), h('span', S.away.to ? t('Réponse automatique active jusqu’au {0}', dayLabel(S.away.to)) : t('Réponse automatique active')),
+      h('button.linkbtn', { type: 'button', onclick: awayOff }, t('Désactiver')), h('button.linkbtn', { type: 'button', onclick: () => openSettings('account') }, t('Régler…')))] : []),
     ...(S.work ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', S.work))] : []),
     ...((S.whole || (all && S.pos < S.total && !S.searching)) && !S.work ? [h('p.lh-note.is-whole', { role: 'status' }, S.whole ? h('span', t('Les {0} éléments sont sélectionnés, y compris ceux qui ne sont pas affichés.', S.wholeTotal)) : h('span', t('Les {0} éléments affichés sont sélectionnés.', S.rows.length)),
       S.whole ? h('button.linkbtn', { type: 'button', onclick: () => { S.sel.clear(); afterSelect(); } }, t('Annuler la sélection')) : h('button.linkbtn', { type: 'button', onclick: selectWhole }, t('Sélectionner les {0}', S.total)))] : []),
@@ -989,6 +994,7 @@ export async function sync() {
   if (!S.started) return;
   if (syncing) { syncAgain = true; return; }
   syncing = true;
+  await applyOwnRules();
   const before = role('inbox')?.unreadEmails || 0, had = new Set(S.rows.map((r) => r.id)), gen = S.gen;
   try {
     await Promise.all([loadBoxes(), loadList({ silent: true })]);
@@ -1006,6 +1012,26 @@ export async function sync() {
   if (syncAgain) { syncAgain = false; sync(); }
 }
 export const syncSoon = debounce(sync, 600);
+// Les règles que Harfang applique lui-même : à ce qui vient d'arriver, avant de le montrer.
+let ruling = null;
+async function applyOwnRules() {
+  if (!S.started || !ownRules() || !(S.session.rulesActive || hasRules())) return;
+  ruling ||= api(mailPath('/rules/run'), { method: 'POST', body: '{}' }).catch(() => null).finally(() => { ruling = null; });
+  await Promise.race([ruling, new Promise((r) => setTimeout(r, 4000))]);
+}
+// La réponse d'absence : tant qu'elle répond, la boîte de réception le dit.
+const dayLabel = (day) => new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(day + 'T12:00:00Z'));
+async function refreshAway() {
+  const gen = S.gen, a = await readAway(S.acc).catch(() => null);
+  if (gen !== S.gen || !a) return;
+  S.away = isAway(a) ? a : null;
+  if (S.view === 'mail') renderRows();
+}
+async function awayOff() {
+  const a = S.away;
+  if (!a) return;
+  try { await writeAway(S.acc, { ...a, on: false }); S.away = null; renderRows(); toast(t('Réponse automatique désactivée'), { action: { label: undoLabel(), fn: () => writeAway(S.acc, a).then(refreshAway, fail) } }); } catch (e) { fail(e); }
+}
 // Le compte, dans une notification : s'il n'y en a qu'un, le nommer n'apprendrait rien.
 const accountName = () => (L.on && L.accounts.length > 1 ? L.active?.title || '' : '');
 // Les notifications des messages lus depuis, ici ou ailleurs, n'ont plus lieu d'être ; et l'icône dit combien il en reste.
@@ -1115,7 +1141,7 @@ export async function switchAccount(id, then) {
   L.active = acc; L.allOn = false;
   setAccount(id); scopePrefs(mailPath('/prefs'));
   Object.assign(S, { pos: 0, cat: null, view: 'mail', headersOk: true, identities: [], boxes: new Map(), boxId: null, filter: 'all', search: '', searchAll: false,
-    rows: [], total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map(), cards: new Map() });
+    rows: [], total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map(), cards: new Map(), away: null });
   S.listToken++; S.readToken++;
   if (els.nav) renderOpening(acc);
   try {
@@ -1204,7 +1230,7 @@ export function settingsCtx(section) {
     section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null, person: L.on ? L.user.display || L.user.name : '',
     account: accountName(), accountId: L.on ? L.active?.id || '' : '', noKeywords: S.noKeywords, calendars: has(CAP.calendars), alarms: readAlarms, badgeNow, pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
-    reload: () => { closeReader(); loadList(); },
+    reload: () => { closeReader(); loadList(); }, boxes: S.boxes, role, sync, away: refreshAway,
   };
 }
 const openSettings = (section) => { if (S.started) openSettingsDialog(settingsCtx(section)); };
@@ -1460,6 +1486,8 @@ export async function start(gen = S.gen) {
   if (page && !prefs.snoozeBox && snoozeBox()) loadList({ silent: true });
   connectEvents();
   wakeSnoozed(); // ceux dont l'heure est passée pendant que Harfang était fermé
+  if (ownRules() && S.session.rulesActive) syncSoon(); // ce qui est arrivé pendant ce temps-là attend ses règles
+  setTimeout(() => { if (gen === S.gen) refreshAway(); }, 1200);
   // Les adresses du carnet du serveur servent de suggestions dès la rédaction.
   if (has(CAP.contacts)) allCards(bind(), S.acc, ['name', 'emails']).then((list) => { if (gen === S.gen) noteCards(list); }).catch(() => {});
   setTimeout(() => { if (gen === S.gen) learnSent().catch(() => {}); }, 4000);

@@ -948,6 +948,7 @@ body.comp-float .main[data-pane="off"] .compose-host, body.comp-mini .main[data-
 .check:indeterminate::before { clip-path: inset(38% 6%); }
 .check:disabled { opacity: .5; cursor: default; }
 select.field { appearance: none; -webkit-appearance: none; padding-inline-end: 32px; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 18px) 55%, calc(100% - 13px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+.lh-note.is-away { flex-wrap: wrap; padding: 6px 10px; border-radius: 9px; background: color-mix(in oklab, var(--pop, var(--accent)) 24%, transparent); color: var(--text); }
 .all-more { display: block; margin: 14px auto; }
 .all-flag { display: inline-flex; color: var(--flag); }
 .cal-ev.is-off { opacity: .6; text-decoration: line-through; }
