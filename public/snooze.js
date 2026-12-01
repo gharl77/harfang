@@ -24,7 +24,7 @@ export const snoozedUntil = (e) => { const k = Object.keys(e.keywords || {}).fin
 async function snoozeRows(rows, date) {
   if (!rows.length) return;
   if (!(date > Date.now())) return toast(t('Choisissez un moment à venir.'), { error: true });
-  const run = bind(), acc = S.acc, gen = S.gen;
+  const run = bind({ spare: true }), acc = S.acc, gen = S.gen;
   let restore = null;
   try {
     let box = snoozeBox();

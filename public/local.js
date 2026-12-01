@@ -79,8 +79,8 @@ export async function refreshUnread(activeCount) {
   await Promise.all(L.accounts.filter((a) => a.id !== L.active?.id && !a.needsPassword).map(async (a) => {
     try {
       const s = await api(`/api/a/${a.id}/session`);
-      const r = await api(`/api/a/${a.id}/jmap`, { method: 'POST', body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'], methodCalls: [['Mailbox/get', { accountId: s.accountId, properties: ['role', 'unreadEmails'] }, 'm']] }) });
-      L.unread.set(a.id, r.methodResponses?.[0]?.[1]?.list?.find((b) => b.role === 'inbox')?.unreadEmails || 0);
+      const r = await jmap([['Mailbox/get', { accountId: s.accountId, properties: ['role', 'unreadEmails'] }, 'm']], [], { base: `/api/a/${a.id}`, caps: NO_CAPS, spare: true });
+      L.unread.set(a.id, r.m.list.find((b) => b.role === 'inbox')?.unreadEmails || 0);
     } catch {}
   }));
   repaintBars();
@@ -101,7 +101,7 @@ const NO_CAPS = new Set(['courriel']); // ni envoi ni autre capacité : seulemen
 async function reach(a) {
   const base = `/api/a/${a.id}`;
   const s = await api(base + '/session');
-  const run = (calls, extra = [], opts = {}) => jmap(calls, extra, { base, caps: NO_CAPS, ...opts });
+  const run = (calls, extra = [], opts = {}) => jmap(calls, extra, { base, caps: NO_CAPS, spare: true, ...opts });
   const boxes = (await run([['Mailbox/get', { accountId: s.accountId, properties: ['name', 'parentId', 'role', 'unreadEmails'] }, 'm']])).m.list;
   const role = (r) => boxes.find((b) => b.role === r);
   if (role('inbox')) L.unread.set(a.id, role('inbox').unreadEmails || 0);

@@ -38,7 +38,7 @@ function redraw() { renderRows(); if (S.thread && !S.sel.size) renderThreadHead(
 async function change(emails, make, said) {
   const list = [...new Map(emails.map((e) => [e.id, e])).values()];
   if (!list.length || !S.started) return;
-  const run = bind(), acc = S.acc, gen = S.gen, before = new Map(list.map((e) => [e.id, { ...e.keywords }])), go = Object.fromEntries(list.map((e) => [e.id, make(e)]));
+  const run = bind({ spare: true }), acc = S.acc, gen = S.gen, before = new Map(list.map((e) => [e.id, { ...e.keywords }])), go = Object.fromEntries(list.map((e) => [e.id, make(e)]));
   const back = Object.fromEntries(list.map((e) => { const was = before.get(e.id), now = withWords(was, go[e.id]); return [e.id, Object.fromEntries([...new Set([...Object.keys(was), ...Object.keys(now)])].filter((k) => k === TODO || k.startsWith(TODO + '-')).map((k) => ['keywords/' + k, was[k] ? true : null]))]; }));
   keep(list, (e) => withWords(before.get(e.id), go[e.id]));
   // Dans la liste « À faire », ce qui est terminé s'en va.

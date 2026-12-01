@@ -1053,6 +1053,9 @@ select.field { appearance: none; -webkit-appearance: none; padding-inline-end: 3
 .acct-row.is-nudge button.acct-row-text:hover b { text-decoration: underline; }
 .acct-row.is-late { box-shadow: inset 4px 0 0 var(--accent); }
 .acct-row-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.acct-row.is-waiting { flex-wrap: wrap; }
+.acct-row.is-waiting .acct-row-text { flex: 1 1 100%; }
+.acct-row.is-waiting .acct-row-text small { white-space: normal; }
 .lh-note.is-away { flex-wrap: wrap; padding: 6px 10px; border-radius: 9px; background: color-mix(in oklab, var(--pop, var(--accent)) 24%, transparent); color: var(--text); }
 .all-more { display: block; margin: 14px auto; }
 .all-flag { display: inline-flex; color: var(--flag); }

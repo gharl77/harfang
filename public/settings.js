@@ -1,5 +1,5 @@
 // Panneau des réglages, organisé par sections comme dans Outlook et Gmail.
-import { h, icon, ibtn, t, toast, dialog, confirmDialog, copyText, prefs, prefsRoom, savePrefs, fmtSize, signatureFor, lang } from './ui.js';
+import { h, icon, ibtn, t, toast, dialog, confirmDialog, copyText, prefs, prefsRoom, savePrefs, fmtSize, fullDate, signatureFor, lang } from './ui.js';
 import { richTools } from './richtext.js';
 import { applyChoices, pushSupported, enablePush, disablePush, pushStatus, sampleNotice, testNotification, reportPush } from './push.js';
 import { jmap, has, CAP, diag, debugOn, setDebug } from './jmap.js';
@@ -9,6 +9,9 @@ import { watchPaste } from './paste.js';
 import { addSender, deleteRule, isDomain, loadRules, newId, ownRules, removeSender, rules, rulesAvailable, saveRule, shiftRule } from './rules.js';
 import { awayKind, readAway, writeAway } from './absence.js';
 import { applyRule } from './applyrule.js';
+import { KEPT_INBOX, offlineAble, offlineState, onKept, setOffline, stock, stocking, stockTrouble } from './horsligne.js';
+import { waitingDialog } from './attente.js';
+import { netDown } from './net.js';
 
 export function openSettings(ctx) {
   const fail = (e) => toast(t(e?.message || 'Erreur'), { error: true });
@@ -154,6 +157,7 @@ export function openSettings(ctx) {
         h('div.setting.col', h('span.setting-label', t('Modèles de réponses')), tplList),
       ];
     }],
+    offline: [t('Hors ligne'), 'cloudOff', () => away()],
     junk: [t('Indésirables'), 'shield', () => senders()],
     rules: [t('Règles'), 'move', () => moveRules()],
     cats: [t('Catégories'), 'tag', () => [
@@ -165,6 +169,40 @@ export function openSettings(ctx) {
     account: [ctx.extraSections ? t('Ce compte de courriel') : t('Compte'), 'users', () => account()],
     about: [t('À propos'), 'info', () => about()],
   };
+
+  // ----- ce que cet appareil garde pour s'ouvrir sans réseau -----
+  function away() {
+    if (!offlineAble()) return [h('p.muted', t('Ce navigateur ne le permet pas ici : Harfang doit être ouvert par une adresse https.'))];
+    const line = h('p.muted.push-state'), tools = h('div.btn-row'), pick = h('select.field', { onchange: async () => {
+      const want = pick.value, st = await offlineState().catch(() => ({ waiting: 0, changes: 0 }));
+      if (!want && st.waiting + st.changes && !(await confirmDialog(t('Ne plus rien garder ?'), t('Ce qui attend le réseau sur cet appareil sera perdu : {0} messages, {1} changements.', st.waiting, st.changes), t('Tout effacer')))) { pick.value = prefs.offline; return; }
+      if (want && netDown()) { pick.value = prefs.offline; toast(t('Hors ligne : cette action demande le réseau.'), { error: true }); return; }
+      pick.disabled = true;
+      try { await setOffline(want); } catch (e) { fail(e); }
+      pick.disabled = false; pick.value = prefs.offline;
+      paint();
+    } }, [['', t('Rien')], ['mail', t('Les messages')], ['all', t('Messages et pièces jointes')]].map(([v, l]) => h('option', { value: v, selected: prefs.offline === v }, l)));
+    const paint = async () => {
+      const st = prefs.offline ? await offlineState().catch(() => null) : null;
+      line.replaceChildren(...(st ? [stocking() && h('span.spin'), h('span', [t('{0} messages, {1}', st.n, fmtSize(st.size)), st.at && t('gardés le {0}', fullDate(new Date(st.at).toISOString()))].filter(Boolean).join(' · ')), stockTrouble() && h('span.form-error', t(stockTrouble())),
+        st.changes > 0 && h('span', st.changes > 1 ? t('{0} changements attendent le réseau', st.changes) : t('Un changement attend le réseau')),
+        st.waiting > 0 && h('button.linkbtn', { type: 'button', onclick: waitingDialog }, st.waiting > 1 ? t('{0} messages attendent le réseau', st.waiting) : t('Un message attend le réseau'))].filter(Boolean) : []));
+      line.hidden = !st;
+      tools.hidden = !prefs.offline;
+    };
+    tools.append(h('button.btn', { type: 'button', onclick: () => { if (netDown()) toast(t('Hors ligne : cette action demande le réseau.'), { error: true }); else stock({ force: true }).catch(fail); } }, icon('refresh', 16), h('span', t('Mettre à jour'))),
+      h('button.btn', { type: 'button', onclick: () => { pick.value = ''; pick.onchange(); } }, icon('trash', 16), h('span', t('Tout effacer'))));
+    const off = onKept(() => { if (line.isConnected) paint(); else if (shownOnce) off(); });
+    let shownOnce = false;
+    requestAnimationFrame(() => { shownOnce = true; });
+    paint();
+    return [
+      field(t('Garder sur cet appareil'), pick, t('Harfang s’ouvre alors sans réseau, sur cet appareil seulement.')),
+      line, tools,
+      h('p.muted', t('Sont gardés : les {0} derniers messages de la boîte de réception, leurs conversations, et les plus récents des autres dossiers. Hors ligne, on les lit, on y cherche, on les range et on y répond ; ce qu’on envoie part au retour du réseau, Harfang ouvert. L’agenda, les contacts et les images externes demandent le réseau.', KEPT_INBOX)),
+      h('p.muted', t('Harfang ne chiffre pas ce qu’il garde ici : choisissez-le sur un appareil à vous, protégé par un code. Se déconnecter efface tout.')),
+    ];
+  }
 
   // ----- expéditeurs dont on ne veut plus d'avertissement -----
   function trusted() {
@@ -323,10 +361,11 @@ export function openSettings(ctx) {
   // Sans service de règles sur le serveur, ces deux sections n'auraient rien à montrer.
   if (!rulesAvailable()) { delete sections.junk; delete sections.rules; }
   if (ctx.noKeywords) delete sections.cats;
+  if (!ctx.session.offline) delete sections.offline;
   // Regroupées par sujet, pour s'y retrouver quand la liste s'allonge.
   const GROUPS = [
     [t('Affichage'), ['look', 'list', 'read']],
-    [t('Courriel'), ['write', 'notif', 'cats', 'junk', 'rules', 'account']],
+    [t('Courriel'), ['write', 'notif', 'offline', 'cats', 'junk', 'rules', 'account']],
     ['Harfang', ['accounts', 'profile', 'admin', 'about']],
   ].map(([label, keys]) => [label, keys.filter((k) => sections[k])]).filter(([, keys]) => keys.length);
   let current = ctx.section && sections[ctx.section] ? ctx.section : 'look';

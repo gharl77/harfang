@@ -29,6 +29,8 @@ const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf
 const COOKIE = 'harfang';
 const DAY = 86400e3;
 
+// Les appareils peuvent-ils garder des messages pour s'ouvrir sans réseau (voir public/horsligne.js) ? C'est à chaque personne de le vouloir.
+const OFFLINE = !/^(0|non|no|off)$/i.test(String(process.env.OFFLINE || '').trim());
 const TLS_INSECURE = process.env.JMAP_TLS_INSECURE === '1' || process.env.MAIL_TLS_INSECURE === '1';
 if (TLS_INSECURE && JMAP_URL) process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
@@ -129,6 +131,9 @@ const MODULES = (() => {
   for (const f of seen) { try { for (const m of fs.readFileSync(path.join(PUBLIC, f), 'utf8').matchAll(/^(?:import|export)\s[^'"]*from '\.\/([\w-]+\.js)'/gm)) seen.add(m[1]); } catch {} }
   return [...seen].map((f) => `<link rel="modulepreload" href="/v/${BUILD}/${f}">`).join('\n');
 })();
+// Ce qu'il faut pour ouvrir l'interface sans réseau : ce que la page demande, sauf elle-même.
+const WHOLE = JSON.stringify(fs.readdirSync(PUBLIC, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && /\.(?:js|css|svg|woff2)$/.test(f.name) && f.name !== 'sw.js')
+  .map((f) => path.relative(PUBLIC, path.join(f.parentPath || f.path, f.name)).split(path.sep).join('/')).sort());
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json',
@@ -253,7 +258,7 @@ async function handleFeeds(req, res, url, p, person, allowed = null) {
 }
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
-  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
+  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
 });
 
 // ---------- mode IMAP/SMTP ----------
@@ -788,6 +793,7 @@ function serveStatic(req, res, url) {
   try { p = decodeURIComponent(url.pathname); } catch { throw new HttpError(400, 'Requête invalide'); }
   const versioned = p.startsWith('/v/');
   if (versioned) p = p.replace(/^\/v\/[^/]+/, '');
+  if (versioned && p === '/tout.json') { res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Length': Buffer.byteLength(WHOLE) }); return res.end(req.method === 'HEAD' ? undefined : WHOLE); }
   if (p === '/' || !path.extname(p)) p = '/index.html';
   const file = path.normalize(path.join(PUBLIC, p));
   if (!file.startsWith(PUBLIC + path.sep)) throw new HttpError(403, 'Refusé');

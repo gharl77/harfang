@@ -12,7 +12,9 @@ import { joinButton, writable } from './event.js';
 import { inviteOf, replyIcs, replyMime } from './rsvp.js';
 import { parseMailto } from './compose.js';
 import { passOne } from './passage.js';
-import { CAP, bind, blobText, blobUrl, has, jmap, ref, setEmails } from './jmap.js';
+import { CAP, bind, blobText, blobUrl, has, jmap, mailPath, ref, setEmails } from './jmap.js';
+import { keepRead } from './horsligne.js';
+import { netDown } from './net.js';
 import { attName, bodyOf, filesOf, isBlank, mailFrame } from './mailview.js';
 import { findMoment } from './moment.js';
 import { plainText } from './plaintext.js';
@@ -39,7 +41,7 @@ export async function openRow(row) {
   }
   try {
     if (row.email.keywords.$draft) {
-      const r = await jmap([['Email/get', { accountId: S.acc, ids: [row.id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']]);
+      const r = await jmap([['Email/get', { accountId: S.acc, ids: [row.id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']], [], { spare: true });
       if (token !== S.readToken) return;
       if (!r.e.list[0]) throw new Error('Message introuvable');
       return composer.open({ mode: 'draft', email: r.e.list[0] });
@@ -81,7 +83,7 @@ async function fetchThread(row) {
     return !only ? jmap([
       ['Thread/get', { accountId: S.acc, ids: [row.email.threadId] }, 't'],
       ['Email/get', { accountId: S.acc, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), ...body }, 'e'],
-    ]) : jmap([['Email/get', { accountId: S.acc, ids: only, ...body }, 'e']]);
+    ], [], { spare: true }) : jmap([['Email/get', { accountId: S.acc, ids: only, ...body }, 'e']], [], { spare: true });
   };
   // Ces en-têtes (désabonnement, authentification) sont un plus : si le serveur les refuse, on lit le message sans eux.
   const read = async () => {
@@ -99,24 +101,28 @@ async function fetchThread(row) {
   const trash = role('trash');
   const inTrash = trash && row.email.mailboxIds[trash.id];
   // Si la conversation n'est plus connue du serveur (index reconstruit), on lit au moins le message demandé.
-  if (!r.e.list.length && prefs.threads === 'on') r = await jmap([['Email/get', { accountId: S.acc, ids: [row.id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 }, 'e']]);
+  if (!r.e.list.length && prefs.threads === 'on') r = await jmap([['Email/get', { accountId: S.acc, ids: [row.id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 }, 'e']], [], { spare: true });
+  if (!r.e.list.length && netDown()) throw Object.assign(new Error('Hors ligne : ce message n’est pas gardé sur cet appareil.'), { net: true });
+  const spared = r.spared;
   let emails = r.e.list.filter((e) => !e.keywords.$draft && (inTrash || !trash || !e.mailboxIds[trash.id] || e.id === row.id));
   if (!emails.length) emails = r.e.list;
   if (!emails.length) throw new Error('Message introuvable');
   emails = unique(emails, row.email);
   await joinLines(emails);
+  if (!spared) keepRead(mailPath(''), emails);
   emails.sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1) * (prefs.convOrder === 'oldest' ? -1 : 1));
   return emails;
 }
 // Un texte « coulant » (format=flowed) arrive coupé en lignes courtes : on les recolle. Il faut l'en-tête de la partie,
 // qu'on ne demande que pour un texte simple dont des lignes finissent par un espace. (En mode IMAP, c'est déjà fait.)
-async function joinLines(emails) {
-  if (S.session.backend === 'imap') return;
+// « c » : un autre compte que celui qui est ouvert (voir horsligne.js).
+export async function joinLines(emails, c = null) {
+  if (c ? c.imap : S.session.backend === 'imap') return;
   const plain = (e) => ((e.htmlBody?.length ? e.htmlBody : e.textBody) || []).filter((p) => p.type === 'text/plain' && / \r?\n/.test(e.bodyValues?.[p.partId]?.value || ''));
   const soft = emails.filter((e) => plain(e).length);
   if (!soft.length) return;
   try {
-    const r = await jmap([['Email/get', { accountId: S.acc, ids: soft.map((e) => e.id), properties: ['textBody'], bodyProperties: ['partId', 'header:Content-Type'] }, 'f']]);
+    const r = await (c?.run || jmap)([['Email/get', { accountId: c?.accountId || S.acc, ids: soft.map((e) => e.id), properties: ['textBody'], bodyProperties: ['partId', 'header:Content-Type'] }, 'f']]);
     for (const x of r.f.list) {
       const e = soft.find((y) => y.id === x.id);
       for (const p of e ? plain(e) : []) {
@@ -563,7 +569,7 @@ async function moveOne(e, destId) {
   if (!S.thread) return;
   if (S.thread.emails.length <= 1 && rowById(S.thread.row.id)) return moveRows([S.thread.row], destId);
   try {
-    await bind()([['Email/set', { accountId: S.acc, update: { [e.id]: { mailboxIds: { [destId]: true }, ...junkPatch(e, destId) } } }, 's']]);
+    await bind({ spare: true })([['Email/set', { accountId: S.acc, update: { [e.id]: { mailboxIds: { [destId]: true }, ...junkPatch(e, destId) } } }, 's']]);
     afterOne(e);
     toast(t('Déplacé vers « {0} »', boxName(S.boxes.get(destId))));
   } catch (err) { fail(err); }
@@ -574,7 +580,7 @@ async function deleteOne(e) {
   if (S.thread.emails.length <= 1 && rowById(S.thread.row.id)) return deleteRows([S.thread.row]);
   if (trash && !e.mailboxIds[trash.id]) return moveOne(e, trash.id);
   if (!(await confirmDialog(t('Supprimer définitivement ?'), t('Cette action est irréversible.'), t('Supprimer')))) return;
-  try { await jmap([['Email/set', { accountId: S.acc, destroy: [e.id] }, 's']]); afterOne(e); } catch (err) { fail(err); }
+  try { await jmap([['Email/set', { accountId: S.acc, destroy: [e.id] }, 's']], [], { spare: true }); afterOne(e); } catch (err) { fail(err); }
 }
 function afterOne(e) {
   if (!S.thread) return sync();

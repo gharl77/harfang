@@ -1,7 +1,7 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
 import { h, icon, ibtn, t, toast, menu, dialog, escapeHtml, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, lang, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
-import { allCards, api, early, jmap, bind, setEmails, ref, blobUrl, dropStale, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
-import { onNet, onWake } from './net.js';
+import { allCards, api, early, jmap, bind, setEmails, ref, blobUrl, dropStale, hurried, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
+import { netDown, onNet, onWake } from './net.js';
 import { follow } from './live.js';
 import { dropRescue, findRescue } from './rescue.js';
 import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, takePendingOpen, repaintBars, accountDialog, COLORS } from './local.js';
@@ -29,6 +29,9 @@ import { nudgeAt, nudgeDue } from './relance.js';
 import { snoozeBox, snoozeMenu, snoozedUntil, unsnoozed, wakeSnoozed } from './snooze.js';
 import { backCheck, followBack } from './back.js';
 import { createComposer, parseMailto, sameHouse } from './compose.js';
+import { caught, keptSince, noteBoxes, offline, onKept, resume, sessionOver, setOffline, settle, stockSoon } from './horsligne.js';
+import { refreshWaiting, setAside, waiting, waitingDialog, waitingNote } from './attente.js';
+import { wipe } from './reserve.js';
 import { highlightIn, pieces, termsOf } from './find.js';
 import { plain } from './vcard.js';
 
@@ -68,6 +71,7 @@ export const S = {
   nudges: 0,         // messages envoyés restés sans réponse, l'heure du rappel passée
   todo: false,       // la liste montre ce qui est à faire, de tous les dossiers
   due: null,         // ce qui est à faire : { late, today, all } (voir todo.js)
+  kept: false,       // la liste vient de ce que l'appareil garde (voir horsligne.js)
 };
 export const els = {};
 export let composer;
@@ -176,11 +180,12 @@ export function flatBoxes() {
 }
 export async function loadBoxes(ready = null) {
   const gen = S.gen;
-  const r = ready || await jmap([['Mailbox/get', { accountId: S.acc }, 'm']]);
+  const r = ready || await jmap([['Mailbox/get', { accountId: S.acc }, 'm']], [], { spare: true });
   if (gen !== S.gen) return;
   const known = S.boxes.get(S.boxId);
   S.boxes = new Map(r.m.list.map((b) => [b.id, b]));
   S.noKeywords = !!r.m.noKeywords; // ni épingles, ni catégories, ni reports (voir lib/imap.js)
+  if (!r.spared) noteBoxes();
   const gone = S.started && known && !S.boxes.has(S.boxId);
   if (!S.boxes.has(S.boxId)) S.boxId = (role('inbox') || r.m.list[0])?.id || null;
   renderNav();
@@ -343,12 +348,16 @@ async function eachLot(filter, change) {
     await setEmails(run, acc, change(ids));
   }
 }
+// Agir sur tout un dossier ne se fait pas d'ici : l'appareil n'en garde qu'une partie.
+const needsNet = () => { if (netDown()) toast(t('Hors ligne : cette action demande le réseau.'), { error: true }); return netDown(); };
 async function markAllRead(b) {
+  if (needsNet()) return;
   const gen = S.gen;
   try { await eachLot({ inMailbox: b.id, notKeyword: '$seen' }, (ids) => ({ update: Object.fromEntries(ids.map((id) => [id, { 'keywords/$seen': true }])) })); } catch (e) { fail(e); }
   if (gen === S.gen) sync();
 }
 async function emptyBox(b) {
+  if (needsNet()) return;
   if (!(await confirmDialog(t('Vider « {0} » ?', boxName(b)), t('Tous les messages de ce dossier seront supprimés définitivement.'), t('Vider')))) return;
   const gen = S.gen;
   try { await eachLot({ inMailbox: b.id }, (ids) => ({ destroy: ids })); } catch (e) { fail(e); }
@@ -421,7 +430,7 @@ export function unique(list, email) {
   return list.filter((m) => { const copies = by.get(key(m)); return copies.some(near) ? near(m) : m === copies[0]; });
 }
 async function queryRows(filter, position, limit) {
-  const threads = prefs.threads === 'on', acc = S.acc, run = bind();
+  const threads = prefs.threads === 'on', acc = S.acc, run = bind({ spare: true });
   const MEMBER_PROPS = ['threadId', 'mailboxIds', 'keywords', ...(S.session.backend === 'imap' ? ['messageId'] : [])];
   const calls = [
     ['Email/query', { accountId: acc, filter, sort: SORTS[prefs.sort] || SORTS.date, collapseThreads: threads, position, limit, calculateTotal: true }, 'q'],
@@ -454,7 +463,7 @@ async function queryRows(filter, position, limit) {
     if (self) { email.keywords = self.keywords; email.mailboxIds = self.mailboxIds; }
     return { id: email.id, email, members: ms.length ? ms : [email] };
   });
-  return { rows, total: r.q.total, n: r.q.ids.length, searching: r.q.searching || null, skipped: r.q.skipped || 0 };
+  return { rows, total: r.q.total, n: r.q.ids.length, searching: r.q.searching || null, skipped: r.q.skipped || 0, spared: !!r.spared };
 }
 // Relit ce qui est déjà déroulé, par tranches que tous les serveurs acceptent.
 const SLICE = 250, REFRESH = 500;
@@ -464,7 +473,7 @@ async function queryMany(filter, want) {
     const size = Math.min(SLICE, want - pos), r = await queryRows(filter, pos, size);
     const have = new Set(out.rows.map((x) => x.id));
     out.rows.push(...r.rows.filter((x) => !have.has(x.id)));
-    out.n += r.n; out.total = r.total ?? out.total; out.searching = r.searching; out.skipped = r.skipped;
+    out.n += r.n; out.total = r.total ?? out.total; out.searching = r.searching; out.skipped = r.skipped; out.spared = r.spared;
     if (r.n < size) break;
   }
   return out;
@@ -487,6 +496,9 @@ async function loadList({ append = false, silent = false, ready = null } = {}) {
     const wantBack = wantPins && !S.search && S.boxes.get(S.boxId)?.role === 'inbox' && !!snoozeBox();
     const [main, pins, backs] = ready || await Promise.all([append ? queryRows(buildFilter(), position, limit) : queryMany(buildFilter(), limit), wantPins ? queryRows(buildFilter(PIN), 0, 30) : null, wantBack ? queryRows(buildFilter(BACK), 0, 30) : null]);
     if (token !== S.listToken) return;
+    // Une actualisation de fond : ce que l'appareil garde ne remplace pas une liste plus complète, déjà sous les yeux.
+    if (silent && main.spared && !S.kept && S.rows.length) return;
+    S.kept = main.spared;
     if (append) {
       const have = new Set(S.rows.map((x) => x.id));
       S.rows = S.rows.concat(main.rows.filter((x) => !have.has(x.id)));
@@ -582,7 +594,9 @@ function renderListHead() {
       ibtn('sort', t('Trier et filtrer'), (e) => sortMenu(e.currentTarget), { class: 'lh-sort' })),
     ...(S.away && atInbox ? [h('p.lh-note.is-away', icon('send', 16), h('span', S.away.to ? t('Réponse automatique active jusqu’au {0}', dayLabel(S.away.to)) : t('Réponse automatique active')),
       h('button.linkbtn', { type: 'button', onclick: awayOff }, t('Désactiver')), h('button.linkbtn', { type: 'button', onclick: () => openSettings('account') }, t('Régler…')))] : []),
+    ...[waitingNote()].filter(Boolean),
     ...(atInbox ? [todoNote(), nudgeNote()].filter(Boolean) : []),
+    ...(S.kept && netDown() && S.search ? [h('p.lh-note', t('Hors ligne : recherche parmi les messages gardés sur cet appareil.'))] : []),
     ...(S.work ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', S.work), S.workStop && h('button.linkbtn', { type: 'button', onclick: (e) => { e.currentTarget.disabled = true; S.workStop?.(); } }, t('Arrêter')))] : []),
     ...((S.whole || (all && S.pos < S.total && !S.searching)) && !S.work ? [h('p.lh-note.is-whole', { role: 'status' }, S.whole ? h('span', t('Les {0} éléments sont sélectionnés, y compris ceux qui ne sont pas affichés.', S.wholeTotal)) : h('span', t('Les {0} éléments affichés sont sélectionnés.', S.rows.length)),
       S.whole ? h('button.linkbtn', { type: 'button', onclick: () => { S.sel.clear(); afterSelect(); } }, t('Annuler la sélection')) : h('button.linkbtn', { type: 'button', onclick: selectWhole }, t('Sélectionner les {0}', S.total)))] : []),
@@ -671,7 +685,7 @@ export function renderRows() {
   }
   for (const id of made.keys()) if (!live.has(id)) made.delete(id);
   if ((S.loading || S.searching) && !S.rows.length) kids.push(...skeleton());
-  else if (!S.rows.length) kids.push(h('div.empty', icon(S.search ? 'search' : 'mailOpen', 44), h('p', S.search ? t('Aucun résultat') : S.filter !== 'all' || S.cat ? t('Rien ne correspond à ce filtre') : S.todo ? t('Rien à faire pour l’instant') : t('Ce dossier est vide'))));
+  else if (!S.rows.length) kids.push(h('div.empty', icon(S.search ? 'search' : 'mailOpen', 44), h('p', S.search ? t('Aucun résultat') : S.filter !== 'all' || S.cat ? t('Rien ne correspond à ce filtre') : S.todo ? t('Rien à faire pour l’instant') : S.kept && netDown() ? t('Hors ligne : rien de ce dossier n’est gardé sur cet appareil.') : t('Ce dossier est vide'))));
   if (S.pos < S.total) kids.push(els.more);
   keepFocus(els.rows, () => steady(els.rows, () => place(els.rows, kids)));
   sizeRows();
@@ -871,7 +885,7 @@ function localKeyword(ids, kw, on) {
 export async function setKeyword(emails, kw, on, { quiet = false } = {}) {
   const ids = [...new Set(emails.map((e) => e.id))];
   if (!ids.length || !S.started) return;
-  const run = bind(), acc = S.acc, gen = S.gen, changed = [...new Set(emails.filter((e) => !!e.keywords[kw] !== on).map((e) => e.id))];
+  const run = bind({ spare: true }), acc = S.acc, gen = S.gen, changed = [...new Set(emails.filter((e) => !!e.keywords[kw] !== on).map((e) => e.id))];
   localKeyword(ids, kw, on);
   renderRows();
   // Seul l'en-tête de la conversation dépend des drapeaux : les messages ne bougent pas.
@@ -936,6 +950,7 @@ export const working = (text, stop = null) => { S.work = text; S.workStop = stop
 const work = working;
 // « change(message) » : la modification ; « undo(message) » : de quoi revenir en arrière.
 async function wholeDo({ ask, change, undo, destroy = false, done }) {
+  if (needsNet()) return;
   const run = bind(), acc = S.acc, gen = S.gen, filter = buildFilter(), upto = S.wholeAt;
   if (S.work || !(await confirmDialog(...ask)) || gen !== S.gen) return;
   let list = [], n = 0;
@@ -970,7 +985,7 @@ export async function moveRows(rows, destId) {
   rows = rows.filter((r) => !r.email.mailboxIds[destId] || Object.keys(r.email.mailboxIds).length > 1);
   if (!rows.length || !destId || !S.started) return;
   // Tout, « Annuler » compris, s'adresse au compte où l'action a commencé.
-  const run = bind(), acc = S.acc, gen = S.gen, name = boxName(S.boxes.get(destId));
+  const run = bind({ spare: true }), acc = S.acc, gen = S.gen, name = boxName(S.boxes.get(destId));
   const go = {}, back = {};
   for (const m of rows.flatMap(scope)) {
     const marks = { ...junkPatch(m, destId), ...(m.keywords[BACK] ? unsnoozed(m) : {}) }; // classé : il n'est plus « de retour »
@@ -1013,7 +1028,7 @@ export async function archiveRows(rows) {
 }
 export async function deleteRows(rows) {
   if (!rows.length || !S.started) return;
-  const run = bind(), acc = S.acc, gen = S.gen;
+  const run = bind({ spare: true }), acc = S.acc, gen = S.gen;
   const trash = role('trash');
   const emails = rows.flatMap(scope);
   if (trash && !emails.every((m) => m.mailboxIds[trash.id])) return moveRows(rows, trash.id);
@@ -1036,14 +1051,15 @@ export function compose(mode, email) {
 // ---------- synchronisation ----------
 let syncing = false, syncAgain = false;
 export async function sync() {
-  if (!S.started) return;
+  if (!S.started || netDown()) return; // de retour, le réseau le dira
   if (syncing) { syncAgain = true; return; }
   syncing = true;
+  await Promise.race([caught(), new Promise((r) => setTimeout(r, 8000))]);
   await applyOwnRules();
   const before = role('inbox')?.unreadEmails || 0, had = new Set(S.rows.map((r) => r.id)), gen = S.gen;
   try {
     await Promise.all([loadBoxes(), loadList({ silent: true })]);
-    if (gen === S.gen) { wakeSnoozed(); checkNudges(); checkTodos(); tidyNotices(); }
+    if (gen === S.gen) { wakeSnoozed(); checkNudges(); checkTodos(); tidyNotices(); stockSoon(); }
     const inbox = gen === S.gen && role('inbox');
     const r = rules(), here = L.on ? L.active?.id || '' : '';
     if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted' && !quietNow(r) && boxWanted(r, here, inbox.id, inbox.id)) {
@@ -1126,10 +1142,11 @@ navigator.serviceWorker?.addEventListener('message', (e) => {
 // Une mise à jour du serveur doit atteindre les pages déjà ouvertes : on compare la version servie
 // à celle qui tourne ici, et on recharge dès que cela ne dérange pas.
 let updateSeen = false;
+const BUILD = /\/v\/([\w-]+)\//.exec(import.meta.url)?.[1] || ''; // celle qui tourne : hors ligne, la session peut en dire une autre
 async function checkUpdate() {
   try {
     const about = await fetch('/api/about', { cache: 'no-store' }).then((r) => r.json());
-    if (!about.build || about.build === S.session.build) return;
+    if (!about.build || about.build === (BUILD || S.session.build)) return;
     const busy = composer?.isActive() || composer?.isWaiting() || document.querySelector('dialog[open], .menu');
     if (!busy) return location.reload();
     if (!updateSeen) { updateSeen = true; toast(t('Une nouvelle version de Harfang est prête.'), { timeout: 600000, action: { label: t('Recharger'), fn: () => location.reload() } }); }
@@ -1157,9 +1174,14 @@ onNet((down) => {
   if (!down) { paintNet(false); if (S.started) { live?.check(true); syncSoon(); } return; }
   netTimer = setTimeout(() => paintNet(true), 1200);
 });
+onKept(() => { if (document.body.classList.contains('net-down')) paintNet(netDown()); });
 function paintNet(down) {
   document.body.classList.toggle('net-down', down);
-  if (els.net) els.net.replaceChildren(...(down ? [h('span.spin'), h('span', navigator.onLine === false ? t('Hors ligne : ce que vous voyez date d’avant la coupure.') : t('Harfang ne répond pas. Nouvel essai en cours…'))] : []));
+  if (!els.net) return;
+  const since = offline() && keptSince(), today = since && new Date(since).toDateString() === new Date().toDateString();
+  const what = since && today ? t('Hors ligne : messages gardés sur cet appareil à {0}.', new Date(since).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })) : since ? t('Hors ligne : messages gardés sur cet appareil le {0}.', new Date(since).toLocaleDateString(locale(), { day: 'numeric', month: 'long' }))
+    : navigator.onLine === false ? t('Hors ligne : ce que vous voyez date d’avant la coupure.') : t('Harfang ne répond pas. Nouvel essai en cours…');
+  els.net.replaceChildren(...(down ? [h('span.spin'), h('span', what)] : []));
 }
 
 // ---------- paramètres, aide, compte ----------
@@ -1265,7 +1287,7 @@ export async function openById(id) {
   let row = rowById(id);
   if (!row) {
     try {
-      const r = await jmap([['Email/get', { accountId: S.acc, ids: [id], properties: LIST_PROPS }, 'e']]);
+      const r = await jmap([['Email/get', { accountId: S.acc, ids: [id], properties: LIST_PROPS }, 'e']], [], { spare: true });
       const email = r.e.list[0];
       if (email) row = { id: email.id, email, members: [email] };
       else toast(t('Ce message n’est plus là : il a été supprimé ou déplacé.'));
@@ -1296,7 +1318,7 @@ function moduleButtons() {
   const btn = (view, ic, label) => h('button.module', { type: 'button', 'aria-pressed': String(S.view === view), title: label, 'aria-label': label, onclick: () => setView(view) }, icon(ic), h('span', label));
   return [btn('mail', 'mail', t('Courriel')), has(CAP.contacts) && btn('contacts', 'users', t('Contacts')), agendaHere() && btn('calendar', 'calendar', t('Agenda'))];
 }
-async function setView(view, whole = false, more = {}) {
+export async function setView(view, whole = false, more = {}) {
   if (view === S.view || !S.started) return;
   // Une rédaction en cours reste sous la main, rangée ; s'il n'y a rien d'écrit, elle se ferme. (« whole » : on la reprend en grand.)
   if (!whole && composer.isActive() && !(await composer.aside())) return;
@@ -1333,8 +1355,10 @@ function showShortcuts() {
     ['/', t('Rechercher')], [t('Ctrl + Entrée'), t('Envoyer le message')], [t('Échap'), t('Fermer ou annuler')], ['?', t('Afficher cette aide')]];
   dialog({ title: t('Raccourcis clavier'), ok: t('Fermer'), cancel: null, body: h('dl.keys', rows.map(([k, l]) => [h('dt', h('kbd', k)), h('dd', l)])) });
 }
+const refreshNow = () => { if (netDown()) { syncSoon(); toast(t('Harfang ne répond pas. Nouvel essai en cours…'), { timeout: 2500 }); } else { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); } };
 async function logout() {
   if (composer.isActive() && !(await composer.close())) return;
+  if (waiting() && !(await confirmDialog(t('Se déconnecter sans les envoyer ?'), waiting() > 1 ? t('{0} messages attendent le réseau sur cet appareil : ils seront perdus.', waiting()) : t('Un message attend le réseau sur cet appareil : il sera perdu.'), t('Se déconnecter')))) return;
   // Ce que le délai d'annulation retenait encore part avant de fermer la session ; en cas d'échec, on reste pour le dire.
   if (!(await composer.flush())) return;
   await signOut();
@@ -1435,7 +1459,8 @@ function buildShell() {
       ...(L.on ? [...L.accounts.filter((a) => a.id !== L.active?.id).map((a) => ({ label: t('Ouvrir « {0} »', a.title) + (L.unread.get(a.id) ? ` (${L.unread.get(a.id)})` : ''), icon: 'inbox', fn: () => switchAccount(a.id) })),
         { label: t('Comptes de courriel'), icon: 'mail', fn: () => openSettings('accounts') }] : []),
       '-',
-      { label: t('Actualiser'), icon: 'refresh', fn: () => { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); } },
+      { label: t('Actualiser'), icon: 'refresh', fn: refreshNow },
+      waiting() > 0 && { label: t('En attente du réseau') + ` (${waiting()})`, icon: 'clock', fn: waitingDialog },
       S.session.maxDelayedSend > 0 && { label: t('Envois programmés'), icon: 'clock', fn: scheduledDialog },
       nudgeable() && { label: t('Relances') + (S.nudges ? ` (${S.nudges})` : ''), icon: 'bell', fn: nudgesDialog },
       role('inbox') && { label: t('Infolettres'), icon: 'list', fn: newslettersDialog },
@@ -1453,7 +1478,7 @@ function buildShell() {
       h('form.search', { role: 'search', onsubmit: (e) => { e.preventDefault(); if (S.view !== 'mail') setView('mail'); runSearch(els.search.value); els.search.blur(); } }, icon('search'), els.search,
         ibtn('sort', t('Recherche avancée'), advancedSearch, { class: 'search-adv' })),
       h('div.top-actions',
-        ibtn('refresh', t('Actualiser'), () => { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); }),
+        ibtn('refresh', t('Actualiser'), refreshNow),
         ibtn('settings', t('Paramètres'), () => openSettings()),
         account)),
     els.net = h('div.netbar', { role: 'status' }),
@@ -1479,18 +1504,23 @@ export async function start(gen = S.gen) {
   // en reste, notifications comprises.
   const other = ownPrefs(L.on ? L.user.id : S.session.accountId);
   if (other || !contacts.size) loadContacts();
-  if (other) disablePush().catch(() => {});
+  if (other) { disablePush().catch(() => {}); await wipe().catch(() => {}); }
+  // Ce que l'appareil garde est à cette personne ; ce qu'elle a fait hors ligne l'est d'abord sur le serveur.
+  await settle();
+  if (offline() && !S.session.offline && !netDown()) await setOffline('').catch(() => {}); // l'administrateur ne le permet plus
+  if (offline()) { await Promise.race([resume(), new Promise((r) => setTimeout(r, 5000))]); refreshWaiting(); }
+  if (gen !== S.gen) return false;
   // Tout ce qu'il faut pour commencer est demandé ensemble : identités et dossiers, réglages, et la première page de la boîte de
   // réception, si l'on sait déjà laquelle c'est.
   const guess = other ? '' : inboxSeen(), how = prefs.sort + prefs.threads, head = guess ? firstPage(guess).catch(() => null) : null;
-  const pulled = pullPrefs(), both = jmap([['Identity/get', { accountId: S.acc }, 'i'], ['Mailbox/get', { accountId: S.acc }, 'm']], [], { soft: ['i'] });
+  const pulled = pullPrefs(), both = jmap([['Identity/get', { accountId: S.acc }, 'i'], ['Mailbox/get', { accountId: S.acc }, 'm']], [], { soft: ['i'], spare: true });
   both.catch(() => {});
   let first;
   try { first = await both; } catch (e) { if (e.auth || e.net || gen !== S.gen) throw e; first = null; } // un serveur qui n'a pas d'identités
   if (gen !== S.gen) return false;
   S.identities = first?.i?.list?.length ? first.i.list : [{ id: null, name: '', email: S.session.username }]; // sans identité annoncée, l'adresse de connexion suffit
   composer ||= createComposer({
-    fromAccounts,
+    fromAccounts, canWait: offline, wait: setAside,
     get host() { return els.compose; },
     accountId: () => S.acc, identities: () => S.identities, role, maxUpload: () => S.session.maxSizeUpload, maxDelay: () => S.session.maxDelayedSend || 0, canNudge: nudgeable, nudged: nudgeSoon,
     contacts: contactList,
@@ -1560,7 +1590,7 @@ export async function start(gen = S.gen) {
   // Le travailleur de service : pour les notifications, et pour la page qui paraît hors ligne.
   if (isSecureContext) navigator.serviceWorker?.register('/sw', { scope: '/' }).catch(() => {});
   // Si les notifications sont voulues et autorisées, on s'assure que l'abonnement existe et reste valable.
-  if (prefs.notify && globalThis.Notification?.permission === 'granted' && pushSupported(S.session.vapidKey)) {
+  if (netDown()) { /* au prochain démarrage */ } else if (prefs.notify && globalThis.Notification?.permission === 'granted' && pushSupported(S.session.vapidKey)) {
     enablePush(S.session.vapidKey).then(() => { if (!prefs.pushOn) { prefs.pushOn = true; savePrefs(); } })
       .catch((e) => { diag('push-erreur', e.message); if (prefs.pushOn) { prefs.pushOn = false; savePrefs(); } })
       .finally(() => setTimeout(() => reportPush(S.session.vapidKey, prefs.notify), 4000));
@@ -1588,6 +1618,7 @@ export async function start(gen = S.gen) {
   // Dans un autre compte, on l'apprend aussi ; l'ouvrir en dit plus.
   for (const a of L.on ? L.accounts : []) if (a.unsent) { a.unsent = false; toast(t('« {0} » : un message n’est pas parti.', a.title), { error: true, timeout: 15 * 60e3, action: { label: t('Ouvrir'), fn: () => switchAccount(a.id) } }); }
   offerRescue().catch(() => {});
+  stockSoon(5000);
   // Un serveur IMAP ne connaît pas le nom de la personne : on l'invite une fois à l'indiquer.
   if (S.session.backend === 'imap' && S.identities[0]?.id && (!S.identities[0].name || !S.identities[0].email.includes('@')) && !prefs.nameAsked) {
     prefs.nameAsked = true; savePrefs();
@@ -1601,9 +1632,9 @@ function tellUnsent({ id, emailId, why }) {
   const partial = /^Le serveur d’envoi a refusé ces adresses/.test(why);
   toast(partial ? t(why) : `${t('Un message n’est pas parti : {0}', t(why))} ${t('Le message est resté dans les brouillons.')}`, { error: true, timeout: 15 * 60e3, ...(emailId && !partial ? { action: { label: t('Ouvrir'), fn: () => openDraft(emailId) } } : {}) });
 }
-async function openDraft(id) {
+export async function openDraft(id) {
   if (composer.resume(id)) return;
-  const r = await jmap([['Email/get', { accountId: S.acc, ids: [id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']]).catch(fail);
+  const r = await jmap([['Email/get', { accountId: S.acc, ids: [id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']], [], { spare: true }).catch(fail);
   if (r?.e.list[0]) composer.open({ mode: 'draft', email: r.e.list[0] });
   else if (r) toast(t('Ce message n’est plus là : il a été supprimé ou déplacé.'));
 }
@@ -1653,18 +1684,18 @@ async function boot() {
   applyPrefs();
   // Une panne (Harfang ou le serveur de courriel ne répond pas) n'est pas une déconnexion : on le dit et on réessaie.
   let about;
-  // Un réseau à moitié mort ne répond jamais : au bout d'un moment, on le dit, et on réessaie.
-  const ac = new AbortController(), late = setTimeout(() => ac.abort(), 25e3);
-  try { about = await early('about')('/api/about', { signal: ac.signal }).then((r) => r.json()).finally(() => clearTimeout(late)); } catch { return renderProblem(t('Connexion au serveur impossible'), boot); }
+  // Un réseau à moitié mort ne répond jamais : au bout d'un moment, on le dit, et on réessaie ; ou l'on s'ouvre sans lui.
+  try { about = await api('/api/about', { send: early('about'), patience: hurried(25e3) }); } catch { return renderProblem(t('Connexion au serveur impossible'), boot); }
   if (about.mode === 'local') { askedView(); return bootLocal(about); }
   // Ouvert par une notification : le message à montrer.
   askedView();
   const asked = new URLSearchParams(location.search).get('message');
   if (asked) { clicked = { message: asked }; history.replaceState(null, '', '/'); }
   try {
-    S.session = await api('/api/session', { send: early('session') });
+    S.session = await api('/api/session', { send: early('session'), patience: hurried(150e3) });
     await start();
   } catch (e) {
+    if (e.auth) sessionOver().catch(() => {});
     if (e.auth || !about.configured) return renderLogin(about);
     S.started = false;
     renderProblem(t(e.message), boot, { logout: true });
@@ -1688,7 +1719,7 @@ addEventListener('storage', (e) => {
   if (e.key !== 'harfang.prefs' || !e.newValue) return;
   let theirs = {};
   try { theirs = JSON.parse(e.newValue) || {}; } catch {}
-  if (theirs.owner && theirs.owner !== prefs.owner) leave(); else adoptDevice(theirs);
+  if (theirs.owner && theirs.owner !== prefs.owner) leave(); else { adoptDevice(theirs); prefs.offline = theirs.offline || ''; }
 });
 // Une erreur de programme imprévue est écrite dans la console et signalée au journal du serveur.
 addEventListener('error', (e) => { if (/ResizeObserver loop/.test(e.message || '')) return; trace.error('erreur imprévue :', e.message, `${(e.filename || '').split('/').pop()}:${e.lineno}`); if (S.started) diag('erreur-js', `${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`, 'error'); });

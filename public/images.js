@@ -17,7 +17,7 @@ export function dataFile(src) {
   const type = m[1].toLowerCase();
   try { return new File([Uint8Array.from(atob(m[2].replace(/\s+/g, '')), (c) => c.charCodeAt(0))], 'image.' + type.slice(6).replace('jpeg', 'jpg'), { type }); } catch { return null; }
 }
-const dataUrl = (blob) => new Promise((yes, no) => { const r = new FileReader(); r.onload = () => yes(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
+export const dataUrl = (blob) => new Promise((yes, no) => { const r = new FileReader(); r.onload = () => yes(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
 const encode = (canvas, type, q) => new Promise((yes) => canvas.toBlob(yes, type, q));
 
 // Ce qu'on colle est-il une image seule ? Un tableur ou un traitement de texte ajoute au texte une image de ce texte :

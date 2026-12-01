@@ -6,7 +6,7 @@ try { acorn = require('internal/deps/acorn/acorn/dist/acorn'); walk = require('i
 const ROOT = path.dirname(path.dirname(__dirname)), at = (d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => /\.(?:js|mjs)$/.test(f)).map((f) => `${d}/${f}`);
 const files = [...at('public'), ...at('lib'), 'server.js', ...at('scripts'), ...at('scripts/dev')];
 // Ce que donnent le navigateur, le travailleur de service et Node.
-const KNOWN = new Set(`window document globalThis self console fetch navigator location history localStorage sessionStorage indexedDB caches crypto performance
+const KNOWN = new Set(`window document globalThis self console fetch navigator location history localStorage sessionStorage indexedDB IDBKeyRange caches crypto performance
 setTimeout clearTimeout setInterval clearInterval setImmediate clearImmediate queueMicrotask requestAnimationFrame cancelAnimationFrame requestIdleCallback matchMedia
 getComputedStyle getSelection innerWidth innerHeight devicePixelRatio visualViewport scrollTo open close alert print origin isSecureContext addEventListener removeEventListener
 dispatchEvent Event CustomEvent KeyboardEvent MouseEvent PointerEvent DragEvent ClipboardEvent InputEvent TouchEvent WheelEvent PopStateEvent StorageEvent Node Element

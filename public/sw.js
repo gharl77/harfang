@@ -1,5 +1,6 @@
-// Harfang — travailleur de service : reçoit les notifications, même quand l'application est fermée. Il ne garde qu'une page, celle qui
-// paraît hors ligne ; jamais de courriel.
+// Harfang — travailleur de service : reçoit les notifications, même quand l'application est fermée, et ouvre Harfang sans réseau. De
+// lui-même, il ne garde qu'une page, celle qui dit qu'on est hors ligne ; jamais de courriel. Si la personne a choisi le mode hors ligne,
+// la page lui laisse de quoi s'ouvrir, et les images et pièces jointes des messages qu'elle garde (voir horsligne.js).
 // Le serveur place devant lui « parts.js » et « notice.js » (voir « /sw » dans server.js) : il dit donc les choses comme eux.
 const AWAY = 'harfang-hors-ligne', PAGE = '/hors-ligne.html';
 self.addEventListener('install', (e) => {
@@ -12,12 +13,52 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
   const early = self.registration.navigationPreload;
   if (early) await (MUST ? early.disable() : early.enable()).catch(() => {});
 })()));
-// Ouvrir Harfang hors ligne, ou pendant qu'il redémarre : une page qui le dit et réessaie d'elle-même, au lieu de l'erreur du
-// navigateur. Rien d'autre ne passe par ici.
+// Ce que la page a laissé : l'interface, une fois au complet. « null » : pas encore regardé ; « false » : rien.
+const APP = 'harfang-app-', PIECES = 'harfang-pieces';
+let kept = null, looking = null;
+const look = () => (looking = (async () => {
+  let found = false;
+  for (const name of await caches.keys()) {
+    if (!name.startsWith(APP)) continue;
+    const c = await caches.open(name), files = new Set((await c.keys()).map((r) => new URL(r.url).pathname));
+    if (files.has('/')) found = { c, files };
+  }
+  kept = found;
+})().catch(() => { kept = false; }));
+look();
+self.addEventListener('message', (e) => { if (e.data && e.data.reserve) e.waitUntil(look()); });
+const within = (ms, p) => Promise.race([p, new Promise((ok) => setTimeout(ok, ms, null))]);
+// Un fichier de l'interface : celui qu'on garde, sinon le réseau ; les autres (icône, manifeste), l'inverse.
+async function ownFile(request, path) {
+  await looking;
+  const have = kept && kept.files.has(path) ? await kept.c.match(path) : null;
+  if (have && path.startsWith('/v/')) return have;
+  try { return await fetch(request); } catch (e) { if (have) return have; throw e; }
+}
+// Une image d'un message, une pièce jointe : le réseau, sinon celle qu'on garde.
+const PIECE = /^\/api\/(?:a\/[\w-]+\/)?blob\/[^/]+/;
+async function piece(request, at, ask = fetch(request)) {
+  await looking;
+  const key = kept && PIECE.exec(at.pathname)[0], have = key ? await caches.open(PIECES).then((c) => c.match(key)).catch(() => null) : null;
+  const r = await (have ? within(6000, ask.catch(() => null)) : ask);
+  if (r && !(have && [502, 503, 504].includes(r.status))) return r;
+  if (!at.searchParams.has('dl')) return have;
+  const headers = new Headers(have.headers);
+  headers.set('Content-Disposition', `attachment; filename*=UTF-8''${at.pathname.split('/').pop()}`);
+  return new Response(have.body, { status: 200, headers });
+}
+// Ouvrir Harfang hors ligne, ou pendant qu'il redémarre : l'interface qu'on garde ; à défaut, une page qui le dit et réessaie
+// d'elle-même, au lieu de l'erreur du navigateur.
 self.addEventListener('fetch', (event) => {
-  const at = new URL(event.request.url), app = !at.pathname.startsWith('/api/');
-  if (at.origin === self.location.origin && at.pathname === '/partage' && event.request.method === 'POST') { event.respondWith(received(event.request)); return; }
-  if (event.request.mode !== 'navigate' || at.origin !== self.location.origin) return;
+  const at = new URL(event.request.url), app = !at.pathname.startsWith('/api/'), ours = at.origin === self.location.origin, get = event.request.method === 'GET';
+  if (ours && at.pathname === '/partage' && event.request.method === 'POST') { event.respondWith(received(event.request)); return; }
+  if (!ours) return;
+  if (event.request.mode !== 'navigate') {
+    if (!get || kept === false) return;
+    if (at.pathname.startsWith('/v/') || at.pathname === '/harfang-180.png' || at.pathname === '/badge-96.png' || at.pathname === '/manifest.webmanifest') event.respondWith(ownFile(event.request, at.pathname));
+    else if (PIECE.test(at.pathname)) event.respondWith(piece(event.request, at));
+    return;
+  }
   event.respondWith((async () => {
     const ask = (async () => {
       try { const r = await event.preloadResponse; if (r) return r; } catch { /* on demande soi-même */ }
@@ -25,8 +66,12 @@ self.addEventListener('fetch', (event) => {
     })();
     // Un réseau à moitié mort ne répond jamais ; la page d'attente, elle, réessaie. Une pièce jointe, ou le retour d'une connexion
     // Google, peut prendre son temps : ce que le serveur en dit, quoi que ce soit.
-    const r = await (app ? Promise.race([ask, new Promise((ok) => setTimeout(ok, 20e3, null))]) : ask);
+    await looking;
+    if (!app && kept && PIECE.test(at.pathname)) { const r = await piece(event.request, at, ask.then((x) => x || Promise.reject(new TypeError('réseau')))).catch(() => null); if (r) return r; }
+    const r = await (app ? within(kept ? 6e3 : 20e3, ask) : ask);
     if (r && (!app || ![502, 503, 504].includes(r.status))) return r;
+    const own = app && kept ? await kept.c.match('/').catch(() => null) : null;
+    if (own) return own;
     const page = await caches.open(AWAY).then((c) => c.match(PAGE)).catch(() => null);
     return page || r || (await ask) || Response.error();
   })());

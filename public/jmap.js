@@ -1,5 +1,5 @@
 // Accès au serveur : appels d'API, JMAP, pièces jointes.
-import { missed, reached } from './net.js';
+import { missed, netDown, reached } from './net.js';
 import { textOf, tidyMail } from './parts.js';
 
 const hooks = { unauthorized: null, other: null };
@@ -33,15 +33,24 @@ export const early = (name) => (path, opts = {}) => {
   return p ? Promise.race([p.then((r) => r || fetch(path, opts)), new Promise((_, no) => given?.addEventListener('abort', () => no(new TypeError('Demande abandonnée'))))]) : fetch(path, opts);
 };
 const PATIENCE = 150e3; // un peu plus que ce que Harfang laisse au serveur de courriel
+// Ce que l'appareil garde pour quand Harfang ne répond pas, si la personne l'a voulu (voir horsligne.js) : { has(), get(adresse),
+// jmap(compte, appels), note(adresse, réponse), did(compte, appels) }. Seules les demandes qui le disent (« spare ») s'en servent : une vérification,
+// elle, veut le serveur ou rien.
+let spare = null;
+export const setSpare = (x) => { spare = x; };
+// À l'ouverture, on n'attend pas longtemps un réseau à moitié mort quand on a de quoi s'en passer.
+export const hurried = (ms) => (spare?.has() ? Math.min(ms, 9e3) : ms);
 
 // « again » : second essai, après une reconnexion sur place. « read » : la demande ne fait que lire ; on peut la refaire. Une
 // erreur « unsure » veut dire que la réponse s'est perdue : la demande a pu être exécutée quand même.
 // « send » : un autre moyen que « fetch » (voir « upload »).
-export async function api(path, { again = false, read = null, send = fetch, ...opts } = {}) {
+export async function api(path, { again = false, read = null, send = fetch, patience = PATIENCE, ...opts } = {}) {
+  const get = !opts.method && !!spare?.has();
+  if (get && netDown()) { const kept = await spare.get(path); if (kept) return kept; }
   const headers = { 'X-Harfang': '1', ...(me ? { 'X-Harfang-Qui': me } : {}), ...(typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...opts.headers };
   const started = performance.now(), label = `${opts.method || 'GET'} ${path}`;
   const mine = { ac: new AbortController(), at: Date.now(), read: read ?? !opts.method };
-  const late = send.own ? 0 : setTimeout(() => mine.ac.abort(), PATIENCE); // un dépôt a sa propre surveillance
+  const late = send.own ? 0 : setTimeout(() => mine.ac.abort(), patience); // un dépôt a sa propre surveillance
   opts.signal?.addEventListener('abort', () => mine.ac.abort());
   pending.add(mine);
   let r, data;
@@ -52,23 +61,28 @@ export async function api(path, { again = false, read = null, send = fetch, ...o
     if (opts.signal?.aborted) throw Object.assign(new Error('Annulé'), { aborted: true });
     trace.warn(`${label} : réseau indisponible`, e.message);
     // Une lecture abandonnée après une coupure : elle repart, une fois.
-    if (mine.read && mine.ac.signal.aborted && !again && Date.now() - mine.at < PATIENCE - 1000) { clearTimeout(late); pending.delete(mine); return api(path, { ...opts, again, read: false, send }); }
+    if (mine.read && mine.ac.signal.aborted && !again && Date.now() - mine.at < patience - 1000) { clearTimeout(late); pending.delete(mine); return api(path, { ...opts, again, read: false, send, patience }); }
     missed();
+    const kept = get && await spare.get(path);
+    if (kept) return kept;
     throw lost();
   } finally { clearTimeout(late); pending.delete(mine); }
   trace.debug(`${label} → ${r.status} (${Math.round(performance.now() - started)} ms)`);
   // Une erreur sans explication vient d'un intermédiaire : Harfang, lui, dit toujours pourquoi.
-  if ([502, 503, 504].includes(r.status) && data === undefined) missed(); else reached();
+  const away = [502, 503, 504].includes(r.status) && data === undefined;
+  if (away) missed(); else reached();
+  if (away && get) { const kept = await spare.get(path); if (kept) return kept; }
   if (r.status === 401) {
     // La personne peut se reconnecter sans quitter la page : l'appel repart alors, comme si de rien n'était.
-    if (!again && await hooks.unauthorized?.(path)) return api(path, { ...opts, send, read, again: true });
+    if (!again && await hooks.unauthorized?.(path)) return api(path, { ...opts, send, read, patience, again: true });
     const e = new Error(data?.error || 'Session expirée');
     e.auth = true; e.data = data;
     throw e;
   }
   if (r.status === 412) { hooks.other?.(); throw Object.assign(new Error(data?.error || 'Session expirée'), { auth: true }); }
-  if (!r.ok) { trace.warn(`${label} → ${r.status}`, data?.error || ''); throw Object.assign(new Error(data?.error || data?.detail || 'Erreur ' + r.status), { status: r.status, unsure: r.status >= 500 }); }
+  if (!r.ok) { trace.warn(`${label} → ${r.status}`, data?.error || ''); throw Object.assign(new Error(data?.error || data?.detail || 'Erreur ' + r.status), { status: r.status, unsure: r.status >= 500, ...(away ? { net: true } : {}) }); }
   if (data === undefined) { trace.warn(`${label} : réponse incomplète`); throw lost(); }
+  if (get) spare.note(path, data);
   return data;
 }
 const lost = () => Object.assign(new Error('Connexion au serveur impossible'), { unsure: true, net: true });
@@ -101,13 +115,27 @@ const reasonOf = (x) => { const said = String(x.description || '').trim(); retur
 // « extra » : capacités supplémentaires à déclarer pour cet appel (carnet, agenda, règles…).
 // « base » : le compte visé (par défaut, celui qui est ouvert). « soft » : identifiants d'appel dont l'échec
 // n'empêche pas le reste (supprimer un ancien brouillon déjà disparu, par exemple). « keep » : l'appel doit
-// aboutir même si la page se ferme aussitôt ; les navigateurs ne le permettent qu'à un message assez court.
+// aboutir même si la page se ferme aussitôt ; les navigateurs ne le permettent qu'à un message assez court. « spare » : ce que
+// l'appareil garde peut en tenir lieu ; la réponse le dit (« spared »).
 const envelope = (calls, extra, caps) => ({ using: [P + 'core', P + 'mail', ...(caps.size === 0 || caps.has(P + 'submission') ? [P + 'submission'] : []), ...extra], methodCalls: calls });
 const READING = /\/(get|query|changes|queryChanges)$/;
-export async function jmap(calls, extra = [], { base = mailBase, caps = serverCaps, soft = [], keep = false } = {}) {
+export async function jmap(calls, extra = [], { base = mailBase, caps = serverCaps, soft = [], keep = false, spare: may = false } = {}) {
   trace.debug('JMAP →', calls.map((c) => c[0]).join(', '));
+  const stand = async () => {
+    const list = may && spare?.has() ? await spare.jmap(base, calls) : null;
+    return list && Object.defineProperty(answers({ methodResponses: list }, soft), 'spared', { value: true });
+  };
+  if (netDown()) { const kept = await stand(); if (kept) return kept; }
   const body = JSON.stringify(envelope(calls, extra, caps));
-  return answers(await api(base + '/jmap', { method: 'POST', body, read: calls.every(([name]) => READING.test(name)), ...(keep && body.length < 20000 ? { keepalive: true } : {}) }), soft);
+  let out;
+  try { out = await api(base + '/jmap', { method: 'POST', body, read: calls.every(([name]) => READING.test(name)), ...(keep && body.length < 20000 ? { keepalive: true } : {}) }); } catch (e) {
+    const kept = e.net ? await stand() : null;
+    if (kept) return kept;
+    throw e;
+  }
+  const map = answers(out, soft);
+  if (spare?.has()) spare.did(base, calls);
+  return map;
 }
 function answers(out, soft = []) {
   if (!Array.isArray(out?.methodResponses)) throw lost();
@@ -131,9 +159,9 @@ function answers(out, soft = []) {
 export const ref = (resultOf, name, path) => ({ resultOf, name, path });
 // Un appel lié au compte ouvert en ce moment : une action en plusieurs temps (annuler, vider un dossier,
 // enregistrer un brouillon) vise jusqu'au bout le compte où elle a commencé, même si on en change entre-temps.
-export function bind() {
+export function bind(more = {}) {
   const base = mailBase, caps = serverCaps;
-  return Object.assign((calls, extra, opts) => jmap(calls, extra, { base, caps, ...opts }), { base, hold: (calls, seconds) => holdCall(base, envelope(calls, [], caps), seconds) });
+  return Object.assign((calls, extra, opts) => jmap(calls, extra, { base, caps, ...more, ...opts }), { base, caps, hold: (calls, seconds) => holdCall(base, envelope(calls, [], caps), seconds) });
 }
 // Un envoi que Harfang garde quelques secondes avant de le faire, le temps de pouvoir l'annuler : il partira même si la page se
 // ferme entre-temps. Rend de quoi l'annuler, le faire partir tout de suite, ou en attendre le résultat.

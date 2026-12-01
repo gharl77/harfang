@@ -1,6 +1,7 @@
 // Écrans de connexion et de premier lancement ; démarrage en mode comptes locaux.
 import { LOGO, S, app, start } from './app.js';
-import { api, early, mailPath, setAccount, setWho, trace } from './jmap.js';
+import { api, early, hurried, mailPath, setAccount, setWho, trace } from './jmap.js';
+import { sessionOver } from './horsligne.js';
 import { L, finishOauth, renderInvite, renderWelcome, setLocal, setupFields } from './local.js';
 import { disablePush, setPushLocal } from './push.js';
 import { confirmDialog, flushPrefs, forgetPerson, h, scopePrefs, t, toast } from './ui.js';
@@ -150,7 +151,7 @@ export async function bootLocal(about) {
   const oauthError = await finishOauth().catch(() => null);
   if (oauthError) setTimeout(() => toast(oauthError, { error: true, timeout: 15000 }), 1500);
   let sess;
-  try { sess = await api('/api/session', { send: early('session') }); } catch (e) { return e.auth ? renderLogin(about) : renderProblem(t(e.message), () => bootLocal(about)); }
+  try { sess = await api('/api/session', { send: early('session'), patience: hurried(150e3) }); } catch (e) { if (e.auth) { sessionOver().catch(() => {}); return renderLogin(about); } return renderProblem(t(e.message), () => bootLocal(about)); }
   const acc = setLocal(sess);
   setWho(sess.user.id);
   if (!acc) return renderWelcome(app, LOGO, signOut);
@@ -158,7 +159,7 @@ export async function bootLocal(about) {
   try {
     scopePrefs(mailPath('/prefs')); setPushLocal(true);
     const there = globalThis.harfangTot?.compte === acc.id; // demandée d'avance, pour ce compte-là
-    S.session = { ...(await api(mailPath('/session'), there ? { send: early('mail') } : {})), vapidKey: sess.pushKey };
+    S.session = { ...(await api(mailPath('/session'), { patience: hurried(150e3), ...(there ? { send: early('mail') } : {}) })), vapidKey: sess.pushKey };
     await start();
   } catch (e) {
     if (e.auth) return renderLogin(about);

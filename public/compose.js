@@ -11,8 +11,8 @@ import { plain } from './vcard.js';
 import { nudgeAt, nudgeWords } from './relance.js';
 import { nudgeLabel, nudgeMenu } from './nudge.js';
 import { dropRescue, keepRescue, rescueId } from './rescue.js';
-import { onNet } from './net.js';
-import { FULL, IMAGE, dataFile, imageFile, lasting, pastedFiles } from './images.js';
+import { netDown, onNet } from './net.js';
+import { FULL, IMAGE, dataFile, dataUrl, imageFile, lasting, pastedFiles } from './images.js';
 
 
 // Découpe une liste d'adresses, tapée ou collée. Une virgule entre guillemets, ou dans un nom (« Tremblay, Marie <m@…> »), ne
@@ -163,7 +163,7 @@ export function createComposer(ctx) {
       const own = new Set((rescue.pics || []).map((x) => x.blobId));
       for (const id of own) c.pics.set(id, { blobId: id });
       Object.assign(c, { mode: rescue.mode, to: rescue.to || [], cc: rescue.cc || [], bcc: rescue.bcc || [], subject: rescue.subject || '', html: sanitize(rescue.html || '', { images: 'hold', own }), atts: rescue.atts || [],
-        refs: rescue.refs || null, draftId: rescue.draftId || null, orig: rescue.origId ? { id: rescue.origId } : null, doubt: !!rescue.draftId });
+        refs: rescue.refs || null, draftId: rescue.draftId || null, orig: rescue.origId ? { id: rescue.origId } : null, doubt: !!rescue.draftId, nudge: rescue.nudge > Date.now() ? rescue.nudge : 0 });
       c.identityId = ids.find((i) => i.id === rescue.identityId)?.id || c.identityId;
     } else if (mode === 'new') {
       // Texte repris d'un autre compte : il arrive sans son ancienne signature, on met celle de ce compte.
@@ -239,7 +239,7 @@ export function createComposer(ctx) {
   // Le réseau revient : ce qui attendait repart tout de suite.
   onNet((down) => {
     if (down || !c) return;
-    for (const a of c.atts) if (a.failed) deposit(c, a);
+    for (const a of c.atts) if (a.failed || a.wait) deposit(c, a);
     if (c.dirty && !c.sending) save().catch(() => retry());
   });
   const setStatus = (s) => { if (c?.statusEl) c.statusEl.textContent = s; };
@@ -541,7 +541,7 @@ export function createComposer(ctx) {
       a.bar = a.pending ? h('progress.att-progress', { max: '1', value: a.done || 0, 'aria-label': t('Envoi de « {0} »', attName(a)) }) : null;
       return h('div.att', { class: a.pending ? 'is-pending' : a.gone || a.failed ? 'is-gone' : '' },
         icon(a.type?.startsWith('image/') ? 'image' : 'draft', 16), h('span.att-name', attName(a)),
-        h('span.muted', a.pending ? (a.waits = h('span', shareOf(a))) : a.gone ? t('introuvable') : a.failed ? t('non envoyée') : fmtSize(a.size || 0)),
+        h('span.muted', a.pending ? (a.waits = h('span', shareOf(a))) : a.gone ? t('introuvable') : a.failed ? t('non envoyée') : a.wait ? t('{0}, gardée ici', fmtSize(a.size || 0)) : fmtSize(a.size || 0)),
         a.failed && h('button.linkbtn', { type: 'button', title: a.failed, onclick: () => deposit(cur, a) }, t('Réessayer')),
         ibtn('x', a.pending ? t('Annuler l’envoi de « {0} »', a.name) : t('Retirer {0}', a.name), drop), a.bar);
     }));
@@ -550,7 +550,8 @@ export function createComposer(ctx) {
   // Dépose une pièce. Coupée en route, elle reste là : on la renvoie d'un geste, ou quand le réseau revient.
   async function deposit(cur, a) {
     if (a.pending) return;
-    Object.assign(a, { pending: true, failed: '', done: 0, ac: new AbortController() });
+    if (waits()) { a.wait = true; if (c === cur) { paintAtts(); touch(); } return; }
+    Object.assign(a, { pending: true, failed: '', wait: false, done: 0, ac: new AbortController() });
     if (c === cur) paintAtts();
     try {
       const r = await upload(a.file, cur.run.base, { signal: a.ac.signal, onProgress: (n, all) => { a.done = all ? Math.min(1, n / all) : 0; if (a.bar) a.bar.value = a.done; if (a.waits) a.waits.textContent = shareOf(a); } });
@@ -559,6 +560,7 @@ export function createComposer(ctx) {
     } catch (e) {
       a.pending = false;
       if (e.aborted) return; // retirée entre-temps
+      if (e.net && waits()) { a.wait = true; if (c === cur) { paintAtts(); touch(); } return; }
       cur.moved = null; // l'autre brouillon, lui, l'a encore
       if (e.net || e.unsure) a.failed = t(e.message);
       else cur.atts.splice(cur.atts.indexOf(a), 1);
@@ -606,11 +608,65 @@ export function createComposer(ctx) {
     } };
   }
   const done = (cur) => { dropRescue(cur.safe, true); if (cur.nudge) ctx.nudged?.(); };
+  // ----- sans réseau (voir attente.js) -----
+  const waits = () => !!ctx.canWait?.() && netDown();
+  // Le message tout entier, tel qu'il partira, et de quoi le rouvrir. Les pièces qui ne sont pas encore sur le serveur y sont ; celles qui
+  // y sont déjà aussi, quand on les a : le serveur peut les oublier d'ici là.
+  async function parcel(cur, kind, holdUntil) {
+    place(cur);
+    const files = [], shadow = { ...cur, pics: new Map(cur.pics), atts: [] }, kept = (id) => String(id).startsWith('reserve:');
+    const shelf = async (file, blobId = '') => { const id = blobId || `reserve:${files.length}`; files.push({ id, ...(blobId ? { spare: true } : {}), name: file.name || 'image', type: file.type || 'application/octet-stream', data: await file.arrayBuffer() }); return id; };
+    for (const img of loose(cur)) {
+      const src = img.getAttribute('src'), known = shadow.pics.get(src);
+      if (known?.blobId || known?.plain) continue;
+      const file = known?.file || dataFile(src) || await imageFile(img).catch(() => null);
+      if (!file) continue;
+      shadow.pics.set(src, /^data:/i.test(src) && file.size < 200 ? { plain: true } : { blobId: await shelf(file), file });
+    }
+    for (const p of cur.pics.values()) if (p.blobId && p.file) await shelf(p.file, p.blobId).catch(() => {});
+    for (const a of cur.atts) {
+      if (a.blobId && a.file) await shelf(a.file, a.blobId).catch(() => {}); // le fichier a pu être déplacé sur l'appareil
+      if (a.blobId) shadow.atts.push(a); else if (a.file) shadow.atts.push({ name: a.name, type: a.type, size: a.size, blobId: await shelf(a.file) });
+    }
+    const pack = packed(shadow), ident = ctx.identities().find((i) => i.id === cur.identityId) || ctx.identities()[0], copy = cur.editor.cloneNode(true), pics = [];
+    for (const img of copy.querySelectorAll('img')) {
+      const src = img.getAttribute('src') || '', known = shadow.pics.get(keyOf(src)), p = blobOf(src);
+      if (known?.blobId && kept(known.blobId)) img.setAttribute('src', await dataUrl(known.file));
+      else if (known?.blobId) { pics.push({ blobId: known.blobId }); img.setAttribute('src', blobUrl(known.blobId, p?.name || 'image', p?.type || known.file?.type || 'image/png', false, cur.run.base)); } else if (LOOSE.test(src) && !known?.plain) img.remove();
+    }
+    const all = [...cur.to, ...cur.cc, ...cur.bcc].map(addr);
+    return {
+      id: rescueId(), kind, owner: prefs.owner, base: cur.run.base, caps: [...cur.run.caps], acc: cur.acc, at: Date.now(), holdUntil: holdUntil?.getTime() || 0,
+      // Son numéro est choisi ici : si un essai reste sans réponse, on saura s'il a abouti.
+      email: { ...pack.email, messageId: [`${crypto.randomUUID()}@${ident.email.split('@').pop() || 'harfang.invalid'}`] }, files,
+      identityId: cur.identityId || '', from: ident.email, rcpt: all.map((a) => a.email), marks: wanted(cur), box: cur.box, sentId: cur.sentId,
+      orig: cur.orig && cur.mode !== 'draft' ? { id: cur.orig.id, mode: cur.mode } : null, drop: [cur.draftId, ...cur.old].filter(Boolean),
+      lost: [...cur.lost, ...(cur.busy ? [{ subject: cur.subject, text: pack.text }] : [])].slice(-5).map((x) => ({ subject: x.subject, text: flat(x.text) })),
+      edit: { mode: cur.mode, to: cur.to.map(addr), cc: cur.cc.map(addr), bcc: cur.bcc.map(addr), subject: cur.subject, html: copy.innerHTML, pics, identityId: cur.identityId, refs: cur.refs, draftId: cur.draftId, origId: cur.orig?.id || '', nudge: cur.nudge,
+        atts: shadow.atts.map((a) => ({ name: a.name, type: a.type, size: a.size, ...(kept(a.blobId) ? { file: a.blobId } : { blobId: a.blobId }) })) },
+      made: '', triedAt: 0, askedAt: 0, why: '',
+    };
+  }
+  // Rend vrai si le message est gardé ; sinon (plus de place sur l'appareil…), il reste à l'écran.
+  async function wait(cur, kind, holdUntil = null) {
+    try { await ctx.wait(await parcel(cur, kind, holdUntil)); } catch (e) {
+      cur.sending = false;
+      toast(t('Ce message n’a pas pu être gardé sur cet appareil : {0}', e?.message || e?.name || ''), { error: true });
+      return false;
+    }
+    for (const a of cur.atts) a.ac?.abort();
+    cur.dirty = false;
+    if (c === cur) leave();
+    done(cur);
+    if (kind === 'send') ctx.remember([...cur.to, ...cur.cc, ...cur.bcc]);
+    return true;
+  }
   const draftBox = () => ctx.role('drafts') || ctx.role('sent') || ctx.role('inbox');
   const place = (cur) => { cur.box ||= draftBox().id; cur.sentId ||= ctx.role('sent')?.id || ''; };
 
   async function save(force = false, cur = c, keep = false) {
     if (!cur || cur.busy || (cur.sending && !force) || (!cur.dirty && !force)) return;
+    if (waits() && !force) { shelterNow(); if (c === cur) setStatus(t('Gardé sur cet appareil')); return; } // au retour du réseau
     cur.busy = true; cur.dirty = false;
     try {
       place(cur);
@@ -631,7 +687,7 @@ export function createComposer(ctx) {
       if (!cur.sending) await rest;
     } catch (e) {
       cur.dirty = true;
-      if (c === cur) setStatus(t('Brouillon non enregistré'));
+      if (c === cur) setStatus(waits() ? t('Gardé sur cet appareil') : t('Brouillon non enregistré'));
       throw e;
     } finally {
       cur.busy = false;
@@ -842,12 +898,14 @@ export function createComposer(ctx) {
     const okAll = [cur.fields.to, cur.fields.cc, cur.fields.bcc].map((f) => f.commit()).every(Boolean);
     if (!okAll) return toast(t('Une adresse est invalide. Corrigez-la avant d’envoyer.'), { error: true });
     if (!cur.to.length && !cur.cc.length && !cur.bcc.length) { cur.fields.to.input.focus(); return toast(t('Ajoutez au moins un destinataire.'), { error: true }); }
-    if (cur.atts.some((a) => a.pending)) return toast(t('Attendez la fin de l’envoi des pièces jointes.'));
-    const stuck = cur.atts.find((a) => a.failed);
-    if (stuck) return toast(t('La pièce « {0} » n’a pas été envoyée : réessayez, ou retirez-la.', stuck.name), { error: true });
+    if (cur.atts.some((a) => a.pending) && !waits()) return toast(t('Attendez la fin de l’envoi des pièces jointes.'));
+    const stuck = cur.atts.find((a) => a.failed || a.wait);
+    if (stuck && !waits()) return toast(t('La pièce « {0} » n’a pas été envoyée : réessayez, ou retirez-la.', stuck.name), { error: true });
     cur.sending = true;
     if (prefs.attachCheck !== 'off' && !cur.atts.length && mentionsFile(cur) && !(await confirmDialog(t('Pièce jointe oubliée ?'), t('Votre message parle d’une pièce jointe, mais il n’en a pas.'), t('Envoyer quand même'), false))) { cur.sending = false; if (cur.dirty) autosave(); cur.el.querySelector('.comp-attach')?.focus(); return; }
     if (!cur.subject.trim() && !(await confirmDialog(t('Envoyer sans objet ?'), t('Ce message n’a pas d’objet.'), t('Envoyer quand même'), false))) { cur.sending = false; if (cur.dirty) autosave(); return; }
+    // Sans réseau : il attend sur cet appareil, et partira de lui-même.
+    if (waits()) { await wait(cur, 'send', holdUntil); return; }
     const release = hold(cur), job = deliver(cur, holdUntil);
     going.add(job);
     setStatus(t('Envoi…'));
@@ -925,6 +983,8 @@ export function createComposer(ctx) {
       done(cur);
       return true;
     } catch (e) {
+      // Le réseau a lâché avant l'envoi : le message attend qu'il revienne.
+      if (e.net && !e.unknown && waits() && await wait(cur, 'send', holdUntil)) return true;
       // Sans réponse du serveur : le prochain essai vérifiera d'abord, et rien ne retirera une copie peut-être envoyée.
       if (e.unknown) { cur.tried = print(cur); cur.doubt = true; }
       if (c === cur) setStatus(e.unknown || e.maybe ? t('Envoi à vérifier') : '');
@@ -938,17 +998,17 @@ export function createComposer(ctx) {
     if (!cur || cur.sending) return;
     const trash = ctx.role('trash');
     if (!quiet && (cur.dirty || cur.draftId) && !(await confirmDialog(t('Supprimer ce brouillon ?'), trash ? t('Il ira dans les éléments supprimés.') : t('Le texte rédigé sera perdu.'), t('Supprimer')))) return;
-    while (cur.busy) await pause(100);
+    while (cur.busy && !waits()) await pause(100);
     // Vers la corbeille, dans sa dernière version : on pourra l'y rouvrir. Sans corbeille, il est effacé.
-    if (trash && cur.dirty) await save(true, cur).catch(() => {});
+    if (trash && cur.dirty && !waits()) await save(true, cur).catch(() => {});
     if (c === cur) { leave(); }
     for (const a of cur.atts) a.ac?.abort();
     done(cur);
     try {
       cur.doubt = true;
-      await tidy(cur); // un autre appareil l'a peut-être envoyé : on ne jette pas un message parti
+      if (!waits()) await tidy(cur); // un autre appareil l'a peut-être envoyé : on ne jette pas un message parti
       const drop = [...cur.old, ...(trash ? [] : [cur.draftId])].filter(Boolean);
-      if (drop.length || cur.draftId) await cur.run([['Email/set', { accountId: cur.acc, ...(trash && cur.draftId ? { update: { [cur.draftId]: { mailboxIds: { [trash.id]: true } } } } : {}), ...(drop.length ? { destroy: drop } : {}) }, 's']], [], { soft: ['s'] });
+      if (drop.length || cur.draftId) await cur.run([['Email/set', { accountId: cur.acc, ...(trash && cur.draftId ? { update: { [cur.draftId]: { mailboxIds: { [trash.id]: true } } } } : {}), ...(drop.length ? { destroy: drop } : {}) }, 's']], [], { soft: ['s'], spare: true });
     } catch {}
     ctx.sent();
   }
@@ -960,7 +1020,9 @@ export function createComposer(ctx) {
     if (!cur) return true;
     // Un envoi en cours se termine de lui-même ; son résultat sera annoncé.
     if (cur.sending) { leave(); return true; }
-    const left = cur.atts.filter((a) => a.pending || a.failed);
+    const left = cur.atts.filter((a) => a.pending || a.failed || a.wait);
+    // Sans réseau : ce qui est écrit, pièces comprises, est gardé ici, et sera un brouillon comme les autres à son retour.
+    if (waits() && (cur.busy || cur.dirty || left.length)) return wait(cur, 'draft');
     if (left.length) {
       if (!(await confirmDialog(t('Fermer sans attendre les pièces jointes ?'), t('Elles ne sont pas encore sur le serveur : {0}. Le brouillon ne les aura pas.', left.map((a) => a.name).join(', ')), t('Fermer quand même')))) return false;
       if (c !== cur) return true;
@@ -971,6 +1033,7 @@ export function createComposer(ctx) {
       while (cur.busy) await pause(100);
       if (cur.dirty) { await save(true, cur); if (quiet !== true) toast(t('Brouillon enregistré')); }
     } catch (e) {
+      if (e.net && waits()) return wait(cur, 'draft');
       toast(t('Brouillon non enregistré : {0}', t(e.message)) + ' ' + t('Votre texte reste ouvert ici.'), { error: true });
       return false;
     }
