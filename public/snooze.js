@@ -1,22 +1,25 @@
 // Report d'un message : il quitte la boîte de réception et y revient à l'heure choisie.
-import { S, dropRows, fail, loadBoxes, refreshBoxes, role, scope, sync, syncSoon } from './app.js';
+import { BACK, S, dropRows, fail, loadBoxes, refreshBoxes, role, scope, sync, syncSoon } from './app.js';
 import { bind, ref, setEmails } from './jmap.js';
 import { dialog, fullDate, h, lang, menu, prefs, savePrefs, t, toast } from './ui.js';
 
 // ---------- report d'un message ----------
 // Le message quitte la boîte de réception pour un dossier « Reportés », avec l'heure de son retour notée
 // dans un mot-clé. Il revient à l'heure dite si Harfang est ouvert ou si le compte est « à l'écoute » ;
-// sinon, à la prochaine ouverture.
+// sinon, à la prochaine ouverture. Un second mot-clé le garde alors en tête de la boîte de réception, jusqu'à ce qu'on le
+// classe : sa date, elle, n'a pas changé, et il se perdrait sinon parmi les messages de son âge.
 const SNOOZE = 'harfang-snooze-';
 // Celui qu'on a noté, même s'il a été renommé ; sinon reconnu à son nom, de préférence au premier niveau (certains
 // serveurs rangent tout sous la boîte de réception), et noté.
 const note = (box) => { if (box && prefs.snoozeBox !== box.id) { prefs.snoozeBox = box.id; savePrefs(); } return box; };
-const snoozeBox = () => {
+export const snoozeBox = () => {
   const noted = S.boxes.get(prefs.snoozeBox);
   if (noted && !noted.role) return noted;
   const all = [...S.boxes.values()].filter((b) => !b.role && /^(reportés|snoozed)$/i.test(b.name)), box = all.find((b) => !b.parentId) || all[0];
   return note(box);
 };
+// De quoi retirer d'un message toute trace de report.
+export const unsnoozed = (m) => Object.fromEntries(Object.keys(m.keywords || {}).filter((k) => k === BACK || k.startsWith(SNOOZE)).map((k) => ['keywords/' + k, null]));
 export const snoozedUntil = (e) => { const k = Object.keys(e.keywords || {}).find((x) => x.startsWith(SNOOZE)); return k ? Number(k.slice(SNOOZE.length)) * 1000 : 0; };
 async function snoozeRows(rows, date) {
   if (!rows.length) return;
@@ -34,7 +37,7 @@ async function snoozeRows(rows, date) {
     const kw = SNOOZE + Math.floor(date.getTime() / 1000);
     const emails = rows.flatMap(scope);
     dropRows(rows);
-    await setEmails(run, acc, { update: Object.fromEntries(emails.map((m) => [m.id, { mailboxIds: { [box.id]: true }, ['keywords/' + kw]: true }])) });
+    await setEmails(run, acc, { update: Object.fromEntries(emails.map((m) => [m.id, { mailboxIds: { [box.id]: true }, ...unsnoozed(m), ['keywords/' + kw]: true }])) });
     refreshBoxes();
     toast(t('Reporté : de retour {0}', fullDate(date.toISOString())));
   } catch (e) { fail(e); if (gen === S.gen) sync(); }
@@ -65,7 +68,7 @@ export async function wakeSnoozed() {
     const r = await run([['Email/query', { accountId: acc, filter: { inMailbox: box.id }, limit: 200 }, 'q'], ['Email/get', { accountId: acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['keywords', 'subject'] }, 'e']]);
     const due = r.e.list.filter((e) => { const u = snoozedUntil(e); return u && u <= Date.now(); });
     if (!due.length) return;
-    await run([['Email/set', { accountId: acc, update: Object.fromEntries(due.map((e) => [e.id, { mailboxIds: { [inbox.id]: true }, 'keywords/$seen': null, ['keywords/' + Object.keys(e.keywords).find((k) => k.startsWith(SNOOZE))]: null }])) }, 's']]);
+    await run([['Email/set', { accountId: acc, update: Object.fromEntries(due.map((e) => [e.id, { mailboxIds: { [inbox.id]: true }, 'keywords/$seen': null, ['keywords/' + BACK]: true }])) }, 's']]);
     toast(due.length > 1 ? t('{0} messages reportés sont de retour dans la boîte de réception', due.length) : t('De retour : {0}', due[0].subject || t('(sans objet)')), { timeout: 10000 });
     syncSoon();
   } catch { /* on réessaiera à la prochaine actualisation */ }

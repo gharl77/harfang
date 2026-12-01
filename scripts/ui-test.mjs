@@ -99,7 +99,7 @@ try {
 
   r = await step('recherche', `
     const s = $('.search input'); type(s, 'facture'); s.form.requestSubmit();
-    await until(() => /Résultats/.test($('.list-head').textContent));
+    await until(() => /Résultats/.test($('.list-head').textContent) && rows() > 0);
     const found = rows(), title = $('.list-head').textContent;
     s.value = ''; s.dispatchEvent(new Event('search')); await until(() => !/Résultats/.test($('.list-head').textContent) && rows() > found);
     return { found, title, restored: rows() };`);

@@ -2,6 +2,136 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+Notifications refaites (expéditeur et compte, contenu au choix), courriels piégés et mouchards arrêtés, réponses et
+transferts fidèles, envois sûrs même quand un serveur s'arrête, bouton Retour, agenda.
+
+**Notifications**
+
+- **L'expéditeur et, entre parenthèses, le compte** qui a reçu le message : « Léa Fortin (Travail) ». Harfang n'y est plus nommé : son icône suffit. (Sur iPhone et iPad, le système ajoute de lui-même « from » et le nom de l'icône ; aucun site ne peut l'enlever.)
+- **Ce qu'elles montrent se choisit**, sur chaque appareil, dans Réglages → Notifications, exemple à l'appui : objet et message, objet et début du message, objet, expéditeur seulement, aucun détail. Avec les comptes locaux, ce qui ne doit pas être montré n'est pas envoyé.
+- **Un message, une notification** : seul le plus récent était annoncé, et il remplaçait le précédent. Au-delà de cinq à la fois, les derniers paraissent, et une ligne dit combien il y en a d'autres. Ce qui arrive pendant une mise à jour de Harfang est annoncé ensuite (comptes locaux).
+- **Un clic ouvre le message** lui-même, et non plus seulement son compte. Celle d'un message lu ici ou ailleurs s'en va.
+- **Nombre de non lus sur l'icône** de l'application, là où l'appareil sait le montrer ; il se désactive.
+- Dans la langue de l'appareil, rappels compris. Sur Android, la petite marque est une enveloppe, et non plus un carré blanc. Quand on a Harfang sous les yeux, un mot dans la page remplace la notification (Safari exige d'en montrer une).
+- Un objet très long empêchait la notification de partir. Avec Microsoft, l'écoute gardait un ancien jeton.
+
+**Sécurité**
+
+- **Courriels fabriqués pour tout figer** : quelques kilo-octets bien choisis figeaient la page à l'ouverture, ou le serveur pour tout le monde (mode IMAP) dès que le message paraissait dans la liste. Toutes ces lectures sont refaites.
+- **Mouchards malgré les images bloquées** : une page chargée d'avance, une connexion préparée ou un cadre disaient à l'expéditeur que le message avait été ouvert. Images acceptées, il pouvait aussi apprendre l'adresse de Harfang.
+- **Répondre à un courriel piégé** pouvait charger une image bloquée (adresse écrite autrement), déplacer le texte cité ou casser la page.
+- **Règles** (ManageSieve) : le mot de passe partait en clair vers un service qui n'offrait pas de connexion chiffrée. Il n'est plus envoyé ; `SIEVE_SECURITY=none` l'accepte, sur un réseau sûr.
+- **Essais de mot de passe** : huit essais ratés d'un inconnu empêchaient la personne d'entrer. L'appareil d'où elle est déjà entrée a son propre compteur.
+- **Objets et noms trompeurs** : un caractère invisible ne les fait plus lire à l'envers, et un nom qui est lui-même une adresse, fausse, laisse voir la vraie.
+
+**Répondre, transférer, écrire**
+
+- **Répondre à un texte simple**, le transférer, rouvrir un brouillon en texte simple : toutes ses lignes se collaient les unes aux autres, depuis la première version.
+- **Transférer** garde la mise en forme donnée par les règles du courriel (titres, boutons, marges d'Outlook) ; un style ordinaire en ressortait avec un fond de couleur. Le contenu d'un formulaire n'est plus perdu.
+- **La version en texte simple** de vos messages garde les adresses des liens, les listes et les citations.
+- **Identités** : l'adresse de réponse et la copie cachée données par le serveur sont suivies.
+- Une réponse à « RÉ : », « AW: » ou « SV: » n'y ajoute plus « RE: ». L'éditeur montre les paragraphes espacés comme ils seront reçus.
+
+**Envois**
+
+- **Arrêt de Harfang pendant un envoi** (mode IMAP) : le message partait, et l'interface disait « Envoi impossible ». Harfang finit d'abord les envois en cours ; s'il est coupé malgré tout, il finit de ranger au démarrage suivant. Ajoutez `stop_grace_period: 30s` à votre `compose.yaml`.
+- **Coupure juste après l'envoi** (mode IMAP) : « refusé », alors que le message était peut-être parti. Harfang le dit, et demande avant de recommencer.
+- **Serveur d'envoi lent** (mode IMAP) : on continue de lire pendant ce temps. Deux appareils qui envoient le même brouillon ne l'envoient qu'une fois.
+- **Plus de quatre pièces jointes à la fois** étaient refusées par un serveur JMAP qui limite les demandes (Stalwart). Elles attendent leur tour, comme toute demande.
+
+**Lire et classer**
+
+- **Un message reporté revient en tête** de la boîte de réception, sous « De retour », jusqu'à ce qu'on le classe ; il se perdait parmi les messages de son âge.
+- **Bouton Retour** du téléphone, ou geste : il referme la réponse, le message, la recherche, le menu, au lieu de quitter Harfang.
+- **Longues listes** : ouvrir ou cocher un message ne redessine plus que les lignes changées (2 000 lignes, poste lent : 1 s, puis 0,06 s), et ce qu'on lit ne bouge plus quand un message arrive.
+- **Quatre cents destinataires** tiennent en quelques lignes, et se déplient. Un objet ou un nom interminables ne cassent plus le volet.
+
+**Agenda**
+
+- **Changer le début d'un événement** en raccourcissait la durée sans le dire (trois heures en une, trois jours en un). La fin suit ; une fin avant le début est refusée.
+- **« +3 autres »** montre les événements du jour ; il ouvrait un nouvel événement. Passer vite d'un mois à l'autre ne vide plus le mois affiché.
+
+**Serveurs IMAP**
+
+- **Cinq pages ouvertes ou plus** sur le même compte se coupaient l'une l'autre sans fin. Une seule écoute sert toutes les pages, et reprend d'elle-même.
+- **Recherche avec accents** sur un serveur qui ne les connaît pas (Exchange) : elle ne trouvait rien, sans le dire.
+- **Dossiers rangés sous la boîte de réception** (cPanel, Courier) : ils paraissent au premier niveau, comme ailleurs.
+- L'écoute de fond ne fait plus compter tous les dossiers.
+
+**Et aussi**
+
+- **Changer de compte pendant une panne** (comptes locaux) : deux serveurs de courriel arrêtés étaient rappelés sans fin, et hors ligne la page se rechargeait sur l'écran d'erreur du navigateur. Harfang le dit, reste en place et reprend.
+- **Trois fois moins à télécharger** au premier chargement : les fichiers de l'interface sont compressés.
+- Le mot « false » s'affichait dans les réglages de notifications, et sur une invitation quand le serveur n'a pas d'agenda.
+- Téléphone : dans les réglages, l'onglet ouvert est à l'écran.
+- **Essais** : 206 parcours de l'interface (38, plus 101 garde-fous, 30 sur le contenu et 37 sur les gestes), 91 essais des comptes locaux, 87 essais IMAP, CardDAV et CalDAV, 51 essais de la recherche, 41 essais de la tenue (pannes, arrêts, limites, courriels piégés).
+
+Notifications redone (sender and account, content of your choice), malicious messages and trackers stopped, faithful replies
+and forwards, safe sending even when a server stops, Back button, calendar.
+
+**Notifications**
+
+- **The sender and, in parentheses, the account** that received the message: “Lea Fortin (Work)”. Harfang is no longer named: its icon is enough. (On iPhone and iPad, the system adds “from” and the icon's name by itself; no site can remove it.)
+- **What they show is chosen**, on each device, in Settings → Notifications, with an example: subject and message, subject and start of the message, subject, sender only, no details. With local accounts, what must not be shown is not sent.
+- **One message, one notification**: only the latest was announced, and it replaced the previous one. Beyond five at once, the latest appear, and a line says how many others there are. What arrives while Harfang is being updated is announced afterwards (local accounts).
+- **A click opens the message** itself, no longer only its account. The one for a message read here or elsewhere goes away.
+- **Unread count on the icon** of the app, where the device can show it; it can be turned off.
+- In the device's language, reminders included. On Android, the small mark is an envelope, no longer a white square. While Harfang is in front of you, a line inside the page replaces the notification (Safari requires one to be shown).
+- A very long subject kept the notification from being sent. With Microsoft, listening kept an old token.
+
+**Security**
+
+- **Messages made to freeze everything**: a few well-chosen kilobytes froze the page when opened, or the server for everyone (IMAP mode) as soon as the message appeared in the list. All these readings have been redone.
+- **Trackers despite blocked images**: a page loaded ahead, a prepared connection or a frame told the sender that the message had been opened. Once images were accepted, the sender could also learn Harfang's address.
+- **Replying to a malicious message** could load a blocked image (address written another way), move the quoted text or break the page.
+- **Rules** (ManageSieve): the password went in clear to a service that offered no encrypted connection. It is no longer sent; `SIEVE_SECURITY=none` accepts it, on a safe network.
+- **Password attempts**: eight failed attempts by a stranger kept the person out. The device they have already signed in from has its own counter.
+- **Deceptive subjects and names**: an invisible character no longer makes them read backwards, and a name that is itself an address, a false one, lets the real one show.
+
+**Replying, forwarding, writing**
+
+- **Replying to plain text**, forwarding it, reopening a plain-text draft: all its lines ran together, since the first version.
+- **Forwarding** keeps the formatting given by the message's rules (titles, buttons, Outlook margins); an ordinary style came out with a colored background. The content of a form is no longer lost.
+- **The plain-text version** of your messages keeps link addresses, lists and quotes.
+- **Identities**: the reply address and blind copy given by the server are followed.
+- A reply to “RÉ :”, “AW:” or “SV:” no longer adds “RE:”. The editor shows paragraphs spaced as they will be received.
+
+**Sending**
+
+- **Harfang stopped while sending** (IMAP mode): the message went out, and the interface said “Could not send”. Harfang first finishes the messages being sent; if it is cut off anyway, it finishes filing at the next start. Add `stop_grace_period: 30s` to your `compose.yaml`.
+- **Connection lost right after sending** (IMAP mode): “refused”, although the message may have gone out. Harfang says so, and asks before trying again.
+- **Slow sending server** (IMAP mode): you keep reading meanwhile. Two devices sending the same draft send it only once.
+- **More than four attachments at once** were refused by a JMAP server that limits requests (Stalwart). They wait their turn, like any request.
+
+**Reading and filing**
+
+- **A snoozed message comes back at the top** of the inbox, under “Back from snooze”, until it is filed; it was lost among messages of its age.
+- The phone's **Back button**, or gesture, closes the reply, the message, the search, the menu, instead of leaving Harfang.
+- **Long lists**: opening or ticking a message only redraws the changed lines (2,000 lines, slow machine: 1 s, then 0.06 s), and what you are reading no longer moves when a message arrives.
+- **Four hundred recipients** fit in a few lines, and unfold. An endless subject or name no longer breaks the pane.
+
+**Calendar**
+
+- **Changing an event's start** silently shortened it (three hours to one, three days to one). The end follows; an end before the start is refused.
+- **“+3 more”** shows the day's events; it opened a new event. Moving quickly from month to month no longer empties the month shown.
+
+**IMAP servers**
+
+- **Five or more pages open** on the same account kept cutting each other off. A single listener serves every page, and resumes by itself.
+- **Searching with accents** on a server that does not know them (Exchange): it found nothing, without saying so.
+- **Folders kept under the inbox** (cPanel, Courier): they appear at the top level, as elsewhere.
+- Background listening no longer has every folder counted.
+
+**Also**
+
+- **Switching accounts during an outage** (local accounts): two stopped mail servers were called again without end, and offline the page reloaded onto the browser's error screen. Harfang says so, stays in place and resumes.
+- **Three times less to download** on first load: the interface files are compressed.
+- The word “false” appeared in the notification settings, and on an invitation when the server has no calendar.
+- Phone: in the settings, the open tab is on screen.
+- **Tests**: 206 interface flows (38, plus 101 safeguards, 30 on content and 37 on gestures), 91 local accounts tests, 87 IMAP, CardDAV and CalDAV tests, 51 search tests, 41 resilience tests (failures, stops, limits, malicious messages).
+
 ## 2026.11.8 — 30 novembre 2026
 
 Images dans les signatures et les modèles, invitations et agenda à la bonne heure, courriels de vieux logiciels lisibles,

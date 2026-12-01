@@ -593,8 +593,8 @@ try {
   // =====================================================================================================
   // Comptes locaux : rien ne passe d'un compte à l'autre
   // =====================================================================================================
-  const first = start('scripts/mock-jmap.mjs', { MOCK_PORT: '18865', MOCK_LANG: 'fr' });
-  start('scripts/mock-jmap.mjs', { MOCK_PORT: '18866', MOCK_LANG: 'en' });
+  let first = start('scripts/mock-jmap.mjs', { MOCK_PORT: '18865', MOCK_LANG: 'fr' });
+  const second = start('scripts/mock-jmap.mjs', { MOCK_PORT: '18866', MOCK_LANG: 'en' });
   start('server.js', { PORT: '18864', JMAP_URL: '', IMAP_HOST: '', DATA_DIR: tmp('harfang-garde-local-'), LOG_LEVEL: 'off' });
   await up(18864); await up(18865); await up(18866);
   const B = 'http://127.0.0.1:18864';
@@ -697,6 +697,22 @@ try {
   ok(r && !r.text && r.welcome && !r.dialog, 'si une autre personne s’est connectée entre-temps, elle ne voit rien de la page', r);
   await browser.run(`await fetch('/api/login', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'camille', password: 'essais-interface-1', remember: true }) });`);
   await browser.open(B + '/', 2500);
+
+  // Hors ligne, puis tous les serveurs de courriel arrêtés, pendant qu'on passe d'un compte à l'autre.
+  const line = (offline) => browser.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await browser.send('Network.enable');
+  await lstep('hors ligne', `await goto('Maison'); window.__page = 1;`);
+  await line(true);
+  r = await lstep('hors ligne', `clearToasts(); byText('.rail .acct', 'Travail').click(); await until(() => $('.login-card'), 9000); await wait(300); return { same: window.__page, text: $('.login-card')?.textContent, toasts: toasts() };`);
+  await line(false);
+  const resumed = await lstep('de nouveau en ligne', `await until(() => at('Travail'), 12000); return { same: window.__page, at: at('Travail') };`);
+  ok(r?.same === 1 && /Connexion au serveur impossible/.test(r.text) && !r.toasts && resumed?.same === 1 && resumed.at, 'changer de compte hors ligne : la page reste, le dit, et ouvre le compte voulu dès que le réseau revient', { r, resumed });
+  await lstep('comptes en panne', `await goto('Maison'); window.__n = 0; const real = window.fetch; window.fetch = (...a) => { if (String(a[0]).includes('/api/')) window.__n++; return real(...a); };`);
+  first.kill(); second.kill(); await sleep(400);
+  r = await lstep('comptes en panne', `byText('.rail .acct', 'Travail').click(); await until(() => $('.login-card'), 9000); await wait(2000); return { same: window.__page, n: window.__n, text: $('.login-card')?.textContent };`);
+  first = start('scripts/mock-jmap.mjs', { MOCK_PORT: '18865', MOCK_LANG: 'fr' }); await up(18865);
+  const again = await lstep('un serveur est revenu', `byText('.login-card button', 'Réessayer').click(); await until(() => at('Maison'), 12000); return { same: window.__page, at: at('Maison') };`);
+  ok(r?.same === 1 && r.n < 60 && /injoignable.*Réessayer/.test(r.text) && again?.same === 1 && again.at, 'tous les comptes en panne : l’écran le dit, sans rappeler les serveurs sans fin, et permet de réessayer', { r, again });
 
   r = await lstep('couleurs', `$('.rail .acct.add').click(); const d = await until(() => dlg()); const l = $$('.swatch-btn', d).map((x) => x.getAttribute('aria-label')).join(); await closeAll(); await api('/api/accounts/' + await acc('Travail'), null, 'DELETE'); return l;`);
   ok(r === 'Or,Corail,Turquoise,Violet,Vert,Bleu,Rose,Gris', 'couleurs des pastilles nommées en français', r);

@@ -2,6 +2,7 @@
 // (JMAP pour les calendriers, format JSCalendar). Les événements récurrents sont affichés, pas modifiés.
 import { h, icon, ibtn, t, toast, dialog, confirmDialog, locale } from './ui.js';
 import { jmap, ref, CAP } from './jmap.js';
+import { tidyLine } from './parts.js';
 import { durationMs, icsParam, icsStamp, icsText, readInvite, ruleOf, utcToWall, wallToUtc, zoneOf } from './ical.js';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -53,11 +54,11 @@ export function parseIcs(text) {
   const rule = ev.RRULE ? ruleOf(ev.RRULE.value, a.tz) : null;
   const excluded = skip.flatMap((p) => p.value.split(',').map((v) => point({ ...p, value: v }))).filter(Boolean).map((x) => (a.tz ? utcToWall(x.at.getTime(), a.tz) : x.local));
   return {
-    method, uid: icsText(ev.UID?.value), title: icsText(ev.SUMMARY?.value), location: icsText(ev.LOCATION?.value), description: icsText(ev.DESCRIPTION?.value),
+    method, uid: icsText(ev.UID?.value), title: tidyLine(icsText(ev.SUMMARY?.value)), location: tidyLine(icsText(ev.LOCATION?.value)), description: icsText(ev.DESCRIPTION?.value),
     start: a.local, timeZone: a.tz, allDay: a.allDay, duration: a.allDay ? `P${days}D` : durationIso(ms),
     startDate: a.at, endDate: a.allDay ? addDays(a.at, days) : new Date(a.at.getTime() + ms),
     repeats: !!ev.RRULE, rule, excluded,
-    organizer: org ? { name: icsParam(org.params, 'CN'), email: org.value.trim().replace(/^mailto:/i, '') } : null,
+    organizer: org ? { name: tidyLine(icsParam(org.params, 'CN')), email: org.value.trim().replace(/^mailto:/i, '') } : null,
   };
 }
 // « Chaque semaine (mar., jeu.), 10 fois »
@@ -100,7 +101,9 @@ export async function mountCalendar(host, ctx) {
   const calOf = (e) => st.cals.find((c) => e.calendarIds?.[c.id]) || st.cals[0];
   const colorOf = (e) => e.color || calOf(e)?.color || '#4353d6';
 
+  let asked = 0;
   async function load() {
+    const mine = ++asked;
     const m = st.mode === 'week' ? `${fmtShort.format(st.week)} – ${fmtShort.format(addDays(st.week, 6))}` : fmtMonth.format(st.month);
     title.textContent = m.charAt(0).toUpperCase() + m.slice(1);
     document.title = `${t('Agenda')} — Harfang`;
@@ -110,17 +113,29 @@ export async function mountCalendar(host, ctx) {
       ['CalendarEvent/query', { accountId: ctx.accountId(), filter: { after: from.toISOString().slice(0, 19) + 'Z', before: to.toISOString().slice(0, 19) + 'Z' }, ...(expand ? { expandRecurrences: true, timeZone: LOCAL_TZ } : {}), limit: 500 }, 'q'],
       ['CalendarEvent/get', { accountId: ctx.accountId(), '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e'],
     ], [CAP.calendars]);
-    try {
-      let r;
-      try { r = await query(true); } catch { r = await query(false); }
+    // La bonne page tout de suite ; ses événements, dès qu'ils arrivent. Une réponse en retard est celle d'une autre page.
+    st.waiting = true; paint();
+    let r = null, error = null;
+    try { r = await query(true).catch((e) => (mine === asked ? query(false) : Promise.reject(e))); } catch (e) { error = e; }
+    if (mine !== asked) return;
+    st.waiting = false;
+    if (error) { ctx.fail(error); st.events = []; } else {
       st.cals = r.c.list;
       st.events = r.e.list.map((e) => ({ e, ...spanOf(e) })).sort((a, b) => a.start - b.start);
-    } catch (e) { ctx.fail(e); st.events = []; }
+    }
     paint();
   }
   const eventsOn = (day) => { const a = day.getTime(), b = addDays(day, 1).getTime(); return st.events.filter((x) => x.start.getTime() < b && x.end.getTime() > a && !(x.allDay && x.end.getTime() === a)); };
-  const chip = (x) => h('button.cal-ev', { type: 'button', style: `--c:${colorOf(x.e)}`, class: x.allDay ? 'is-allday' : '', title: x.e.title || '',
-    onclick: (ev) => { ev.stopPropagation(); edit(x); } }, !x.allDay && h('time', fmtTime.format(x.start)), h('span', x.e.title || t('(sans titre)')));
+  const chip = (x, open = () => edit(x)) => h('button.cal-ev', { type: 'button', style: `--c:${colorOf(x.e)}`, class: x.allDay ? 'is-allday' : '', title: x.e.title || '',
+    onclick: (ev) => { ev.stopPropagation(); open(); } }, !x.allDay && h('time', fmtTime.format(x.start)), h('span', x.e.title || t('(sans titre)')));
+  // Un jour chargé : tous ses événements.
+  async function showDay(day) {
+    let dlg, next = null;
+    const then = (fn) => () => { next = fn; dlg.close(); };
+    await dialog({ title: upFirst(fmtDay.format(day)), ok: null, cancel: t('Fermer'), onOpen: (d) => { dlg = d; },
+      body: h('div.cal-list', eventsOn(day).map((x) => chip(x, then(() => edit(x)))), h('button.btn', { type: 'button', onclick: then(() => edit(null, day)) }, icon('plus', 16), h('span', t('Nouvel événement')))) });
+    next?.();
+  }
 
   function paint() {
     const today = ymd(new Date()), start = first();
@@ -133,12 +148,12 @@ export async function mountCalendar(host, ctx) {
       const day = addDays(start, i), evs = eventsOn(day);
       if ((weekly || day.getMonth() === st.month.getMonth()) && evs.length) days.push([day, evs]);
       cells.push(h('div.cal-day', { role: 'gridcell', tabIndex: 0, class: [!weekly && day.getMonth() !== st.month.getMonth() && 'is-out', ymd(day) === today && 'is-today'].filter(Boolean).join(' '),
-        'aria-label': fmtDay.format(day), onclick: () => edit(null, day), onkeydown: (ev) => { if (ev.key === 'Enter') edit(null, day); } },
-      h('span.cal-num', String(day.getDate())), evs.slice(0, weekly ? 40 : 3).map(chip), !weekly && evs.length > 3 && h('span.cal-more', t('+{0} autres', evs.length - 3))));
+        'aria-label': fmtDay.format(day), onclick: () => edit(null, day), onkeydown: (ev) => { if (ev.key === 'Enter' && ev.target === ev.currentTarget) edit(null, day); } },
+      h('span.cal-num', String(day.getDate())), evs.slice(0, weekly ? 40 : 3).map((x) => chip(x)), !weekly && evs.length > 3 && h('button.cal-more', { type: 'button', 'aria-label': t('{0} : les {1} événements', fmtDay.format(day), evs.length), onclick: (ev) => { ev.stopPropagation(); showDay(day); } }, evs.length === 4 ? t('+1 autre') : t('+{0} autres', evs.length - 3))));
     }
     grid.replaceChildren(...cells);
-    agenda.replaceChildren(...(days.length ? days.map(([day, evs]) => h('section.cal-agenda-day', { class: ymd(day) === today ? 'is-today' : '' }, h('h3', upFirst(fmtDay.format(day))), evs.map(chip)))
-      : [h('div.empty', icon('calendar', 44), h('p', weekly ? t('Aucun événement cette semaine') : t('Aucun événement ce mois-ci')))]));
+    agenda.replaceChildren(...(days.length ? days.map(([day, evs]) => h('section.cal-agenda-day', { class: ymd(day) === today ? 'is-today' : '' }, h('h3', upFirst(fmtDay.format(day))), evs.map((x) => chip(x))))
+      : [h('div.empty', icon('calendar', 44), h('p', st.waiting ? t('Chargement…') : weekly ? t('Aucun événement cette semaine') : t('Aucun événement ce mois-ci')))]));
   }
 
   async function edit(x, day) {
@@ -148,12 +163,31 @@ export async function mountCalendar(host, ctx) {
     const e0 = x ? (x.allDay ? addDays(x.end, -1) : x.end) : new Date(s0.getTime() + 3600e3);
     const f = (type, value = '') => h('input.field', { type, value, disabled: recurring });
     const name = f('text', e?.title || ''), d1 = f('date', ymd(s0)), t1 = f('time', hm(s0)), d2 = f('date', ymd(e0)), t2 = f('time', hm(e0)), place = f('text', Object.values(e?.locations || {})[0]?.name || '');
-    const allDay = h('input.check', { type: 'checkbox', checked: !!x?.allDay, disabled: recurring, onchange: () => { t1.hidden = t2.hidden = allDay.checked; } });
+    const allDay = h('input.check', { type: 'checkbox', checked: !!x?.allDay, disabled: recurring, onchange: () => {
+      t1.hidden = t2.hidden = allDay.checked;
+      if (!allDay.checked && t1.value === '00:00' && t2.value === '00:00') { t1.value = '09:00'; t2.value = '10:00'; }
+      was = wall(d1, t1); check();
+    } });
     t1.hidden = t2.hidden = allDay.checked;
     const desc = h('textarea.field', { rows: 3, disabled: recurring }, e?.description || '');
     const cal = h('select.field', { disabled: recurring }, st.cals.map((c) => h('option', { value: c.id, selected: e ? !!e.calendarIds?.[c.id] : !!c.isDefault }, c.name)));
     const when = () => JSON.stringify([allDay.checked, d1.value, d2.value, ...(allDay.checked ? [] : [t1.value, t2.value])]), asOpened = when();
-    name.required = true; name.placeholder = t('Ajouter un titre');
+    // La fin suit le début : déplacer un événement ne change pas sa durée.
+    const wall = (d, tm) => Date.parse(`${d.value}T${(!allDay.checked && tm.value) || '00:00'}:00Z`);
+    let was = wall(d1, t1);
+    const check = () => {
+      const [a, b] = [wall(d1, t1), wall(d2, t2)], bad = when() !== asOpened && (allDay.checked ? b < a : b <= a);
+      for (const el of [d2, t2]) el.setCustomValidity(bad && el === (allDay.checked ? d2 : t2) ? t('La fin doit suivre le début.') : '');
+    };
+    const follow = () => {
+      const at = wall(d1, t1), x = new Date(wall(d2, t2) + at - was), y = x.getUTCFullYear();
+      if (y > 0 && y < 10000) { d2.value = x.toISOString().slice(0, 10); if (!allDay.checked) t2.value = x.toISOString().slice(11, 16); }
+      if (!Number.isNaN(at)) was = at;
+      check();
+    };
+    for (const el of [d1, t1]) el.addEventListener('input', follow);
+    for (const el of [d2, t2]) el.addEventListener('input', check);
+    name.required = d1.required = true; name.placeholder = t('Ajouter un titre');
     const row = (label, ...el) => h('label.stack', h('span', label), h('div.two', el));
     let dlg;
     const del = e && !recurring && h('button.btn.danger-text', { type: 'button', onclick: async () => {

@@ -14,8 +14,11 @@ const KEY = 'harfang.account';
 export function setLocal(sess) {
   L.on = true; L.user = sess.user; L.accounts = sess.accounts; L.pushKey = sess.pushKey || ''; L.oauth = sess.oauth || [];
   // Lien d'une notification : ouvrir le compte qui a reçu le message.
-  const asked = new URLSearchParams(location.search).get('compte');
-  if (asked && L.accounts.some((a) => a.id === asked)) { try { localStorage.setItem(KEY, asked); } catch {} history.replaceState(null, '', '/'); }
+  const link = new URLSearchParams(location.search), asked = link.get('compte'), message = link.get('message');
+  if (asked && L.accounts.some((a) => a.id === asked)) {
+    try { localStorage.setItem(KEY, asked); if (message) sessionStorage.setItem(OPEN, JSON.stringify({ a: asked, id: message })); } catch {}
+    history.replaceState(null, '', '/');
+  }
   let want = null;
   try { want = localStorage.getItem(KEY); } catch {}
   L.active = L.accounts.find((a) => a.id === want) || L.accounts[0] || null;
@@ -98,7 +101,7 @@ async function reach(a) {
   const boxes = (await run([['Mailbox/get', { accountId: s.accountId, properties: ['name', 'parentId', 'role', 'unreadEmails'] }, 'm']])).m.list;
   const role = (r) => boxes.find((b) => b.role === r);
   if (role('inbox')) L.unread.set(a.id, role('inbox').unreadEmails || 0);
-  return { a, accountId: s.accountId, run, role, archive: role('archive') || role('all') || boxes.find((b) => !b.role && /^archives?$/i.test(b.name) && (!b.parentId || b.parentId === role('inbox')?.id)) };
+  return { a, accountId: s.accountId, run, role, snooze: boxes.some((b) => !b.role && /^(reportés|snoozed)$/i.test(b.name)), archive: role('archive') || role('all') || boxes.find((b) => !b.role && /^archives?$/i.test(b.name) && (!b.parentId || b.parentId === role('inbox')?.id)) };
 }
 // « part » reçoit les résultats déjà connus d'une recherche qui se poursuit ; « alive » dit si on les attend encore.
 async function listOf(a, query, parse, part, alive) {
@@ -124,16 +127,24 @@ async function listOf(a, query, parse, part, alive) {
     ...(threads ? [['Thread/get', { accountId: c.accountId, '#ids': ref('e', 'Email/get', '/list/*/threadId') }, 't'],
       ['Email/get', { accountId: c.accountId, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), properties: ['threadId', 'keywords', 'mailboxIds'] }, 'm']] : [])], [], { soft: ['t', 'm'] });
   // Une ligne vaut pour les messages de la conversation qui partagent un dossier avec elle, comme dans une boîte.
+  let back = [];
   const rowsOf = (r) => (r.e.list || []).map((e) => {
     const mates = (r.m?.list || []).filter((m) => m.threadId === e.threadId && Object.keys(e.mailboxIds).some((id) => m.mailboxIds[id]));
     return { a, c, e, members: mates.length ? mates : [e] };
   });
+  // Ceux qui reviennent d'un report restent en tête, comme dans leur boîte.
+  if (c.snooze && !query) {
+    const r = await c.run([
+      ['Email/query', { accountId: c.accountId, filter: { operator: 'AND', conditions: [{ inMailbox: inbox.id }, { hasKeyword: 'harfang-back' }] }, sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: threads, limit: 20 }, 'q'],
+      ['Email/get', { accountId: c.accountId, '#ids': ref('q', 'Email/query', '/ids'), properties: ['threadId', 'from', 'subject', 'receivedAt', 'preview', 'keywords', 'hasAttachment', 'mailboxIds'] }, 'e']]).catch(() => null);
+    back = rowsOf(r || { e: {} }).map((x) => ({ ...x, back: true }));
+  }
   for (;;) {
-    const r = await ask();
-    if (!r.q.searching || !alive()) return rowsOf(r);
-    part(rowsOf(r));
+    const r = await ask(), rows = [...back, ...rowsOf(r).filter((x) => !back.some((y) => y.e.id === x.e.id))];
+    if (!r.q.searching || !alive()) return rows;
+    part(rows);
     await new Promise((next) => setTimeout(next, 350));
-    if (!alive()) return rowsOf(r);
+    if (!alive()) return rows;
   }
 }
 export function mountUnified(host, openHere, parse = (q) => ({ text: q })) {
@@ -181,7 +192,7 @@ export function mountUnified(host, openHere, parse = (q) => ({ text: q })) {
   const results = new Map(); // compte → { rows } ou { error }
   let turn = 0;
   function paint(waiting = []) {
-    const items = [...results.values()], rows = items.flatMap((x) => x.rows || []).sort((x, y) => (x.e.receivedAt < y.e.receivedAt ? 1 : -1));
+    const items = [...results.values()], rows = items.flatMap((x) => x.rows || []).sort((x, y) => !!y.back - !!x.back || (x.e.receivedAt < y.e.receivedAt ? 1 : -1));
     keepFocus(list, () => list.replaceChildren(
       ...items.filter((x) => x.error).map((x) => h('p.form-error.pad', `${x.a.title} : ${x.error}`)),
       ...waiting.map((a) => h('p.muted.pad', t('{0} : chargement…', a.title))),

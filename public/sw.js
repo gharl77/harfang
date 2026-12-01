@@ -1,68 +1,122 @@
-// Harfang — travailleur de service : reçoit les notifications poussées par le serveur de courriel,
-// même quand l'application est fermée. Il ne met rien en cache.
+// Harfang — travailleur de service : reçoit les notifications, même quand l'application est fermée. Il ne met rien en cache.
+// Le serveur place devant lui « parts.js » et « notice.js » (voir « /sw » dans server.js) : il dit donc les choses comme eux.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
 // En mode comptes locaux, l'adresse du travailleur porte le compte de courriel qui prévient cet appareil.
 const ACCOUNT = new URL(self.location.href).searchParams.get('a');
 const MAIL = ACCOUNT ? `/api/a/${encodeURIComponent(ACCOUNT)}` : '/api';
+const OURS = { 'X-Harfang': '1', 'Content-Type': 'application/json' };
 const call = (methodCalls) => fetch(MAIL + '/jmap', {
-  method: 'POST', credentials: 'same-origin', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' },
+  method: 'POST', credentials: 'same-origin', headers: OURS,
   body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'], methodCalls }),
 }).then((r) => (r.ok ? r.json() : null));
-// Le travailleur de service n'a pas accès aux réglages : il suit la langue de l'appareil.
-const FR = (self.navigator.language || 'fr').toLowerCase().startsWith('fr');
-const say = (fr, en) => (FR ? fr : en);
-const diag = (event, detail = '') => fetch('/api/log', { method: 'POST', credentials: 'same-origin', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ event, detail: String(detail) }) }).catch(() => {});
-const show = (title, body, tag) => self.registration.showNotification(title, { body, tag, icon: '/harfang-180.png', badge: '/harfang-180.png' });
+const diag = (event, detail = '') => fetch('/api/log', { method: 'POST', credentials: 'same-origin', headers: OURS, body: JSON.stringify({ event, detail: String(detail) }) }).catch(() => {});
 
-// Rien de nouveau à dire : le navigateur veut quand même voir une notification, sinon il finit par couper l'abonnement
-// (Safari, après trois fois). Elle est muette, et refermée aussitôt.
-async function hush() {
-  await self.registration.showNotification('Harfang', { body: say('À jour', 'Up to date'), tag: 'harfang-discret', silent: true, icon: '/harfang-180.png', badge: '/harfang-180.png' });
+// Le travailleur n'a pas accès aux réglages : la page les lui note (voir push.js). Il note lui-même ce qu'il a déjà annoncé.
+const KEEP = 'harfang-etat';
+const noted = async (key) => { try { const r = await (await caches.open(KEEP)).match(key); return r ? await r.json() : null; } catch { return null; } };
+const note = async (key, value) => { try { await (await caches.open(KEEP)).put(key, new Response(JSON.stringify(value))); } catch {} };
+async function settings() {
+  const s = (await noted('/reglages')) || {};
+  return { lang: s.lang || ((self.navigator.language || 'fr').toLowerCase().startsWith('fr') ? 'fr' : 'en'), detail: detailOf(s.detail), badge: s.badge !== false };
+}
+
+const LOOK = { icon: '/harfang-180.png', badge: '/badge-96.png', dir: 'auto' };
+// Safari, et tout navigateur d'un iPhone, veut une notification pour chaque message reçu : sans elle, il finit par couper
+// l'abonnement. Ailleurs, on se tait quand la page est sous les yeux : elle montre elle-même ce qui arrive.
+const UA = self.navigator.userAgent, MUST = /iPhone|iPad|iPod/.test(UA) || (/AppleWebKit/.test(UA) && !/Chrome|Chromium|Android/.test(UA));
+const inFront = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((c) => c.visibilityState === 'visible' && c.focused);
+async function show({ title, body = '' }, { account = '', email = '', tag, at, lang } = {}) {
+  const page = !MUST && await inFront();
+  if (page) return page.postMessage({ arrivee: { title, body, compte: account, message: email } });
+  return self.registration.showNotification(title, { ...LOOK, body, tag: tag || 'harfang-courriel', data: { account, email }, ...(lang ? { lang } : {}), ...(at ? { timestamp: at } : {}) });
+}
+// Rien de nouveau à dire : une notification muette, refermée aussitôt (voir plus haut).
+async function hush(set) {
+  if (!MUST && await inFront()) return;
+  await self.registration.showNotification(words(set.lang).quiet, { ...LOOK, tag: 'harfang-discret', silent: true });
   for (const n of await self.registration.getNotifications({ tag: 'harfang-discret' })) n.close();
+}
+// Le nombre de non lus, sur l'icône.
+async function count(n, on) {
+  if (typeof n !== 'number' || !self.navigator.setAppBadge) return;
+  try { await (on && n ? self.navigator.setAppBadge(n) : self.navigator.clearAppBadge()); } catch {}
+}
+// Ce qui a été lu ailleurs depuis n'a plus à être annoncé. « unread » : les empreintes de ce qui reste non lu.
+async function prune(account, unread) {
+  const left = new Set(unread);
+  for (const n of await self.registration.getNotifications().catch(() => [])) if (n.data && n.data.email && (n.data.account || '') === account && !left.has(brief(n.data.email))) n.close();
+}
+
+// Un seul serveur de courriel (JMAP) : il dit seulement que quelque chose a changé ; on va voir quoi.
+async function arrivals(set) {
+  const s = await fetch(MAIL + '/session', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null));
+  const boxes = s && await call([['Mailbox/get', { accountId: s.accountId, properties: ['role', 'unreadEmails'] }, 'm']]);
+  const inbox = boxes?.methodResponses?.[0]?.[1]?.list?.find((b) => b.role === 'inbox');
+  if (!inbox) return null;
+  const filter = { inMailbox: inbox.id, notKeyword: '$seen' }, sort = [{ property: 'receivedAt', isAscending: false }], whole = set.detail === 'text';
+  const r = await call([
+    ['Email/query', { accountId: s.accountId, filter, sort, limit: 40 }, 'all'],
+    ['Email/query', { accountId: s.accountId, filter, sort, limit: 8 }, 'q'],
+    ['Email/get', { accountId: s.accountId, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['from', 'subject', 'receivedAt', 'preview', ...(whole ? ['textBody', 'bodyValues'] : [])], ...(whole ? { fetchTextBodyValues: true, maxBodyValueBytes: 8000 } : {}) }, 'e'],
+  ]);
+  const got = (tag) => r?.methodResponses?.find((x) => x[2] === tag && x[0] !== 'error')?.[1], list = got('e')?.list;
+  if (!list) return null;
+  // Ne pas annoncer deux fois le même message (le serveur peut prévenir pour d'autres changements).
+  const memo = await noted('/annonces');
+  const news = memo ? list.filter((e) => e.receivedAt >= memo.since && !memo.ids.includes(e.id)) : list.slice(0, 1);
+  const since = [...list.map((e) => e.receivedAt), memo?.since || ''].sort().pop() || new Date().toISOString();
+  await note('/annonces', { since, ids: [...new Set([...list.map((e) => e.id), ...(memo?.ids || [])])].slice(0, 100) });
+  await count(inbox.unreadEmails, set.badge);
+  await prune('', (got('all')?.ids || []).map(brief));
+  return news.reverse(); // du plus ancien au plus récent
 }
 async function onPush(event) {
   let data = null;
   try { data = event.data ? event.data.json() : null; } catch {}
-  diag('sw-push', data ? `${data['@type'] || 'type inconnu'} ${data.changed ? Object.values(data.changed).map((c) => Object.keys(c).join('+')).join(' ') : ''}` : 'sans donnees lisibles');
+  diag('sw-push', data ? `${data['@type'] || (data.harfang ? 'harfang' : 'type inconnu')} ${data.changed ? Object.values(data.changed).map((c) => Object.keys(c).join('+')).join(' ') : ''}` : 'sans donnees lisibles');
+  const set = await settings();
   // Notification préparée par Harfang lui-même (comptes locaux) : tout y est, rien à aller chercher.
-  if (data && data.harfang) return self.registration.showNotification(data.title || say('Nouveau courriel', 'New email'), { body: data.label ? `${data.body}\n${data.label}` : data.body, tag: data.tag, icon: '/harfang-180.png', badge: '/harfang-180.png', data: { account: data.account } });
+  if (data && data.harfang) {
+    await show({ title: data.title || words(set.lang).mail, body: data.body }, data);
+    await count(data.unread, set.badge);
+    if (data.keep) await prune(data.account || '', [...data.keep, brief(data.email || '')]);
+    return;
+  }
   // Le serveur vérifie d'abord que l'abonnement nous appartient : on lui renvoie son code.
   if (data && data['@type'] === 'PushVerification') {
     const v = await call([['PushSubscription/set', { update: { [data.pushSubscriptionId]: { verificationCode: data.verificationCode } } }, 'v']]).catch((e) => ({ erreur: e.message }));
     diag('sw-verification', v && v.methodResponses ? JSON.stringify(v.methodResponses[0][1].notUpdated || 'ok').slice(0, 200) : `echec ${v ? v.erreur : 'session'}`);
-    return show('Harfang', say('Les notifications sont activées sur cet appareil.', 'Notifications are turned on for this device.'), 'harfang-reglage');
+    await show({ title: words(set.lang).ready }, { tag: 'harfang-reglage', lang: set.lang });
+    return;
   }
-  try {
-    const s = await fetch(MAIL + '/session', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null));
-    if (s) {
-      const boxes = await call([['Mailbox/get', { accountId: s.accountId, properties: ['role'] }, 'm']]);
-      const inbox = boxes?.methodResponses?.[0]?.[1]?.list?.find((b) => b.role === 'inbox');
-      if (inbox) {
-        const r = await call([
-          ['Email/query', { accountId: s.accountId, filter: { inMailbox: inbox.id, notKeyword: '$seen' }, sort: [{ property: 'receivedAt', isAscending: false }], limit: 1 }, 'q'],
-          ['Email/get', { accountId: s.accountId, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['from', 'subject'] }, 'e'],
-        ]);
-        const e = r?.methodResponses?.[1]?.[1]?.list?.[0];
-        // Ne pas annoncer deux fois le même message (le serveur peut prévenir pour d'autres changements).
-        const memo = await caches.open('harfang-etat');
-        const last = await memo.match('/dernier').then((x) => (x ? x.text() : ''));
-        if (!e || e.id === last) return await hush();
-        await memo.put('/dernier', new Response(e.id));
-        return show((e.from && e.from[0] && (e.from[0].name || e.from[0].email)) || say('Nouveau courriel', 'New email'), e.subject || '', 'harfang-courriel');
-      }
-    }
-  } catch {}
-  return show('Harfang', say('Nouveau courriel', 'New email'), 'harfang-courriel');
+  const news = await arrivals(set).catch(() => null);
+  if (!news) { await show({ title: words(set.lang).mail }, { lang: set.lang }); return; }
+  if (!news.length) { await hush(set); return; }
+  for (const e of news.slice(-5)) {
+    const text = set.detail === 'text' ? (e.textBody || []).map((p) => { const v = e.bodyValues?.[p.partId]?.value || ''; return p.type === 'text/html' ? fromHtml(v) : v; }).join('\n') || e.preview : e.preview;
+    await show(notice({ from: e.from?.[0], subject: e.subject, text, detail: set.detail, lang: set.lang }), { email: e.id, tag: tagOf('', e.id), at: Date.parse(e.receivedAt) || 0, lang: set.lang });
+  }
 }
 self.addEventListener('push', (event) => event.waitUntil(onPush(event)));
+// Le navigateur a changé d'abonnement de lui-même : Harfang doit connaître le nouveau. (Avec un seul serveur de courriel, c'est
+// la page qui s'en charge, à sa prochaine ouverture.)
+self.addEventListener('pushsubscriptionchange', (event) => event.waitUntil((async () => {
+  const set = (await noted('/reglages')) || {}, options = event.oldSubscription && event.oldSubscription.options;
+  if (!set.local || !(event.newSubscription || options)) return;
+  const j = (event.newSubscription || await self.registration.pushManager.subscribe(options)).toJSON();
+  await fetch('/api/push/subscribe', { method: 'POST', credentials: 'same-origin', headers: OURS, body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, detail: set.detail, lang: set.lang }) });
+})().catch(() => {})));
+// Un clic ouvre le message lui-même, dans le compte qui l'a reçu.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-    // Un clic ouvre Harfang sur le compte qui a reçu le message.
-    const acc = event.notification.data && event.notification.data.account;
-    for (const c of list) if ('focus' in c) { if (acc) c.postMessage({ compte: acc }); return c.focus(); }
-    return self.clients.openWindow(acc ? '/?compte=' + encodeURIComponent(acc) : '/');
-  }));
+  const { account = '', email = '' } = event.notification.data || {};
+  event.waitUntil((async () => {
+    const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const page = list.find((c) => c.focused) || list.find((c) => c.visibilityState === 'visible') || list[0];
+    if (page && 'focus' in page) { page.postMessage({ compte: account, message: email }); return page.focus(); }
+    const q = new URLSearchParams({ ...(account ? { compte: account } : {}), ...(email ? { message: email } : {}) }).toString();
+    return self.clients.openWindow('/' + (q ? '?' + q : ''));
+  })());
 });

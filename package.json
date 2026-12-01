@@ -11,8 +11,9 @@
     "test": "node scripts/smoke-test.mjs",
     "test:imap": "node scripts/imap-test.mjs",
     "test:search": "node scripts/search-test.mjs",
+    "test:tenue": "node scripts/tenue-test.mjs",
     "test:local": "node scripts/local-test.mjs",
-    "test:ui": "node scripts/ui-test.mjs && node scripts/ui-gardefous.mjs && node scripts/ui-contenu.mjs",
+    "test:ui": "node scripts/ui-test.mjs && node scripts/ui-gardefous.mjs && node scripts/ui-contenu.mjs && node scripts/ui-gestes.mjs",
     "demo:imap": "node scripts/demo-imap.mjs"
   },
   "license": "MIT",

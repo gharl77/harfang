@@ -4,6 +4,7 @@
 // lui-même le faux serveur JMAP et Harfang, puis pilote Chrome par son protocole de débogage.
 //
 // Usage :  node scripts/doc-screenshots.mjs          (CHROME=/chemin/vers/chrome pour un autre navigateur)
+//          ONLY=agenda,reglages node scripts/doc-screenshots.mjs          (seulement ces captures)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -62,6 +63,13 @@ async function captureLocal(lang, browser) {
     browser.at(`${lang} ajout d’un compte`);
     await browser.run(`document.querySelector('.rail .acct.add').click(); ${WAIT(600)} const d = [...document.querySelectorAll('dialog[open]')].pop(); const s = d.querySelector('select'); s.value = 'gmail'; s.onchange(); d.querySelector('input.field').value = 'Gmail'; ${WAIT(300)}`);
     await browser.shot(file('ajout-compte'));
+    await browser.run(CLOSE);
+
+    browser.at(`${lang} notifications`);
+    await browser.send('Browser.grantPermissions', { permissions: ['notifications'], origin: base });
+    await browser.run(`const u = document.querySelector('script[type=module]').src, p = await import(u.replace('app.js', 'ui.js')); p.prefs.notify = true; p.prefs.notifDetail = 'start'; p.savePrefs(); document.querySelector('.top-actions .ibtn:nth-child(2)').click(); ${WAIT(600)}`);
+    await browser.run(TAB('notif'));
+    await browser.shot(file('reglages-notifications'));
     await browser.run(CLOSE);
 
     browser.at(`${lang} administration`);
@@ -186,6 +194,8 @@ async function capture(lang, browser) {
 }
 
 const browser = await launchChrome();
+const ONLY = (process.env.ONLY || '').split(',').filter(Boolean), shoot = browser.shot;
+browser.shot = (f) => (ONLY.length && !ONLY.includes(path.basename(f, '.jpg')) ? null : shoot(f));
 try {
   for (const lang of ['fr', 'en']) { await capture(lang, browser); await captureLocal(lang, browser); }
 } finally {

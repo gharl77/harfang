@@ -71,7 +71,7 @@ La barre du haut agit sur le message ouvert, ou sur tous les messages cochés.
 | Lu / Non lu, Indicateur | Marquent le message |
 | Épingler | Garde le message en tête de la liste |
 | Catégoriser | Applique une ou plusieurs couleurs |
-| Reporter | Depuis le menu « ⋯ » ou le clic droit : le message quitte la boîte de réception et y revient, non lu, à l'heure choisie. Il attend dans le dossier « Reportés », que vous pouvez renommer |
+| Reporter | Depuis le menu « ⋯ » ou le clic droit : le message quitte la boîte de réception et y revient, non lu, à l'heure choisie. Il y reste en tête, sous « De retour », jusqu'à ce que vous le classiez (ou trois jours après l'avoir lu). En attendant, il est dans le dossier « Reportés », que vous pouvez renommer |
 
 Un bandeau « Annuler » apparaît après un déplacement ou une suppression.
 
@@ -115,7 +115,9 @@ elles gardent leur place dans la rédaction sans être chargées, et accompagnen
 
 - **Destinataires** : tapez une adresse puis Entrée, une virgule ou un point-virgule. Les adresses connues
   sont suggérées, y compris celles de votre carnet. Les noms de la forme « Nom, Prénom » sont reconnus.
-- **Plusieurs identités** : changer « De » change aussi la signature, tant que vous n'y avez pas touché.
+- **Plusieurs identités** : changer « De » change aussi la signature, tant que vous n'y avez pas touché. Si votre serveur
+  donne à une identité une adresse de réponse ou une copie cachée, elles sont suivies ; la copie cachée se voit dans Cci,
+  et peut s'y retirer.
 - **Mise en forme** : gras, italique, souligné, couleur, taille, listes, lien. Un passage collé garde ses couleurs,
   sauf un texte presque blanc ou presque noir : il prend celle du message, pour rester lisible chez qui le reçoit.
   En thème sombre, un texte cité qui choisit ses couleurs s'affiche sur du papier blanc ; l'envoi n'en garde rien.
@@ -134,6 +136,8 @@ elles gardent leur place dans la rédaction sans être chargées, et accompagnen
 - **Réseau coupé pendant l'envoi** : Harfang demande au serveur si le message est parti, et vous le dit. S'il
   ne peut pas le savoir, la rédaction reste ouverte (« Envoi à vérifier ») : envoyez de nouveau quand le réseau
   est revenu, il vérifiera d'abord. Rien ne part deux fois sans votre accord.
+- **« Il est peut-être parti »** (serveur IMAP) : le serveur d'envoi a reçu tout le message, puis la connexion s'est
+  coupée avant sa réponse. Personne ne peut dire s'il l'a envoyé ; Harfang demande avant de recommencer.
 - **Adresse refusée** (serveur IMAP) : si le serveur d'envoi refuse une adresse parmi d'autres, le message part
   aux autres. Un avis nomme l'adresse refusée et reste affiché ; « Détails » donne la raison.
 - **Modèles** : enregistrez un texte que vous réutilisez souvent, puis insérez-le d'un clic, images comprises,
@@ -198,7 +202,8 @@ ce que vous touchez : étiquettes, photo, adresses et autres détails venus d'ai
 ![L'agenda](../images/fr/agenda.jpg)
 
 **Agenda** : vue par mois ou par semaine. Un clic sur un jour crée un événement ; un clic sur un événement
-le modifie, sans toucher à ses invités ni à ses rappels. Les événements récurrents s'affichent mais se modifient
+le modifie, sans toucher à ses invités ni à ses rappels. Changer son début déplace aussi sa fin : sa durée est gardée. Un
+jour chargé montre ses premiers événements ; « +3 autres » les montre tous. Les événements récurrents s'affichent mais se modifient
 dans votre application d'agenda.
 
 ## Plusieurs comptes de courriel
@@ -265,6 +270,9 @@ barre d'actions en bas.
 | Balayer vers la gauche | Supprime |
 | Tirer la liste vers le bas | Actualise |
 
+Le **bouton Retour** du téléphone, ou le geste, referme ce qui est ouvert, du plus récent au plus ancien : une réponse (elle
+est gardée dans les brouillons), le message, une recherche, un dossier, le menu. Une fois tout refermé, il quitte Harfang.
+
 **L'installer comme une application** : sur iPhone, dans Safari, bouton Partager → *Sur l'écran d'accueil*.
 Sur Android, menu du navigateur → *Installer l'application*.
 
@@ -276,6 +284,30 @@ quand Harfang est fermé, si l'appareil le permet.
 Sur iPhone et iPad, il faut d'abord installer Harfang sur l'écran d'accueil, puis activer le réglage depuis
 cette icône. La ligne d'état sous l'interrupteur indique où en est l'abonnement, et « Afficher un essai »
 vérifie que l'appareil sait afficher une notification.
+
+![Les notifications dans les réglages](../images/fr/reglages-notifications.jpg)
+
+Une notification dit qui écrit et, si vous avez plusieurs comptes, lequel a reçu le message, entre parenthèses :
+**Léa Fortin (Travail)**. Ce qu'elle montre d'autre se choisit avec **Ce qu'elles montrent**, sur chaque appareil ; un exemple
+change sous vos yeux.
+
+| Choix | Ce qui paraît |
+|---|---|
+| Objet et message | L'objet, puis jusqu'à six cents caractères du message |
+| Objet et début du message | L'objet, puis les premiers mots du message |
+| Objet | L'objet (c'est le réglage de départ) |
+| Expéditeur seulement | « Nouveau courriel » |
+| Aucun détail | « Nouveau courriel », sans même l'expéditeur |
+
+Ce que vous choisissez peut se lire sur l'écran verrouillé. Avec les comptes locaux, ce qui ne doit pas être montré
+n'est pas envoyé à l'appareil.
+
+- **Un clic ouvre le message** lui-même, dans son compte.
+- **Un message, une notification.** S'il en arrive plus de cinq à la fois, les derniers sont montrés, et une ligne dit combien
+  il y en a d'autres. Celle d'un message lu s'en va, ici ou à la prochaine arrivée.
+- **Nombre de non lus sur l'icône** : sur l'icône de Harfang, une fois installé. Il se désactive au même endroit.
+- **Sur iPhone et iPad**, le système ajoute de lui-même « from » et le nom de l'icône sous le titre. Aucun site ne peut
+  l'enlever ; ce nom se choisit en ajoutant Harfang à l'écran d'accueil (« Courriel », par exemple).
 
 ## Réglages
 
@@ -292,7 +324,7 @@ affichées.
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol |
 | | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes, texte cité |
 | Courriel | Rédaction | Police, annulation de l'envoi, réponse par défaut, signature, modèles |
-| | Notifications | Notifications de nouveaux courriels sur cet appareil, et état de l'abonnement |
+| | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, nombre de non lus sur l'icône, et état de l'abonnement |
 | | Catégories | Nom de chaque couleur |
 | | Indésirables | Expéditeurs bloqués et approuvés |
 | | Règles | Classement automatique |

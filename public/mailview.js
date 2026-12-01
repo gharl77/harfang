@@ -4,14 +4,15 @@
 // n'a pas accepté les images.
 import { h, t, escapeHtml } from './ui.js';
 import { blobOf, blobUrl, mailPath } from './jmap.js';
-import { partName } from './parts.js';
+import { partName, unnamed } from './parts.js';
 import { plainCopy } from './paste.js';
 
-export function plainToHtml(text) {
-  const html = escapeHtml(text).replace(/\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g, (u) => `<a href="${u}">${u}</a>`)
-    .replace(/(^|[\s(<;])([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g, (_, pre, m) => `${pre}<a href="mailto:${m}">${m}</a>`);
-  return `<div class="plain">${html}</div>`;
-}
+const linked = (text) => escapeHtml(text).replace(/\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g, (u) => `<a href="${u}">${u}</a>`)
+  .replace(/(^|[\s(<;])([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g, (_, pre, m) => `${pre}<a href="mailto:${m}">${m}</a>`);
+export const plainToHtml = (text) => `<div class="plain">${linked(text)}</div>`;
+// Dans l'éditeur (message cité, brouillon rouvert), les retours à la ligne et les espaces sont écrits : ce qu'on envoie
+// n'emporte pas nos styles.
+export const plainToEdit = (text) => `<div>${linked(String(text).replace(/\t/g, '    ')).replace(/\r\n?|\n/g, '<br>').replace(/ (?= )/g, '&nbsp;').replace(/(^|<br>) /g, '$1&nbsp;')}</div>`;
 
 // Le nom sous lequel montrer une pièce et l'enregistrer.
 export const attName = (a) => partName(a.name, a.type, a.type === 'message/rfc822' ? t('message joint') : a.type === 'text/calendar' ? 'invitation' : t('pièce jointe'));
@@ -35,15 +36,18 @@ function withParts(html, parts, used) {
     return before + blobUrl(a.blobId, a.name, a.type);
   });
 }
-// Assemble le corps affichable ; remplace les images « cid: » par leurs pièces.
-export function bodyOf(e) {
+// Toute recherche de texte faite ici l'est sur ce qu'un inconnu a écrit : elle doit rester rapide quoi qu'il contienne
+// (une suite de chiffres ou d'espaces ne doit pas figer la page).
+const REMOTE = /(?:src|background|srcset|poster)\s*=\s*(?:["']\s*)?(?:https?:)?\/\/|url\(\s*(?:["']\s*)?(?:https?:)?\/\//i;
+// Assemble le corps affichable ; remplace les images « cid: » par leurs pièces. « edit » : pour l'éditeur.
+export function bodyOf(e, { edit = false } = {}) {
   const parts = e.htmlBody?.length ? e.htmlBody : (e.textBody || []);
   const isHtml = parts.some((p) => p.type === 'text/html');
   const used = new Set(), shown = new Set();
   const picture = (p) => p.type?.startsWith('image/') && p.blobId;
   const text = new Map(parts.filter((p) => !picture(p)).map((p) => {
     const v = e.bodyValues?.[p.partId]?.value ?? '';
-    return [p, p.type === 'text/html' ? withParts(v, [...(e.attachments || []), ...parts.filter(picture)], shown) : plainToHtml(v)];
+    return [p, p.type === 'text/html' ? withParts(v, [...(e.attachments || []), ...parts.filter(picture)], shown) : (edit ? plainToEdit : plainToHtml)(v)];
   }));
   // Une image du corps que le texte place lui-même n'est pas répétée à la suite.
   const html = parts.map((p) => {
@@ -52,9 +56,42 @@ export function bodyOf(e) {
     return shown.has(p.blobId) ? '' : `<p><img src="${blobUrl(p.blobId, p.name, p.type)}" alt=""></p>`;
   }).join('\n');
   for (const id of shown) used.add(id);
-  const hasRemote = isHtml && /(?:src|background|srcset|poster)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//i.test(html);
+  const hasRemote = isHtml && REMOTE.test(html);
   return { html, isHtml, used, hasRemote };
 }
+
+// Les mesures « vh », « vmin »… d'un style, en pixels. On part de l'unité et on remonte au nombre.
+const VIEW = /[sld]?v(h|b|max|min)\b/i, VIEWS = new RegExp(VIEW, 'gi');
+function still(css, tall) {
+  let out = '', from = 0;
+  for (const m of css.matchAll(VIEWS)) {
+    let i = m.index;
+    const digits = () => { const at = i; while (i > from && css[i - 1] >= '0' && css[i - 1] <= '9') i--; return at - i; };
+    if (!digits()) continue;
+    if (i > from && css[i - 1] === '.') { i--; digits(); }
+    if (i > from && css[i - 1] === '-') i--;
+    if (i > from && /[\w-]/.test(css[i - 1])) continue; // la fin d'un nom (« .h-100vh »), pas une mesure
+    const n = Number(css.slice(i, m.index)), px = `${+(n * tall / 100).toFixed(2)}px`;
+    out += css.slice(from, i) + (m[1].length > 1 ? `${m[1].toLowerCase()}(${n}vw, ${px})` : px);
+    from = m.index + m[0].length;
+  }
+  return out + css.slice(from);
+}
+// Images bloquées, un courriel ne doit rien demander au réseau. La politique du cadre y suffit presque : il reste ce que le
+// navigateur fait d'avance, sans elle (« prerender », « preconnect », l'ouverture d'un cadre), ce qui rétablirait ces
+// avances, et ce qui donnerait l'adresse de Harfang à l'expéditeur. Ces balises deviennent des balises sans effet, lues de
+// la même façon ; rien d'autre du message n'est touché.
+const INERT = { link: 'param', meta: 'param', iframe: 'noembed' };
+const TELLS = '[referrerpolicy], [crossorigin], [attributionsrc]';
+const inert = (html) => {
+  const out = html.replace(/<(\/?)(link|meta|iframe)(?=[\s/>])/gi, (_, end, tag) => `<${end}${INERT[tag.toLowerCase()]}`);
+  if (!/referrerpolicy|crossorigin|attributionsrc/i.test(out.replace(/<param\b[^>]*(?:>|$)/gi, ''))) return out;
+  const doc = unnamed(new DOMParser().parseFromString(`<!doctype html><body>${out}`, 'text/html'));
+  for (const n of doc.querySelectorAll(TELLS)) for (const a of ['referrerpolicy', 'crossorigin', 'attributionsrc']) n.removeAttribute(a);
+  // Le premier retour à la ligne d'un texte préformaté n'est pas relu : on le double.
+  for (const n of doc.querySelectorAll('pre, textarea, listing')) if (n.firstChild?.nodeValue?.startsWith('\n')) n.prepend('\n');
+  return doc.body.innerHTML;
+};
 
 export function mailFrame(body, { showImages = false, dark = false, onMailto, foldQuotes = false, height = 0, onHeight } = {}) {
   // Du serveur Harfang, seules les pièces ; jamais une autre de ses adresses, qu'un courriel ferait demander.
@@ -68,7 +105,7 @@ img{max-width:100%;height:auto}table{max-width:100%}a{color:${plainDark ? '#9aa7
 blockquote{margin:.6em 0 .6em .2em;padding-left:1em;border-left:3px solid #c5c9d6;color:#555b68}
 pre{white-space:pre-wrap}.plain{white-space:pre-wrap}
 .harfang-impression{display:none}@media print{body{zoom:1!important}.harfang-impression{display:block!important;margin:0 0 18px;padding:0 0 12px;border-bottom:1px solid #999;color:#000;font:13px/1.5 system-ui,sans-serif}.harfang-impression h1{margin:0 0 6px;font-size:19px}.harfang-impression p{margin:0}}`;
-  const srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${img}; font-src data:"><base target="_blank"><style>${css}</style></head><body>${body.html.replace(/<meta[^>]+http-equiv\s*=\s*["']?refresh[^>]*>/gi, '')}</body></html>`;
+  const srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${img}; font-src data:"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer"><base target="_blank"><style>${css}</style></head><body>${body.isHtml ? inert(body.html) : body.html}</body></html>`;
   const f = h('iframe.mailframe', { sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-modals', title: t('Contenu du message'), class: body.isHtml && dark ? 'on-paper' : '' });
   f.srcdoc = srcdoc;
   // Message déjà affiché : il retrouve d'emblée sa hauteur, et la page sa position de lecture.
@@ -82,10 +119,9 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}
     for (const n of [page, doc.body]) for (const [k, v] of [['height', 'auto'], ['min-height', '0'], ['max-height', 'none']]) n.style.setProperty(k, v, 'important');
     // Dans un courriel, « 100vh » veut dire la hauteur de l'écran. Ici, ce serait celle du cadre, qui suit le message :
     // il grandirait sans fin, ou couperait la suite. Ces mesures reçoivent donc la hauteur visible du volet de lecture.
-    const tall = Math.max(320, f.closest('.rd-scroll')?.clientHeight || innerHeight), VIEW = /(-?\d*\.?\d+)[sld]?v(h|b|max|min)\b/gi;
-    const still = (css) => css.replace(VIEW, (_, n, u) => { const px = `${+(n * tall / 100).toFixed(2)}px`; return /^m/i.test(u) ? `${u.toLowerCase().slice(1) === 'ax' ? 'max' : 'min'}(${n}vw, ${px})` : px; });
-    for (const n of doc.querySelectorAll('[style]')) { const css = n.getAttribute('style'); if (css.search(VIEW) >= 0) n.setAttribute('style', still(css)); }
-    for (const n of doc.querySelectorAll('style')) if (n.textContent.search(VIEW) >= 0) n.textContent = still(n.textContent);
+    const tall = Math.max(320, f.closest('.rd-scroll')?.clientHeight || innerHeight);
+    for (const n of doc.querySelectorAll('[style]')) { const css = n.getAttribute('style'); if (VIEW.test(css)) n.setAttribute('style', still(css, tall)); }
+    for (const n of doc.querySelectorAll('style')) if (VIEW.test(n.textContent)) n.textContent = still(n.textContent, tall);
     // Ajuste la hauteur du cadre à son contenu. La mesure est regroupée par image d'animation et
     // n'écrit que si la valeur change : sans cela, l'observateur de taille se relance sans fin.
     let last = -1, lastWidth = -1, zoomed = false, elastic = false, pending = 0;
@@ -177,7 +213,7 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}
   // images reçues : une seule image externe lente ou muette le laisserait coupé à la hauteur de départ.
   let ready = null, refit = null, tries = 0;
   const prepare = (loaded) => {
-    const doc = f.contentDocument;
+    const doc = f.contentDocument && unnamed(f.contentDocument);
     if (!doc?.body || (!loaded && (doc.URL !== 'about:srcdoc' || doc.readyState === 'loading'))) return false;
     if (doc !== ready) { ready = doc; refit = setup(doc); }
     return true;
@@ -188,8 +224,68 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}
   return f;
 }
 
-// Nettoyage pour citer un message dans l'éditeur (qui, lui, vit dans la page).
-const DROP = 'script,style,iframe,frame,frameset,object,embed,applet,form,input,button,select,textarea,link,meta,base,title,noscript,svg,math,video,audio,source,template,head';
+// Les règles d'un courriel (« <style> »), posées sur chaque élément : la citation vit dans la page, et le message envoyé n'a
+// pas d'en-tête où les mettre. Celles qui dépendent de l'écran (« @media ») ou de la souris n'ont pas de sens ici.
+const SCREEN = /^\s*(?:all|(?:only\s+)?screen)?\s*$/i;
+const weigh = (sel) => (sel.match(/#[\w-]+/g) || []).length * 1e6 + (sel.match(/\.[\w-]+|\[[^\]]*\]|:[\w-]+/g) || []).length * 1e3 + (sel.match(/(?:^|[\s>+~(])[a-z][\w-]*/gi) || []).length;
+function selectors(text) {
+  const out = [];
+  let depth = 0, cur = '';
+  for (const ch of text) {
+    if (ch === '(' || ch === '[') depth++; else if (ch === ')' || ch === ']') depth--;
+    if (ch === ',' && depth <= 0) { out.push(cur.trim()); cur = ''; } else cur += ch;
+  }
+  return [...out, cur.trim()].filter((x) => x && x.length < 300 && !x.includes(':has('));
+}
+function inlineRules(doc) {
+  const rules = [], found = new Map(), limit = performance.now() + 400; // un courriel fabriqué ne doit pas figer la page
+  const walk = (list) => {
+    for (const r of list) {
+      if (r.selectorText && r.style) { if (r.style.length) rules.push(r); } else if (r.cssRules && r.containerQuery === undefined && SCREEN.test(r.media?.mediaText || '')) walk(r.cssRules);
+    }
+  };
+  for (const st of doc.querySelectorAll('style')) {
+    if (!SCREEN.test(st.getAttribute('media') || '')) continue;
+    try { const sheet = new CSSStyleSheet(); sheet.replaceSync(st.textContent); walk(sheet.cssRules); } catch { /* vieux navigateur : sans ces règles */ }
+  }
+  let n = 0;
+  all: for (const r of rules) {
+    const css = r.style.cssText;
+    for (const sel of selectors(r.selectorText)) {
+      if (n > 50000 || performance.now() > limit) break all;
+      let hits = [];
+      try { hits = doc.querySelectorAll(sel); } catch { /* sélecteur d'un autre logiciel */ }
+      for (const el of hits) { if (!found.has(el)) found.set(el, []); found.get(el).push([weigh(sel), n++, css]); }
+    }
+  }
+  // Dans un même bloc, la dernière valeur l'emporte, et « !important » avant tout : c'est l'ordre des règles.
+  const box = doc.createElement('i');
+  for (const [el, list] of found) {
+    box.style.cssText = list.sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((x) => x[2]).join(';');
+    el.setAttribute('style', `${box.style.cssText} ${el.getAttribute('style') || ''}`.trim());
+  }
+}
+// Rien, dans un style cité, ne doit faire demander quoi que ce soit (« url(…) », « image-set(…) »…) ni sortir le texte de sa
+// place. On demande au navigateur ce qu'il comprend : le texte, lui, peut être écrit de bien des façons (« u\72l(…) »).
+const LOADS = /(?:url|src|image|image-set|cross-fade|element|paint)\(/i;
+const DOUBT = new RegExp('\\\\|position|--|' + LOADS.source, 'i');
+function cleanStyle(el) {
+  if (!DOUBT.test(el.getAttribute('style') || '')) return;
+  for (const k of [...el.style]) {
+    const v = el.style.getPropertyValue(k);
+    if (k === 'position' || LOADS.test(v) || (k.startsWith('--') && v.includes('\\'))) el.style.removeProperty(k);
+  }
+  if (!el.getAttribute('style')) el.removeAttribute('style');
+}
+// Nettoyage pour citer un message dans l'éditeur (qui, lui, vit dans la page). Les balises qui n'ont rien à y faire s'en vont
+// avec leur contenu, ou le laissent ; des attributs, on ne garde que ceux de la mise en forme : un nom d'image, par exemple,
+// prendrait la place d'une fonction de la page (« document.createElement »).
+const DROP = 'script,style,iframe,frame,frameset,object,embed,applet,input,select,textarea,link,meta,base,title,svg,math,video,audio,source,template,head,param,noembed,noframes,dialog:not([open])';
+const UNWRAP = 'form,button,noscript,dialog,marquee';
+const ATTRS = new Set(('href src alt title width height align valign bgcolor color face size border bordercolor cellpadding cellspacing colspan rowspan span nowrap hidden style dir lang type start value reversed cite '
+  + 'usemap shape coords hspace vspace noshade compact clear frame rules scope abbr datetime data-harfang-src').split(' '));
+const keeps = (el, n, v) => ATTRS.has(n) || (n === 'class' && v === 'harfang-cite') || (n === 'name' && (el.tagName === 'A' || el.tagName === 'MAP')) || (n === 'role' && /^(presentation|none)$/i.test(v));
+const LOOK = ['color', 'background-color', 'font-family', 'font-size', 'font-style', 'font-weight', 'line-height', 'letter-spacing', 'text-align', 'direction', 'white-space'];
 // Une image externe citée dans une réponse garde sa place sans être chargée, tant que la personne n'a pas
 // accepté les images de ce message ; son adresse est rendue au moment d'enregistrer ou d'envoyer.
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -197,17 +293,19 @@ const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAA
 // « own » : les pièces de ce message. Une image qui en désigne une autre n'est pas la sienne : un courriel malveillant
 // s'en servirait pour faire joindre à la réponse une pièce de la personne.
 export function sanitize(html, { images = 'drop', own = null } = {}) {
-  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  const doc = unnamed(new DOMParser().parseFromString(String(html || ''), 'text/html'));
+  inlineRules(doc);
   doc.querySelectorAll(DROP).forEach((n) => n.remove());
+  doc.querySelectorAll(UNWRAP).forEach((n) => n.replaceWith(...n.childNodes));
+  doc.querySelectorAll('plaintext').forEach((n) => { const pre = doc.createElement('pre'); pre.append(...n.childNodes); n.replaceWith(pre); });
   const root = doc.body || doc.documentElement; // un courriel à cadres (« frameset ») n'a pas de corps
   for (const el of root.querySelectorAll('*')) {
     for (const at of [...el.attributes]) {
       const n = at.name.toLowerCase();
       const v = at.value.trim();
-      if (n.startsWith('on') || n === 'srcset' || n === 'background' || n === 'id' || (n === 'class' && v !== 'harfang-cite') || n === 'contenteditable' || n === 'tabindex') el.removeAttribute(at.name);
-      else if ((n === 'href' || n === 'action' || n === 'formaction' || n === 'xlink:href') && !/^(https?:|mailto:|#)/i.test(v)) el.removeAttribute(at.name);
-      else if (n === 'style') el.setAttribute('style', v.replace(/url\s*\([^)]*\)/gi, 'none').replace(/position\s*:[^;]+;?/gi, ''));
+      if (!keeps(el, n, v) || (n === 'href' && !/^(https?:|mailto:|#)/i.test(v))) el.removeAttribute(at.name);
     }
+    cleanStyle(el);
     if (el.tagName === 'IMG') {
       const src = (el.getAttribute('src') || '').trim().replace(/^\/\//, 'https://');
       const pixel = ['width', 'height'].some((k) => /^[0-2](px)?$/.test((el.getAttribute(k) || el.style[k] || '').trim())); // mouchard
@@ -216,8 +314,16 @@ export function sanitize(html, { images = 'drop', own = null } = {}) {
       else if (images !== 'drop' && !part && /^https?:\/\//i.test(src) && !pixel) {
         if (images === 'hold') { el.setAttribute('data-harfang-src', src); el.setAttribute('src', BLANK); } else el.setAttribute('src', src);
       } else el.replaceWith(doc.createTextNode(el.alt && !pixel ? `[${el.alt}]` : ''));
-    }
+    } else el.removeAttribute('src');
     if (el.tagName === 'A') { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer'); }
   }
-  return root.innerHTML;
+  // Ce qu'un courriel donne à toute sa page (police, couleurs…) va à un bloc qui la remplace.
+  const look = doc.createElement('div');
+  for (const k of root === doc.body ? LOOK : []) if (root.style.getPropertyValue(k)) look.style.setProperty(k, root.style.getPropertyValue(k), root.style.getPropertyPriority(k));
+  for (const [k, n] of [['bgcolor', 'background-color'], ['text', 'color']]) if (root.getAttribute?.(k) && !look.style.getPropertyValue(n)) look.style.setProperty(n, root.getAttribute(k));
+  if (!look.getAttribute('style')) return root.innerHTML;
+  if (root.dir) look.dir = root.dir;
+  cleanStyle(look);
+  look.append(...root.childNodes);
+  return look.outerHTML;
 }

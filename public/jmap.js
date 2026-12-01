@@ -1,5 +1,5 @@
 // Accès au serveur : appels d'API, JMAP, pièces jointes.
-import { textOf } from './parts.js';
+import { textOf, tidyMail } from './parts.js';
 
 const hooks = { unauthorized: null, other: null };
 export const onUnauthorized = (fn) => { hooks.unauthorized = fn; };
@@ -74,6 +74,7 @@ export async function jmap(calls, extra = [], { base = mailBase, caps = serverCa
   if (!Array.isArray(out?.methodResponses)) throw lost();
   const map = {};
   for (const [name, args, id] of out.methodResponses) {
+    if (name === 'Email/get') args.list?.forEach(tidyMail);
     if (soft.includes(id)) { if (name !== 'error' && !(id in map)) map[id] = args; continue; }
     if (name === 'error') { trace.warn('JMAP : erreur', args.type, args.description || ''); throw Object.assign(new Error(args.description || REASONS[args.type] || args.type || 'Erreur JMAP'), { type: args.type || 'serverFail', unsure: args.type === 'serverPartialFail' || args.type === 'serverUnavailable' }); }
     for (const k of ['notCreated', 'notUpdated', 'notDestroyed']) {
@@ -135,8 +136,15 @@ export function blobOf(src) {
     return blobId ? { blobId, name, type: u.searchParams.get('type') || 'image/png', base: u.pathname.slice(0, u.pathname.indexOf('/blob/')) } : null;
   } catch { return null; }
 }
+// Deux dépôts à la fois : un navigateur n'ouvre que quelques connexions, et le reste de la page en a besoin.
+let uploads = 0;
+const queued = [];
 export async function upload(file, base = mailBase) {
-  return api(base + '/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
+  if (uploads >= 2) await new Promise((go) => queued.push(go)); else uploads++;
+  try { return await api(base + '/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } }); } finally {
+    const next = queued.shift();
+    if (next) next(); else uploads--;
+  }
 }
 export async function blobText(blobId, base = mailBase) {
   const r = await fetch(blobUrl(blobId, 'texte.txt', 'text/plain', false, base), { cache: 'no-store' });

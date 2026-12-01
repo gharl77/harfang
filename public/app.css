@@ -186,7 +186,7 @@ body.nav-closed .main { padding-inline-start: 12px; }
 .chipbtn.scope { margin-inline-start: auto; }
 .rows { flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .group { position: sticky; top: 0; z-index: 2; padding: 6px 14px; font-size: 12px; font-weight: 650; color: var(--muted); background: color-mix(in oklab, var(--surface) 92%, transparent); backdrop-filter: blur(6px); }
-.row { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; padding: var(--row-py) 14px var(--row-py) 15px; cursor: default; border-bottom: 1px solid color-mix(in oklab, var(--border) 60%, transparent); content-visibility: auto; contain-intrinsic-size: auto 74px; }
+.row { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; padding: var(--row-py) 14px var(--row-py) 15px; cursor: default; border-bottom: 1px solid color-mix(in oklab, var(--border) 60%, transparent); content-visibility: auto; contain-intrinsic-size: auto var(--row-h, 74px); }
 @media (hover: hover) { .row:hover { background: var(--hover); } }
 .row.is-open, .row.is-checked { background: var(--selected); }
 .row:focus-visible { outline-offset: -2px; }
@@ -235,7 +235,7 @@ body.dragging .row-actions { display: none !important; }
 .rd-skel { padding: 28px; display: grid; gap: 8px; }
 .rd-skel i:nth-child(1) { width: 55%; height: 20px; } .rd-skel i:nth-child(2) { width: 30%; } .rd-skel i:nth-child(3) { width: 85%; margin-top: 24px; } .rd-skel i:nth-child(4) { width: 75%; }
 .rd-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 16px 12px 20px; border-bottom: 1px solid var(--border); }
-.rd-head h2 { flex: 1; min-width: 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; line-height: 1.3; overflow-wrap: anywhere; }
+.rd-head h2 { flex: 1; min-width: 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
 .rd-scroll { flex: 1; overflow-y: auto; padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; scrollbar-width: thin; }
 .msg { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); min-width: 0; }
 .msg:not(.is-open) { background: var(--surface-2); }
@@ -244,6 +244,8 @@ body.dragging .row-actions { display: none !important; }
 .msg-who { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .msg-from { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
 .msg-from strong { font-size: 15px; }
+.msg-from :is(strong, span) { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.msg-to .more-names { font-size: inherit; }
 .msg-to, .msg-prev { color: var(--muted); font-size: 13px; }
 .msg-prev { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg-meta { flex: none; display: grid; justify-items: end; gap: 2px; }
@@ -296,6 +298,9 @@ body.dragging .row-actions { display: none !important; }
 .tool-sep { width: 1px; height: 18px; background: var(--border); margin: 0 6px; }
 .comp-editor { flex: 1; min-height: 120px; overflow: auto; padding: 16px 18px; outline: 0; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; contain: layout paint; }
 .comp-editor img { max-width: 100%; height: auto; }
+/* Ce qu'on écrit ressemble à ce qui sera reçu : pas nos remises à zéro, mais les marges que tout lecteur de courriel donne. */
+.comp-editor :is(h1, h2, h3, p), .sig-edit :is(h1, h2, h3, p) { margin: revert; }
+.comp-editor *, .sig-edit * { box-sizing: revert; }
 /* Le message cité tient dans la page ; ses images externes gardent leur place sans être chargées. */
 .comp-editor .harfang-cite { zoom: var(--cite, 1); }
 /* Un courriel cité qui choisit ses couleurs les a choisies pour du papier blanc : il y reste, lisible, aussi en thème sombre.
@@ -430,7 +435,21 @@ body.reading .main[data-pane="off"] .list { display: none; }
 .cal-ev time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
 .cal-ev.is-allday { background: color-mix(in oklab, var(--c) 30%, transparent); font-weight: 600; }
 .cal-ev:hover { filter: brightness(1.08); }
-.cal-more { font-size: 11.5px; color: var(--muted); padding-inline-start: 6px; }
+.cal-more { flex: none; border: 0; border-radius: 4px; background: none; font-size: 11.5px; text-align: start; color: var(--muted); padding: 1px 6px; }
+.cal-more:hover { background: var(--hover); color: var(--text); text-decoration: underline; }
+.cal-list { display: grid; gap: 6px; }
+/* Exemple de notification, dans les réglages. */
+.notice-more { display: grid; gap: 0; }
+.notice { display: flex; gap: 12px; align-items: flex-start; margin: 12px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); box-shadow: 0 2px 10px rgb(0 0 0 / .12); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.notice img { width: 36px; height: 36px; flex: none; border-radius: 9px; }
+.notice-text { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.4; }
+.notice-top { display: flex; gap: 10px; align-items: baseline; }
+.notice-top strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notice-top time { flex: none; color: var(--muted); font-size: 12px; }
+.notice p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 7; line-clamp: 7; overflow: hidden; }
+.notice-apple { margin: -4px 0 10px; font-size: 12.5px; }
+.cal-list .cal-ev { min-height: 34px; align-items: center; font-size: 14px; }
+.cal-list .btn { justify-self: start; margin-top: 8px; }
 .cal-agenda { display: none; flex: 1; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; }
 .cal-agenda-day { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .cal-agenda-day h3 { font-size: 13px; }
@@ -662,7 +681,7 @@ body { font-family: var(--font); }
 
 .msg { border: 2.5px solid var(--ink); border-radius: 10px; }
 .msg:not(.is-open) { background: var(--surface-2); }
-.msg-from strong { display: inline-block; padding: 1px 9px; background: var(--pop); color: var(--pop-ink); border: 2px solid var(--ink); font-size: 14.5px; }
+.msg-from strong { padding: 1px 9px; background: var(--pop); color: var(--pop-ink); border: 2px solid var(--ink); font-size: 14.5px; }
 .mailframe.on-paper { box-sizing: content-box; width: calc(100% - 32px); border: 2px solid var(--ink); border-radius: 6px; }
 .banner { background: var(--surface-2); color: var(--text); }
 .cmd .ico { color: var(--accent); }

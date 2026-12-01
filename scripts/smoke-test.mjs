@@ -121,29 +121,56 @@ try {
   assert.equal(rush.filter((s) => s === 401).length, 8, 'huit essais au plus');
   assert.equal(rush.filter((s) => s === 429).length, 22, 'les autres attendent');
 
-  // Travailleur de service : une annonce reçue montre toujours quelque chose, sinon le navigateur coupe l'abonnement.
-  const vm = await import('node:vm');
-  const worker = (unread) => {
-    const shown = [], closed = [], on = {}, kept = new Map(), answer = (o) => ({ ok: true, json: async () => o });
-    const self = { location: { href: 'http://h/sw' }, navigator: { language: 'fr' }, addEventListener: (k, f) => { on[k] = f; }, clients: {}, registration: {
-      showNotification: async (title, o) => { shown.push({ title, ...o }); }, getNotifications: async ({ tag }) => shown.filter((n) => n.tag === tag).map((n) => ({ close: () => closed.push(n.tag) })) } };
+  // Travailleur de service, tel que le serveur le sert : une annonce reçue montre toujours quelque chose, sinon le navigateur
+  // coupe l'abonnement. Il dit l'expéditeur, jamais Harfang, et pas plus que ce que l'appareil accepte.
+  const vm = await import('node:vm'), code = await (await fetch(base + '/sw')).text();
+  assert.ok(!/^(import|export) /m.test(code), 'le travailleur est d’un seul tenant');
+  const worker = (unread, kept = new Map()) => {
+    const shown = [], closed = [], on = {}, badge = [], answer = (o) => ({ ok: true, json: async () => o });
+    const live = () => shown.filter((n) => !closed.includes(n));
+    const self = { location: { href: 'http://h/sw' }, navigator: { language: 'fr', userAgent: 'AppleWebKit Safari', setAppBadge: async (n) => { badge.push(n); }, clearAppBadge: async () => { badge.push(0); } }, addEventListener: (k, f) => { on[k] = f; }, clients: { matchAll: async () => [], openWindow: async (u) => { on.opened = u; } }, registration: {
+      showNotification: async (title, o) => { const n = { title, ...o }; n.close = () => closed.push(n); for (const x of live()) if (x.tag === o.tag) closed.push(x); shown.push(n); }, getNotifications: async ({ tag } = {}) => live().filter((n) => !tag || n.tag === tag) } };
     const server = async (u, o) => {
       const calls = o?.body ? JSON.parse(o.body).methodCalls : null;
       if (!calls) return answer({ accountId: 'a1' });
-      return answer({ methodResponses: calls.map(([m, , id]) => [m, m === 'Mailbox/get' ? { list: [{ id: 'm', role: 'inbox' }] } : m === 'Email/get' ? { list: unread } : { ids: unread.map((e) => e.id) }, id]) });
+      return answer({ methodResponses: calls.map(([m, , id]) => [m, m === 'Mailbox/get' ? { list: [{ id: 'm', role: 'inbox', unreadEmails: unread.length }] } : m === 'Email/get' ? { list: unread } : { ids: unread.map((e) => e.id) }, id]) });
     };
-    const caches = { open: async () => ({ match: async (k) => (kept.has(k) ? { text: async () => kept.get(k) } : undefined), put: async (k, r) => { kept.set(k, await r.text()); } }) };
-    vm.runInNewContext(fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8'), { self, fetch: server, caches, URL, Response });
+    const caches = { open: async () => ({ match: async (k) => (kept.has(k) ? { json: async () => JSON.parse(kept.get(k)) } : undefined), put: async (k, r) => { kept.set(k, await r.text()); } }) };
+    vm.runInNewContext(code, { self, fetch: server, caches, URL, URLSearchParams, Response });
     const push = async (data) => { let p; on.push({ data: { json: () => data }, waitUntil: (x) => { p = x; } }); await p; return shown.length; };
-    return { push, shown, closed };
+    const click = async (n) => { let p; on.notificationclick({ notification: n, waitUntil: (x) => { p = x; } }); await p; return on.opened; };
+    return { push, click, shown, closed, live, badge };
   };
-  const change = { '@type': 'StateChange', changed: { a1: { Email: '2' } } }, w = worker([{ id: 'e1', from: [{ name: 'Léa' }], subject: 'Salut' }]), calm = worker([]);
+  const day = (n) => `2026-11-30T10:00:0${n}Z`, change = { '@type': 'StateChange', changed: { a1: { Email: '2' } } };
+  const box = [{ id: 'e1', from: [{ name: 'Léa' }], subject: 'Salut', preview: 'Ça va ?', receivedAt: day(1) }], w = worker(box), calm = worker([]);
   assert.equal(await w.push(change), 1);
-  assert.equal(w.shown[0].title, 'Léa', 'un message non lu est annoncé');
+  assert.deepEqual([w.shown[0].title, w.shown[0].body, w.badge.at(-1)], ['Léa', 'Salut', 1], 'un message non lu est annoncé, et compté sur l’icône');
   assert.equal(await w.push(change), 2, 'la même annonce, encore : une notification quand même');
-  assert.ok(w.shown[1].silent && w.closed.includes('harfang-discret'), '… muette, et refermée aussitôt');
+  assert.ok(w.shown[1].silent && w.closed.includes(w.shown[1]) && w.live().length === 1, '… muette, et refermée aussitôt ; l’autre reste');
+  box.unshift({ id: 'e3', from: [{ email: 'c@x.test' }], subject: '', receivedAt: day(3) }, { id: 'e2', from: [{ name: 'Max' }], subject: 'Deux', receivedAt: day(2) });
+  await w.push(change);
+  assert.deepEqual(w.live().map((n) => n.title + ' : ' + n.body), ['Léa : Salut', 'Max : Deux', 'c@x.test : (sans objet)'], 'deux arrivées : deux notifications, la plus récente en dernier');
+  box.pop(); await w.push(change);
+  assert.deepEqual(w.live().map((n) => n.title), ['Max', 'c@x.test'], 'lu ailleurs : sa notification s’en va');
+  assert.equal(await w.click(w.live()[0]), '/?message=e2', 'un clic ouvre le message');
   assert.equal(await calm.push(change), 1, 'rien de non lu : pareil');
   assert.ok(calm.shown[0].silent && calm.closed.length === 1);
+  const none = worker(box, new Map([['/reglages', JSON.stringify({ detail: 'none', lang: 'en', badge: false })]]));
+  await none.push(change);
+  assert.deepEqual([none.shown[0].title, none.shown[0].body, none.badge.at(-1)], ['New email', '', 0], 'aucun détail, en anglais, sans pastille : comme l’appareil l’a voulu');
+  const ours = worker([]);
+  await ours.push({ harfang: 2, title: 'Léa (Travail)', body: 'Salut', tag: 't1', account: 'c1', email: 'm1', unread: 4, keep: [] });
+  assert.deepEqual([ours.live()[0].title, ours.badge.at(-1), await ours.click(ours.live()[0])], ['Léa (Travail)', 4, '/?compte=c1&message=m1'], 'annonce préparée par Harfang : titre, pastille, message à ouvrir');
+  assert.ok(![...w.shown, ...calm.shown, ...none.shown, ...ours.shown].some((n) => /harfang/i.test(n.title + (n.body || ''))), 'aucune ne nomme Harfang');
+
+  // L'interface voyage comprimée, et dit la même chose.
+  const bare = await (await fetch(base + '/app.js', { headers: { 'Accept-Encoding': 'identity' } })).text();
+  for (const how of ['br', 'gzip']) {
+    const r = await fetch(base + '/app.js', { headers: { 'Accept-Encoding': how } });
+    assert.equal(r.headers.get('content-encoding'), how);
+    assert.ok(Number(r.headers.get('content-length') || 0) < bare.length / 2 && (await r.text()) === bare, 'comprimée : ' + how);
+  }
+  assert.equal((await fetch(base + '/api/session', { headers: { 'Accept-Encoding': 'br, gzip' } })).headers.get('content-encoding'), null, 'mais pas les réponses de l’API');
 
   const es = await call('/api/events');
   assert.match(es.headers.get('content-type'), /event-stream/);

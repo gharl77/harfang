@@ -21,7 +21,7 @@ export const HELP = `
   const clearToasts = () => $$('.toast').forEach((t) => t.remove());
   const item = (text) => until(() => $$('.menu button, .menu [role=menuitem]').find((x) => x.textContent.includes(text)), 2500);
   const dlg = () => $$('dialog[open]').pop();
-  const rows = () => $$('.rows .row').length;
+  const rows = () => $$('.rows .row:not(.skel)').length;
   const row = (text) => byText('.rows .row', text);
   const closeAll = async () => { $$('dialog[open]').forEach((d) => d.close()); $$('.menu').forEach((m) => m.remove()); await wait(150); };
   const api = (p, body, method = 'POST') => fetch(p, { method, headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }).then((r) => r.json());

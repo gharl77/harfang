@@ -395,3 +395,21 @@ Object.assign(EN, {
   'Réglages trop volumineux': 'Settings too large', 'déplacement refusé': 'move refused', 'Référence introuvable': 'Reference not found', 'recherche refusée par le serveur': 'search refused by the server',
   'délai dépassé': 'timed out', 'connexion fermée': 'connection closed', 'La demande a mis trop de temps à arriver': 'The request took too long to arrive', 'message joint': 'attached message',
 });
+Object.assign(EN, {
+  'De retour': 'Back from snooze', 'Ce message n’est plus là : il a été supprimé ou déplacé.': 'This message is no longer there: it was deleted or moved.',
+  '{0} : les {1} événements': '{0}: all {1} events', '+1 autre': '+1 more', 'La fin doit suivre le début.': 'The end must come after the start.',
+  'Afficher tous les destinataires': 'Show all recipients', 'et {0} autres': 'and {0} others', 'se présente comme « {0} »': 'claims to be “{0}”',
+  'Demandez au destinataire avant de le renvoyer.': 'Ask the recipient before sending it again.', 'Ce message est peut-être déjà parti': 'This message may already have gone out',
+  'Au premier essai, le serveur d’envoi l’a reçu en entier, puis la connexion a été coupée avant sa réponse. L’envoyer encore une fois ?': 'On the first try, the sending server received all of it, then the connection dropped before it answered. Send it once more?',
+  'Le serveur d’envoi a reçu tout le message, puis la connexion a été coupée avant sa réponse : il est peut-être parti.': 'The sending server received the whole message, then the connection dropped before it answered: it may have gone out.',
+  'Le serveur de courriel a refusé cette recherche': 'The mail server refused this search', 'Demande abandonnée': 'Request abandoned', 'pas de connexion chiffrée': 'no encrypted connection',
+  'Le service de règles n’offre pas de connexion chiffrée : votre mot de passe ne lui a pas été envoyé.': 'The rules service offers no encrypted connection: your password was not sent to it.',
+});
+Object.assign(EN, {
+  'Ce qu’elles montrent': 'What they show', 'Objet et message': 'Subject and message', 'Objet et début du message': 'Subject and start of the message',
+  'Expéditeur seulement': 'Sender only', 'Aucun détail': 'No details', 'Avec l’expéditeur, sur cet appareil. Ce que vous choisissez peut se lire sur l’écran verrouillé.': 'With the sender, on this device. What you choose can be read on the lock screen.',
+  'Sous le titre, l’iPhone et l’iPad ajoutent d’eux-mêmes « from » et le nom de l’icône : aucun site ne peut l’enlever. Ce nom se choisit en ajoutant Harfang à l’écran d’accueil.': 'Below the title, iPhone and iPad add “from” and the icon’s name by themselves: no site can remove it. That name is chosen when adding Harfang to the Home Screen.',
+  'Nombre de non lus sur l’icône': 'Unread count on the icon', 'Sur l’icône de Harfang, une fois installé (écran d’accueil, Dock, barre des tâches).': 'On Harfang’s icon, once installed (home screen, Dock, taskbar).',
+  'Exemple : {0}': 'Example: {0}', 'Ouvrir': 'Open', 'maintenant': 'now', 'Léa Fortin': 'Lea Fortin', 'Souper de vendredi': 'Friday dinner',
+  'Bonjour ! On se retrouve à 18 h au café du coin ? J’apporte le dessert, et Maude s’occupe du vin. Dis-moi si l’heure te convient : sinon, on peut décaler à 19 h. Les enfants sont les bienvenus.': 'Hello! Shall we meet at 6 p.m. at the corner café? I’ll bring dessert, and Maude is taking care of the wine. Let me know if the time suits you: otherwise, we can make it 7 p.m. The kids are welcome.',
+});

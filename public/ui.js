@@ -2,16 +2,18 @@
 import { EN, EN_PREFIX } from './i18n.js';
 import { api } from './jmap.js';
 import { applyOps, diffPrefs } from './merge.js';
+import { USUAL } from './notice.js';
+import { personName } from './parts.js';
 
 // ---------- préférences ----------
 const DEFAULTS = {
   theme: 'dark', density: 'cozy', pane: 'right', lang: '', images: 'ask', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [],
   preview: '1', avatars: 'on', threads: 'on', sort: 'date', convOrder: 'newest', markRead: 'now', afterDelete: 'next',
   signatures: {}, font: 'system', fontSize: '11', undoSend: '0', replyAll: 'off', quick: ['archive', 'trash', 'read', 'flag'],
-  favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on', snoozeBox: '',
+  favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on', snoozeBox: '', notifDetail: USUAL, notifBadge: true,
 };
 // Ceux-ci tiennent à l'appareil, quelle que soit la personne ; le reste est à elle.
-const DEVICE = ['theme', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look'];
+const DEVICE = ['theme', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look', 'notifDetail', 'notifBadge'];
 export const prefs = (() => {
   try { return { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}') }; } catch { return structuredClone(DEFAULTS); }
 })();
@@ -43,6 +45,7 @@ export function forgetPerson() {
   for (const k of ['harfang.contacts', 'harfang.account', 'harfang.pushUrl', 'harfang.pushAccount']) { try { localStorage.removeItem(k); } catch {} }
   try { sessionStorage.clear(); } catch {}
   globalThis.caches?.delete('harfang-etat').catch(() => {});
+  navigator.clearAppBadge?.().catch(() => {});
 }
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
@@ -291,7 +294,7 @@ export function toast(msg, { action, timeout = 6000, error = false } = {}) {
 
 // ---------- menu contextuel ----------
 let openMenu;
-export function closeMenu() { openMenu?.(); }
+export function closeMenu() { const was = !!openMenu; openMenu?.(); return was; }
 export function menu(anchor, items) {
   closeMenu();
   const prevFocus = document.activeElement;
@@ -409,7 +412,7 @@ export function fmtSize(n) {
   return n < 1073741824 ? dec(n / 1048576) + ' ' + mb : dec(n / 1073741824) + ' ' + gb;
 }
 export const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const who = (a) => a?.name?.trim() || a?.email || '';
+export const who = personName;
 export function initials(a) {
   const s = who(a).replace(/[^\p{L}\p{N} .@_-]/gu, '').trim();
   const parts = s.split(/[\s._@-]+/).filter(Boolean);

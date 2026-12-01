@@ -49,6 +49,7 @@ services:
     image: ghcr.io/gharl77/harfang:latest
     container_name: harfang
     restart: unless-stopped
+    stop_grace_period: 30s
     ports:
       - "8780:8080"
     environment:
@@ -161,7 +162,7 @@ sign in to Harfang and attach several mail accounts (see
 | `SMTP_PORT` | Sending port. | `587` |
 | `SMTP_SECURITY` | `tls`, `starttls` or `none`. | `tls` on port 465, otherwise `starttls` |
 | `SMTP_AUTH` | `login` to sign in to the sending server with the person's own credentials, `none` for a local relay that asks for none. | `login` |
-| `SIEVE_HOST`, `SIEVE_PORT`, `SIEVE_SECURITY` | Rules service (ManageSieve). Defaults: the IMAP server, port `4190`, `starttls`. `SIEVE_HOST=off` never offers rules. | 
+| `SIEVE_HOST`, `SIEVE_PORT`, `SIEVE_SECURITY` | Rules service (ManageSieve). Defaults: the IMAP server, port `4190`, `starttls`. The password is only sent over an encrypted connection: a service that offers none is refused, except with `SIEVE_SECURITY=none`. `SIEVE_HOST=off` never offers rules. | 
 | `CARDDAV_URL`, `CALDAV_URL` | Addresses of the contacts and calendar service of the same provider, signed in with the same credentials. Without them, the Contacts and Calendar modules are hidden. | —
 | `MAIL_INDEX_LIMIT` | Upper limit, in messages, of the in-memory index of one account. Beyond it, the folders visited longest ago are forgotten and read again when needed. | `600000`
 | `MAIL_DOMAIN` | Domain added to build the sending address when people sign in with a bare user name (`alex` → `alex@example.com`). | — |
@@ -325,7 +326,8 @@ and switches between them from a bar of colored badges.
   of account — Gmail and other IMAP servers included. Each person chooses, account by account, **“Notify me
   of new mail on this account while Harfang is closed”** (Settings → Mail accounts → Set up), then turns
   notifications on for each device (Settings → Notifications). One device is notified for all the listening
-  accounts; a click on a notification opens the right account.
+  accounts; the notification names the sender and, in parentheses, the account, and a click opens the message. Each device
+  chooses what it shows, from “no details” to the text of the message.
 
   This has a cost, which is why it is a choice: to listen while the person is away, Harfang keeps a second
   copy of that account's password, encrypted with a key of the server rather than with the person's own key.
@@ -334,8 +336,8 @@ and switches between them from a bar of colored badges.
   administrator resets the person's password.
 
   Harfang needs outbound HTTPS access to the browsers' notification services (Apple, Google, Mozilla). The
-  content of a notification — sender and subject — is encrypted for the device and cannot be read by those
-  services. `PUSH_CONTACT` (a `mailto:` or `https:` address) names who runs this installation to them. A device
+  content of a notification is encrypted for the device and cannot be read by those services, and what the device does not
+  want to show is not sent to it. `PUSH_CONTACT` (a `mailto:` or `https:` address) names who runs this installation to them. A device
   is no longer notified once someone signs out on it, chooses “Sign out my other devices” or changes the
   password; without “Stay signed in”, once its session ends.
 
@@ -403,7 +405,8 @@ Harfang speaks **HTTP** on its port; the proxy provides HTTPS.
 - **Attachments**: let request bodies of at least 25 MB through (`client_max_body_size` with nginx, 1 MB by
   default). Harfang gives an upload half an hour on a slow connection.
 - **Static file caching**: safe. Interface files carry a version number in their address, and the
-  notification file (`/sw`) is served without an extension so caches leave it alone.
+  notification file (`/sw`) is served without an extension so caches leave it alone. Harfang compresses them
+  itself (Brotli or gzip): nothing to set in the proxy.
 
 **Nginx Proxy Manager**: *Proxy Hosts → Add Proxy Host*, *Scheme* `http`, the container address and port
 (`8780` in the example), then a certificate in the *SSL* tab with *Force SSL*.
@@ -436,6 +439,10 @@ In Portainer: open the stack, **Update the stack**, tick **Re-pull image**, then
 Pages that are already open detect the new version and reload on their own as soon as it is not disruptive;
 if someone is writing, a banner offers to reload.
 
+Before stopping, Harfang finishes the messages being sent. Docker gives it only ten seconds; `stop_grace_period: 30s`, in
+`compose.yaml`, leaves time for a heavy message or a slow server. If it is cut off anyway right after sending (IMAP mode),
+it finishes filing the message at the next start.
+
 ## Data and backup
 
 The `/data` volume holds:
@@ -446,6 +453,7 @@ The `/data` volume holds:
 | `sessions-fermees.json` | The sessions closed by signing out, until they expire: a sign-in cookie copied before opens nothing any more. |
 | `prefs/` | One file per person: signatures and templates (images included), favorite folders, category names, reading preferences. |
 | `identities/` | IMAP accounts only. One file per person: display name and sending address. |
+| `envois.json` | IMAP accounts only, and only while filing a message that has just gone out: where its draft is. No content, no address. |
 | `vapid.json` | Local accounts only. The key pair that identifies this Harfang to the browsers' notification services. If it is lost, devices must turn notifications on again. |
 | `harfang.db` | Local accounts only. People, their mail accounts and the encrypted mail passwords. Back up its companion files `harfang.db-wal` and `harfang.db-shm` with it. |
 
@@ -482,6 +490,9 @@ Event names are in French. The main ones:
 | `amont`, `jmap.refus` | The mail server was unreachable or refused a request |
 | `imap.erreur` | IMAP mode: the mail server refused an operation (the line names it) |
 | `envoi.ok`, `envoi.partiel`, `envoi.echec` | IMAP mode: a message was handed to the sending server, handed over except to some recipients it refuses, or refused by it |
+| `envoi.incertain` | IMAP mode: the sending server received the whole message, then the connection dropped before it answered |
+| `envoi.range-apres-coup` | IMAP mode: a message that went out just before a stop, or a cut, has just been filed |
+| `regles.sans-chiffrement` | IMAP mode: the rules service offers no encrypted connection; the password was not sent to it |
 | `envoi.sans-copie`, `envoi.classement` | IMAP mode: the server refused the copy of a sent message (mailbox full, for instance); the draft took its place, or could not be filed |
 | `client.push-etat`, `client.sw-push` | Notification status of a device, and a notification it received |
 | `client.erreur-js` | An unexpected error reported by a browser |
@@ -509,13 +520,16 @@ to the server log as `client.erreur-js`.
   active, because it needs it to talk to the mail server. Signing out releases it at once; otherwise it is
   dropped after 45 minutes without activity and read again from the cookie on the next visit.
 - **Email content**: shown in an isolated frame, without scripts, under a security policy that blocks every
-  external load until the person accepts images.
+  external load until the person accepts images. What the browser would do on its own (pages loaded ahead, connections
+  prepared, frames) is neutralized too. Once images are accepted, the sender does not learn Harfang's address. An image
+  called by an element's mask (`mask-image`) is the exception: the browser attaches the site's address, without the page.
 - **Attachments**: never interpreted as pages of the application; anything that is not an image, a PDF or
   plain text is offered as a download. The browser keeps a copy, but asks every time whether it may show it:
   after signing out, or for another person, the answer is no. Over HTTPS, signing out also makes it forget that
   copy.
 - **Replying to an email**: only that email's images go with the reply. An image that points to part of another
-  message is dropped: a malicious email would use it to have that part sent to itself.
+  message is dropped: a malicious email would use it to have that part sent to itself. Of the quoted text, only the
+  formatting is kept: it can neither load a blocked image nor leave its place.
 - **Shared browser**: learned addresses, templates and signatures belong to the person signed in; they leave the
   browser when that person signs out, or when someone else signs in. A tab left open for someone cannot read or
   save anything on behalf of another person who has signed in since: the server refuses, and the tab reloads.
@@ -523,7 +537,8 @@ to the server log as `client.erreur-js`.
 - **Forged requests**: every write requires a Harfang-specific header, and calls coming from another site
   are refused.
 - **Sign-in attempts**: limited per IP address and per account (8 failures, then a 10-minute wait). An attempt
-  counts as soon as it starts: launching a hundred at once gives only eight.
+  counts as soon as it starts: launching a hundred at once gives only eight. A device the person has already signed in from
+  has its own counter: a stranger's attempts do not keep them out.
 - **Signing out** makes the session useless, even for someone who copied its cookie beforehand.
 - **Container**: unprivileged user, read-only file system, no Linux capabilities.
 - **Headers**: strict content security policy, `X-Frame-Options: DENY`, `nosniff`, HSTS over HTTPS.
@@ -595,7 +610,7 @@ npm run test:imap
 
 `npm run demo:imap` starts Harfang on that same server, with sample messages.
 
-Three more suites complete the picture:
+Four more suites complete the picture:
 
 ```bash
 npm run test:search
@@ -603,6 +618,13 @@ npm run test:search
 
 tests searching all the folders of an IMAP account against a mock server whose slowness, refusals and cuts can be
 set (`scripts/dev/faux-imap.mjs`), and which can imitate Gmail or a slow service such as Outlook;
+
+```bash
+npm run test:tenue
+```
+
+tests resilience: a sending server that is slow or cuts off, Harfang stopping in the middle of sending, a server that limits
+requests, a broken live stream, messages made to freeze everything, a stranger's password attempts;
 
 ```bash
 npm run test:local
@@ -619,9 +641,11 @@ plays the interface in a real browser (Chrome, without a window): signing in, re
 undoing, searching, switching accounts, the settings, the phone layout. A second part
 (`scripts/ui-gardefous.mjs`) replays every situation that once lost data, mixed two accounts or left a feature
 without effect; a third one (`scripts/ui-contenu.mjs`) covers what people read and write: colors, texts,
-attachments, invitations, contacts. Set `CHROME` to the browser's path if it is not found; `UI_SLOW=6` imitates a slow machine.
+attachments, invitations, contacts; a fourth one (`scripts/ui-gestes.mjs`), malicious messages, quoting, the calendar, the
+Back button, snoozing and notifications. Set `CHROME` to the browser's path if it is not found; `UI_SLOW=6` imitates a slow machine.
 
 The code is organized so that each file has one subject: `server.js` serves the pages and relays mail;
 `lib/` holds the IMAP/SMTP translation (`imap.js`, `search.js`, `threads.js`, `mime.js`, `sieve.js`, `dav.js`), local
-accounts (`local.js`, `store.js`, `oauth.js`, `watch.js`, `totp.js`, `webpush.js`); `public/` holds the
+accounts (`local.js`, `store.js`, `oauth.js`, `watch.js`, `totp.js`, `webpush.js`), and the sent messages to file
+(`outbox.js`); `public/` holds the
 interface, one module per screen or feature.

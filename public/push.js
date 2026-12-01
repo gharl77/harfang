@@ -1,7 +1,8 @@
 // Notifications poussées : l'appareil s'abonne auprès de son navigateur, puis confie cet
 // abonnement au serveur de courriel (JMAP PushSubscription), qui prévient à chaque livraison.
 import { jmap, diag, api } from './jmap.js';
-import { t } from './ui.js';
+import { notice } from './notice.js';
+import { lang, prefs, t } from './ui.js';
 
 const DEVICE = 'harfang.appareil';
 export const pushSupported = (vapidKey) => !!vapidKey && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -28,6 +29,19 @@ async function mine() {
 // l'abonnement du navigateur lui est confié, au lieu d'être confié à un serveur de courriel.
 let viaHarfang = false;
 export const setPushLocal = (on) => { viaHarfang = !!on; };
+// Ce que cet appareil accepte de montrer. Le travailleur de service, qui n'a pas accès aux réglages, le lit d'ici ; avec des
+// comptes locaux, Harfang le sait aussi, et n'envoie pas ce qui ne sera pas montré.
+export async function noteChoices() {
+  try { await (await caches.open('harfang-etat')).put('/reglages', new Response(JSON.stringify({ detail: prefs.notifDetail, lang: lang(), badge: prefs.notifBadge, local: viaHarfang }))); } catch { /* pas de cache ici : les valeurs d'usage */ }
+}
+export async function applyChoices(vapidKey) {
+  await noteChoices();
+  if (viaHarfang && prefs.pushOn && pushSupported(vapidKey)) await enableLocal(vapidKey);
+}
+// De quoi montrer à quoi ressemblera une notification.
+export const sampleNotice = (account) => notice({ from: { name: t('Léa Fortin') }, subject: t('Souper de vendredi'), account, detail: prefs.notifDetail, lang: lang(),
+  text: t('Bonjour ! On se retrouve à 18 h au café du coin ? J’apporte le dessert, et Maude s’occupe du vin. Dis-moi si l’heure te convient : sinon, on peut décaler à 19 h. Les enfants sont les bienvenus.') });
+const LOOK = { icon: '/harfang-180.png', badge: '/badge-96.png' };
 async function enableLocal(vapidKey) {
   const reg = await navigator.serviceWorker.register('/sw', { scope: '/' });
   await navigator.serviceWorker.ready;
@@ -35,11 +49,12 @@ async function enableLocal(vapidKey) {
   if (sub && !sameKey(sub, vapidKey)) { await sub.unsubscribe(); sub = null; }
   sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(vapidKey) });
   const j = sub.toJSON();
-  await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys }) });
+  await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, detail: prefs.notifDetail, lang: lang() }) });
   diag('push-abonnement', `harfang, service ${new URL(j.endpoint).host}`);
   return 'created';
 }
 export async function enablePush(vapidKey) {
+  await noteChoices();
   if (viaHarfang) return enableLocal(vapidKey);
   const reg = await navigator.serviceWorker.register(account ? `/sw?a=${encodeURIComponent(account)}` : '/sw', { scope: '/' });
   await navigator.serviceWorker.ready;
@@ -97,10 +112,29 @@ export async function pushStatus(vapidKey) {
     return ok ? { state: 'ok', expires: ok.expires } : { state: 'pending' };
   } catch (e) { return { state: 'error', message: e.message }; }
 }
-export async function testNotification() {
-  const reg = await navigator.serviceWorker.getRegistration('/');
+export async function testNotification(account) {
+  const reg = await navigator.serviceWorker?.getRegistration('/');
   if (!reg) throw new Error('Notifications non activées');
-  await reg.showNotification('Harfang', { body: t('Notification d’essai : cet appareil sait les afficher.'), icon: '/harfang-180.png', tag: 'harfang-essai' });
+  const { title, body } = sampleNotice(account);
+  await reg.showNotification(title, { ...LOOK, body, tag: 'harfang-essai', lang: lang() });
+}
+// Une arrivée, montrée par la page elle-même (notifications en arrière-plan absentes). Un téléphone n'accepte que celles du
+// travailleur de service ; un ordinateur, les deux.
+export async function showHere({ title, body }, email, open) {
+  const options = { ...LOOK, body, tag: 'harfang-page-' + email, lang: lang(), data: { account: '', email } };
+  const reg = await navigator.serviceWorker?.getRegistration('/').catch(() => null);
+  if (reg?.active) return reg.showNotification(title, options);
+  try { const n = new Notification(title, options); n.onclick = () => { window.focus(); n.close(); open?.(); }; } catch { /* téléphone sans travailleur de service */ }
+  return undefined;
+}
+// Les notifications affichées ici, et de quoi les retirer.
+export async function shownNotices() {
+  try { return (await (await navigator.serviceWorker?.getRegistration('/'))?.getNotifications()) || []; } catch { return []; }
+}
+// Le nombre de non lus sur l'icône de l'application, là où elle sait le montrer.
+export function setBadge(n) {
+  if (!navigator.setAppBadge) return;
+  (prefs.notifBadge && n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
 }
 // L'adresse où cet appareil reçoit ses notifications, s'il en reçoit.
 export async function currentEndpoint() {

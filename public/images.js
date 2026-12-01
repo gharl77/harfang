@@ -3,6 +3,7 @@
 // allégées. Dans un message, elles deviennent des pièces, que tous les logiciels de courriel affichent.
 import { t, toast, prefsRoom } from './ui.js';
 import { blobOf } from './jmap.js';
+import { unnamed } from './parts.js';
 
 export const IMAGE = /^image\/(png|jpe?g|gif|webp)$/;
 export const ACCEPT = 'image/png,image/jpeg,image/gif,image/webp';
@@ -23,7 +24,7 @@ const encode = (canvas, type, q) => new Promise((yes) => canvas.toBlob(yes, type
 // c'est le texte qu'on veut.
 export function pastedFiles(e) {
   const files = [...(e.clipboardData?.files || [])], html = files.length ? e.clipboardData.getData('text/html') : '';
-  return html && new DOMParser().parseFromString(html, 'text/html').body.textContent.trim() ? [] : files;
+  return html && unnamed(new DOMParser().parseFromString(html, 'text/html')).body.textContent.trim() ? [] : files;
 }
 
 // Ramène une image à une taille qui se garde. Le PNG garde la transparence ; une photo passe en JPEG. Rend null si
@@ -88,7 +89,7 @@ async function settleImages(root, wide) {
 // Un texte dont les images se suffisent à elles-mêmes. « kept » : celles qu'il a fallu y écrire ; « lost » : celles
 // qu'on n'a pas pu lire, retirées.
 export async function lasting(html, wide = 1000) {
-  const doc = new DOMParser().parseFromString(html, 'text/html'), r = await settleImages(doc.body, wide);
+  const doc = unnamed(new DOMParser().parseFromString(html, 'text/html')), r = await settleImages(doc.body, wide);
   return { html: doc.body.innerHTML, ...r };
 }
 

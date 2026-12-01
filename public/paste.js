@@ -8,6 +8,9 @@ const PALE = 0.5, BLACK = 0.02, WHITE = 0.93;
 function settle(editor, before) {
   const fresh = [...editor.querySelectorAll('*')].filter((e) => !before.has(e)), bare = (e) => { if (!e.getAttribute('style')) e.removeAttribute('style'); };
   let some = false;
+  // Les noms et les classes d'une autre page n'ont rien à faire dans celle-ci : une classe y prendrait nos couleurs, un nom
+  // d'image la place d'une fonction.
+  for (const e of fresh) for (const k of ['id', 'name', 'class', 'contenteditable', 'tabindex']) if (e.hasAttribute(k) && !(k === 'class' && e.className === 'harfang-cite') && !(k === 'name' && e.tagName === 'A')) e.removeAttribute(k);
   // Le fond posé par le texte collé lui-même ; celui de la page ne compte pas.
   const ground = (e) => { for (let n = e; n && n !== editor; n = n.parentElement) { const c = !before.has(n) && n.style.backgroundColor && rgb(getComputedStyle(n).backgroundColor); if (c && c.a > 0.5) return luminance(c); } return null; };
   for (const e of fresh) {

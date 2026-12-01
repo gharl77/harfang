@@ -1,5 +1,5 @@
 // Écrans de connexion et de premier lancement ; démarrage en mode comptes locaux.
-import { LOGO, S, app, start, switchAccount } from './app.js';
+import { LOGO, S, app, start } from './app.js';
 import { api, mailPath, setAccount, setWho, trace } from './jmap.js';
 import { L, finishOauth, renderInvite, renderWelcome, setLocal, setupFields } from './local.js';
 import { disablePush, setPushLocal } from './push.js';
@@ -142,7 +142,6 @@ export function signInAgain(resume) {
   return asking;
 }
 // Mode comptes locaux : la personne est connectée à Harfang ; on ouvre son compte de courriel choisi.
-let wired = false;
 export async function bootLocal(about) {
   const invitation = new URLSearchParams(location.search).get('invitation');
   if (invitation) return renderInvite(app, LOGO, invitation);
@@ -159,8 +158,6 @@ export async function bootLocal(about) {
   try {
     scopePrefs(mailPath('/prefs')); setPushLocal(true);
     S.session = { ...(await api(mailPath('/session'))), vapidKey: sess.pushKey };
-    // Une notification cliquée demande d'ouvrir un compte précis.
-    if (!wired) { wired = true; navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.compte && e.data.compte !== L.active?.id) switchAccount(e.data.compte); }); }
     await start();
   } catch (e) {
     if (e.auth) return renderLogin(about);

@@ -1,6 +1,7 @@
 // Faux serveur IMAP, en mémoire, pour les essais : juste ce que Harfang utilise. Il sait ce qu'un vrai serveur ne
 // laisse pas régler : la lenteur de chaque dossier (« slow ») ou du compte de ses messages (« lag »), le nombre de
-// connexions permises, les dossiers refusés, et la façon de faire de Gmail (étiquettes, « Tous les messages », identifiant commun aux copies d'un message).
+// connexions permises, les dossiers refusés, les enregistrements qui tardent (« late ») ou coupent (« cutAppend »), une
+// recherche sans accents (« ascii »), et la façon de faire de Gmail (étiquettes, « Tous les messages », identifiant commun aux copies d'un message).
 // Tout compte, mot de passe « demo ».
 import net from 'node:net';
 
@@ -12,8 +13,9 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const internal = (d) => `"${String(d.getUTCDate()).padStart(2, '0')}-${MONTHS[d.getUTCMonth()]}-${d.getUTCFullYear()} ${d.toISOString().slice(11, 19)} +0000"`;
 const dayOf = (s) => { const m = /(\d+)-(\w{3})-(\d{4})/.exec(s); return Date.UTC(+m[3], MONTHS.indexOf(m[2]), +m[1]); };
 
-export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 99 } = {}) {
-  const state = { log: [], slow: {}, lag: 0, cut: '', noise: null, mangle: null, refuse: new Set(), maxConn, conns: 0, peak: 0, gmail };
+// « ns » et « delim » : la façon du serveur de nommer ses dossiers (« INBOX. » et « . » chez cPanel).
+export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 99, ns = '', delim = '/' } = {}) {
+  const state = { log: [], slow: {}, lag: 0, cut: '', noise: null, mangle: null, refuse: new Set(), late: {}, cutAppend: '', ascii: false, idlers: new Set(), maxConn, conns: 0, peak: 0, gmail };
   let nextMsg = 1;
   const store = new Map(); // nom → { name, special, uv, next, rows: [{ uid, msg }] }
   const make = (name, special = '') => { const b = { name, special, uv: 1000 + store.size, next: 1, rows: [] }; store.set(name, b); return b; };
@@ -26,6 +28,7 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
     const msg = { n: nextMsg++, subject, from, name, to, text, date, id, reply, flags: new Set(flags) };
     const list = [].concat(names).map((n) => store.get(n));
     for (const b of list) put(b, msg);
+    for (const x of state.idlers) if (list.includes(x.box())) x.tell();
     if (gmail && !list.some((b) => ['\\All', '\\Trash', '\\Junk'].includes(b.special))) put(all(), msg);
     return msg;
   };
@@ -119,7 +122,7 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
     sock.on('close', () => { state.conns--; }); sock.on('error', () => {});
     if (state.conns > state.maxConn) return sock.end('* BYE [LIMIT] Too many simultaneous connections\r\n');
     const CAPS = `IMAP4rev1 UNSELECT IDLE NAMESPACE UIDPLUS MOVE SPECIAL-USE${gmail ? ' X-GM-EXT-1' : ''}`;
-    let box = null, readOnly = false, told = 0, buf = Buffer.alloc(0), idleTag = null;
+    let box = null, readOnly = false, told = 0, buf = Buffer.alloc(0), idleTag = null, stopIdle = () => {};
     const send = (s) => { if (!sock.destroyed) sock.write(s); };
     send(`* OK [CAPABILITY ${CAPS}] faux\r\n`);
     const moveTo = (row, dest) => {
@@ -137,9 +140,9 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
       switch (name) {
         case 'CAPABILITY': send(`* CAPABILITY ${CAPS}\r\n`); return okd();
         case 'LOGIN': return args[1] === 'demo' ? okd(`[CAPABILITY ${CAPS}] `) : send(`${tag} NO [AUTHENTICATIONFAILED] refusé\r\n`);
-        case 'NAMESPACE': send('* NAMESPACE (("" "/")) NIL NIL\r\n'); return okd();
+        case 'NAMESPACE': send(`* NAMESPACE (("${ns}" "${delim}")) NIL NIL\r\n`); return okd();
         case 'NOOP': case 'CHECK': if (box && box.rows.length > told) send(`* ${told = box.rows.length} EXISTS\r\n`); return okd();
-        case 'LIST': case 'LSUB': for (const b of store.values()) if (args.at(-1) === '*' || args.includes(b.name)) send(`* ${name} (\\HasNoChildren${b.special ? ' ' + b.special : ''}) "/" ${quote(toUtf7(b.name))}\r\n`); return okd();
+        case 'LIST': case 'LSUB': for (const b of store.values()) if (args.at(-1) === '*' || args.includes(b.name)) send(`* ${name} (\\HasNoChildren${b.special ? ' ' + b.special : ''}) "${delim}" ${quote(toUtf7(b.name))}\r\n`); return okd();
         case 'STATUS': { if (state.lag) await new Promise((r) => setTimeout(r, state.lag)); const b = store.get(args[0]); if (!b) return send(`${tag} NO absent\r\n`); send(`* STATUS ${quote(toUtf7(b.name))} (MESSAGES ${b.rows.length} UNSEEN ${b.rows.filter((r) => !r.msg.flags.has('\\Seen')).length})\r\n`); return okd(); }
         case 'SELECT': case 'EXAMINE': {
           const b = store.get(args[0]);
@@ -151,10 +154,12 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
         }
         case 'CLOSE': case 'UNSELECT': box = null; return okd();
         case 'CREATE': make(args[0]); return okd();
-        case 'RENAME': for (const b of [...store.values()]) if (b.name === args[0] || b.name.startsWith(args[0] + '/')) { store.delete(b.name); b.name = fromUtf7(args[1]) + b.name.slice(args[0].length); store.set(b.name, b); } return okd();
+        case 'RENAME': for (const b of [...store.values()]) if (b.name === args[0] || b.name.startsWith(args[0] + delim)) { store.delete(b.name); b.name = fromUtf7(args[1]) + b.name.slice(args[0].length); store.set(b.name, b); } return okd();
         case 'SUBSCRIBE': case 'UNSUBSCRIBE': return okd();
-        case 'IDLE': idleTag = tag; return send('+ en attente\r\n');
+        case 'IDLE': { idleTag = tag; const me = { box: () => box, tell: () => send(`* ${told = box.rows.length} EXISTS\r\n`), sock }; state.idlers.add(me); sock.once('close', () => state.idlers.delete(me)); stopIdle = () => state.idlers.delete(me); return send('+ en attente\r\n'); }
         case 'APPEND': {
+          if (state.cutAppend === args[0]) { state.cutAppend = ''; return sock.destroy(); }
+          if (state.late[args[0]]) { await new Promise((r) => setTimeout(r, state.late[args[0]])); if (sock.destroyed) return undefined; }
           if (state.refuse.has('+' + args[0])) return send(`${tag} NO [OVERQUOTA] espace plein\r\n`);
           const b = store.get(args[0]), src = args.at(-1), h = (k) => (new RegExp(`^${k}: *(.*)$`, 'im').exec(src) || [])[1] || '';
           const row = put(b, { n: nextMsg++, subject: h('subject'), from: (/<([^>]+)>/.exec(h('from')) || [])[1] || h('from'), name: '', to: h('to'), text: src.split(/\r?\n\r?\n/).slice(1).join('\n\n'), date: new Date(), id: h('message-id'), reply: '', flags: new Set(args.find(Array.isArray) || []) });
@@ -169,6 +174,7 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
           const max = box.rows.at(-1)?.uid || 0;
           if (sub === 'SEARCH') {
             const b = box, wait = state.slow[b.name] || 0;
+            if (state.ascii && /CHARSET/i.test(text)) return send(`${tag} NO [BADCHARSET (US-ASCII)] The specified charset is not supported.\r\n`);
             if (state.cut === b.name) { state.cut = ''; return sock.destroy(); } // coupure de réseau, une fois
             if (wait && !/ALL$/.test(text)) await new Promise((r) => setTimeout(r, wait));
             const fits = matcher(args.slice(1));
@@ -219,7 +225,7 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
         buf = buf.subarray(nl + 2); asked = -1;
         const text = line + part, lits = literals;
         line = ''; literals = [];
-        if (idleTag && /^done$/i.test(text)) { send(`${idleTag} OK fini\r\n`); idleTag = null; continue; }
+        if (idleTag && /^done$/i.test(text)) { stopIdle(); send(`${idleTag} OK fini\r\n`); idleTag = null; continue; }
         const [tag, cmd, ...args] = parse(text, lits);
         if (tag) queue = queue.then(() => run(tag, cmd, args, text)).catch((e) => send(`${tag} BAD ${e.message}\r\n`));
       }

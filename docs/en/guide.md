@@ -70,7 +70,7 @@ The top bar acts on the open message, or on every checked message.
 | Read / Unread, Flag | Mark the message |
 | Pin | Keeps the message at the top of the list |
 | Categorize | Applies one or more colors |
-| Snooze | From the “⋯” or right-click menu: the message leaves the inbox and comes back, unread, at the time you choose. It waits in the “Snoozed” folder, which you can rename |
+| Snooze | From the “⋯” or right-click menu: the message leaves the inbox and comes back, unread, at the time you choose. It stays at the top, under “Back from snooze”, until you file it (or three days after you read it). Meanwhile it waits in the “Snoozed” folder, which you can rename |
 
 An “Undo” banner appears after a move or a deletion.
 
@@ -113,7 +113,9 @@ without being loaded, and still go with what you send.
 
 - **Recipients**: type an address then Enter, a comma or a semicolon. Known addresses are suggested,
   including those from your address book. Names in the “Last, First” form are recognized.
-- **Several identities**: changing “From” also changes the signature, as long as you have not edited it.
+- **Several identities**: changing “From” also changes the signature, as long as you have not edited it. If your server
+  gives an identity a reply address or a blind copy, they are followed; the blind copy shows in Bcc, where it can be
+  removed.
 - **Formatting**: bold, italic, underline, color, size, lists, link. A pasted passage keeps its colors, except
   nearly white or nearly black text: it takes the message's, to stay readable for whoever receives it. In the dark
   theme, quoted text that chooses its colors is shown on white paper; what you send keeps none of it.
@@ -130,6 +132,8 @@ without being loaded, and still go with what you send.
 - **Network lost while sending**: Harfang asks the server whether the message went out, and tells you. If it
   cannot know, the editor stays open (“Sending to be checked”): send again once the network is back, and it
   checks first. Nothing goes out twice without your agreement.
+- **“It may have gone out”** (IMAP server): the sending server received the whole message, then the connection dropped
+  before it answered. Nobody can tell whether it was sent; Harfang asks before trying again.
 - **Refused address** (IMAP server): if the sending server refuses one address among others, the message goes
   to the others. A notice names the refused address and stays on screen; “Details” gives the reason.
 - **Templates**: save a text you reuse often, then insert it with one click, images included, on all your
@@ -189,7 +193,8 @@ photo, addresses and other details coming from elsewhere are kept.
 ![The calendar](../images/en/agenda.jpg)
 
 **Calendar**: month or week view. Clicking a day creates an event; clicking an event edits it, without touching
-its guests or its reminders. Recurring events are shown but are edited in your calendar application.
+its guests or its reminders. Changing its start also moves its end: its duration is kept. A busy day shows its first
+events; “+3 more” shows them all. Recurring events are shown but are edited in your calendar application.
 
 ## Several mail accounts
 
@@ -251,6 +256,9 @@ action bar at the bottom.
 | Swipe left | Deletes |
 | Pull the list down | Refreshes |
 
+The phone's **Back button**, or the gesture, closes what is open, most recent first: a reply (kept in the drafts), the
+message, a search, a folder, the menu. Once everything is closed, it leaves Harfang.
+
 **Installing it like an app**: on iPhone, in Safari, Share button → *Add to Home Screen*. On Android,
 browser menu → *Install app*.
 
@@ -262,6 +270,29 @@ closed, if the device allows it.
 On iPhone and iPad, first install Harfang on the Home Screen, then turn the setting on from that icon. The
 status line under the switch shows where the subscription stands, and “Show a test” checks that the device
 can display a notification.
+
+![Notifications in the settings](../images/en/reglages-notifications.jpg)
+
+A notification says who is writing and, if you have several accounts, which one received the message, in parentheses:
+**Lea Fortin (Work)**. What else it shows is chosen with **What they show**, on each device; an example changes before
+your eyes.
+
+| Choice | What appears |
+|---|---|
+| Subject and message | The subject, then up to six hundred characters of the message |
+| Subject and start of the message | The subject, then the first words of the message |
+| Subject | The subject (this is the starting choice) |
+| Sender only | “New email” |
+| No details | “New email”, without even the sender |
+
+What you choose can be read on the lock screen. With local accounts, what must not be shown is not sent to the device.
+
+- **A click opens the message** itself, in its account.
+- **One message, one notification.** If more than five arrive at once, the latest are shown, and a line says how many others
+  there are. The one for a message you have read goes away, here or at the next arrival.
+- **Unread count on the icon**: on Harfang's icon, once installed. It is turned off in the same place.
+- **On iPhone and iPad**, the system adds “from” and the icon's name below the title by itself. No site can remove it;
+  that name is chosen when adding Harfang to the Home Screen (“Mail”, for example).
 
 ## Settings
 
@@ -277,7 +308,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover |
 | | Reading | Reading pane, order within a conversation, mark as read, external images, quoted text |
 | Mail | Composing | Font, undo send, default reply, signature, templates |
-| | Notifications | New email notifications on this device, and where the subscription stands |
+| | Notifications | New email notifications on this device, what they show, unread count on the icon, and where the subscription stands |
 | | Categories | Name of each color |
 | | Junk | Blocked and safe senders |
 | | Rules | Automatic filing |

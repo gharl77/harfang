@@ -44,11 +44,12 @@ if (withImap) await (await import('./dev/seed-imap.mjs')).seed();
 let failed = 0, passed = 0;
 const ok = (cond, label, extra = '') => { if (cond) { passed++; if (process.env.VERBOSE) console.log('  ok  ' + label); } else { failed++; console.error('ÉCHEC ' + label, extra); } };
 const client = () => {
+  const jar = new Map(); // comme un navigateur : un témoin par nom
   let cookie = '';
   const call = async (method, p, body) => {
     const r = await fetch(BASE + p, { method, headers: { 'X-Harfang': '1', 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
-    const set = r.headers.get('set-cookie');
-    if (set) cookie = set.split(';')[0];
+    for (const set of r.headers.getSetCookie()) { const [pair] = set.split(';'), at = pair.indexOf('='); jar.set(pair.slice(0, at), pair.slice(at + 1)); }
+    cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
     return [r.status, await r.json().catch(() => null)];
   };
   call.raw = (p, headers = {}) => fetch(BASE + p, { headers: { 'X-Harfang': '1', Cookie: cookie, ...headers } });
@@ -130,17 +131,37 @@ try {
     for (let i = 0; i < 80 && !received.length; i++) await new Promise((res) => setTimeout(res, 100));
     const got = received[0];
     ok(got && /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]{80,}$/.test(got.headers.authorization) && got.headers['content-encoding'] === 'aes128gcm', 'notification envoyée, signée', got ? got.headers.authorization.slice(0, 20) : 'rien reçu');
-    if (got) {
-      // L'appareil déchiffre : c'est la preuve que seul lui peut lire le contenu (RFC 8291).
-      const b = got.body, salt = b.subarray(0, 16), idlen = b[20], as = b.subarray(21, 21 + idlen), ct = b.subarray(21 + idlen);
+    // L'appareil déchiffre : c'est la preuve que seul lui peut lire le contenu (RFC 8291).
+    const opened = (x) => {
+      const b = x.body, salt = b.subarray(0, 16), idlen = b[20], as = b.subarray(21, 21 + idlen), ct = b.subarray(21 + idlen);
       const hk = (sl, ikm, info, n) => Buffer.from(nodeCrypto.hkdfSync('sha256', ikm, sl, info, n));
       const ikm = hk(authSecret, ua.computeSecret(as), Buffer.concat([Buffer.from('WebPush: info\0'), ua.getPublicKey(), as]), 32);
       const d = nodeCrypto.createDecipheriv('aes-128-gcm', hk(salt, ikm, Buffer.from('Content-Encoding: aes128gcm\0'), 16), hk(salt, ikm, Buffer.from('Content-Encoding: nonce\0'), 12));
       d.setAuthTag(ct.subarray(ct.length - 16));
       const plain = Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]);
-      const msg = JSON.parse(plain.subarray(0, plain.length - 1).toString());
-      ok(msg.harfang === 1 && msg.title === 'Maude' && msg.body === 'Arrive pendant votre absence' && msg.account === im.id && msg.label === 'Perso', 'contenu déchiffré par l’appareil : expéditeur, objet, compte', JSON.stringify(msg));
+      return JSON.parse(plain.subarray(0, plain.length - 1).toString());
+    };
+    if (got) {
+      const msg = opened(got);
+      ok(msg.harfang === 2 && msg.title === 'Maude (Perso)' && msg.body === 'Arrive pendant votre absence' && msg.account === im.id && msg.email && msg.unread > 0 && msg.keep.length > 0 && msg.lang === 'fr', 'contenu déchiffré par l’appareil : expéditeur (compte), objet, message à ouvrir', JSON.stringify(msg));
     }
+    // Ce que l'appareil accepte de lire, et dans quelle langue
+    const arrive = async (list) => { const x = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false }); await x.connect(); for (const [subject, text] of list) await x.append('INBOX', `From: Maude <maude@exemple.test>\r\nSubject: ${subject}\r\nMessage-ID: <${subject.replace(/\W/g, '')}@exemple.test>\r\n\r\n${text}\r\n`); await x.logout(); };
+    const told = async (n) => { for (let i = 0; i < 100 && received.length < n; i++) await new Promise((res) => setTimeout(res, 100)); await new Promise((res) => setTimeout(res, 800)); const all = received.map(opened); received.length = 0; return all; };
+    const choose = (more) => admin('POST', '/api/push/subscribe', { ...sub, ...more });
+    received.length = 0;
+    await choose({ detail: 'text', lang: 'en' }); await arrive([['Premier', 'Bonjour,\r\n\r\nDeux lignes.'], ['Second', 'x']]);
+    let got2 = await told(2);
+    ok(got2.length === 2 && got2[0].title === 'Maude (Perso)' && got2[0].body === 'Premier\nBonjour,\nDeux lignes.' && got2[1].body === 'Second\nx' && got2[0].tag !== got2[1].tag, 'deux arrivées à la fois : deux notifications, avec le message si on l’a voulu', JSON.stringify(got2));
+    await choose({ detail: 'none', lang: 'en' }); await arrive([['Discret', 'secret']]);
+    got2 = await told(1);
+    ok(got2.length === 1 && got2[0].title === 'New email (Perso)' && got2[0].body === '' && !/Discret|secret|Maude/.test(JSON.stringify(got2)), '… et rien du message, pas même à l’envoi, si on ne veut aucun détail', JSON.stringify(got2));
+    await choose({ detail: 'n’importe quoi' }); await arrive(Array.from({ length: 7 }, (_, i) => ['Rafale ' + i, 'x']));
+    got2 = await told(5);
+    ok(got2.length === 5 && got2[0].title === '3 autres nouveaux courriels (Perso)' && got2.slice(1).map((x) => x.body).join() === 'Rafale 3,Rafale 4,Rafale 5,Rafale 6', 'sept d’un coup : les quatre derniers, et combien d’autres', JSON.stringify(got2.map((x) => [x.title, x.body])));
+    await choose({ detail: 'text' }); await arrive([['Très long'.normalize('NFD').replace(/[^\x20-\x7e]/g, ''), '漢字'.repeat(3000)]]);
+    ok(received.length === 0 && (await told(1)).length === 1, 'un très long message tient quand même dans une notification');
+    await choose({});
     ok((await admin('POST', '/api/push/status', { endpoint: sub.endpoint }))[1].watched === 1, 'état : un compte à l’écoute');
     received.length = 0;
     [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Mailbox/get', {}, 'm']] });
@@ -167,8 +188,10 @@ try {
       [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Email/query', { filter: { operator: 'AND', conditions: [{ inMailbox: inboxId }, { subject: 'Payer la facture' }] } }, 'q'], ['Email/get', { '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['keywords', 'subject'] }, 'e']] });
       back = r.methodResponses[1][1].list[0] || null;
     }
-    ok(back && !back.keywords.$seen && !Object.keys(back.keywords).some((k) => k.startsWith('harfang-snooze-')), 'message reporté revenu dans la boîte de réception, non lu', JSON.stringify(back));
-    ok(received.length >= 1, 'rappel envoyé à l’appareil');
+    ok(back && !back.keywords.$seen && back.keywords['harfang-back'], 'message reporté revenu dans la boîte de réception, non lu, et marqué « de retour »', JSON.stringify(back));
+    for (let i = 0; i < 30 && !received.length; i++) await new Promise((res) => setTimeout(res, 100));
+    const bell = received.length ? opened(received[0]) : {};
+    ok(received.length === 1 && bell.title === 'Banque (Perso)' && /^Rappel\s: Payer la facture$/.test(bell.body) && bell.email, 'rappel envoyé à l’appareil, une seule fois', JSON.stringify(bell));
     await admin('PATCH', `/api/accounts/${im.id}`, { watch: false });
   }
   [st, r] = await admin('PATCH', `/api/accounts/${jm.id}`, { title: 'Stalwart maison', color: 'teal' });

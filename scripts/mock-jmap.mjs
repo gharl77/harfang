@@ -257,7 +257,7 @@ function createEmail(o) {
   if (full) throw Object.assign(new Error('overQuota'), { set: { type: 'overQuota' } });
   const bv = o.bodyValues || {};
   const val = (parts) => (parts || []).map((p) => bv[p.partId]?.value || '').join('');
-  return addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords, from: o.from, to: o.to || [], cc: o.cc, bcc: o.bcc, subject: o.subject,
+  return addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords, from: o.from, to: o.to || [], cc: o.cc, bcc: o.bcc, replyTo: o.replyTo, subject: o.subject,
     inReplyTo: o.inReplyTo, references: o.references, html: val(o.htmlBody) || null, text: val(o.textBody) || undefined, flowed: o.flowed,
     threadId: o.inReplyTo ? [...emails.values()].find((e) => o.inReplyTo.includes(e.messageId[0]))?.threadId : undefined,
     attachments: (o.attachments || []).map((a) => { const b = blobs.get(a.blobId); return { cid: null, disposition: 'attachment', size: b.data.length, ...a, blobId: addBlob(b.type, b.data) }; }) });
@@ -289,7 +289,7 @@ const methods = {
     bump();
     return { accountId: ACC, created, updated, destroyed };
   },
-  'Identity/get': () => ({ accountId: ACC, state: '1', list: [{ id: 'i1', name: ME.name, email: ME.email }, ...(process.env.MOCK_TWO ? [{ id: 'i2', name: 'Boutique Boréale', email: 'boutique@exemple.test' }] : [])].map((i) => ({ ...i, replyTo: null, bcc: null, textSignature: '', htmlSignature: '', mayDelete: false })) }),
+  'Identity/get': () => ({ accountId: ACC, state: '1', list: [{ id: 'i1', name: ME.name, email: ME.email }, ...(process.env.MOCK_TWO ? [{ id: 'i2', name: 'Boutique Boréale', email: 'boutique@exemple.test' }] : [])].map((i) => ({ replyTo: null, bcc: null, textSignature: '', htmlSignature: '', mayDelete: false, ...i, ...(process.env.MOCK_COPIES && i.id === 'i2' ? { replyTo: [{ email: 'contact@exemple.test' }], bcc: [{ email: 'archives@exemple.test' }] } : {}) })) }),
   'Email/query': (a) => {
     const key = a.sort?.[0]?.property || 'receivedAt', asc = !!a.sort?.[0]?.isAscending;
     const val = (e) => (key === 'from' ? (e.from?.[0]?.name || e.from?.[0]?.email || '').toLowerCase() : key === 'subject' ? e.subject.toLowerCase() : e[key]);

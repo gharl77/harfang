@@ -1,6 +1,7 @@
 // Gestes tactiles : balayer une ligne, appui long, tirer la liste pour actualiser.
 import { S, archiveRows, deleteRows, rowMenu, sync, targets } from './app.js';
 
+// « row » : une fonction, qui rend la ligne au moment du geste.
 export function attachSwipe(el, row) {
   let x0 = null, y0 = 0, dx = 0, active = false, hold = 0;
   el.addEventListener('touchstart', (e) => {
@@ -11,7 +12,7 @@ export function attachSwipe(el, row) {
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; active = false;
     // Appui long : le menu du message (iOS n'envoie pas de clic droit).
     clearTimeout(hold);
-    hold = setTimeout(() => { if (x0 == null || active) return; el.dataset.held = '1'; navigator.vibrate?.(8); rowMenu({ x: x0, y: y0 }, S.sel.has(row.id) ? targets() : [row]); }, 520);
+    hold = setTimeout(() => { if (x0 == null || active) return; el.dataset.held = '1'; navigator.vibrate?.(8); rowMenu({ x: x0, y: y0 }, S.sel.has(row().id) ? targets() : [row()]); }, 520);
   }, { passive: true });
   el.addEventListener('touchmove', (e) => {
     if (x0 == null) return;
@@ -30,7 +31,7 @@ export function attachSwipe(el, row) {
     const go = active && Math.abs(dx) > Math.min(140, el.offsetWidth * 0.35);
     el.style.transform = ''; el.classList.remove('swipe-right', 'swipe-left');
     x0 = null;
-    if (go) { if (dx > 0) archiveRows([row]); else if (dx < 0) deleteRows([row]); }
+    if (go) { if (dx > 0) archiveRows([row()]); else if (dx < 0) deleteRows([row()]); }
   };
   el.addEventListener('touchend', end);
   el.addEventListener('touchcancel', end);

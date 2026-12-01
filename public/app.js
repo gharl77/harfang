@@ -1,18 +1,20 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
-import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
+import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, lang, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
 import { allCards, api, jmap, bind, setEmails, ref, blobUrl, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
 import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, takePendingOpen, repaintBars, accountDialog, COLORS } from './local.js';
 import { alignRules, followFolders, initRules } from './rules.js';
 import { openSettings as openSettingsDialog } from './settings.js';
 import { mountContacts } from './contacts.js';
-import { pushSupported, enablePush, disablePush, reportPush } from './push.js';
+import { pushSupported, enablePush, disablePush, reportPush, setBadge, showHere, shownNotices } from './push.js';
+import { notice } from './notice.js';
 import { mountCalendar } from './calendar.js';
 import { attachPull, attachSwipe } from './gestures.js';
 import { plainCopy } from './paste.js';
 import { bootLocal, renderLogin, renderProblem, signInAgain, signOut } from './login.js';
 import { closeReader, imagesAllowed, newest, openRow, refreshOpenThread, renderReader, renderThreadHead } from './reader.js';
 import { scheduledDialog } from './scheduled.js';
-import { snoozeMenu, snoozedUntil, wakeSnoozed } from './snooze.js';
+import { snoozeBox, snoozeMenu, snoozedUntil, unsnoozed, wakeSnoozed } from './snooze.js';
+import { backCheck, followBack } from './back.js';
 import { createComposer } from './compose.js';
 
 export const app = document.getElementById('app');
@@ -27,6 +29,8 @@ export const FULL_PROPS = ['threadId', 'mailboxIds', 'keywords', 'from', 'to', '
   'messageId', 'inReplyTo', 'references', 'blobId', 'bodyValues', 'htmlBody', 'textBody', 'attachments'];
 
 const PIN = '$pinned';
+export const BACK = 'harfang-back'; // de retour d'un report (voir snooze.js)
+const BACK_DAYS = 3;                // … lu depuis longtemps, il reprend sa place
 // Catégories de couleur : des mots-clés sur le serveur ; les noms se changent dans les réglages.
 export const CATS = [['red', 'Rouge', '#d8453f'], ['orange', 'Orange', '#d9822b'], ['yellow', 'Jaune', '#c9a400'], ['green', 'Vert', '#2f9e5b'], ['blue', 'Bleu', '#3b7ddd'], ['purple', 'Violet', '#8a5bd6']];
 export const catKw = (key) => 'harfang-cat-' + key;
@@ -111,6 +115,7 @@ export const refreshBoxes = debounce(() => { if (S.started) loadBoxes().catch(()
 function setTitle() {
   const n = role('inbox')?.unreadEmails || 0;
   if (L.on) refreshUnreadSoon(n);
+  badgeNow();
   document.title = `${n ? `(${n}) ` : ''}${boxName(S.boxes.get(S.boxId)) || 'Harfang'} — Harfang`;
 }
 
@@ -256,6 +261,7 @@ function selectBox(id) {
   renderNav(); setTitle(); renderReader();
   els.rows.scrollTop = 0;
   loadList();
+  backCheck();
 }
 
 // ---------- liste ----------
@@ -275,7 +281,7 @@ export function parseSearch(q) {
   for (const k of ['before', 'after']) if (out[k] && !/^\d{4}-\d{2}-\d{2}$/.test(out[k])) delete out[k];
   return out;
 }
-function buildFilter(pinnedOnly = false) {
+function buildFilter(only = '') {
   const c = [];
   if (S.search && S.searchAll) {
     const skip = [role('trash'), role('junk')].filter(Boolean).map((b) => b.id);
@@ -293,7 +299,7 @@ function buildFilter(pinnedOnly = false) {
   if (S.filter === 'flagged') c.push({ hasKeyword: '$flagged' });
   if (S.filter === 'attach') c.push({ hasAttachment: true });
   if (S.cat) c.push({ hasKeyword: catKw(S.cat) });
-  if (pinnedOnly) c.push({ hasKeyword: PIN });
+  if (only) c.push({ hasKeyword: only });
   return c.length === 0 ? null : c.length === 1 ? c[0] : { operator: 'AND', conditions: c };
 }
 const SORTS = {
@@ -368,23 +374,26 @@ async function loadList({ append = false, silent = false } = {}) {
     if (!append) { S.rows = []; S.total = 0; S.pos = 0; S.searching = null; S.skipped = 0; }
     renderRows();
   }
-  const position = append ? S.pos : 0, shown = S.pos, old = S.rows.filter((x) => !x.pinned);
+  const position = append ? S.pos : 0, shown = S.pos, old = S.rows.filter((x) => !x.pinned && !x.back);
   const limit = silent ? Math.min(REFRESH, Math.max(PAGE, S.pos)) : PAGE;
   try {
     // Les messages épinglés restent en tête, comme dans Outlook (seulement quand on trie par date).
     // (Pas dans une recherche sur un serveur IMAP, qui devrait refaire tout le travail pour elles.)
     const wantPins = !append && prefs.sort === 'date' && !(S.search && S.session.backend === 'imap');
-    const [main, pins] = await Promise.all([append ? queryRows(buildFilter(), position, limit) : queryMany(buildFilter(), limit), wantPins ? queryRows(buildFilter(true), 0, 30) : null]);
+    // De même, dans la boîte de réception, ceux qui reviennent d'un report.
+    const wantBack = wantPins && !S.search && S.boxes.get(S.boxId)?.role === 'inbox' && !!snoozeBox();
+    const [main, pins, backs] = await Promise.all([append ? queryRows(buildFilter(), position, limit) : queryMany(buildFilter(), limit), wantPins ? queryRows(buildFilter(PIN), 0, 30) : null, wantBack ? queryRows(buildFilter(BACK), 0, 30) : null]);
     if (token !== S.listToken) return;
     if (append) {
       const have = new Set(S.rows.map((x) => x.id));
       S.rows = S.rows.concat(main.rows.filter((x) => !have.has(x.id)));
       S.pos += main.n;
     } else {
-      const pinned = pins?.rows || [];
-      const ids = new Set(pinned.map((x) => x.id));
-      for (const x of pinned) x.pinned = true;
-      S.rows = [...pinned, ...main.rows.filter((x) => !ids.has(x.id))];
+      const back = settleBack(backs?.rows || []), ids = new Set(back.map((x) => x.id));
+      const pinned = (pins?.rows || []).filter((x) => !ids.has(x.id));
+      for (const x of back) x.back = true;
+      for (const x of pinned) { x.pinned = true; ids.add(x.id); }
+      S.rows = [...back, ...pinned, ...main.rows.filter((x) => !ids.has(x.id))];
       S.pos = main.n;
       // Très loin dans la liste : on ne relit que le début ; la suite, déjà affichée, reste en place.
       if (silent && shown > main.n && main.n >= limit) {
@@ -411,6 +420,14 @@ async function loadList({ append = false, silent = false } = {}) {
       requestAnimationFrame(maybeMore);
     }
   }
+}
+// Ceux qui reviennent d'un report, le plus récent d'abord. Lus, et de retour depuis quelques jours : ils reprennent leur place.
+const backSince = (row) => Math.max(0, ...scope(row).map((m) => (m.keywords[BACK] ? snoozedUntil(m) : 0)));
+function settleBack(rows) {
+  const old = rows.filter((r) => !rowUnread(r) && backSince(r) < Date.now() - BACK_DAYS * 86400e3);
+  const update = Object.fromEntries(old.flatMap(scope).filter((m) => m.keywords[BACK]).map((m) => [m.id, unsnoozed(m)]));
+  if (old.length) bind()([['Email/set', { accountId: S.acc, update }, 's']], [], { soft: ['s'] }).catch(() => {});
+  return rows.filter((r) => !old.includes(r)).sort((x, y) => backSince(y) - backSince(x));
 }
 function maybeMore() {
   if (S.loading || S.pos >= S.total || !els.more.isConnected) return;
@@ -466,25 +483,78 @@ function sortMenu(anchor) {
     ...CATS.map(([key]) => ({ label: catName(key), checked: S.cat === key, fn: () => { S.cat = S.cat === key ? null : key; loadList(); } })),
   ]);
 }
+// Une ligne inchangée garde son élément : sur une longue liste, tout refaire à chaque geste se sent. Ce qui dépend d'autre
+// chose que d'elle (la langue, les gestes choisis, le jour…) refait tout.
+const made = new Map(); // ligne, ou titre de groupe → { key, el, box }
+let madeFor = '';
+function kept(id, key, make) {
+  const was = made.get(id);
+  if (was?.key === key) return was;
+  const now = { key, ...make() };
+  made.set(id, now);
+  return now;
+}
+const names = (o) => Object.keys(o).sort();
+function lineOf(row) {
+  const e = row.email, first = !S.openId && row === S.rows[0], open = S.openId === row.id && !S.sel.size;
+  const one = kept(row.id, JSON.stringify([e.subject, e.preview, e.receivedAt, e.hasAttachment, e.from, e.to, names(e.keywords), names(e.mailboxIds), row.members.map((m) => JSON.stringify([m.id, names(m.keywords), names(m.mailboxIds)])).sort(), S.sel.has(row.id), open, first]),
+    () => { const box = { row }; return { box, el: rowEl(box) }; });
+  one.box.row = row;
+  return one.el;
+}
+// Met « kids » dans « host » sans toucher à ce qui y est déjà, à sa place.
+function place(host, kids) {
+  const stay = new Set(kids);
+  let at = host.firstChild;
+  const skip = () => { while (at && !stay.has(at)) { const next = at.nextSibling; at.remove(); at = next; } };
+  for (const k of kids) { skip(); if (k === at) at = at.nextSibling; else host.insertBefore(k, at); }
+  skip();
+}
+// Ce qu'on a sous les yeux ne bouge pas quand la liste change au-dessus. (Tout en haut, ce qui arrive doit se voir.)
+function steady(box, draw) {
+  const b = box.getBoundingClientRect(), el = box.scrollTop > 8 ? document.elementFromPoint(b.left + 80, b.top + 60)?.closest?.('.row') : null;
+  if (!el || !box.contains(el)) return draw();
+  const top = el.getBoundingClientRect().top;
+  draw();
+  const same = el.isConnected ? el : box.querySelector(`.row[data-id="${CSS.escape(el.dataset.id)}"]`), by = same ? same.getBoundingClientRect().top - top : 0;
+  if (Math.abs(by) > 1) box.scrollTop += by;
+  return undefined;
+}
+// La hauteur d'une ligne, pour celles qui ne sont pas encore dessinées (« content-visibility ») : sans elle, la liste sauterait.
+// Mesurée une fois par disposition, sur quelques lignes : la changer ferait sauter la liste aussi.
+let sizedFor = '';
+function sizeRows() {
+  const how = [prefs.density, prefs.preview, prefs.avatars, mobile.matches].join();
+  if (how === sizedFor) return;
+  const few = [...els.rows.querySelectorAll('.row:not(.skel)')].slice(0, 9).map((x) => x.offsetHeight).filter((n) => n > 20).sort((a, b) => a - b);
+  if (few.length < 5) return;
+  sizedFor = how;
+  els.rows.style.setProperty('--row-h', few[few.length >> 1] + 'px');
+}
 export function renderRows() {
-  const kids = [];
+  const kids = [], live = new Set(), common = JSON.stringify([lang(), prefs.quick, prefs.catNames, prefs.avatars, outgoing(), role('junk')?.id, canHover.matches, new Date().toDateString()]);
+  if (common !== madeFor) { made.clear(); madeFor = common; }
   let group = null;
   for (const row of S.rows) {
-    const g = row.pinned ? t('Épinglés') : prefs.sort === 'date' ? dateGroup(row.email.receivedAt) : '';
-    if (g && g !== group) { group = g; kids.push(h('div.group', { role: 'presentation' }, g)); }
-    kids.push(rowEl(row));
+    live.add(row.id);
+    const g = row.back ? t('De retour') : row.pinned ? t('Épinglés') : prefs.sort === 'date' ? dateGroup(row.email.receivedAt) : '';
+    if (g && g !== group) { group = g; live.add('=' + g); kids.push(kept('=' + g, g, () => ({ el: h('div.group', { role: 'presentation' }, g) })).el); }
+    kids.push(lineOf(row));
   }
+  for (const id of made.keys()) if (!live.has(id)) made.delete(id);
   if ((S.loading || S.searching) && !S.rows.length) kids.push(...skeleton());
   else if (!S.rows.length) kids.push(h('div.empty', icon(S.search ? 'search' : 'mailOpen', 44), h('p', S.search ? t('Aucun résultat') : S.filter !== 'all' || S.cat ? t('Rien ne correspond à ce filtre') : t('Ce dossier est vide'))));
   if (S.pos < S.total) kids.push(els.more);
-  keepFocus(els.rows, () => els.rows.replaceChildren(...kids));
+  keepFocus(els.rows, () => steady(els.rows, () => place(els.rows, kids)));
+  sizeRows();
   els.rows.setAttribute('aria-busy', String(S.loading));
   keepFocus(els.listHead, renderListHead);
   keepFocus(els.cmd, renderCmd);
 }
 const skeleton = () => Array.from({ length: 8 }, () => h('div.row.skel', { 'aria-hidden': 'true' }, h('span.avatar'), h('div.row-main', h('i'), h('i'), h('i'))));
-function rowEl(row) {
-  const e = row.email;
+// « box.row » : la ligne telle qu'elle est au moment du geste (une actualisation en fait une autre, toute pareille).
+function rowEl(box) {
+  const { row } = box, e = row.email, now = () => box.row;
   const unread = rowUnread(row), flagged = rowFlagged(row);
   const checked = S.sel.has(row.id), open = S.openId === row.id && !S.sel.size;
   const person = outgoing() ? (e.to || []) : (e.from || []);
@@ -493,21 +563,21 @@ function rowEl(row) {
   const pinned = rowPinned(row), cats = rowCats(row);
   const quick = (ic, label, fn) => ibtn(ic, label, (ev) => { ev.stopPropagation(); fn(); }, { tabIndex: -1 });
   const QUICK = {
-    archive: () => quick('archive', t('Archiver'), () => archiveRows([row])),
-    trash: () => quick('trash', t('Supprimer'), () => deleteRows([row])),
-    read: () => quick(unread ? 'mailOpen' : 'mail', unread ? t('Marquer comme lu') : t('Marquer comme non lu'), () => setKeyword(scope(row), '$seen', unread)),
-    flag: () => quick('flag', flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), () => setKeyword(flagged ? scope(row) : [row.email], '$flagged', !flagged)),
-    pin: () => quick('pin', pinned ? t('Désépingler') : t('Épingler'), () => togglePin([row])),
-    junk: () => (isJunk(row) ? quick('inbox', t('Non indésirable'), () => notJunk([row])) : quick('junk', t('Indésirable'), () => role('junk') && moveRows([row], role('junk').id))),
+    archive: () => quick('archive', t('Archiver'), () => archiveRows([now()])),
+    trash: () => quick('trash', t('Supprimer'), () => deleteRows([now()])),
+    read: () => quick(unread ? 'mailOpen' : 'mail', unread ? t('Marquer comme lu') : t('Marquer comme non lu'), () => setKeyword(scope(now()), '$seen', unread)),
+    flag: () => quick('flag', flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), () => setKeyword(flagged ? scope(now()) : [now().email], '$flagged', !flagged)),
+    pin: () => quick('pin', pinned ? t('Désépingler') : t('Épingler'), () => togglePin([now()])),
+    junk: () => (isJunk(row) ? quick('inbox', t('Non indésirable'), () => notJunk([now()])) : quick('junk', t('Indésirable'), () => role('junk') && moveRows([now()], role('junk').id))),
   };
   const el = h('div.row', {
     role: 'listitem', tabIndex: open || (!S.openId && row === S.rows[0]) ? 0 : -1, 'aria-current': open ? 'true' : null, 'data-id': row.id, draggable: canHover.matches,
     class: [unread && 'is-unread', checked && 'is-checked', open && 'is-open', pinned && 'is-pinned'].filter(Boolean).join(' '),
-    onclick: (ev) => { if (el.dataset.held) { delete el.dataset.held; return; } onRowClick(ev, row); },
-    onkeydown: (ev) => { if (ev.target === el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.key === ' ' ? toggleSel(row) : openRow(row); } },
-    oncontextmenu: (ev) => { ev.preventDefault(); rowMenu({ x: ev.clientX, y: ev.clientY }, S.sel.has(row.id) ? targets() : [row]); },
+    onclick: (ev) => { if (el.dataset.held) { delete el.dataset.held; return; } onRowClick(ev, now()); },
+    onkeydown: (ev) => { if (ev.target === el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.key === ' ' ? toggleSel(now()) : openRow(now()); } },
+    oncontextmenu: (ev) => { ev.preventDefault(); rowMenu({ x: ev.clientX, y: ev.clientY }, S.sel.has(row.id) ? targets() : [now()]); },
     ondragstart: (ev) => {
-      S.dragging = S.sel.has(row.id) ? targets() : [row];
+      S.dragging = S.sel.has(row.id) ? targets() : [now()];
       ev.dataTransfer.effectAllowed = 'move';
       ev.dataTransfer.setData('text/plain', e.subject || '');
       document.body.classList.add('dragging');
@@ -516,7 +586,7 @@ function rowEl(row) {
   },
   h('div.row-lead',
     avatar(person[0]),
-    h('input.check.row-check', { type: 'checkbox', checked, tabIndex: -1, 'aria-label': t('Sélectionner'), onclick: (ev) => ev.stopPropagation(), onchange: () => toggleSel(row) })),
+    h('input.check.row-check', { type: 'checkbox', checked, tabIndex: -1, 'aria-label': t('Sélectionner'), onclick: (ev) => ev.stopPropagation(), onchange: () => toggleSel(now()) })),
   h('div.row-main',
     h('div.row-l1',
       h('span.row-from', draft && h('span.draft-tag', t('Brouillon')), name),
@@ -528,10 +598,10 @@ function rowEl(row) {
         flagged && h('span.flagged', { title: t('Avec indicateur') }, icon('flag', 14))),
       h('time.row-date', { datetime: e.receivedAt, title: fullDate(e.receivedAt) }, shortDate(e.receivedAt))),
     h('div.row-subj', h('span', e.subject || t('(sans objet)')), cats.map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
-      snoozedUntil(e) > 0 && h('span.cat.snooze', { title: t('Reviendra dans la boîte de réception') }, icon('clock', 12), new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(snoozedUntil(e))))),
+      snoozedUntil(e) > 0 && !e.keywords[BACK] && h('span.cat.snooze', { title: t('Reviendra dans la boîte de réception') }, icon('clock', 12), new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(snoozedUntil(e))))),
     h('div.row-prev', e.preview || ' ')),
   h('div.row-actions', prefs.quick.filter((k) => QUICK[k]).map((k) => QUICK[k]())));
-  attachSwipe(el, row);
+  attachSwipe(el, now);
   return el;
 }
 function onRowClick(ev, row) {
@@ -651,6 +721,7 @@ export async function setKeyword(emails, kw, on, { quiet = false } = {}) {
   renderRows();
   // Seul l'en-tête de la conversation dépend des drapeaux : les messages ne bougent pas.
   if (!quiet && S.thread && !composer.isOpen() && !S.sel.size) renderThreadHead();
+  if (kw === '$seen' && on) tidyNotices();
   try {
     await setEmails(run, acc, { update: Object.fromEntries(ids.map((id) => [id, { [`keywords/${kw}`]: on ? true : null }])) });
     refreshBoxes();
@@ -680,9 +751,9 @@ export async function moveRows(rows, destId) {
   const run = bind(), acc = S.acc, gen = S.gen, name = boxName(S.boxes.get(destId));
   const go = {}, back = {};
   for (const m of rows.flatMap(scope)) {
-    const junk = junkPatch(m, destId);
-    go[m.id] = { mailboxIds: { [destId]: true }, ...junk };
-    back[m.id] = { mailboxIds: { ...m.mailboxIds }, ...Object.fromEntries(Object.keys(junk).map((k) => [k, m.keywords[k.slice(9)] ? true : null])) };
+    const marks = { ...junkPatch(m, destId), ...(m.keywords[BACK] ? unsnoozed(m) : {}) }; // classé : il n'est plus « de retour »
+    go[m.id] = { mailboxIds: { [destId]: true }, ...marks };
+    back[m.id] = { mailboxIds: { ...m.mailboxIds }, ...Object.fromEntries(Object.keys(marks).map((k) => [k, m.keywords[k.slice(9)] ? true : null])) };
   }
   dropRows(rows);
   try {
@@ -745,20 +816,63 @@ export async function sync() {
   if (!S.started) return;
   if (syncing) { syncAgain = true; return; }
   syncing = true;
-  const before = role('inbox')?.unreadEmails || 0, gen = S.gen;
+  const before = role('inbox')?.unreadEmails || 0, had = new Set(S.rows.map((r) => r.id)), gen = S.gen;
   try {
     await Promise.all([loadBoxes(), loadList({ silent: true })]);
-    if (gen === S.gen) wakeSnoozed();
+    if (gen === S.gen) { wakeSnoozed(); tidyNotices(); }
     const inbox = gen === S.gen && role('inbox');
     if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted') {
-      const first = S.boxId === inbox.id ? S.rows.find(rowUnread) : null;
-      new Notification(first ? who(first.email.from?.[0]) : t('Nouveau courriel'), { body: first ? first.email.subject : t('Vous avez {0} messages non lus', inbox.unreadEmails), icon: LOGO, tag: 'harfang' });
+      const said = { account: accountName(), detail: prefs.notifDetail, lang: lang() };
+      const news = S.boxId === inbox.id && !S.search ? S.rows.filter((r) => !had.has(r.id) && !r.back && rowUnread(r)).slice(0, 3).reverse() : [];
+      for (const { email: e } of news) showHere(notice({ ...said, from: e.from?.[0], subject: e.subject, text: e.preview }), e.id, () => openById(e.id));
+      if (!news.length) showHere(notice({ ...said, detail: 'none' }), 'arrivee');
     }
   } catch {}
   syncing = false;
   if (syncAgain) { syncAgain = false; sync(); }
 }
 export const syncSoon = debounce(sync, 600);
+// Le compte, dans une notification : s'il n'y en a qu'un, le nommer n'apprendrait rien.
+const accountName = () => (L.on && L.accounts.length > 1 ? L.active?.title || '' : '');
+// Les notifications des messages lus depuis, ici ou ailleurs, n'ont plus lieu d'être ; et l'icône dit combien il en reste.
+export const tidyNotices = debounce(async () => {
+  if (!S.started) return;
+  badgeNow();
+  const acc = L.on ? L.active?.id : '', gen = S.gen, list = (await shownNotices()).filter((n) => n.data?.email && (n.data.account || acc) === acc);
+  if (!list.length) return;
+  try {
+    const r = await jmap([['Email/get', { accountId: S.acc, ids: list.map((n) => n.data.email), properties: ['keywords'] }, 'e']]);
+    if (gen !== S.gen) return;
+    const left = new Set(r.e.list.filter((e) => !e.keywords.$seen).map((e) => e.id));
+    for (const n of list) if (!left.has(n.data.email)) n.close();
+  } catch { /* à la prochaine fois */ }
+}, 700);
+// Les non-lus des comptes qui préviennent cet appareil ; de tous, si aucun ne le fait.
+function badgeNow() {
+  const told = L.on && L.accounts.some((a) => a.watch) ? L.accounts.filter((a) => a.watch) : L.accounts;
+  setBadge(L.on ? told.reduce((n, a) => n + (L.unread.get(a.id) || 0), 0) : role('inbox')?.unreadEmails || 0);
+}
+// Une notification cliquée : le message lui-même, dans le compte qui l'a reçu.
+let clicked = null; // … avant que la page soit prête
+async function openNotified({ compte = '', message = '' }) {
+  if (!S.started) { clicked = { compte, message }; return; }
+  if (L.on && compte && compte !== L.active?.id) { if (L.accounts.some((a) => a.id === compte)) await switchAccount(compte, () => message && openById(message)); return; }
+  document.querySelectorAll('dialog[open]').forEach((d) => { if (!d.classList.contains('relogin')) d.close(); });
+  if (S.view !== 'mail') await setView('mail');
+  if (message) openById(message);
+}
+// Une arrivée pendant qu'on a Harfang sous les yeux : la liste la montre, si c'est elle qu'on regarde ; sinon, un mot.
+function arrived({ title, body, compte = '', message = '' }) {
+  if (!S.started) return;
+  const here = !L.on || !compte || compte === L.active?.id, inbox = S.boxes.get(S.boxId)?.role === 'inbox' && !S.search && S.view === 'mail' && !composer.isOpen();
+  if (here) syncSoon();
+  if (L.on) refreshUnread().then(badgeNow, () => {});
+  if (!(here && inbox && !(mobile.matches && document.body.classList.contains('reading')))) toast([title, body?.split('\n')[0]].filter(Boolean).join(' — '), { timeout: 9000, ...(message ? { action: { label: t('Ouvrir'), fn: () => openNotified({ compte, message }) } } : {}) });
+}
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data?.arrivee) arrived(e.data.arrivee);
+  else if (e.data?.compte != null || e.data?.message) openNotified(e.data);
+});
 // Une mise à jour du serveur doit atteindre les pages déjà ouvertes : on compare la version servie
 // à celle qui tourne ici, et on recharge dès que cela ne dérange pas.
 let updateSeen = false;
@@ -810,7 +924,6 @@ export async function switchAccount(id, then) {
   if (!acc) return false;
   if (composer?.isOpen() && !(await composer.close())) return false;
   await composer?.flush();
-  if (S.started) opened = L.active?.id;
   const gen = ++S.gen;
   try { localStorage.setItem('harfang.account', id); } catch {}
   liveEs?.close();
@@ -832,9 +945,16 @@ export async function switchAccount(id, then) {
     if (e.auth) { location.reload(); return false; } // session Harfang expirée : retour à la connexion
     // Compte en panne (serveur absent, mot de passe changé) : on le dit sur place, avec de quoi le régler,
     // et on revient au compte d'où l'on venait plutôt que de laisser un écran vide.
-    toast(`${acc.title} : ${t(e.message)}`, { error: true, timeout: 12000, action: { label: t('Régler'), fn: () => accountDialog(acc) } });
-    if (opened && opened !== id) await switchAccount(opened);
-    else location.reload();
+    const lost = e.unsure && !e.status; // Harfang lui-même ne répond pas : aucun compte n'y pourrait rien
+    if (!lost && opened && opened !== id) {
+      toast(`${acc.title} : ${t(e.message)}`, { error: true, timeout: 12000, action: { label: t('Régler'), fn: () => accountDialog(acc) } });
+      await switchAccount(opened);
+    } else {
+      // … ou celui d'où l'on venait est en panne aussi : l'écran qui le dit et permet de réessayer. Sans recharger la page,
+      // dont il ne resterait rien hors ligne.
+      S.started = false;
+      await boot();
+    }
     return false;
   }
 }
@@ -889,6 +1009,7 @@ async function openById(id) {
       const r = await jmap([['Email/get', { accountId: S.acc, ids: [id], properties: LIST_PROPS }, 'e']]);
       const email = r.e.list[0];
       if (email) row = { id: email.id, email, members: [email] };
+      else toast(t('Ce message n’est plus là : il a été supprimé ou déplacé.'));
     } catch (e) { return fail(e); }
   }
   if (row) openRow(row);
@@ -896,7 +1017,7 @@ async function openById(id) {
 export function settingsCtx(section) {
   return {
     section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null, person: L.on ? L.user.display || L.user.name : '',
-    pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
+    account: accountName(), badgeNow, pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
     reload: () => { closeReader(); loadList(); },
   };
@@ -986,6 +1107,20 @@ function runSearch(q) {
   S.sel.clear(); S.filter = 'all';
   els.rows.scrollTop = 0;
   renderNav(); loadList();
+  backCheck();
+}
+// Ce que le bouton Retour referme, du dessous vers le dessus (voir back.js).
+function layersOpen() {
+  if (!S.started) return [];
+  const list = [], on = (cond, close) => { if (cond) list.push(close); }, phone = mobile.matches, inbox = role('inbox')?.id;
+  on(phone && S.view === 'mail' && inbox && S.boxId !== inbox, () => selectBox(inbox));
+  on(S.view !== 'mail', () => setView('mail'));
+  on(S.search && S.view === 'mail', () => runSearch(''));
+  on(onePane() && S.view === 'mail' && (S.thread || (S.openId && !composer.isOpen())) && !S.sel.size, closeReader);
+  on(phone && S.sel.size, () => { S.sel.clear(); afterSelect(); });
+  on(composer.isOpen(), () => composer.close());
+  on(phone && document.body.classList.contains('nav-open'), () => document.body.classList.remove('nav-open'));
+  return list;
 }
 
 // Tirer la liste vers le bas pour actualiser, comme dans les applications de courriel sur téléphone.
@@ -1111,9 +1246,12 @@ export async function start(gen = S.gen) {
   trace.info(`version ${S.session.version} (${S.session.build}), compte ${S.session.username}`);
   trace.debug('capacités du serveur :', S.session.caps.map((c) => c.split(':').pop()).join(', '));
   buildShell();
+  sizedFor = '';
   S.started = true;
+  followBack(layersOpen);
   await loadBoxes();
   if (gen !== S.gen) return false;
+  opened = L.active?.id || null;
   renderReader();
   await loadList();
   if (gen !== S.gen) return false;
@@ -1141,6 +1279,7 @@ export async function start(gen = S.gen) {
     const pending = takePendingOpen();
     if (pending) openById(pending);
   }
+  if (clicked) { const c = clicked; clicked = null; openNotified(c); }
   // Un serveur IMAP ne connaît pas le nom de la personne : on l'invite une fois à l'indiquer.
   if (S.session.backend === 'imap' && S.identities[0]?.id && (!S.identities[0].name || !S.identities[0].email.includes('@')) && !prefs.nameAsked) {
     prefs.nameAsked = true; savePrefs();
@@ -1163,6 +1302,9 @@ async function boot() {
   let about;
   try { about = await fetch('/api/about').then((r) => r.json()); } catch { return renderProblem(t('Connexion au serveur impossible'), boot); }
   if (about.mode === 'local') return bootLocal(about);
+  // Ouvert par une notification : le message à montrer.
+  const asked = new URLSearchParams(location.search).get('message');
+  if (asked) { clicked = { message: asked }; history.replaceState(null, '', '/'); }
   try {
     S.session = await api('/api/session');
     await start();

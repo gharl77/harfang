@@ -1,7 +1,7 @@
 // Panneau des réglages, organisé par sections comme dans Outlook et Gmail.
 import { h, icon, ibtn, t, toast, dialog, confirmDialog, copyText, prefs, prefsRoom, savePrefs, fmtSize, signatureFor, lang } from './ui.js';
 import { richTools } from './richtext.js';
-import { pushSupported, enablePush, disablePush, pushStatus, testNotification, reportPush } from './push.js';
+import { applyChoices, pushSupported, enablePush, disablePush, pushStatus, sampleNotice, testNotification, reportPush } from './push.js';
 import { jmap, has, CAP, diag, debugOn, setDebug } from './jmap.js';
 import { sanitize } from './mailview.js';
 import { FULL, acceptImages } from './images.js';
@@ -40,7 +40,7 @@ export function openSettings(ctx) {
       const notify = h('input.switch', { type: 'checkbox', role: 'switch', checked: prefs.notify && globalThis.Notification?.permission === 'granted', disabled: !globalThis.Notification,
         onchange: async () => {
           if (notify.checked && Notification.permission !== 'granted') notify.checked = (await Notification.requestPermission()) === 'granted';
-          prefs.notify = notify.checked; savePrefs();
+          prefs.notify = notify.checked; savePrefs(); more.hidden = !notify.checked;
           if (!pushSupported(ctx.session.vapidKey)) return;
           try {
             if (notify.checked) { await enablePush(ctx.session.vapidKey); prefs.pushOn = true; } else { await disablePush(); prefs.pushOn = false; }
@@ -57,16 +57,34 @@ export function openSettings(ctx) {
       const paintPush = async () => {
         const st = !ctx.session.vapidKey ? { state: 'noserver' } : await pushStatus(ctx.session.vapidKey).catch((e) => ({ state: 'error', message: e.message }));
         const text = st.state === 'none' && ctx.pushElsewhere ? 'Sur cet appareil, les notifications application fermée sont rattachées à un autre de vos comptes. « Réabonner » les rattache à celui-ci.' : LABEL[st.state];
-        pushLine.replaceChildren(h('span', st.state === 'error' ? t('État inconnu : {0}', st.message) : t(text)),
-          st.state !== 'unsupported' && st.state !== 'denied' && h('button.linkbtn', { type: 'button', onclick: () => testNotification().catch((e) => toast(t(e.message), { error: true })) }, t('Afficher un essai')),
+        pushLine.replaceChildren(...[h('span', st.state === 'error' ? t('État inconnu : {0}', st.message) : t(text)),
+          st.state !== 'unsupported' && st.state !== 'denied' && h('button.linkbtn', { type: 'button', onclick: () => testNotification(ctx.account).catch((e) => toast(t(e.message), { error: true })) }, t('Afficher un essai')),
           (st.state === 'none' || st.state === 'pending') && prefs.notify && h('button.linkbtn', { type: 'button', onclick: async () => {
             try { await disablePush(); await enablePush(ctx.session.vapidKey); prefs.pushOn = true; savePrefs(); } catch (e) { toast(t('Notifications en arrière-plan indisponibles : {0}', t(e.message)), { error: true }); }
             setTimeout(paintPush, 2500);
-          } }, t('Réabonner cet appareil')));
+          } }, t('Réabonner cet appareil'))].filter(Boolean));
       };
       paintPush();
+      // Ce qu'elles montrent, avec un exemple : on voit tout de suite ce qu'on choisit.
+      const card = h('div.notice', { role: 'img' });
+      const paintCard = () => {
+        const { title, body } = sampleNotice(ctx.account);
+        card.setAttribute('aria-label', t('Exemple : {0}', [title, body].filter(Boolean).join(', ')));
+        card.replaceChildren(h('img', { src: '/harfang-180.png', alt: '' }), h('div.notice-text', h('div.notice-top', h('strong', title), h('time', t('maintenant'))), body && h('p', body)));
+      };
+      paintCard();
+      const changed = () => applyChoices(ctx.session.vapidKey).catch((e) => toast(t('Notifications en arrière-plan indisponibles : {0}', t(e.message)), { error: true }));
+      const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+      const more = h('div.notice-more', { hidden: !notify.checked },
+        field(t('Ce qu’elles montrent'), select('notifDetail', [['text', t('Objet et message')], ['start', t('Objet et début du message')], ['subject', t('Objet')], ['sender', t('Expéditeur seulement')], ['none', t('Aucun détail')]], () => { paintCard(); changed(); }),
+          t('Avec l’expéditeur, sur cet appareil. Ce que vous choisissez peut se lire sur l’écran verrouillé.')),
+        card,
+        apple && h('p.muted.notice-apple', t('Sous le titre, l’iPhone et l’iPad ajoutent d’eux-mêmes « from » et le nom de l’icône : aucun site ne peut l’enlever. Ce nom se choisit en ajoutant Harfang à l’écran d’accueil.')),
+        'setAppBadge' in navigator && field(t('Nombre de non lus sur l’icône'), h('input.switch', { type: 'checkbox', role: 'switch', checked: prefs.notifBadge, onchange: (e) => { prefs.notifBadge = e.target.checked; savePrefs(); ctx.badgeNow?.(); changed(); } }),
+          t('Sur l’icône de Harfang, une fois installé (écran d’accueil, Dock, barre des tâches).')));
       return [
         field(t('Notifications de nouveaux courriels'), notify, t('Même quand Harfang est fermé, si l’appareil le permet. Sur iPhone, ajoutez d’abord Harfang à l’écran d’accueil.')),
+        more,
         pushLine,
         ...(ctx.notifExtra?.() || []),
       ];
@@ -290,8 +308,9 @@ export function openSettings(ctx) {
     current = key;
     nav.replaceChildren(...GROUPS.flatMap(([label, keys]) => [GROUPS.length > 1 && h('div.set-group', { role: 'presentation' }, label),
       ...keys.map((k) => h('button.set-tab', { type: 'button', role: 'tab', 'data-key': k, 'aria-selected': String(k === key), tabIndex: k === key ? 0 : -1, onclick: () => show(k) }, icon(sections[k][1], 16), h('span', sections[k][0])))]).filter(Boolean));
-    pane.replaceChildren(h('h3', sections[key][0]), ...sections[key][2]());
+    pane.replaceChildren(h('h3', sections[key][0]), ...sections[key][2]().filter(Boolean));
     pane.scrollTop = 0;
+    requestAnimationFrame(() => nav.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' })); // au téléphone, les onglets défilent
   };
   show(current);
   return dialog({ title: t('Paramètres'), ok: t('Fermer'), cancel: null, wide: true, body: h('div.settings2', nav, pane) });

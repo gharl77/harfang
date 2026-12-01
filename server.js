@@ -6,6 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { applyOps } from './public/merge.js';
@@ -200,6 +201,9 @@ async function jmapSession(authz, fresh = false, base = JMAP_URL) {
     eventSourceUrl: raw.eventSourceUrl ? rebase(raw.eventSourceUrl) : '',
     maxSizeUpload: raw.capabilities?.['urn:ietf:params:jmap:core']?.maxSizeUpload || 25e6,
     canSubmit: !!raw.capabilities?.['urn:ietf:params:jmap:submission'],
+    // Combien de demandes à la fois (voir « turn »). On en laisse une aux autres logiciels de la personne.
+    most: Math.min(10, Math.max(2, (Number(raw.capabilities?.['urn:ietf:params:jmap:core']?.maxConcurrentRequests) || 4) - 1)),
+    mostUploads: Math.min(4, Math.max(1, Number(raw.capabilities?.['urn:ietf:params:jmap:core']?.maxConcurrentUpload) || 4)),
     // Durée maximale d'un envoi différé (secondes) : zéro si le serveur ne sait pas retenir un message.
     maxDelayedSend: Number(raw.capabilities?.['urn:ietf:params:jmap:submission']?.maxDelayedSend ?? raw.accounts?.[accountId]?.accountCapabilities?.['urn:ietf:params:jmap:submission']?.maxDelayedSend) || 0,
     caps: Object.keys(raw.capabilities || {}),
@@ -221,7 +225,10 @@ const publicSession = (s, user) => ({
 const LOCAL = !JMAP_URL && !IMAP_HOST;
 const CONFIGURED = true;
 const imapLib = IMAP_HOST && !JMAP_URL || LOCAL ? await import('./lib/imap.js') : null;
-const newImap = (env) => imapLib.createImapBackend({ env, log, mask, HttpError, dataDir: DATA_DIR, version: VERSION });
+// Les envois en cours : un arrêt de Harfang attend qu'ils finissent.
+const sends = new Set();
+const track = (job) => { sends.add(job); job.finally(() => sends.delete(job)); };
+const newImap = (env) => imapLib.createImapBackend({ env, log, mask, HttpError, dataDir: DATA_DIR, version: VERSION, track });
 const imap = IMAP_HOST && !JMAP_URL ? newImap(process.env) : null;
 // En mode comptes locaux : un traducteur IMAP par serveur distinct, créé à la demande.
 const imapPool = new Map();
@@ -261,6 +268,24 @@ function takeTry(...keys) {
     if (fails.size > 20000) for (const k of fails.keys()) { if (fails.size <= 10000) break; fails.delete(k); }
   };
 }
+// Un appareil d'où la personne est déjà entrée a son propre compteur d'essais : les ratés d'un inconnu ne l'empêchent plus
+// d'entrer. Son témoin, signé, ne vaut que pour ce nom, et n'ouvre rien d'autre.
+const signed = (...parts) => crypto.createHmac('sha256', KEY).update(parts.join('\0')).digest('base64url').slice(0, 27);
+const device = {
+  cookie: (user) => 'harfang-a-' + signed('appareil', user.toLowerCase()).replace(/[^\w]/g, '').slice(0, 10),
+  known(req, user) {
+    const [id, exp, mac = ''] = (cookies(req)[this.cookie(user)] || '').split('.'), good = signed('appareil', user.toLowerCase(), id, exp);
+    return Number(exp) > Date.now() && mac.length === good.length && crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(good)) ? id : '';
+  },
+  header(req, user) {
+    const id = this.known(req, user) || crypto.randomBytes(9).toString('base64url'), exp = Date.now() + 365 * DAY;
+    return `${this.cookie(user)}=${id}.${exp}.${signed('appareil', user.toLowerCase(), id, exp)}; Path=/api; HttpOnly; SameSite=Strict${isHttps(req) ? '; Secure' : ''}; Max-Age=${365 * 86400}`;
+  },
+  // Une personne déjà connectée sur un appareil qui n'a pas encore son témoin le reçoit.
+  welcome(req, user) { return this.known(req, user) ? {} : { 'Set-Cookie': this.header(req, user) }; },
+  // Les compteurs que touche un essai pour ce nom, depuis cet appareil.
+  keys(req, user) { const id = this.known(req, user); return id ? ['d:' + id] : [clientIp(req), 'u:' + user.toLowerCase()]; },
+};
 // Le corps d'une requête doit être du JSON valide : sinon c'est une erreur du client (400), pas du serveur.
 async function readJson(req, limit) {
   const text = (await readBody(req, limit)).toString('utf8');
@@ -292,6 +317,44 @@ async function upstream(url, opts) {
 function upstreamFailed(r) {
   if (r.status === 401) throw new HttpError(401, 'Session expirée');
 }
+// Un serveur JMAP n'accepte que quelques demandes à la fois de la même personne (quatre, d'ordinaire) et refuse les autres.
+// Elles attendent ici leur tour : d'abord ce que la personne fait, puis les pièces qu'elle regarde, puis celles qu'elle
+// dépose, qui ne prennent jamais toute la place. Rend de quoi dire que c'est fini.
+const gates = new Map(); // serveur et autorisation → { busy, files, wait : [{ kind, go }] }
+const CALL = 0, READ = 1, SEND = 2;
+async function turn(s, auth, kind, res) {
+  const key = s.apiUrl + '\0' + auth.a;
+  let g = gates.get(key);
+  if (!g) gates.set(key, g = { busy: 0, files: 0, wait: [] });
+  const room = (k) => g.busy < s.most && (k !== SEND || g.files < Math.max(1, Math.min(s.mostUploads, s.most - 1)));
+  const take = (k) => { g.busy++; if (k === SEND) g.files++; };
+  if (room(kind) && !g.wait.some((w) => w.kind <= kind)) take(kind);
+  else {
+    await new Promise((resolve, reject) => {
+      const w = { kind, go: () => { take(kind); resolve(); } };
+      g.wait.push(w);
+      res.on('close', () => { const i = g.wait.indexOf(w); if (i >= 0) { g.wait.splice(i, 1); reject(new HttpError(499, 'Demande abandonnée')); } });
+    });
+  }
+  let open = true;
+  return () => {
+    if (!open) return;
+    open = false;
+    g.busy--; if (kind === SEND) g.files--;
+    for (const k of [CALL, READ, SEND]) for (const w of g.wait.filter((x) => x.kind === k)) if (room(k)) { g.wait.splice(g.wait.indexOf(w), 1); w.go(); }
+    if (!g.busy && !g.wait.length) gates.delete(key);
+  };
+}
+// Une demande refusée parce qu'il y en a trop n'a pas été exécutée : on la refait, un peu plus tard.
+async function whenRoom(ask) {
+  for (let n = 0; ; n++) {
+    const r = await ask();
+    if (n === 4 || (r.status !== 429 && r.status !== 400)) return r;
+    const text = await r.text(), over = r.status === 429 || /:error:limit"/.test(text);
+    if (!over) return new Response(text, { status: r.status, headers: r.headers });
+    await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** n));
+  }
+}
 function pipeBody(r, res) {
   if (!r.body) return res.end();
   const s = Readable.fromWeb(r.body);
@@ -316,9 +379,8 @@ async function handleApi(req, res, url) {
     const pass = String(b.password || '').slice(0, 1024);
     if (!user || !pass) throw new HttpError(400, 'Nom d’utilisateur et mot de passe requis');
     // Deux compteurs : par adresse IP et par compte visé (l'adresse IP peut être usurpée derrière un proxy).
-    const who = 'u:' + user.toLowerCase();
     let done;
-    try { done = takeTry(ip, who); } catch (e) { log('warn', 'connexion.bloquee', { utilisateur: mask(user), ip }); throw e; }
+    try { done = takeTry(...device.keys(req, user)); } catch (e) { log('warn', 'connexion.bloquee', { utilisateur: mask(user), ip }); throw e; }
     let authz = 'Basic ' + Buffer.from(user + ':' + pass, 'utf8').toString('base64');
     let s, name = user;
     try {
@@ -344,7 +406,7 @@ async function handleApi(req, res, url) {
     log('info', 'connexion.ok', { utilisateur: mask(name), ip, duree: b.remember ? '30j' : 'session', ...(authz.startsWith('Bearer') ? { par: 'jeton' } : {}) });
     const days = b.remember ? 30 : 1;
     const token = seal({ u: name, a: authz, exp: Date.now() + days * DAY });
-    return json(res, 200, publicSession(s, name), { 'Set-Cookie': cookieHeader(req, token, b.remember ? days * 86400 : null) });
+    return json(res, 200, publicSession(s, name), { 'Set-Cookie': [cookieHeader(req, token, b.remember ? days * 86400 : null), device.header(req, user)] });
   }
   if (p === '/api/logout' && req.method === 'POST') {
     log('info', 'deconnexion', { ip: clientIp(req) });
@@ -366,7 +428,7 @@ async function handleApi(req, res, url) {
 // des comptes de la personne en mode comptes locaux.
 async function handleMail(req, res, url, p, ctx) {
   const { auth, creds, s, imap, userKey } = ctx;
-  if (p === '/api/session') return json(res, 200, publicSession(s, auth.u));
+  if (p === '/api/session') return json(res, 200, publicSession(s, auth.u), LOCAL ? {} : device.welcome(req, auth.u));
 
   // Journal de diagnostic : l'interface y note l'état des notifications (jamais de contenu de courriel),
   // pour qu'on puisse comprendre un problème en lisant les journaux du conteneur.
@@ -431,10 +493,11 @@ async function handleMail(req, res, url, p, ctx) {
     if (LOG_LEVEL >= LEVELS.debug && body.length < 300e3) {
       try { req.detail = JSON.parse(body.toString('utf8')).methodCalls.map((c) => c[0]).join(','); } catch {}
     }
-    const r = await upstream(s.apiUrl, {
+    const done = await turn(s, auth, CALL, res);
+    const r = await whenRoom(() => upstream(s.apiUrl, {
       method: 'POST', body,
       headers: { Authorization: auth.a, 'Content-Type': 'application/json', Accept: 'application/json' },
-    });
+    })).finally(done);
     upstreamFailed(r);
     if (!r.ok) log('warn', 'jmap.refus', { utilisateur: req.user, statut: r.status });
     res.writeHead(r.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -445,10 +508,11 @@ async function handleMail(req, res, url, p, ctx) {
     const len = Number(req.headers['content-length'] || 0);
     if (len > s.maxSizeUpload) throw new HttpError(413, 'Fichier trop volumineux');
     if (imap) return json(res, 201, imap.upload(...creds, await readBody(req, s.maxSizeUpload, SLOW), String(req.headers['content-type'] || 'application/octet-stream').slice(0, 200)));
+    const done = await turn(s, auth, SEND, res);
     const r = await upstream(s.uploadUrl.replace('{accountId}', encodeURIComponent(s.accountId)), {
       method: 'POST', body: Readable.toWeb(req), duplex: 'half',
       headers: { Authorization: auth.a, 'Content-Type': req.headers['content-type'] || 'application/octet-stream' },
-    });
+    }).finally(done);
     upstreamFailed(r);
     res.writeHead(r.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return pipeBody(r, res);
@@ -473,7 +537,8 @@ async function handleMail(req, res, url, p, ctx) {
       const target = s.downloadUrl
         .replace('{accountId}', encodeURIComponent(s.accountId)).replace('{blobId}', encodeURIComponent(blobId))
         .replace('{name}', encodeURIComponent(name)).replace('{type}', encodeURIComponent(type));
-      r = await upstream(target, { headers: { Authorization: auth.a } });
+      const done = await turn(s, auth, READ, res);
+      r = await upstream(target, { headers: { Authorization: auth.a } }).finally(done);
       upstreamFailed(r);
       if (!r.ok) throw new HttpError(r.status === 404 ? 404 : 502, 'Pièce introuvable');
     }
@@ -502,7 +567,8 @@ async function handleMail(req, res, url, p, ctx) {
     log('debug', 'direct.ouvert', { utilisateur: req.user });
     const beat = setInterval(() => res.write(': .\n\n'), 20000);
     const ac = new AbortController();
-    res.on('close', () => { clearInterval(beat); ac.abort(); });
+    live.add(res);
+    res.on('close', () => { clearInterval(beat); live.delete(res); ac.abort(); });
     const target = s.eventSourceUrl.replace('{types}', '*').replace('{closeafter}', 'no').replace('{ping}', '30');
     try {
       if (imap) await imap.events(...creds, res, ac.signal);
@@ -525,10 +591,26 @@ async function handleMail(req, res, url, p, ctx) {
 
 // ---------- mode comptes locaux ----------
 // Connexion à Harfang, comptes de courriel de chaque personne, administration : voir lib/local.js.
-const local = LOCAL ? (await import('./lib/local.js')).createLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, takeTry, samePerson,
+const local = LOCAL ? (await import('./lib/local.js')).createLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, takeTry, device, samePerson,
   handleMail, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
 const store = local?.store ?? null;
 
+// Les textes de l'interface voyagent comprimés : trois fois moins à recevoir après chaque mise à jour. Chacun l'est une fois.
+// (Les réponses de l'API ne le sont pas : leur contenu vient en partie d'inconnus.)
+const TEXT = new Set(['.html', '.js', '.css', '.svg', '.json', '.webmanifest', '.txt']);
+const packed = new Map(); // fichier, date, méthode → octets
+function pack(req, file, data, headers) {
+  const how = /\bbr\b/.test(req.headers['accept-encoding'] || '') ? 'br' : /\bgzip\b/.test(req.headers['accept-encoding'] || '') ? 'gzip' : '';
+  headers.Vary = 'Accept-Encoding';
+  if (!how || data.length < 1000) return data;
+  const key = [how, file, data.length, fs.statSync(file).mtimeMs].join();
+  if (!packed.has(key)) {
+    if (packed.size > 400) packed.clear();
+    packed.set(key, how === 'br' ? zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } }) : zlib.gzipSync(data));
+  }
+  headers['Content-Encoding'] = how;
+  return packed.get(key);
+}
 function serveStatic(req, res, url) {
   let p;
   try { p = decodeURIComponent(url.pathname); } catch { throw new HttpError(400, 'Requête invalide'); }
@@ -550,16 +632,27 @@ function serveStatic(req, res, url) {
     headers['X-Frame-Options'] = 'DENY';
     headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()';
   }
+  if (TEXT.has(path.extname(file))) data = pack(req, file, data, headers);
+  headers['Content-Length'] = data.length;
   res.writeHead(200, headers);
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
+// Le travailleur de service, précédé des deux modules dont il se sert : bien des navigateurs ne savent pas lui en faire charger.
+const bare = (file) => fs.readFileSync(path.join(PUBLIC, file), 'utf8').replace(/^import .*$/gm, '').replace(/^export (?=const |let |function |async )/gm, '');
+const worker = () => ['parts.js', 'notice.js', 'sw.js'].map(bare).join('\n');
+const asked = new Set(); // demandes en cours
+const live = new Set();  // … dont les flux en direct, qui ne finissent jamais d'eux-mêmes
 const server = http.createServer(async (req, res) => {
   const started = Date.now();
   let url;
+  asked.add(res);
+  res.on('close', () => asked.delete(res));
+  if (stopping) res.setHeader('Connection', 'close');
   // En-têtes de sécurité communs à toutes les réponses.
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-DNS-Prefetch-Control', 'off'); // les liens d'un courriel ne font rien demander d'avance
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   if (isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
@@ -578,7 +671,7 @@ const server = http.createServer(async (req, res) => {
     // pendant des heures, ce qui empêcherait ses mises à jour d'arriver.
     if (url.pathname === '/sw') {
       res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'Service-Worker-Allowed': '/' });
-      return res.end(fs.readFileSync(path.join(PUBLIC, 'sw.js')));
+      return res.end(worker());
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Méthode refusée');
     return serveStatic(req, res, url);
@@ -602,4 +695,17 @@ server.listen(PORT, () => {
 // Une erreur imprévue est notée ; elle ne doit pas faire tomber le service.
 process.on('unhandledRejection', (e) => log('error', 'rejet-non-gere', { raison: e?.stack || String(e) }));
 process.on('uncaughtException', (e) => log('error', 'exception', { raison: e?.stack || String(e) }));
-for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { log('info', 'arret', { signal: sig }); server.close(); process.exit(0); });
+// Arrêt (mise à jour du conteneur) : les envois en cours vont jusqu'au bout, et les autres demandes ont quelques secondes.
+// Docker laisse dix secondes, ou « stop_grace_period » ; un second signal n'attend pas.
+let stopping = false;
+async function stop(signal) {
+  if (stopping) process.exit(1);
+  stopping = true;
+  log('info', 'arret', { signal, ...(sends.size ? { envois: sends.size } : {}) });
+  server.close();
+  for (const res of live) res.end('retry: 5000\n\n');
+  const t0 = Date.now(), left = () => [...asked].filter((res) => !live.has(res)).length;
+  while ((sends.size && Date.now() - t0 < 25e3) || (left() && Date.now() - t0 < 5e3)) await new Promise((resolve) => setTimeout(resolve, 40));
+  process.exit(0);
+}
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { stop(sig); });

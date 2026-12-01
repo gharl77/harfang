@@ -4,6 +4,8 @@ import { bind, upload, blobOf, blobUrl, mailPath, ref } from './jmap.js';
 import { attName, bodyOf, sanitize } from './mailview.js';
 import { richTools } from './richtext.js';
 import { watchPaste } from './paste.js';
+import { plainText } from './plaintext.js';
+import { unnamed } from './parts.js';
 import { plain } from './vcard.js';
 import { FULL, IMAGE, dataFile, imageFile, lasting, pastedFiles } from './images.js';
 
@@ -68,7 +70,8 @@ export function createComposer(ctx) {
   const prefix = (kind, subject) => {
     const s = (subject || '').trim();
     const p = kind === 'fw' ? (lang() === 'fr' ? 'TR' : 'FW') : 'RE';
-    const re = kind === 'fw' ? /^(tr|fw|fwd)\s*:/i : /^re\s*:/i;
+    // Déjà une réponse, ou un transfert, dans la langue de qui l'a écrit (« RÉ : », « AW: », « WG: »…) : on n'en ajoute pas.
+    const re = kind === 'fw' ? /^(tr|fw|fwd|wg|rv|enc|vl|vb|doorst|pd|i)\s*:/i : /^(re|ré|rép|aw|antw?|sv|vs|rif|odp|ynt|vá|res)\s*(\[\d+\])?\s*:/i;
     return re.test(s) ? s : `${p}: ${s}`;
   };
   function signatureHtml(identityId) {
@@ -76,7 +79,7 @@ export function createComposer(ctx) {
     return s ? `<div><br></div><div>-- <br>${s}</div>` : '';
   }
   function quoteHtml(e, identityId) {
-    const body = bodyOf(e);
+    const body = bodyOf(e, { edit: true });
     const line = (label, v) => (v ? `<b>${escapeHtml(label)}</b> ${escapeHtml(v)}<br>` : '');
     return `<div><br></div>${signatureHtml(identityId)}<div><br></div><hr style="border:none;border-top:1px solid #c8ccd6">`
       + `<div>${line(t('De :'), fmtList(e.from))}${line(t('Envoyé :'), fullDate(e.receivedAt))}${line(t('À :'), fmtList(e.to))}${line(t('Cc :'), fmtList(e.cc))}${line(t('Objet :'), e.subject)}</div><div><br></div>`
@@ -95,7 +98,7 @@ export function createComposer(ctx) {
     // « old » : les versions précédentes du brouillon, à retirer ; « lost » : les enregistrements dont la réponse s'est perdue.
     c = { mode, orig: email, draftId, identityId: ids[0]?.id, to: [...to], cc: [...cc], bcc: [...bcc], atts: [...atts], subject, html: '', dirty: false, busy: false, refs: null, run: bind(), acc: ctx.accountId(),
       pics: new Map(), old: [], lost: [], pack: null, doubt: false, tried: '', already: false, seenAt: Date.now(), home: mode === 'draft' ? Object.keys(email.mailboxIds || {}) : [] };
-    const from = email ? bodyOf(email) : null;
+    const from = email ? bodyOf(email, { edit: true }) : null;
     for (const id of from?.used || []) c.pics.set(id, { blobId: id });
     if (mode === 'draft') {
       Object.assign(c, { draftId: email.id, to: [...(email.to || [])], cc: [...(email.cc || [])], bcc: [...(email.bcc || [])], subject: email.subject || '', html: sanitize(from.html, { images: 'hold', own: from.used }), orig: null });
@@ -128,6 +131,7 @@ export function createComposer(ctx) {
       }
       c.html = quoteHtml(email, c.identityId);
     }
+    if (mode !== 'draft') c.bcc.push(...hiddenCopies(c.identityId, c.bcc));
     render();
     ctx.opened();
     if (moved) { c.moved = moved; touch(); }
@@ -187,7 +191,7 @@ export function createComposer(ctx) {
     input.addEventListener('blur', commit);
     input.addEventListener('paste', () => setTimeout(commit));
     paint();
-    return { box, input, commit };
+    return { box, input, commit, paint };
   }
 
   function render() {
@@ -248,7 +252,7 @@ export function createComposer(ctx) {
       h('div.comp-fields',
         ctx.fromAccounts?.(c),
         ids.length > 1 && h('div.comp-row', h('span.comp-label', t('De')),
-          h('select.comp-from', { 'aria-label': t('De'), onchange: (e) => { swapSignature(c.identityId, e.target.value); c.identityId = e.target.value; touch(); } },
+          h('select.comp-from', { 'aria-label': t('De'), onchange: (e) => { swapSignature(c.identityId, e.target.value); swapCopies(c.identityId, e.target.value); c.identityId = e.target.value; touch(); } },
             ids.map((i) => h('option', { value: i.id, selected: i.id === c.identityId }, fmtAddr(i))))),
         row(t('À'), fields.to, 'to', h('span.comp-more', !c.cc.length && reveal('cc'), !c.bcc.length && reveal('bcc'))),
         row(t('Cc'), fields.cc, 'cc'), row(t('Cci'), fields.bcc, 'bcc'),
@@ -276,6 +280,16 @@ export function createComposer(ctx) {
   }
 
 
+  // Une identité peut vouloir une copie cachée de ce qu'elle envoie : elle se voit, et se retire, comme toute autre.
+  const identityOf = (id) => ctx.identities().find((i) => i.id === id);
+  const hiddenCopies = (id, have = []) => (identityOf(id)?.bcc || []).filter((a) => a?.email && !have.some((x) => x.email.toLowerCase() === a.email.toLowerCase())).map((a) => ({ name: a.name || '', email: a.email }));
+  function swapCopies(from, to) {
+    const old = new Set(hiddenCopies(from).map((a) => a.email.toLowerCase()));
+    c.bcc.splice(0, c.bcc.length, ...c.bcc.filter((a) => !old.has(a.email.toLowerCase())));
+    c.bcc.push(...hiddenCopies(to, c.bcc));
+    c.fields.bcc.paint();
+    if (c.bcc.length) c.el.querySelector('[data-row=bcc]').hidden = false;
+  }
   // Changer d'identité change aussi la signature, tant qu'on n'y a pas touché.
   function swapSignature(from, to) {
     const blocks = (id) => { const box = document.createElement('div'); box.innerHTML = signatureHtml(id); return [...box.children]; };
@@ -343,7 +357,7 @@ export function createComposer(ctx) {
   }
   // Les images du texte partent avec le message : elles deviennent des pièces « en ligne » référencées par cid.
   function inlineImages(cur) {
-    const doc = new DOMParser().parseFromString(cur.editor.innerHTML, 'text/html');
+    const doc = unnamed(new DOMParser().parseFromString(cur.editor.innerHTML, 'text/html'));
     const parts = [], pics = [];
     let short = false;
     // Les images externes du message cité, gardées sans être chargées, retrouvent leur adresse.
@@ -394,12 +408,12 @@ export function createComposer(ctx) {
   // Le message tel qu'on l'enregistre, et les pièces qu'il emporte (pour les retrouver ensuite dans le brouillon).
   function packed(cur) {
     const ident = ctx.identities().find((i) => i.id === cur.identityId) || ctx.identities()[0];
-    const { html, parts, pics, short } = inlineImages(cur), atts = cur.atts.filter((a) => a.blobId), text = cur.editor.innerText;
+    const { html, parts, pics, short } = inlineImages(cur), atts = cur.atts.filter((a) => a.blobId), text = plainText(cur.editor);
     const files = [...parts, ...atts.map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, disposition: 'attachment' }))];
     return { pics, atts, short, subject: cur.subject, text, email: {
       mailboxIds: { [cur.box]: true }, keywords: { $draft: true, $seen: true },
       // Ni valeur nulle ni liste vide : certains serveurs les refusent à la création.
-      from: [addr({ name: ident.name, email: ident.email })],
+      from: [addr({ name: ident.name, email: ident.email })], ...(ident.replyTo?.length ? { replyTo: ident.replyTo.filter((a) => a?.email).map(addr) } : {}),
       ...(cur.to.length ? { to: cur.to.map(addr) } : {}), ...(cur.cc.length ? { cc: cur.cc.map(addr) } : {}), ...(cur.bcc.length ? { bcc: cur.bcc.map(addr) } : {}),
       subject: cur.subject, ...(cur.refs || {}),
       bodyValues: { t: { value: text }, h: { value: `<div style='${fontCss()}'>${html}</div>` } },
@@ -591,7 +605,9 @@ export function createComposer(ctx) {
         const gone = await whether(cur);
         if (gone === null) throw Object.assign(new Error('Connexion perdue pendant l’envoi : Harfang ne sait pas si le message est parti.'), { unknown: true });
         if (!gone) throw e;
-      } else if (e.jmap?.method === 'Email/set') { filed = false; done = e.jmap.done; } else throw e;
+      } else if (e.jmap?.method === 'Email/set') { filed = false; done = e.jmap.done; }
+      // Le serveur d'envoi a tout reçu, puis la connexion a été coupée avant sa réponse : personne ne peut dire s'il l'a envoyé.
+      else if (e.jmap?.type === 'sendUnknown') { cur.maybe = true; throw Object.assign(new Error('Le serveur d’envoi a reçu tout le message, puis la connexion a été coupée avant sa réponse : il est peut-être parti.'), { maybe: true }); } else throw e;
     }
     const refused = Object.entries(done?.x?.created?.sub?.deliveryStatus || {}).filter(([, d]) => d?.delivered === 'no').map(([email, d]) => [email, d.smtpReply || '']);
     // Marquer l'original comme répondu est un plus : s'il a disparu entre-temps, l'envoi reste un succès.
@@ -611,7 +627,8 @@ export function createComposer(ctx) {
     return toast(when ? t('Envoi programmé : {0}', fullDate(when.toISOString())) : filed ? t('Message envoyé') : t('Message envoyé, mais il n’a pas pu être classé dans les éléments envoyés.'));
   }
   function failed(cur, e) {
-    if (e.unknown) toast(`${t(e.message)} ${c === cur ? t('Quand le réseau sera revenu, envoyez de nouveau : Harfang vérifiera d’abord.') : t('Vérifiez dans les éléments envoyés avant de le renvoyer.')}`, { error: true, timeout: STAY });
+    if (e.maybe) toast(`${t(e.message)} ${t('Demandez au destinataire avant de le renvoyer.')} ${c === cur ? '' : t('Le message est resté dans les brouillons.')}`.trim(), { error: true, timeout: STAY });
+    else if (e.unknown) toast(`${t(e.message)} ${c === cur ? t('Quand le réseau sera revenu, envoyez de nouveau : Harfang vérifiera d’abord.') : t('Vérifiez dans les éléments envoyés avant de le renvoyer.')}`, { error: true, timeout: STAY });
     else toast(t('Envoi impossible : {0}', t(e.message)) + (c === cur ? '' : ' ' + t('Le message est resté dans les brouillons.')), { error: true });
   }
   // Pendant l'envoi, le texte ne bouge plus : ce qui part est ce qu'on voit. S'il échoue, le curseur retrouve sa place.
@@ -664,6 +681,10 @@ export function createComposer(ctx) {
         if (cur.tried && cur.tried === print(cur)) { closed(); announce({ filed: true, refused: [] }); ctx.sent(); return true; }
         if (!(await confirmDialog(t('Ce message est déjà parti'), t('Il a été envoyé lors d’un premier essai, ou depuis un autre appareil. L’envoyer encore une fois ?'), t('Envoyer encore'), false))) { if (c === cur) setStatus(''); return false; }
       }
+      if (cur.maybe) {
+        if (!(await confirmDialog(t('Ce message est peut-être déjà parti'), t('Au premier essai, le serveur d’envoi l’a reçu en entier, puis la connexion a été coupée avant sa réponse. L’envoyer encore une fois ?'), t('Envoyer encore'), false))) { if (c === cur) setStatus(''); return false; }
+        cur.maybe = false;
+      }
       await save(true, cur);
       if (cur.atts.some((a) => a.gone)) throw new Error('Une pièce jointe n’existe plus sur le serveur : retirez-la, ou joignez-la de nouveau.');
       if (!cur.identityId) cur.identityId = await ctx.ensureIdentity();
@@ -705,7 +726,7 @@ export function createComposer(ctx) {
     } catch (e) {
       // Sans réponse du serveur : le prochain essai vérifiera d'abord, et rien ne retirera une copie peut-être envoyée.
       if (e.unknown) { cur.tried = print(cur); cur.doubt = true; }
-      if (c === cur) setStatus(e.unknown ? t('Envoi à vérifier') : '');
+      if (c === cur) setStatus(e.unknown || e.maybe ? t('Envoi à vérifier') : '');
       failed(cur, e);
       return false;
     }
@@ -799,7 +820,8 @@ export function createComposer(ctx) {
     if (!cur) return null;
     while (cur.busy) await pause(100);
     if (cur.dirty) await save(true, cur).catch(() => {});
-    return c === cur ? { to: c.to, cc: c.cc, bcc: c.bcc, subject: c.subject, body: bodyWithoutSignature(), atts: c.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size, file: a.file })) } : null;
+    const own = new Set(hiddenCopies(c.identityId).map((a) => a.email.toLowerCase())); // celles de cette identité ne suivent pas
+    return c === cur ? { to: c.to, cc: c.cc, bcc: c.bcc.filter((a) => !own.has(a.email.toLowerCase())), subject: c.subject, body: bodyWithoutSignature(), atts: c.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size, file: a.file })) } : null;
   }
   return { open, close, peek, flush, detach, adoptImages, attach: (files) => addFiles(files), isOpen: () => !!c, isDirty: () => !!c?.dirty, isWaiting: () => waiting.size > 0 || going.size > 0 };
 }

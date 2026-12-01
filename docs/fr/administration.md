@@ -50,6 +50,7 @@ services:
     image: ghcr.io/gharl77/harfang:latest
     container_name: harfang
     restart: unless-stopped
+    stop_grace_period: 30s
     ports:
       - "8780:8080"
     environment:
@@ -165,7 +166,7 @@ chaque personne se connecte à Harfang et y rattache plusieurs comptes de courri
 | `SMTP_PORT` | Port d'envoi. | `587` |
 | `SMTP_SECURITY` | `tls`, `starttls` ou `none`. | `tls` sur le port 465, sinon `starttls` |
 | `SMTP_AUTH` | `login` pour se présenter au serveur d'envoi avec les identifiants de la personne, `none` pour un relais local qui n'en demande pas. | `login` |
-| `SIEVE_HOST`, `SIEVE_PORT`, `SIEVE_SECURITY` | Service de règles (ManageSieve). Par défaut : le serveur IMAP, port `4190`, `starttls`. `SIEVE_HOST=off` ne propose jamais les règles. | 
+| `SIEVE_HOST`, `SIEVE_PORT`, `SIEVE_SECURITY` | Service de règles (ManageSieve). Par défaut : le serveur IMAP, port `4190`, `starttls`. Le mot de passe n'est envoyé que sur une connexion chiffrée : un service qui ne l'offre pas est refusé, sauf avec `SIEVE_SECURITY=none`. `SIEVE_HOST=off` ne propose jamais les règles. | 
 | `CARDDAV_URL`, `CALDAV_URL` | Adresses du service de contacts et d'agenda du même fournisseur, avec les mêmes identifiants. Sans elles, les modules Contacts et Agenda sont masqués. | —
 | `MAIL_INDEX_LIMIT` | Plafond, en messages, de l'index en mémoire d'un compte. Au-delà, les dossiers visités il y a le plus longtemps sont oubliés, puis relus au besoin. | `600000`
 | `MAIL_DOMAIN` | Domaine ajouté pour former l'adresse d'envoi quand on se connecte avec un simple nom d'utilisateur (`alex` → `alex@example.com`). | — |
@@ -334,7 +335,8 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
   tous les types de comptes — Gmail et les autres serveurs IMAP compris. Chaque personne choisit, compte par
   compte, **« Me prévenir des nouveaux courriels de ce compte quand Harfang est fermé »** (Réglages → Comptes
   de courriel → Régler), puis active les notifications sur chaque appareil (Réglages → Notifications). Un appareil
-  est prévenu pour tous les comptes à l'écoute ; un clic sur une notification ouvre le bon compte.
+  est prévenu pour tous les comptes à l'écoute ; la notification nomme l'expéditeur et, entre parenthèses, le compte,
+  et un clic ouvre le message. Chaque appareil choisit ce qu'elle montre, de « aucun détail » au texte du message.
 
   Cela a un prix, et c'est pourquoi c'est un choix : pour écouter en l'absence de la personne, Harfang garde
   une seconde copie du mot de passe de ce compte, chiffrée avec une clé du serveur plutôt qu'avec la clé de
@@ -343,8 +345,8 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
   refuse le mot de passe, et quand un administrateur réinitialise le mot de passe de la personne.
 
   Harfang doit pouvoir joindre en HTTPS les services de notifications des navigateurs (Apple, Google,
-  Mozilla). Le contenu d'une notification — expéditeur et objet — est chiffré pour l'appareil : ces services
-  ne peuvent pas le lire. `PUSH_CONTACT` (une adresse `mailto:` ou `https:`) leur indique qui gère cette
+  Mozilla). Le contenu d'une notification est chiffré pour l'appareil : ces services ne peuvent pas le lire, et ce que
+  l'appareil ne veut pas montrer ne lui est pas envoyé. `PUSH_CONTACT` (une adresse `mailto:` ou `https:`) leur indique qui gère cette
   installation. Un appareil n'est plus prévenu dès qu'on s'y déconnecte, que la personne choisit « Déconnecter mes
   autres appareils » ou change son mot de passe ; sans « Rester connecté », dès que sa session se termine.
 
@@ -417,7 +419,7 @@ Harfang parle **HTTP** sur son port ; c'est le proxy qui apporte HTTPS.
   défaut). Harfang laisse une demi-heure à un envoi sur une connexion lente.
 - **Cache des fichiers statiques** : sans risque. Les fichiers de l'interface portent un numéro de version
   dans leur adresse, et le fichier des notifications (`/sw`) est servi sans extension pour échapper aux
-  caches.
+  caches. Harfang les compresse lui-même (Brotli ou gzip) : rien à régler dans le proxy.
 
 **Nginx Proxy Manager** : *Proxy Hosts → Add Proxy Host*, *Scheme* `http`, l'adresse et le port du conteneur
 (`8780` dans l'exemple), puis un certificat dans l'onglet *SSL* avec *Force SSL*.
@@ -450,6 +452,10 @@ Dans Portainer : ouvrez le stack, **Update the stack**, cochez **Re-pull image**
 Les pages déjà ouvertes détectent la nouvelle version et se rechargent d'elles-mêmes dès que cela ne
 dérange pas ; si quelqu'un est en train d'écrire, un bandeau lui propose de recharger.
 
+Avant de s'arrêter, Harfang finit les envois en cours. Docker ne lui laisse que dix secondes ; `stop_grace_period: 30s`,
+dans `compose.yaml`, lui donne le temps d'un message lourd ou d'un serveur lent. S'il est coupé malgré tout juste après un
+envoi (mode IMAP), il finit de le ranger au démarrage suivant.
+
 ## Données et sauvegarde
 
 Le volume `/data` contient :
@@ -460,6 +466,7 @@ Le volume `/data` contient :
 | `sessions-fermees.json` | Les sessions fermées par une déconnexion, jusqu'à leur échéance : un témoin de connexion copié avant n'ouvre plus rien. |
 | `prefs/` | Un fichier par personne : signatures et modèles (images comprises), dossiers favoris, noms des catégories, préférences de lecture. |
 | `identities/` | Comptes IMAP seulement. Un fichier par personne : nom affiché et adresse d'envoi. |
+| `envois.json` | Comptes IMAP seulement, et seulement le temps de ranger un message qui vient de partir : où est son brouillon. Aucun contenu, aucune adresse. |
 | `vapid.json` | Comptes locaux seulement. La paire de clés qui identifie ce Harfang auprès des services de notifications des navigateurs. Si elle est perdue, les appareils doivent réactiver les notifications. |
 | `harfang.db` | Comptes locaux seulement. Les personnes, leurs comptes de courriel et les mots de passe de courriel chiffrés. Sauvegardez avec elle ses fichiers compagnons `harfang.db-wal` et `harfang.db-shm`. |
 
@@ -497,6 +504,9 @@ Les principaux événements :
 | `amont`, `jmap.refus` | Le serveur de courriel était injoignable ou a refusé une demande |
 | `imap.erreur` | Mode IMAP : le serveur de courriel a refusé une opération (la ligne la nomme) |
 | `envoi.ok`, `envoi.partiel`, `envoi.echec` | Mode IMAP : un message a été remis au serveur d'envoi, remis sauf à certains destinataires qu'il refuse, ou refusé par lui |
+| `envoi.incertain` | Mode IMAP : le serveur d'envoi a reçu tout le message, puis la connexion s'est coupée avant sa réponse |
+| `envoi.range-apres-coup` | Mode IMAP : un message parti juste avant un arrêt, ou une coupure, vient d'être rangé |
+| `regles.sans-chiffrement` | Mode IMAP : le service de règles n'offre pas de connexion chiffrée ; le mot de passe ne lui a pas été envoyé |
 | `envoi.sans-copie`, `envoi.classement` | Mode IMAP : le serveur a refusé la copie d'un message envoyé (boîte pleine, par exemple) ; le brouillon en a tenu lieu, ou n'a pas pu être rangé |
 | `client.push-etat`, `client.sw-push` | État des notifications d'un appareil, et notification qu'il a reçue |
 | `client.erreur-js` | Erreur imprévue signalée par un navigateur |
@@ -525,13 +535,17 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
   active, parce qu'il en a besoin pour parler au serveur de courriel. Se déconnecter le libère aussitôt ;
   sinon il est oublié après 45 minutes sans activité, et relu dans le témoin à la visite suivante.
 - **Contenu des courriels** : affiché dans un cadre isolé, sans script, avec une politique de sécurité qui
-  bloque tout chargement externe tant que la personne n'a pas accepté les images.
+  bloque tout chargement externe tant que la personne n'a pas accepté les images. Ce que le navigateur ferait de lui-même
+  (pages chargées d'avance, connexions préparées, cadres) est neutralisé aussi. Une fois les images acceptées, l'expéditeur
+  n'apprend pas l'adresse de Harfang. Une image appelée par le masque d'un élément (`mask-image`) fait exception : le
+  navigateur y joint l'adresse du site, sans la page.
 - **Pièces jointes** : jamais interprétées comme des pages de l'application ; tout ce qui n'est pas une
   image, un PDF ou du texte brut est proposé en téléchargement. Le navigateur en garde une copie, mais redemande
   chaque fois s'il peut la montrer : après une déconnexion, ou pour une autre personne, la réponse est non. En
   HTTPS, la déconnexion lui fait aussi oublier cette copie.
 - **Répondre à un courriel** : seules les images de ce courriel accompagnent la réponse. Une image qui désigne
-  une pièce d'un autre message est écartée : un courriel malveillant s'en servirait pour se la faire envoyer.
+  une pièce d'un autre message est écartée : un courriel malveillant s'en servirait pour se la faire envoyer. Du texte
+  cité, on ne garde que la mise en forme : il ne peut ni charger une image bloquée, ni sortir de sa place.
 - **Navigateur partagé** : adresses apprises, modèles et signatures sont à la personne connectée ; ils
   disparaissent du navigateur à sa déconnexion, ou quand une autre s'y connecte. Un onglet resté ouvert pour
   quelqu'un ne peut rien lire ni enregistrer au nom d'une autre personne connectée depuis : le serveur refuse,
@@ -539,7 +553,8 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
 - **Requêtes forgées** : toute écriture exige un en-tête propre à Harfang, et les appels venant d'un autre
   site sont refusés.
 - **Tentatives de connexion** : limitées par adresse IP et par compte (8 échecs, puis 10 minutes d'attente). Un
-  essai compte dès qu'il commence : en lancer cent à la fois n'en donne que huit.
+  essai compte dès qu'il commence : en lancer cent à la fois n'en donne que huit. Un appareil d'où la personne est déjà
+  entrée a son propre compteur : les essais d'un inconnu ne l'empêchent pas d'entrer.
 - **Déconnexion** : elle rend la session inutile, même pour qui aurait copié son témoin auparavant.
 - **Conteneur** : utilisateur non privilégié, système de fichiers en lecture seule, aucune capacité Linux.
 - **En-têtes** : politique de sécurité du contenu stricte, `X-Frame-Options: DENY`, `nosniff`, HSTS en HTTPS.
@@ -612,7 +627,7 @@ npm run test:imap
 
 `npm run demo:imap` lance Harfang sur ce même serveur, avec des messages d'exemple.
 
-Trois autres séries complètent le tableau :
+Quatre autres séries complètent le tableau :
 
 ```bash
 npm run test:search
@@ -621,6 +636,13 @@ npm run test:search
 éprouve la recherche dans tous les dossiers d'un compte IMAP contre un serveur factice dont on règle la lenteur,
 les refus et les coupures (`scripts/dev/faux-imap.mjs`), et qui sait imiter Gmail ou un service lent comme
 Outlook ;
+
+```bash
+npm run test:tenue
+```
+
+éprouve la tenue : serveur d'envoi lent ou qui coupe, arrêt de Harfang en plein envoi, serveur qui limite les demandes,
+écoute rompue, courriels fabriqués pour tout figer, essais de mot de passe d'un inconnu ;
 
 ```bash
 npm run test:local
@@ -637,10 +659,11 @@ joue l'interface dans un vrai navigateur (Chrome, sans fenêtre) : connexion, le
 annulation, recherche, changement de compte, réglages, affichage téléphone. Une seconde partie
 (`scripts/ui-gardefous.mjs`) rejoue chaque situation qui a déjà fait perdre des données, mêlé deux comptes ou
 laissé une fonction sans effet ; une troisième (`scripts/ui-contenu.mjs`) porte sur ce qu'on lit et ce qu'on écrit :
-couleurs, textes, pièces, invitations, contacts. Indiquez le chemin du navigateur dans `CHROME` s'il n'est pas trouvé ;
+couleurs, textes, pièces, invitations, contacts ; une quatrième (`scripts/ui-gestes.mjs`), sur les courriels piégés, la
+citation, l'agenda, le bouton Retour, les reports et les notifications. Indiquez le chemin du navigateur dans `CHROME` s'il n'est pas trouvé ;
 `UI_SLOW=6` imite un poste lent.
 
 Le code est rangé pour que chaque fichier ait un seul sujet : `server.js` sert les pages et relaie le
 courriel ; `lib/` contient la traduction IMAP/SMTP (`imap.js`, `search.js`, `threads.js`, `mime.js`, `sieve.js`,
-`dav.js`) et les comptes locaux (`local.js`, `store.js`, `oauth.js`, `watch.js`, `totp.js`, `webpush.js`) ;
+`dav.js`) et les comptes locaux (`local.js`, `store.js`, `oauth.js`, `watch.js`, `totp.js`, `webpush.js`), et les envois à ranger (`outbox.js`) ;
 `public/` contient l'interface, un module par écran ou par fonction.

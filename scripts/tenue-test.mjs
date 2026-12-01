@@ -1,0 +1,272 @@
+// Essais de la tenue : un serveur d'envoi lent ou qui coupe, un arrêt de Harfang en plein envoi, un serveur qui limite les
+// demandes, une écoute rompue, une recherche refusée pour ses accents, des courriels piégés, des essais de mot de passe
+// d'un inconnu. Les serveurs sont factices : on en règle la lenteur, les coupures et les refus.
+// Usage : npm run test:tenue   (VERBOSE=1 pour le détail)
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { fauxImap } from './dev/faux-imap.mjs';
+import { decodeTransfer, rawNames } from '../lib/mime.js';
+import { sieveSession } from '../lib/sieve.js';
+import { excerpt, fromHtml, notice } from '../public/notice.js';
+import { tidyMail } from '../public/parts.js';
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const kids = [];
+process.on('exit', () => kids.forEach((k) => k.kill('SIGKILL')));
+let passed = 0, failed = 0;
+const ok = (cond, label, extra = '') => { if (cond) { passed++; if (process.env.VERBOSE) console.log('  ok  ' + label); } else { failed++; console.error('ÉCHEC ' + label, typeof extra === 'string' ? extra : JSON.stringify(extra)); } };
+const took = async (fn) => { const t = performance.now(); await fn(); return Math.round(performance.now() - t); };
+const until = async (fn, ms = 8000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(40)) { const v = await fn(); if (v) return v; } return null; };
+
+// Harfang, lancé dans son dossier de données ; « again » le relance dans le même.
+function launch(port, env, data = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-tenue-'))) {
+  const kid = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, PORT: String(port), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'off', ...env }, stdio: ['ignore', 'ignore', process.env.VERBOSE ? 'inherit' : 'ignore'] });
+  kids.push(kid);
+  const base = `http://127.0.0.1:${port}`, jar = new Map();
+  const ready = until(() => fetch(base + '/healthz').then(() => true, () => false));
+  const call = async (p, { method = 'POST', body, headers = {}, cookie = true } = {}) => {
+    const r = await fetch(base + p, { method, headers: { 'X-Harfang': '1', 'Content-Type': 'application/json', ...(cookie && jar.size ? { Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') } : {}), ...headers }, ...(body != null ? { body: typeof body === 'string' ? body : JSON.stringify(body) } : {}) });
+    if (cookie) for (const set of r.headers.getSetCookie()) { const [pair] = set.split(';'), at = pair.indexOf('='); jar.set(pair.slice(0, at), pair.slice(at + 1)); }
+    return r;
+  };
+  const jmap = async (...calls) => {
+    const out = {}, r = await (await call('/api/jmap', { body: { methodCalls: calls } })).json();
+    for (const [name, args, tag] of r.methodResponses) if (!(tag in out)) out[tag] = name === 'error' ? { error: args } : args;
+    return out;
+  };
+  const gone = new Promise((r) => kid.once('exit', (code, signal) => r({ code, signal })));
+  return { kid, data, base, jar, ready, call, jmap, gone, again: () => launch(port, env, data) };
+}
+const login = async (h, username = 'demo@exemple.test', password = 'demo') => { await h.ready; return h.call('/api/login', { body: { username, password, remember: true } }); };
+
+// Un serveur d'envoi (SMTP) dont on règle l'humeur : « ok », « lent », « coupe » (après le message), « refus ».
+async function fauxSmtp() {
+  const state = { mood: 'ok', wait: 0, sent: [], port: 0 };
+  const server = net.createServer((s) => {
+    let data = false, buf = '';
+    s.on('error', () => {}); s.write('220 essai\r\n');
+    s.on('data', async (d) => {
+      buf += d.toString('latin1');
+      for (;;) {
+        if (data) {
+          const i = buf.indexOf('\r\n.\r\n');
+          if (i < 0) return;
+          const text = buf.slice(0, i); buf = buf.slice(i + 5); data = false;
+          if (state.mood === 'lent') await sleep(state.wait);
+          if (state.mood === 'refus') { s.write('552 5.3.4 Trop volumineux\r\n'); continue; }
+          state.sent.push(text);
+          if (state.mood === 'coupe') { s.destroy(); return; }
+          s.write('250 parti\r\n'); continue;
+        }
+        const n = buf.indexOf('\r\n');
+        if (n < 0) return;
+        const l = buf.slice(0, n).toUpperCase(); buf = buf.slice(n + 2);
+        if (l.startsWith('EHLO')) s.write('250 essai\r\n'); else if (l === 'DATA') { data = true; s.write('354 ok\r\n'); } else if (l === 'QUIT') { s.end('221 ok\r\n'); return; } else s.write('250 ok\r\n');
+      }
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  state.port = server.address().port;
+  return state;
+}
+
+try {
+  // ===================================================================================================
+  // Courriels piégés : aucune lecture de texte ne s'emballe
+  // ===================================================================================================
+  const L = (s) => Buffer.from(s, 'latin1');
+  ok(decodeTransfer(L('Bonjour =C3=A0 tous=20\r\nla suite  \t\r\nsur une =\r\nseule ligne = \t\r\n, voil=C3=A0.'), 'quoted-printable').toString('utf8') === 'Bonjour à tous \r\nla suite\r\nsur une seule ligne , voilà.', 'texte « quoted-printable » : coupures, espaces de fin, accents');
+  for (const [label, text] of [['espaces', ' '.repeat(2e6) + 'x'], ['signes égal', '='.repeat(2e6)], ['égal et espaces', ('=' + ' '.repeat(60)).repeat(30000)]]) {
+    const ms = await took(() => decodeTransfer(L(text), 'quoted-printable'));
+    ok(ms < 600, `… deux millions d'octets fabriqués (${label}) se lisent vite`, ms + ' ms');
+  }
+  const names = (line) => Object.fromEntries(rawNames(line));
+  ok(JSON.stringify(names('"Doe, John" <j@d.e>, Été <e@t.e>, "nom <pas@la.sienne>" <vraie@x.y>, "A \\"B\\"" <a@b>, c@d.e')) === JSON.stringify({ 'j@d.e': 'Doe, John', 'e@t.e': 'Été', 'vraie@x.y': 'nom <pas@la.sienne>', 'a@b': 'A "B"' }), 'noms d’un en-tête : guillemets, virgules, adresse dans un nom', names('"Doe, John" <j@d.e>, "nom <pas@la.sienne>" <vraie@x.y>'));
+  for (const [label, line] of [['espaces', '\xe9' + ' '.repeat(2e5)], ['guillemets', '"'.repeat(2e5)], ['barres', '"' + '\\"'.repeat(1e5)], ['chevrons', '<'.repeat(2e5)], ['adresses', 'x <a@b>,'.repeat(25000)]]) {
+    const ms = await took(() => rawNames(line));
+    ok(ms < 400, `… un en-tête fabriqué (${label}) se lit vite`, ms + ' ms');
+  }
+  ok(await took(() => { for (const s of ['<', '<!--', '<style ', '&#', ' ']) fromHtml(s.repeat(2e5)); excerpt(' '.repeat(1e6), 600); }) < 400, '… le début d’un message, pour une notification, aussi');
+  const turn = String.fromCharCode(0x202e), odd = tidyMail({ subject: 'Votre ' + turn + 'erutcaf', from: [{ name: 'Banque ' + turn + 'x', email: 'a@b.c' }], to: [{ name: null, email: 'd@e.f' }] });
+  ok(odd.subject === 'Votre erutcaf' && odd.from[0].name === 'Banque x' && odd.to[0].name === null, 'un caractère qui retourne le texte est retiré de l’objet et des noms', odd);
+
+  // ===================================================================================================
+  // Ce que disent les notifications
+  // ===================================================================================================
+  const mail = { from: { name: 'Léa Fortin', email: 'lea@x.test' }, subject: 'Souper', text: 'Bonjour !\n\nOn se voit à 18 h ?', account: 'Travail' };
+  const said = (o) => { const n = notice({ ...mail, ...o }); return n.title + ' | ' + n.body; };
+  ok(said({ detail: 'subject' }) === 'Léa Fortin (Travail) | Souper' && said({ detail: 'sender' }) === 'Léa Fortin (Travail) | Nouveau courriel' && said({ detail: 'none', lang: 'en' }) === 'New email (Travail) | ', 'notification : l’expéditeur, son compte entre parenthèses, et pas plus que voulu', [said({ detail: 'subject' }), said({ detail: 'none', lang: 'en' })]);
+  ok(said({ detail: 'start' }) === 'Léa Fortin (Travail) | Souper\nBonjour ! On se voit à 18 h ?' && said({ detail: 'text' }) === 'Léa Fortin (Travail) | Souper\nBonjour !\nOn se voit à 18 h ?', '… avec le début du message, ou davantage', said({ detail: 'text' }));
+  ok(said({ account: '', detail: 'subject' }) === 'Léa Fortin | Souper' && /^Rappel\s: Souper$/.test(notice({ ...mail, reminder: true }).body) && notice({ others: 4, account: 'Travail' }).title === '4 autres nouveaux courriels (Travail)', '… un seul compte, un rappel, plusieurs arrivées');
+  const wide = notice({ ...mail, from: { name: 'Association des copropriétaires du boulevard de la Rive-Nord', email: 'a@b.c' }, detail: 'subject' }), fake = notice({ ...mail, from: { name: 'support@banque.test', email: 'pirate@x.test' } });
+  ok(wide.title.endsWith('… (Travail)') && wide.title.length < 60 && fake.title === 'pirate@x.test (Travail)' && !/harfang/i.test(JSON.stringify([wide, fake, said({}), said({ detail: 'none' })])), '… un long nom laisse voir le compte, une fausse adresse montre la vraie, et Harfang n’est jamais nommé', [wide, fake]);
+
+  // ===================================================================================================
+  // Règles (ManageSieve) : le mot de passe ne part que chiffré
+  // ===================================================================================================
+  let seen = '';
+  const sieve = net.createServer((c) => { c.write('"IMPLEMENTATION" "essai"\r\n"SASL" "PLAIN"\r\n"SIEVE" "fileinto"\r\nOK\r\n'); c.on('data', (d) => { seen += d; c.write('OK\r\n'); }); c.on('error', () => {}); });
+  await new Promise((r) => sieve.listen(0, '127.0.0.1', r));
+  const open = (security) => sieveSession({ host: '127.0.0.1', port: sieve.address().port, security, user: 'camille', pass: 'secret' }, async () => 'ouvert').catch((e) => e);
+  const refused = await open('starttls');
+  ok(refused instanceof Error && refused.clear && !/AUTHENTICATE/.test(seen), 'service de règles sans chiffrement : le mot de passe n’est pas envoyé', String(refused));
+  ok(await open('none') === 'ouvert' && /AUTHENTICATE/.test(seen), '… sauf si on l’a voulu (SIEVE_SECURITY=none)');
+  sieve.close();
+
+  // ===================================================================================================
+  // Envois (IMAP et SMTP)
+  // ===================================================================================================
+  const smtp = await fauxSmtp(), BOXES = [['INBOX'], ['Sent', '\\Sent'], ['Drafts', '\\Drafts'], ['Trash', '\\Trash']];
+  const imap = await fauxImap({ boxes: BOXES });
+  for (let i = 0; i < 6; i++) imap.add('INBOX', { subject: 'M' + i, text: 'texte ' + i, date: new Date(Date.now() - i * 1e6) });
+  const env = { IMAP_HOST: '127.0.0.1', IMAP_PORT: String(imap.port), IMAP_SECURITY: 'none', SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtp.port), SMTP_SECURITY: 'none', SMTP_AUTH: 'none', SIEVE_HOST: 'off' };
+  let h = launch(18901, env);
+  await login(h);
+  const boxes = (await h.jmap(['Mailbox/get', {}, 'm'])).m.list, box = (role) => boxes.find((b) => b.role === role).id;
+  const inbox = (await h.jmap(['Email/query', { filter: { inMailbox: box('inbox') }, limit: 5 }, 'q'])).q.ids;
+  const write = async (subject) => (await h.jmap(['Email/set', { create: { d: { mailboxIds: { [box('drafts')]: true }, keywords: { $draft: true, $seen: true }, from: [{ email: 'demo@exemple.test' }], to: [{ email: 'ami@exemple.test' }], subject, bodyValues: { t: { value: 'Bonjour' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's'])).s.created.d.id;
+  const post = (id, where = h) => where.jmap(['EmailSubmission/set', { create: { x: { emailId: id } }, onSuccessUpdateEmail: { '#x': { mailboxIds: { [box('sent')]: true }, keywords: { $seen: true } } } }, 'x']);
+  const count = (name, subject) => imap.box(name).rows.filter((r) => r.msg.subject === subject && !r.msg.flags.has('\\Deleted')).length;
+
+  let id = await write('Envoi simple'), r = await post(id);
+  ok(r.x.created?.x && smtp.sent.length === 1 && count('Sent', 'Envoi simple') === 1 && count('Drafts', 'Envoi simple') === 0, 'un envoi part, et se range', r.x);
+  ok(!fs.existsSync(path.join(h.data, 'envois.json')), '… sans laisser de trace sur le disque');
+
+  smtp.mood = 'lent'; smtp.wait = 2500; smtp.sent.length = 0;
+  id = await write('Envoi lent');
+  const going = post(id), twice = sleep(300).then(() => post(id)), asked = sleep(500).then(() => h.jmap(['Email/get', { ids: [id], properties: ['mailboxIds'] }, 'e']));
+  await sleep(700);
+  const ms = await took(async () => { r = await h.jmap(['Email/get', { ids: [inbox[2]], properties: ['bodyValues', 'textBody'], fetchTextBodyValues: true }, 'e']); });
+  ok(ms < 600 && r.e.list[0].bodyValues, 'pendant un envoi lent, on continue de lire', ms + ' ms');
+  const first = await going, again = await twice, after = await asked;
+  ok(first.x.created?.x && again.x.notCreated?.x && smtp.sent.length === 1, 'deux appareils envoient le même brouillon : il ne part qu’une fois', [first.x, again.x, smtp.sent.length]);
+  ok(after.e.list.length === 0 && after.e.notFound.length === 1, '… et qui demande où il en est attend de le savoir', after.e);
+
+  smtp.mood = 'coupe'; smtp.sent.length = 0;
+  id = await write('Envoi coupé'); r = await post(id);
+  ok(r.x.notCreated?.x?.type === 'sendUnknown' && smtp.sent.length === 1 && count('Drafts', '=?UTF-8?Q?Envoi_coup=C3=A9?=') === 1, 'coupure après le message : « peut-être parti », et le brouillon reste', r.x);
+  smtp.mood = 'refus';
+  id = await write('Envoi refuse'); r = await post(id);
+  ok(r.x.notCreated?.x?.type === 'forbiddenToSend' && /552/.test(r.x.notCreated.x.description), '… mais un refus est un refus', r.x);
+
+  // La copie n'a pas pu se ranger (coupure) : elle se range à la demande suivante.
+  smtp.mood = 'ok'; smtp.sent.length = 0; imap.cutAppend = 'Sent';
+  id = await write('Rangement coupe'); r = await post(id);
+  ok(r.x.created?.x && smtp.sent.length === 1 && count('Sent', 'Rangement coupe') === 0, 'coupure au moment de ranger : le message est bien parti', r.x);
+  await h.jmap(['Mailbox/get', {}, 'm']);
+  ok(count('Sent', 'Rangement coupe') === 1 && count('Drafts', 'Rangement coupe') === 0, '… et se range à la demande suivante', [count('Sent', 'Rangement coupe'), count('Drafts', 'Rangement coupe')]);
+
+  // Arrêt de Harfang (mise à jour) en plein envoi : il va jusqu'au bout.
+  imap.late.Sent = 1500; smtp.sent.length = 0;
+  id = await write('Arret propre');
+  const last = post(id);
+  await until(() => smtp.sent.length);
+  h.kid.kill('SIGTERM');
+  r = await last;
+  const end = await h.gone;
+  ok(r.x.created?.x && end.code === 0 && count('Sent', 'Arret propre') === 1 && count('Drafts', 'Arret propre') === 0, 'arrêt pendant un envoi : il se termine, et la page le sait', [r.x, end]);
+  // Coupure brutale : le rangement se fait au démarrage suivant.
+  h = h.again(); await login(h);
+  imap.late.Sent = 60e3; smtp.sent.length = 0;
+  id = await write('Arret brutal');
+  post(id).catch(() => {});
+  await until(() => smtp.sent.length && fs.existsSync(path.join(h.data, 'envois.json')));
+  h.kid.kill('SIGKILL'); await h.gone; imap.late.Sent = 0;
+  h = h.again(); await login(h);
+  r = await h.jmap(['Email/get', { ids: [id], properties: ['mailboxIds'] }, 'e']);
+  ok(smtp.sent.length === 1 && r.e.list.length === 0 && count('Sent', 'Arret brutal') === 1 && count('Drafts', 'Arret brutal') === 0 && !fs.existsSync(path.join(h.data, 'envois.json')), 'arrêt brutal juste après l’envoi : il se range au retour, une seule fois', [r.e, count('Sent', 'Arret brutal'), count('Drafts', 'Arret brutal')]);
+
+  // ----- flux en direct : une seule écoute -----
+  const heard = [];
+  const listen = () => { const ac = new AbortController(), me = { n: 0, over: false, close: () => ac.abort() }; heard.push(me); (async () => { const x = await fetch(h.base + '/api/events', { headers: { 'X-Harfang': '1', Cookie: [...h.jar].map(([k, v]) => `${k}=${v}`).join('; ') }, signal: ac.signal }); for await (const b of x.body) if (/event: state/.test(Buffer.from(b).toString())) me.n++; me.over = true; })().catch(() => {}); };
+  const logins = imap.count('LOGIN');
+  for (let i = 0; i < 6; i++) { listen(); await sleep(60); }
+  await until(() => imap.idlers.size);
+  ok(imap.count('LOGIN') - logins <= 1 && imap.idlers.size === 1, 'six pages ouvertes : une seule écoute du serveur', [imap.count('LOGIN') - logins, imap.idlers.size]);
+  imap.add('INBOX', { subject: 'Arrivee', text: 'x' });
+  ok(await until(() => heard.every((x) => x.n === 1)), '… et toutes apprennent ce qui arrive', heard.map((x) => x.n));
+  for (const x of imap.idlers) x.sock.destroy();
+  await sleep(200); imap.add('INBOX', { subject: 'Pendant la coupure', text: 'x' });
+  ok(await until(() => heard.every((x) => x.n >= 2 && !x.over), 9000) && imap.idlers.size === 1, 'écoute rompue : elle reprend d’elle-même, sans couper les pages', heard.map((x) => [x.n, x.over]));
+  heard.forEach((x) => x.close());
+
+  // ----- recherche refusée pour ses accents -----
+  imap.add('INBOX', { subject: 'Séjour à Québec', text: 'x' });
+  imap.ascii = true;
+  const find = async (text, wide2) => (await h.jmap(['Email/query', { filter: { operator: 'AND', conditions: [wide2 ? { inMailboxOtherThan: [box('trash')] } : { inMailbox: box('inbox') }, { text }] }, limit: 10, calculateTotal: true }, 'q'])).q;
+  const trip = (await find('Séjour')).ids[0];
+  ok((await find('Séjour')).total === 1 && (await find('Séjour', true)).ids.includes(trip) && (await find('introuvable-é')).total === 0, 'serveur qui ne cherche pas les accents (Exchange) : on trouve quand même', [await find('Séjour'), await find('Séjour', true)]);
+  imap.ascii = false;
+
+  // ----- l'écoute de fond ne fait pas compter tous les dossiers -----
+  imap.log.length = 0;
+  await h.jmap(['Mailbox/get', { properties: ['role', 'name'] }, 'm']);
+  const none = imap.count('STATUS');
+  await h.jmap(['Mailbox/get', { properties: ['role', 'unreadEmails'] }, 'm']);
+  await sleep(400);
+  ok(none === 0 && imap.log.filter((x) => x.cmd === 'STATUS').every((x) => /INBOX/.test(x.text)), 'demander les dossiers sans leurs nombres n’en compte aucun ; les non-lus, la seule boîte de réception', imap.log.filter((x) => x.cmd === 'STATUS').map((x) => x.text));
+  h.kid.kill(); imap.close();
+
+  // ----- un serveur qui range tout sous la boîte de réception (cPanel, Courier) -----
+  const under = await fauxImap({ ns: 'INBOX.', delim: '.', boxes: [['INBOX'], ['INBOX.Sent', '\\Sent'], ['INBOX.Drafts', '\\Drafts'], ['INBOX.Trash', '\\Trash'], ['INBOX.Projets'], ['INBOX.Projets.Chalet']] });
+  const cp = launch(18907, { ...env, IMAP_PORT: String(under.port) });
+  await login(cp);
+  const tree = async () => { const l = (await cp.jmap(['Mailbox/get', {}, 'm'])).m.list; return Object.fromEntries(l.map((x) => [x.name, l.find((y) => y.id === x.parentId)?.name || ''])); };
+  const before = await tree();
+  await cp.jmap(['Mailbox/set', { create: { n: { name: 'Nouveau', parentId: null } } }, 's']);
+  ok(before.Sent === '' && before.Projets === '' && before.Chalet === 'Projets' && (await tree()).Nouveau === '' && under.box('INBOX.Nouveau'), 'dossiers rangés sous la boîte de réception par le serveur : ils paraissent au premier niveau, et l’on en crée d’autres', [before, await tree()]);
+  cp.kid.kill(); under.close();
+
+  // ===================================================================================================
+  // Un serveur JMAP qui n'accepte que quatre demandes à la fois
+  // ===================================================================================================
+  kids.push(spawn(process.execPath, [path.join(ROOT, 'scripts/mock-jmap.mjs')], { env: { ...process.env, MOCK_PORT: '18903' }, stdio: 'ignore' }));
+  await until(() => fetch('http://127.0.0.1:18903/').then(() => true, () => false));
+  const now = { jmap: 0, upload: 0 }, peak = { jmap: 0, upload: 0 };
+  let over = 0, strict = 0;
+  http.createServer(async (req, res) => {
+    const kind = /^\/jmap\/upload/.test(req.url) ? 'upload' : req.url === '/jmap/' ? 'jmap' : '', chunks = [];
+    if (kind) { now[kind]++; peak[kind] = Math.max(peak[kind], now[kind]); }
+    const busy = kind && (now.jmap + now.upload > 4 || (kind === 'jmap' && strict > 0 && strict--));
+    for await (const c of req) chunks.push(c);
+    const body = Buffer.concat(chunks), done = () => { if (kind) now[kind]--; };
+    if (kind) await sleep(150);
+    if (busy) { over++; done(); res.writeHead(400, { 'Content-Type': 'application/problem+json' }); return res.end(JSON.stringify({ type: 'urn:ietf:params:jmap:error:limit', status: 400, limit: 'maxConcurrentRequests' })); }
+    const p = http.request({ host: '127.0.0.1', port: 18903, method: req.method, path: req.url, headers: Object.fromEntries([...Object.entries(req.headers).filter(([k]) => k !== 'transfer-encoding'), ['content-length', String(body.length)]]) }, (x) => { res.writeHead(x.statusCode, x.headers); x.pipe(res); x.on('end', done); });
+    p.on('error', () => { done(); res.destroy(); });
+    p.end(body);
+  }).listen(18904, '127.0.0.1');
+  const j = launch(18905, { JMAP_URL: 'http://127.0.0.1:18904' });
+  await login(j);
+  const many = await Promise.all([...Array.from({ length: 12 }, () => j.call('/api/jmap', { body: { using: [], methodCalls: [['Mailbox/get', { accountId: 'a1' }, 'm']] } })), ...Array.from({ length: 8 }, (_, i) => j.call('/api/upload', { body: 'fichier ' + i, headers: { 'Content-Type': 'text/plain' } }))]);
+  ok(many.every((x) => x.ok) && over === 0 && peak.jmap <= 3 && peak.upload <= 2, 'vingt demandes d’un coup : chacune attend son tour, aucune n’est refusée', [many.map((x) => x.status).join(), over, peak]);
+  strict = 2;
+  const retried = await j.call('/api/jmap', { body: { using: [], methodCalls: [['Mailbox/get', { accountId: 'a1' }, 'm']] } });
+  ok(retried.ok && over === 2, 'refusée parce qu’il y en a trop : elle est refaite', [retried.status, over]);
+
+  // ===================================================================================================
+  // Essais de mot de passe d'un inconnu
+  // ===================================================================================================
+  const loc = launch(18906, {});
+  await loc.ready;
+  await loc.call('/api/setup', { body: { username: 'camille', display: 'Camille', password: 'un-bon-mot-de-passe' } });
+  for (const [where, g, user, pass] of [['serveur fixé', j, 'demo@exemple.test', 'demo'], ['comptes locaux', loc, 'camille', 'un-bon-mot-de-passe']]) {
+    await login(g, user, pass);
+    const mine = [...g.jar.keys()].find((k) => k.startsWith('harfang-a-'));
+    const stranger = async (password, ip) => (await g.call('/api/login', { body: { username: user, password }, cookie: false, headers: { 'X-Forwarded-For': ip } })).status;
+    let code = 0;
+    for (let i = 0; i < 9; i++) code = await stranger('faux' + i, '203.0.113.' + i);
+    ok(code === 429 && mine && (await login(g, user, pass)).status === 200, `${where} : huit essais ratés d’un inconnu n’empêchent pas d’entrer de son propre appareil`, [code, mine]);
+    ok(await stranger(pass, '203.0.113.99') === 429 && (await g.call('/api/session', { method: 'GET', cookie: false, headers: { Cookie: 'harfang=' + g.jar.get(mine) } })).status === 401, '… et le témoin de l’appareil n’ouvre rien d’autre');
+  }
+  j.kid.kill(); loc.kid.kill();
+} catch (e) { failed++; console.error('ERREUR', e); }
+console.log(`${passed} réussis, ${failed} échoués`);
+kids.forEach((k) => k.kill('SIGKILL'));
+process.exit(failed ? 1 : 0);

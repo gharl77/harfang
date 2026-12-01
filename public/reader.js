@@ -140,7 +140,7 @@ function threadHead() {
   const flagged = emails.some((e) => e.keywords.$flagged);
   return h('div.rd-head',
     ibtn('back', t('Retour à la liste'), closeReader, { class: 'only-mobile' }),
-    h('h2', newest(emails).subject || t('(sans objet)')),
+    h('h2', { title: newest(emails).subject || null }, newest(emails).subject || t('(sans objet)')),
     CATS.filter(([key]) => emails.some((m) => m.keywords[catKw(key)])).map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
     emails.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', emails.length) }, String(emails.length)),
     ibtn('flag', flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), () => setKeyword(flagged ? emails : [emails[0]], '$flagged', !flagged), { class: flagged ? 'flagged' : '', 'data-f': 'rd-flag', 'aria-pressed': String(flagged) }));
@@ -152,9 +152,16 @@ export function renderThreadHead() {
   if (!old || !S.thread) return renderThread();
   keepFocus(els.reader, () => old.replaceWith(threadHead()));
 }
-function recipients(e) {
-  const part = (label, l) => (l?.length ? `${label} ${l.map(who).join(', ')}` : '');
-  return [part(t('À :'), e.to), part(t('Cc :'), e.cc), part(t('Cci :'), e.bcc)].filter(Boolean).join(' · ');
+const LISTS = (e) => [[t('À :'), e.to], [t('Cc :'), e.cc], [t('Cci :'), e.bcc]].filter(([, l]) => l?.length);
+const recipients = (e) => LISTS(e).map(([label, l]) => `${label} ${l.map(who).join(', ')}`).join(' · ');
+// À l'écran, une longue liste se déplie : sinon le message commencerait trois pages plus bas.
+const FEW = 5;
+function recipientList(e) {
+  return LISTS(e).flatMap(([label, l], i) => {
+    const names = h('span', `${label} ${(l.length > FEW + 1 ? l.slice(0, FEW) : l).map(who).join(', ')}`), rest = l.length - FEW;
+    return [i > 0 && ' · ', names, l.length > FEW + 1 && ' ', l.length > FEW + 1 && h('button.linkbtn.more-names', { type: 'button', title: t('Afficher tous les destinataires'),
+      onclick: (ev) => { names.textContent = `${label} ${l.map((a) => (a.name ? `${who(a)} <${a.email}>` : a.email)).join(', ')}`; ev.currentTarget.remove(); } }, t('et {0} autres', rest))];
+  });
 }
 function msgCard(e) {
   const multi = S.thread.emails.length > 1;
@@ -170,8 +177,8 @@ function msgCard(e) {
   const head = h('header.msg-head', { onclick: toggle, class: multi ? 'is-toggle' : '' },
     avatar(from, 'lg'),
     h('div.msg-who',
-      h('div.msg-from', h('strong', who(from) || t('(expéditeur inconnu)')), open && from?.name && h('span.muted', `<${from.email}>`)),
-      open ? h('div.msg-to', recipients(e), e[UNSUB]?.length > 0 && h('button.linkbtn.unsub', { type: 'button', onclick: () => unsubscribe(e) }, t('Se désabonner')))
+      h('div.msg-from', h('strong', h('bdi', who(from) || t('(expéditeur inconnu)'))), open && from?.name && h('span.muted', who(from) === from.email && from.name !== from.email ? t('se présente comme « {0} »', from.name) : `<${from.email}>`)),
+      open ? h('div.msg-to', recipientList(e), e[UNSUB]?.length > 0 && h('button.linkbtn.unsub', { type: 'button', onclick: () => unsubscribe(e) }, t('Se désabonner')))
         : h('div.msg-prev', e.preview || '')),
     h('div.msg-meta',
       h('time', { datetime: e.receivedAt, title: fullDate(e.receivedAt) }, open ? fullDate(e.receivedAt) : shortDate(e.receivedAt)),
@@ -308,7 +315,7 @@ function inviteCard(att) {
     box.replaceChildren(icon('calendar', 22), h('div.invite-main',
       h('strong', cancelled ? t('Annulé : {0}', ev.title) : ev.title || t('(sans titre)')), h('span', when),
       ev.repeats && h('span.muted', t('Se répète : {0}', describeRule(ev.rule))),
-      ev.location && h('span.muted', ev.location), ev.organizer && h('span.muted', t('Organisé par {0}', ev.organizer.name || ev.organizer.email))), add);
+      ev.location && h('span.muted', ev.location), ev.organizer && h('span.muted', t('Organisé par {0}', ev.organizer.name || ev.organizer.email))), ...(add ? [add] : []));
   }).catch(() => box.remove());
   return box;
 }
