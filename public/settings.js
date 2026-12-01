@@ -27,7 +27,7 @@ export function openSettings(ctx) {
         t('Écrit le détail de chaque opération dans la console du navigateur. Utile pour chercher une panne.')),
     ]],
     list: [t('Liste des messages'), 'list', () => {
-      const QUICK = [['archive', t('Archiver')], ['trash', t('Supprimer')], ['read', t('Lu / non lu')], ['flag', t('Indicateur')], ['pin', t('Épingler')], ['junk', t('Indésirable')]];
+      const QUICK = [['archive', t('Archiver')], ['trash', t('Supprimer')], ['read', t('Lu / non lu')], ['flag', t('Indicateur')], ['todo', t('À faire')], ['pin', t('Épingler')], ['junk', t('Indésirable')]];
       return [
         field(t('Aperçu du texte'), select('preview', [['0', t('Aucun')], ['1', t('1 ligne')], ['2', t('2 lignes')]])),
         field(t('Photo ou initiales de l’expéditeur'), select('avatars', [['on', t('Afficher')], ['off', t('Masquer')]])),

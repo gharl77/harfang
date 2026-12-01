@@ -21,6 +21,8 @@ import { closeReader, imagesAllowed, newest, openRow, refreshOpenThread, renderR
 import { newslettersDialog } from './newsletters.js';
 import { scheduledDialog } from './scheduled.js';
 import { checkNudges, nudgeNote, nudgeSoon, nudgeable, nudgesDialog } from './nudge.js';
+import { TODO, dueKey, dueOf, isTodo } from './afaire.js';
+import { checkTodos, dueLabel, dueTag, groupName, todoIn, todoMenu, todoNote, todoSoon, todoSource, todoable, watchTodos } from './todo.js';
 import { nudgeAt, nudgeDue } from './relance.js';
 import { snoozeBox, snoozeMenu, snoozedUntil, unsnoozed, wakeSnoozed } from './snooze.js';
 import { backCheck, followBack } from './back.js';
@@ -62,6 +64,8 @@ export const S = {
   cards: new Map(),  // adresse → { id, name } : les fiches du carnet
   away: null,        // la réponse d'absence, si elle répond en ce moment
   nudges: 0,         // messages envoyés restés sans réponse, l'heure du rappel passée
+  todo: false,       // la liste montre ce qui est à faire, de tous les dossiers
+  due: null,         // ce qui est à faire : { late, today, all } (voir todo.js)
 };
 export const els = {};
 export let composer;
@@ -194,7 +198,8 @@ function setTitle() {
   document.title = `${n ? `(${n}) ` : ''}${boxName(S.boxes.get(S.boxId)) || 'Harfang'} — Harfang`;
 }
 
-function renderNav() {
+export function renderNav() {
+  if (!els.nav) return;
   const items = [];
   const walk = (pid, depth) => {
     for (const b of childrenOf(pid)) {
@@ -210,10 +215,28 @@ function renderNav() {
     L.on && accountBar('strip'), L.on && navHead(openSettings),
     h('button.btn.primary.compose-btn', { type: 'button', onclick: () => compose('new') }, icon('compose'), h('span', t('Nouveau message'))),
     h('div.modules', { role: 'group', 'aria-label': t('Modules') }, moduleButtons()),
+    todoable() && h('div.tree', { role: 'tree', 'aria-label': t('À faire') }, todoEl()),
     favs.length > 0 && h('div.tree', { role: 'tree', 'aria-label': t('Favoris') }, h('div.nav-title', t('Favoris')), favs.map((b) => folderEl(b, 0, false, false))),
     favs.length > 0 && h('div.nav-title', t('Dossiers')),
     h('div.tree', { role: 'tree', 'aria-label': t('Dossiers') }, items),
     h('button.navlink', { type: 'button', onclick: () => newFolder(null) }, icon('folderPlus', 16), h('span', t('Nouveau dossier')))].filter(Boolean)));
+}
+// Ce qui est à faire, de tous les dossiers.
+function todoEl() {
+  const n = (S.due?.late || 0) + (S.due?.today || 0);
+  return h('div.folder.is-todo', { role: 'treeitem', tabIndex: 0, 'aria-selected': String(S.todo), class: S.todo ? 'is-active' : '', style: '--depth:0', 'data-f': 'todo', onclick: () => showTodos(), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showTodos(); } } },
+    h('span.twisty'), icon('todo'), h('span.folder-name', t('À faire')), n ? h('span.badge', { class: S.due.late ? 'is-late' : '', 'aria-label': n > 1 ? t('{0} pour aujourd’hui ou en retard', n) : t('1 pour aujourd’hui ou en retard') }, String(n)) : null);
+}
+export function showTodos() {
+  Object.assign(S, { todo: true, search: '', searchAll: true, filter: 'all', cat: null, whole: false, openId: null, thread: null, anchor: null });
+  S.sel.clear();
+  if (S.view !== 'mail') setView('mail');
+  els.search.value = '';
+  document.body.classList.remove('nav-open');
+  renderNav(); setTitle(); renderReader();
+  els.rows.scrollTop = 0;
+  loadList();
+  backCheck();
 }
 function folderEl(b, depth, hasKids, closed) {
   const active = b.id === S.boxId && !S.searchAll;
@@ -329,7 +352,7 @@ async function emptyBox(b) {
   sync();
 }
 function selectBox(id) {
-  S.boxId = id; S.search = ''; S.searchAll = false; S.filter = 'all'; S.cat = null;
+  S.boxId = id; S.todo = false; S.search = ''; S.searchAll = false; S.filter = 'all'; S.cat = null;
   if (S.view !== 'mail') setView('mail'); S.sel.clear(); S.whole = false; S.openId = null; S.thread = null; S.anchor = null;
   els.search.value = '';
   document.body.classList.remove('nav-open');
@@ -358,10 +381,11 @@ export function parseSearch(q) {
 }
 function buildFilter(only = '') {
   const c = [];
-  if (S.search && S.searchAll) {
+  if (S.todo || (S.search && S.searchAll)) {
     const skip = [role('trash'), role('junk')].filter(Boolean).map((b) => b.id);
     if (skip.length) c.push({ inMailboxOtherThan: skip });
   } else c.push({ inMailbox: S.boxId });
+  if (S.todo) c.push({ hasKeyword: TODO });
   if (S.search) {
     const q = parseSearch(S.search);
     if (q.text) c.push({ text: q.text });
@@ -449,11 +473,11 @@ async function loadList({ append = false, silent = false, ready = null } = {}) {
     renderRows();
   }
   const position = append ? S.pos : 0, shown = S.pos, old = S.rows.filter((x) => !x.pinned && !x.back);
-  const limit = silent ? Math.min(REFRESH, Math.max(PAGE, S.pos)) : PAGE;
+  const limit = S.todo ? REFRESH : silent ? Math.min(REFRESH, Math.max(PAGE, S.pos)) : PAGE;
   try {
     // Les messages épinglés restent en tête, comme dans Outlook (seulement quand on trie par date).
     // (Pas dans une recherche sur un serveur IMAP, qui devrait refaire tout le travail pour elles.)
-    const wantPins = !append && !S.noKeywords && prefs.sort === 'date' && !(S.search && S.session.backend === 'imap');
+    const wantPins = !append && !S.todo && !S.noKeywords && prefs.sort === 'date' && !(S.search && S.session.backend === 'imap');
     // De même, dans la boîte de réception, ceux qui reviennent d'un report.
     const wantBack = wantPins && !S.search && S.boxes.get(S.boxId)?.role === 'inbox' && !!snoozeBox();
     const [main, pins, backs] = ready || await Promise.all([append ? queryRows(buildFilter(), position, limit) : queryMany(buildFilter(), limit), wantPins ? queryRows(buildFilter(PIN), 0, 30) : null, wantBack ? queryRows(buildFilter(BACK), 0, 30) : null]);
@@ -479,6 +503,8 @@ async function loadList({ append = false, silent = false, ready = null } = {}) {
     S.total = main.total ?? (main.n >= limit ? S.pos + 1 : S.pos);
     if (append && !main.n) S.total = S.pos;
     S.searching = main.searching; S.skipped = main.skipped;
+    // Le plus pressé d'abord.
+    if (S.todo) S.rows.sort((a, b) => { const x = dueKey(dueOf(a.email)), y = dueKey(dueOf(b.email)); return x < y ? -1 : x > y ? 1 : receivedOn(b.email) - receivedOn(a.email); });
   } catch (e) {
     if (!silent || (token === S.listToken && S.searching)) fail(e);
     if (token === S.listToken) { S.searching = null; if (append) S.total = S.pos; }
@@ -539,7 +565,7 @@ export const targets = () => (S.sel.size ? S.rows.filter((r) => S.sel.has(r.id))
 const outgoing = () => ['sent', 'drafts'].includes(S.boxes.get(S.boxId)?.role) && !S.searchAll;
 
 function renderListHead() {
-  const title = S.search ? t('Résultats pour « {0} »', S.search) : boxName(S.boxes.get(S.boxId));
+  const title = S.search ? t('Résultats pour « {0} »', S.search) : S.todo ? t('À faire') : boxName(S.boxes.get(S.boxId)), atInbox = S.boxes.get(S.boxId)?.role === 'inbox' && !S.search && !S.todo;
   const all = S.rows.length > 0 && S.sel.size === S.rows.length;
   const chip = (key, label) => h('button.chipbtn', { type: 'button', 'data-f': 'chip:' + key, 'aria-pressed': String(S.filter === key), onclick: () => { S.filter = key; S.sel.clear(); S.whole = false; loadList(); } }, label);
   els.listHead.replaceChildren(
@@ -549,9 +575,9 @@ function renderListHead() {
       h('h1', { id: 'liste', tabIndex: -1 }, title),
       S.total > 0 && h('span.lh-count', String(S.total)),
       ibtn('sort', t('Trier et filtrer'), (e) => sortMenu(e.currentTarget), { class: 'lh-sort' })),
-    ...(S.away && S.boxes.get(S.boxId)?.role === 'inbox' && !S.search ? [h('p.lh-note.is-away', icon('send', 16), h('span', S.away.to ? t('Réponse automatique active jusqu’au {0}', dayLabel(S.away.to)) : t('Réponse automatique active')),
+    ...(S.away && atInbox ? [h('p.lh-note.is-away', icon('send', 16), h('span', S.away.to ? t('Réponse automatique active jusqu’au {0}', dayLabel(S.away.to)) : t('Réponse automatique active')),
       h('button.linkbtn', { type: 'button', onclick: awayOff }, t('Désactiver')), h('button.linkbtn', { type: 'button', onclick: () => openSettings('account') }, t('Régler…')))] : []),
-    ...(S.boxes.get(S.boxId)?.role === 'inbox' && !S.search ? [nudgeNote()].filter(Boolean) : []),
+    ...(atInbox ? [todoNote(), nudgeNote()].filter(Boolean) : []),
     ...(S.work ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', S.work))] : []),
     ...((S.whole || (all && S.pos < S.total && !S.searching)) && !S.work ? [h('p.lh-note.is-whole', { role: 'status' }, S.whole ? h('span', t('Les {0} éléments sont sélectionnés, y compris ceux qui ne sont pas affichés.', S.wholeTotal)) : h('span', t('Les {0} éléments affichés sont sélectionnés.', S.rows.length)),
       S.whole ? h('button.linkbtn', { type: 'button', onclick: () => { S.sel.clear(); afterSelect(); } }, t('Annuler la sélection')) : h('button.linkbtn', { type: 'button', onclick: selectWhole }, t('Sélectionner les {0}', S.total)))] : []),
@@ -634,13 +660,13 @@ export function renderRows() {
   let group = null;
   for (const row of S.rows) {
     live.add(row.id);
-    const g = row.back ? t('De retour') : row.pinned ? t('Épinglés') : prefs.sort === 'date' ? dateGroup(row.email.receivedAt) : '';
+    const g = S.todo ? groupName(dueOf(row.email)) : row.back ? t('De retour') : row.pinned ? t('Épinglés') : prefs.sort === 'date' ? dateGroup(row.email.receivedAt) : '';
     if (g && g !== group) { group = g; live.add('=' + g); kids.push(kept('=' + g, g, () => ({ el: h('div.group', { role: 'presentation' }, g) })).el); }
     kids.push(lineOf(row));
   }
   for (const id of made.keys()) if (!live.has(id)) made.delete(id);
   if ((S.loading || S.searching) && !S.rows.length) kids.push(...skeleton());
-  else if (!S.rows.length) kids.push(h('div.empty', icon(S.search ? 'search' : 'mailOpen', 44), h('p', S.search ? t('Aucun résultat') : S.filter !== 'all' || S.cat ? t('Rien ne correspond à ce filtre') : t('Ce dossier est vide'))));
+  else if (!S.rows.length) kids.push(h('div.empty', icon(S.search ? 'search' : 'mailOpen', 44), h('p', S.search ? t('Aucun résultat') : S.filter !== 'all' || S.cat ? t('Rien ne correspond à ce filtre') : S.todo ? t('Rien à faire pour l’instant') : t('Ce dossier est vide'))));
   if (S.pos < S.total) kids.push(els.more);
   keepFocus(els.rows, () => steady(els.rows, () => place(els.rows, kids)));
   sizeRows();
@@ -657,7 +683,7 @@ function rowEl(box) {
   const person = outgoing() ? (e.to || []) : (e.from || []);
   const name = person.map(who).join(', ') || (outgoing() ? t('(aucun destinataire)') : t('(expéditeur inconnu)'));
   const draft = !!e.keywords.$draft;
-  const pinned = rowPinned(row), cats = rowCats(row);
+  const pinned = rowPinned(row), cats = rowCats(row), todo = todoIn(scope(row));
   const quick = (ic, label, fn) => ibtn(ic, label, (ev) => { ev.stopPropagation(); fn(); }, { tabIndex: -1 });
   const QUICK = {
     archive: () => quick('archive', t('Archiver'), () => archiveRows([now()])),
@@ -665,11 +691,12 @@ function rowEl(box) {
     read: () => quick(unread ? 'mailOpen' : 'mail', unread ? t('Marquer comme lu') : t('Marquer comme non lu'), () => setKeyword(scope(now()), '$seen', unread)),
     flag: () => quick('flag', flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), () => setKeyword(flagged ? scope(now()) : [now().email], '$flagged', !flagged)),
     pin: () => quick('pin', pinned ? t('Désépingler') : t('Épingler'), () => togglePin([now()])),
+    todo: () => ibtn('todo', t('À faire'), (ev) => { ev.stopPropagation(); todoMenu(ev.currentTarget, [now().email], scope(now())); }, { tabIndex: -1 }),
     junk: () => (isJunk(row) ? quick('inbox', t('Non indésirable'), () => notJunk([now()])) : quick('junk', t('Indésirable'), () => role('junk') && moveRows([now()], role('junk').id))),
   };
   // Ce qu'un lecteur d'écran en dit, dans l'ordre où on le lirait.
   const said = [unread && t('Non lu'), draft && t('Brouillon'), name, e.subject || t('(sans objet)'), fullDate(e.receivedAt), row.members.length > 1 && t('{0} messages dans la conversation', row.members.length), e.hasAttachment && t('Pièce jointe'),
-    flagged && t('Avec indicateur'), pinned && t('Épinglé'), e.keywords.$answered && t('Vous avez répondu'), ...cats.map(([key]) => catName(key))].filter(Boolean).join(', ');
+    flagged && t('Avec indicateur'), pinned && t('Épinglé'), todo && (dueOf(todo) ? t('À faire : {0}', dueLabel(dueOf(todo))) : t('À faire')), e.keywords.$answered && t('Vous avez répondu'), ...cats.map(([key]) => catName(key))].filter(Boolean).join(', ');
   const el = h('div.row', {
     role: 'listitem', 'aria-label': said, tabIndex: open || (!S.openId && row === S.rows[0]) ? 0 : -1, 'aria-current': open ? 'true' : null, 'data-id': row.id, draggable: canHover.matches,
     class: [unread && 'is-unread', checked && 'is-checked', open && 'is-open', pinned && 'is-pinned'].filter(Boolean).join(' '),
@@ -698,10 +725,10 @@ function rowEl(box) {
         pinned && h('span.pinned', { title: t('Épinglé') }, icon('pin', 14)),
         flagged && h('span.flagged', { title: t('Avec indicateur') }, icon('flag', 14))),
       h('time.row-date', { datetime: e.receivedAt, title: fullDate(e.receivedAt) }, shortDate(e.receivedAt))),
-    h('div.row-subj', h('span', marked(e.subject || t('(sans objet)'))), cats.map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
+    h('div.row-subj', h('span', marked(e.subject || t('(sans objet)'))), todo && dueTag(todo), cats.map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
       snoozedUntil(e) > 0 && !e.keywords[BACK] && h('span.cat.snooze', { title: t('Reviendra dans la boîte de réception') }, icon('clock', 12), new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(snoozedUntil(e))))),
     h('div.row-prev', marked(e.preview || ' '))),
-  h('div.row-actions', prefs.quick.filter((k) => QUICK[k] && !(k === 'pin' && S.noKeywords)).map((k) => QUICK[k]())));
+  h('div.row-actions', prefs.quick.filter((k) => QUICK[k] && !(['pin', 'todo'].includes(k) && S.noKeywords)).map((k) => QUICK[k]())));
   attachSwipe(el, now);
   return el;
 }
@@ -773,6 +800,7 @@ export function renderCmd() {
     h('span.cmd-sep'),
     cmdBtn(unread ? 'mailOpen' : 'mail', unread ? t('Lu') : t('Non lu'), () => toggleRead(), { disabled: none, hint: 'U', id: 'read', title: unread ? t('Marquer comme lu') : t('Marquer comme non lu') }),
     cmdBtn('flag', t('Indicateur'), () => toggleFlag(), { disabled: none, hint: 'S', pressed: flagged, title: flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur') }),
+    !S.noKeywords && cmdBtn('todo', t('À faire'), (e) => todoMenu(e.currentTarget, targets().map((r) => r.email), targets().flatMap(scope)), { disabled: none || S.whole, hint: 'T', pressed: tg.length > 0 && tg.every((r) => scope(r).some(isTodo)) }),
     !S.noKeywords && cmdBtn('pin', t('Épingler'), () => togglePin(targets()), { disabled: none || S.whole, pressed: tg.length > 0 && tg.every(rowPinned), title: tg.length && tg.every(rowPinned) ? t('Désépingler') : t('Épingler') }),
     !S.noKeywords && cmdBtn('tag', t('Catégoriser'), (e) => catMenu(e.currentTarget, targets().flatMap(scope)), { disabled: none || S.whole }),
     h('span.cmd-sep'),
@@ -812,6 +840,7 @@ export function rowMenu(anchor, tg) {
     tg.length === 1 && '-',
     { label: unread ? t('Marquer comme lu') : t('Marquer comme non lu'), icon: unread ? 'mailOpen' : 'mail', fn: () => toggleRead(tg) },
     { label: flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), icon: 'flag', fn: () => toggleFlag(tg) },
+    !S.noKeywords && !S.whole && { label: t('À faire…'), icon: 'todo', fn: () => todoMenu(anchor, tg.map((r) => r.email), tg.flatMap(scope)) },
     !S.noKeywords && !S.whole && { label: tg.every(rowPinned) ? t('Désépingler') : t('Épingler'), icon: 'pin', fn: () => togglePin(tg) },
     !S.noKeywords && !S.whole && { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, tg.flatMap(scope)) },
     !S.noKeywords && !S.whole && role('inbox') && { label: t('Reporter…'), icon: 'clock', fn: () => snoozeMenu(anchor, tg) },
@@ -853,7 +882,7 @@ export async function setKeyword(emails, kw, on, { quiet = false } = {}) {
     sync();
   }
 }
-const listKey = () => JSON.stringify([S.gen, S.boxId, S.search, S.searchAll, S.filter, S.cat, prefs.sort, prefs.threads]);
+const listKey = () => JSON.stringify([S.gen, S.todo, S.boxId, S.search, S.searchAll, S.filter, S.cat, prefs.sort, prefs.threads]);
 // Retire des lignes de la liste. Rend de quoi les y remettre, à leur place, si l'action échoue.
 export function dropRows(rows) {
   const ids = new Set(rows.map((r) => r.id)), order = S.rows, key = listKey();
@@ -1004,7 +1033,7 @@ export async function sync() {
   const before = role('inbox')?.unreadEmails || 0, had = new Set(S.rows.map((r) => r.id)), gen = S.gen;
   try {
     await Promise.all([loadBoxes(), loadList({ silent: true })]);
-    if (gen === S.gen) { wakeSnoozed(); checkNudges(); tidyNotices(); }
+    if (gen === S.gen) { wakeSnoozed(); checkNudges(); checkTodos(); tidyNotices(); }
     const inbox = gen === S.gen && role('inbox');
     const r = rules(), here = L.on ? L.active?.id || '' : '';
     if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted' && !quietNow(r) && boxWanted(r, here, inbox.id, inbox.id)) {
@@ -1150,7 +1179,7 @@ export async function switchAccount(id, then) {
   L.active = acc; L.allOn = false;
   setAccount(id); scopePrefs(mailPath('/prefs'));
   Object.assign(S, { pos: 0, cat: null, view: 'mail', headersOk: true, identities: [], boxes: new Map(), boxId: null, filter: 'all', search: '', searchAll: false,
-    rows: [], nudges: 0, total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map(), cards: new Map(), away: null });
+    rows: [], nudges: 0, todo: false, due: null, total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map(), cards: new Map(), away: null });
   S.listToken++; S.readToken++;
   if (els.nav) renderOpening(acc);
   try {
@@ -1264,7 +1293,7 @@ async function setView(view, whole = false, more = {}) {
   S.view = view;
   document.body.classList.remove('nav-open');
   applyLayout(); renderNav();
-  const ctx = { ...moduleCtx(), ...more };
+  const ctx = { ...moduleCtx(), extra: todoable() ? [todoSource((compte, message) => openNotified({ compte, message }))] : [], ...more };
   L.allOn = view === 'all';
   if (L.on) repaintBars();
   if (view === 'all') mountUnified(els.alt, async (id) => { await setView('mail'); openById(id); }, parseSearch);
@@ -1290,7 +1319,7 @@ async function advancedSearch() {
 }
 function showShortcuts() {
   const rows = [['J / ↓', t('Message suivant')], ['K / ↑', t('Message précédent')], ['N', t('Nouveau message')], ['R', t('Répondre')], ['A', t('Répondre à tous')], ['F', t('Transférer')],
-    ['E', t('Archiver')], [t('Suppr'), t('Supprimer')], ['V', t('Déplacer')], ['U', t('Lu / non lu')], ['S', t('Indicateur')], ['X', t('Sélectionner')],
+    ['E', t('Archiver')], [t('Suppr'), t('Supprimer')], ['V', t('Déplacer')], ['U', t('Lu / non lu')], ['S', t('Indicateur')], ['T', t('À faire')], ['X', t('Sélectionner')],
     ['/', t('Rechercher')], [t('Ctrl + Entrée'), t('Envoyer le message')], [t('Échap'), t('Fermer ou annuler')], ['?', t('Afficher cette aide')]];
   dialog({ title: t('Raccourcis clavier'), ok: t('Fermer'), cancel: null, body: h('dl.keys', rows.map(([k, l]) => [h('dt', h('kbd', k)), h('dd', l)])) });
 }
@@ -1323,6 +1352,7 @@ function onKey(e) {
     e: () => archiveRows(tg), Delete: () => deleteRows(tg), Backspace: () => deleteRows(tg), '#': () => deleteRows(tg),
     v: () => tg.length && moveMenu(els.cmd.children[2]),
     u: () => tg.length && toggleRead(), s: () => tg.length && toggleFlag(),
+    t: () => tg.length && todoable() && !S.whole && todoMenu(els.cmd.querySelector('[data-k=todo]') || els.cmd, tg.map((r) => r.email), tg.flatMap(scope)),
     x: () => rowById(S.openId) && toggleSel(rowById(S.openId)),
     '/': () => els.search.focus(), '?': showShortcuts,
     Escape: () => { if (S.sel.size) { S.sel.clear(); afterSelect(); } else if (document.body.classList.contains('nav-open')) document.body.classList.remove('nav-open'); else if (S.openId && !composer.isOpen()) closeReader(); },
@@ -1332,6 +1362,7 @@ function onKey(e) {
   if (fn() !== false) e.preventDefault();
 }
 function runSearch(q) {
+  S.todo = false;
   S.search = q.trim(); if (!S.search) S.searchAll = false;
   els.search.value = S.search;
   S.sel.clear(); S.whole = false; S.filter = 'all';
@@ -1350,6 +1381,7 @@ function layersOpen() {
   const card = phone && S.view === 'contacts' && els.alt.querySelector('.mod.is-detail');
   on(card, () => card.classList.remove('is-detail'));
   on(S.search && S.view === 'mail', () => runSearch(''));
+  on(S.todo && S.view === 'mail' && inbox, () => selectBox(inbox));
   on(onePane() && S.view === 'mail' && (S.thread || (S.openId && !composer.isOpen())) && !S.sel.size, closeReader);
   on(phone && S.sel.size, () => { S.sel.clear(); afterSelect(); });
   on(composer.isOpen(), () => composer.close());
@@ -1508,6 +1540,7 @@ export async function start(gen = S.gen) {
   wakeSnoozed(); // ceux dont l'heure est passée pendant que Harfang était fermé
   nudgeSoon();
   setTimeout(() => { if (gen === S.gen) checkNudges(); }, 2500);
+  todoSoon(); watchTodos();
   if (ownRules() && S.session.rulesActive) syncSoon(); // ce qui est arrivé pendant ce temps-là attend ses règles
   setTimeout(() => { if (gen === S.gen) refreshAway(); }, 1200);
   // Les adresses du carnet du serveur servent de suggestions dès la rédaction.

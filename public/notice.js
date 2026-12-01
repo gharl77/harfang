@@ -8,8 +8,8 @@ export const DETAILS = ['text', 'start', 'subject', 'sender', 'none'];
 export const USUAL = 'subject';
 const ROOM = { text: 600, start: 140 }; // caractères du message
 const WORDS = {
-  fr: { mail: 'Nouveau courriel', many: (n) => `${n} autres nouveaux courriels`, empty: '(sans objet)', reminder: 'Rappel', about: (s) => `Rappel\u00a0: ${s}`, archive: 'Archiver', read: 'Marquer comme lu', join: 'Rejoindre', unanswered: 'Sans réponse', silent: (s) => `Sans réponse\u00a0: ${s}`, quiet: 'Courrier à jour', ready: 'Les notifications sont activées sur cet appareil.' },
-  en: { mail: 'New email', many: (n) => `${n} more new emails`, empty: '(no subject)', reminder: 'Reminder', about: (s) => `Reminder: ${s}`, archive: 'Archive', read: 'Mark as read', join: 'Join', unanswered: 'No reply', silent: (s) => `No reply: ${s}`, quiet: 'Mail up to date', ready: 'Notifications are turned on for this device.' },
+  fr: { mail: 'Nouveau courriel', many: (n) => `${n} autres nouveaux courriels`, empty: '(sans objet)', reminder: 'Rappel', about: (s) => `Rappel\u00a0: ${s}`, archive: 'Archiver', read: 'Marquer comme lu', join: 'Rejoindre', unanswered: 'Sans réponse', silent: (s) => `Sans réponse\u00a0: ${s}`, todo: 'À faire', task: (s) => `À faire\u00a0: ${s}`, quiet: 'Courrier à jour', ready: 'Les notifications sont activées sur cet appareil.' },
+  en: { mail: 'New email', many: (n) => `${n} more new emails`, empty: '(no subject)', reminder: 'Reminder', about: (s) => `Reminder: ${s}`, archive: 'Archive', read: 'Mark as read', join: 'Join', unanswered: 'No reply', silent: (s) => `No reply: ${s}`, todo: 'To do', task: (s) => `To do: ${s}`, quiet: 'Mail up to date', ready: 'Notifications are turned on for this device.' },
 };
 export const words = (lang) => WORDS[lang] || WORDS.fr;
 export const detailOf = (v) => (DETAILS.includes(v) ? v : USUAL);
@@ -29,16 +29,17 @@ export function excerpt(text, most, oneLine = false) {
 
 // « account » : le compte qui a reçu le message, s'il y en a plusieurs ; il paraît entre parenthèses, à la droite de
 // l'expéditeur, qui lui laisse la place. « text » : le début du message, s'il est connu.
-// « reminder » : un message reporté qui revient ; « nudge » : un message envoyé resté sans réponse (« from » : à qui il était adressé).
-export function notice({ from = null, subject = '', text = '', account = '', reminder = false, nudge = false, others = 0, detail = USUAL, lang = 'fr' }) {
+// « reminder » : un message reporté qui revient ; « nudge » : un message envoyé resté sans réponse (« from » : à qui il était adressé) ;
+// « todo » : un message à faire, l'échéance venue.
+export function notice({ from = null, subject = '', text = '', account = '', reminder = false, nudge = false, todo = false, others = 0, detail = USUAL, lang = 'fr' }) {
   const w = words(lang), where = account ? ` (${cut(tidyName(account), 30)})` : '';
   if (others) return { title: w.many(others) + where, body: '' };
-  const kind = nudge ? w.unanswered : reminder ? w.reminder : w.mail;
+  const kind = todo ? w.todo : nudge ? w.unanswered : reminder ? w.reminder : w.mail;
   if (detail === 'none') return { title: kind + where, body: '' };
   const title = cut(tidyName(personName(from)) || w.mail, where ? Math.max(20, 46 - where.length) : 60) + where;
   if (detail === 'sender') return { title, body: kind };
   const about = cut(tidyName(subject), 160) || w.empty, start = ROOM[detail] ? excerpt(text, ROOM[detail], detail === 'start') : '';
-  return { title, body: [nudge ? w.silent(about) : reminder ? w.about(about) : about, start].filter(Boolean).join('\n') };
+  return { title, body: [todo ? w.task(about) : nudge ? w.silent(about) : reminder ? w.about(about) : about, start].filter(Boolean).join('\n') };
 }
 // Les boutons d'une notification : pour un courriel, l'archiver ou le marquer comme lu ; pour une réunion en ligne, la rejoindre. Bien
 // des systèmes n'en montrent pas (iPhone, Safari).

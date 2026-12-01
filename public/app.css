@@ -926,6 +926,13 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; gap: 6
 
 /* ---------- couleur du compte ouvert, messages reportés ---------- */
 .top { box-shadow: inset 0 -3px 0 var(--acct, transparent); }
+.cat.due { --c: var(--accent); display: inline-flex; align-items: center; gap: 4px; max-width: 190px; }
+.cat.due.is-late { --c: var(--danger); }
+.cat.due.is-week, .cat.due.is-later, .cat.due.is-none { --c: var(--muted); }
+.rd-due { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.rd-due > button:first-child { padding: 0; border: 0; background: none; cursor: pointer; }
+.folder.is-todo .badge, .folder.is-todo:hover .badge, .folder.is-todo:focus-within .badge { display: inline; }
+.folder.is-todo .badge.is-late { background: var(--danger); color: #fff; }
 .cat.snooze { --c: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
 
 /* ---------- lien coupé, pièces en route, rédaction rangée ---------- */

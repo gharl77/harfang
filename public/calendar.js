@@ -3,7 +3,7 @@
 import { debounce, h, icon, ibtn, t, dialog, locale, menu, prefs, savePrefs, toast } from './ui.js';
 import { birthSource, feedSource, mainSource, otherAccounts, otherSource } from './agendas.js';
 import { attachDrag } from './caldrag.js';
-import { CAP } from './jmap.js';
+import { CAP, bind } from './jmap.js';
 import { tidyLine } from './parts.js';
 import { durationMs, icsParam, icsStamp, icsText, readInvite, ruleOf, utcToWall, wallToUtc, zoneOf } from './ical.js';
 import { isSeries, occurrences } from './recur.js';
@@ -73,6 +73,7 @@ const MODES = ['month', 'week', 'day'];
 // « ctx » : { accountId(), run, identities(), canSubmit(), contacts(), role(), fail, feeds : peut-on s'abonner, openContact(id), compose(à),
 // openMessage(compte, id), extra : autres sources }.
 export async function mountCalendar(host, ctx) {
+  ctx.run ||= bind(); // le compte ouvert, jusqu'au bout
   const st = { day: dayOf(new Date()), mode: MODES.includes(prefs.calMode) ? prefs.calMode : 'month', lists: new Map(), waiting: new Set(), failed: new Set() };
   const title = h('h1'), grid = h('div.cal-grid', { role: 'grid' }), hours = h('div.cal-time'), agenda = h('div.cal-agenda'), note = h('p.cal-note', { role: 'status', hidden: true });
   const fmt = (o) => new Intl.DateTimeFormat(locale(), o);

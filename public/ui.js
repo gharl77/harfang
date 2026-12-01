@@ -11,7 +11,7 @@ const DEFAULTS = {
   preview: '1', avatars: 'on', threads: 'on', sort: 'date', convOrder: 'newest', markRead: 'now', afterDelete: 'next',
   signatures: {}, font: 'system', fontSize: '11', undoSend: '0', replyAll: 'off', quick: ['archive', 'trash', 'read', 'flag'],
   favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on', snoozeBox: '', notifDetail: USUAL, notifBadge: true, attachCheck: 'on', trusted: {},
-  notifQuiet: false, notifFrom: '22:00', notifTo: '07:00', notifPeople: 'all', notifList: [], notifBoxes: {}, remind: 'own', zone: '', weekStart: 'auto', hiddenCals: [], agendasOff: [], calMode: 'month',
+  notifQuiet: false, notifFrom: '22:00', notifTo: '07:00', notifPeople: 'all', notifList: [], notifBoxes: {}, remind: 'own', zone: '', weekStart: 'auto', hiddenCals: [], agendasOff: [], todoOn: false, calMode: 'month',
 };
 // Ceux-ci tiennent à l'appareil, quelle que soit la personne ; le reste est à elle.
 const DEVICE = ['theme', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look', 'notifDetail', 'notifBadge', 'notifQuiet', 'notifFrom', 'notifTo', 'calMode'];
@@ -53,9 +53,9 @@ export function forgetPerson() {
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
-const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff'];
+const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn'];
 // Avec plusieurs comptes de courriel, ceux-ci sont propres à chaque compte ; le reste suit la personne.
-const PER_ACCOUNT = ['signatures', 'favs', 'snoozeBox', 'hiddenCals'];
+const PER_ACCOUNT = ['signatures', 'favs', 'snoozeBox', 'hiddenCals', 'todoOn'];
 // Un lieu où des réglages sont gardés : son adresse, lesquels, ce que le serveur en a (« base »), et les retouches
 // qui restent à envoyer. Rien n'y est écrit tant qu'il n'a pas été lu.
 // « tag » : l'empreinte de ce que le serveur a, pour ne pas tout retélécharger quand rien n'a changé.
@@ -262,6 +262,7 @@ const ICONS = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/>' + P('M3 10h18M8 3v4M16 3v4'),
   cake: P('M4 21v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7M3 21h18') + P('M4 16.500c2 1.500 3.300 1.500 5.300 0s3.400-1.500 5.400 0 3.300 1.500 5.300 0') + P('M12 12V8M12 5.500c-.900-.800-.900-1.700 0-2.800.900 1.100.900 2 0 2.800z'),
   plus: P('M12 5v14M5 12h14'),
+  todo: '<circle cx="12" cy="12" r="9"/>' + P('m8 12.500 3 3 5.500-6.500'),
   bell: P('M6 9a6 6 0 0 1 12 0c0 5 2 6.500 2 6.500H4S6 14 6 9') + P('M10 19a2 2 0 0 0 4 0'),
   up: P('m6 14 6-6 6 6'), down: P('m6 10 6 6 6-6'),
   shield: P('M12 3 5 6v5c0 4.500 3 8 7 10 4-2 7-5.500 7-10V6z'),

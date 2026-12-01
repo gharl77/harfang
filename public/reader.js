@@ -7,6 +7,7 @@ import { applyInvite, dropInvite, findEvent, inviteChange, noteAnswer, sendRaw }
 import { meetingIn, meetingOf } from './meet.js';
 import { nudgeLabel, nudgeMenu, nudgeSoon, nudgeable } from './nudge.js';
 import { laterOn, nudgeAt, nudgeDue, unnudged } from './relance.js';
+import { todoHead, todoMenu } from './todo.js';
 import { joinButton, writable } from './event.js';
 import { inviteOf, replyIcs, replyMime } from './rsvp.js';
 import { parseMailto } from './compose.js';
@@ -167,7 +168,7 @@ function threadHead() {
     ibtn('back', t('Retour à la liste'), closeReader, { class: 'only-mobile' }),
     h('h2', { title: newest(emails).subject || null }, newest(emails).subject || t('(sans objet)')),
     CATS.filter(([key]) => emails.some((m) => m.keywords[catKw(key)])).map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
-    emails.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', emails.length) }, String(emails.length)),
+    emails.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', emails.length) }, String(emails.length)), todoHead(emails),
     ibtn('flag', flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), () => setKeyword(flagged ? emails : [emails[0]], '$flagged', !flagged), { class: flagged ? 'flagged' : '', 'data-f': 'rd-flag', 'aria-pressed': String(flagged) }));
 }
 // Un indicateur ou une catégorie ne change que l'en-tête : les messages, eux, ne sont pas rechargés, et la
@@ -314,6 +315,7 @@ function msgMenu(e, anchor, card) {
   menu(anchor, [
     { label: t('Marquer comme non lu'), icon: 'mail', disabled: unread, fn: async () => { await setKeyword([e], '$seen', false, { quiet: true }); closeReader(); } },
     { label: flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), icon: 'flag', fn: () => setKeyword([e], '$flagged', !flagged) },
+    !S.noKeywords && { label: t('À faire…'), icon: 'todo', fn: () => todoMenu(anchor, [e]) },
     '-',
     { label: t('Déplacer vers…'), icon: 'move', fn: () => moveMenu(anchor, (id) => moveOne(e, id)) },
     isJunk(e) ? role('inbox') && { label: t('Non indésirable'), icon: 'inbox', fn: () => moveOne(e, role('inbox').id) }
