@@ -1,9 +1,10 @@
 // Volet de lecture : ouverture d'une conversation, affichage des messages, actions sur un message.
-import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, knownAs, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique } from './app.js';
+import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, knownAs, moduleCtx, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique } from './app.js';
 import { authOf, oddLinks } from './alerts.js';
-import { describeRule, parseIcs } from './calendar.js';
+import { otherAccounts } from './agendas.js';
+import { describeRule, makeEvent, parseIcs } from './calendar.js';
 import { applyInvite, dropInvite, findEvent, inviteChange, noteAnswer, sendRaw } from './guests.js';
-import { meetingOf } from './meet.js';
+import { meetingIn, meetingOf } from './meet.js';
 import { nudgeLabel, nudgeMenu, nudgeSoon, nudgeable } from './nudge.js';
 import { laterOn, nudgeAt, nudgeDue, unnudged } from './relance.js';
 import { joinButton, writable } from './event.js';
@@ -11,11 +12,13 @@ import { inviteOf, replyIcs, replyMime } from './rsvp.js';
 import { parseMailto } from './compose.js';
 import { CAP, bind, blobText, blobUrl, has, jmap, ref, setEmails } from './jmap.js';
 import { attName, bodyOf, filesOf, isBlank, mailFrame } from './mailview.js';
+import { findMoment } from './moment.js';
+import { plainText } from './plaintext.js';
 import { aloneOf, flowedOf, shapeOf, tidyName, unflow } from './parts.js';
 import { addCardFile, isCardFile, personCard } from './person.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
 import { editRule } from './settings.js';
-import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, locale, menu, prefs, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
+import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, lang, locale, menu, prefs, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
 
 // ---------- lecture ----------
 // Les images externes de ce message peuvent-elles être chargées ? Aussi pour le citer dans une réponse.
@@ -319,6 +322,7 @@ function msgMenu(e, anchor, card) {
     role('junk') && !isJunk(e) && { label: t('Signaler un hameçonnage'), icon: 'hook', danger: true, fn: () => reportPhishing(e) },
     '-',
     !S.noKeywords && { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, [e]) },
+    (has(CAP.calendars) || otherAccounts().length > 0) && { label: t('Créer un événement…'), icon: 'calendar', fn: () => eventFrom(e) },
     nudgeable() && e.mailboxIds[role('sent')?.id] && { label: t('Me rappeler si personne ne répond…'), icon: 'bell', fn: () => nudgeMenu(anchor, (ms) => nudgeSent(e, ms), nudgeAt(e) || nudgeDue(e)) },
     sender && rulesAvailable() && (isBlocked(sender) ? null : { label: t('Bloquer {0}', sender), icon: 'junk', fn: () => blockSender(e) }),
     sender && rulesAvailable() && !isSafe(sender) && { label: t('Approuver {0}', sender), icon: 'shield', fn: () => senderRule('safe', sender) },
@@ -327,6 +331,19 @@ function msgMenu(e, anchor, card) {
     { label: t('Imprimer'), icon: 'print', fn: () => printMessage(e, card) },
     e.blobId && { label: t('Télécharger le message (.eml)'), icon: 'download', fn: () => { h('a', { href: blobUrl(e.blobId, (tidyName(e.subject) || 'message').slice(0, 80) + '.eml', 'message/rfc822', true), download: '' }).click(); } },
   ]);
+}
+// Un événement d'après ce message : son objet, la date dont il parle, la réunion en ligne s'il y en a une. Tout se change avant
+// d'enregistrer.
+async function eventFrom(e) {
+  const doc = new DOMParser().parseFromString(bodyOf(e, { edit: true }).html.slice(0, 400000), 'text/html');
+  for (const n of doc.querySelectorAll('style, script, blockquote, .gmail_quote')) n.remove();
+  const text = plainText(doc.body).replace(/\n{3,}/g, '\n\n').trim(), said = findMoment(`${e.subject || ''}\n${text}`, new Date(e.receivedAt), lang() === 'en'), soon = new Date(Date.now() + 3600e3), from = e.from?.[0];
+  soon.setMinutes(0, 0, 0);
+  const about = t('D’après un message de {0}, {1}.', from ? who(from) : t('(expéditeur inconnu)'), fullDate(e.receivedAt)), title = (e.subject || '').replace(/^(?:(?:re|ré|rép|tr|fw|fwd|aw|wg)\s*:\s*)+/i, '').trim();
+  try {
+    const done = await makeEvent(moduleCtx(), said?.start || soon, { title, allDay: !!said?.allDay, end: said?.end || null, place: meetingIn(text)?.url || '', description: [text.length > 1500 ? text.slice(0, 1500).trimEnd() + '…' : text, about].filter(Boolean).join('\n\n') });
+    if (!done) toast(t('Aucun calendrier sur le serveur'), { error: true });
+  } catch (err) { fail(err); }
 }
 // Imprime le message seul, précédé de son objet, de son expéditeur, de ses destinataires et de sa date.
 // Cet en-tête n'existe qu'à l'impression : rien ne change à l'écran.

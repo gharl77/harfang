@@ -11,6 +11,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { applyOps } from './public/merge.js';
 import { tidyName } from './public/parts.js';
+import { createFeeds } from './lib/agendas.js';
 import { CONTACTS, createBook } from './lib/carnet.js';
 import { createHolds } from './lib/holds.js';
 import { RULES, createRules } from './lib/regles.js';
@@ -235,9 +236,23 @@ async function jmapSession(authz, fresh = false, base = JMAP_URL) {
 const book = createBook({ dataDir: DATA_DIR, log });
 // Les règles de qui n'en a pas (voir lib/regles.js).
 const rules = createRules({ dataDir: DATA_DIR, log, mask, HttpError });
+// Les agendas auxquels une personne s'abonne (voir lib/agendas.js).
+const feeds = createFeeds({ dataDir: DATA_DIR, log, mask, HttpError });
+async function handleFeeds(req, res, url, p, person, allowed = null) {
+  if (feeds.off) throw new HttpError(404, 'Introuvable');
+  if (p === '/api/feeds' && req.method === 'GET') return json(res, 200, { feeds: feeds.list(person) });
+  if (p === '/api/feeds' && req.method === 'POST') return json(res, 201, { feed: await feeds.add(person, await readJson(req, 5000), allowed) });
+  if (p === '/api/feeds/events' && req.method === 'GET') return json(res, 200, await feeds.events(person, url.searchParams.get('after'), url.searchParams.get('before')));
+  const one = /^\/api\/feeds\/(f[0-9a-f]{16})(\/refresh)?$/.exec(p);
+  if (!one) throw new HttpError(404, 'Introuvable');
+  if (one[2] && req.method === 'POST') { await readJson(req, 1000); return json(res, 200, { feed: await feeds.again(person, one[1]) }); }
+  if (!one[2] && req.method === 'PATCH') return json(res, 200, { feed: feeds.change(person, one[1], await readJson(req, 5000)) });
+  if (!one[2] && req.method === 'DELETE') { feeds.remove(person, one[1]); return json(res, 200, { ok: true }); }
+  throw new HttpError(405, 'Méthode non permise');
+}
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
-  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
+  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
 });
 
 // ---------- mode IMAP/SMTP ----------
@@ -461,6 +476,7 @@ async function handleApi(req, res, url) {
   const auth = authOf(req);
   samePerson(req, auth.u);
   req.user = mask(auth.u);
+  if (p.startsWith('/api/feeds')) return handleFeeds(req, res, url, p, auth.u);
   const creds = imap ? credsOf(auth.a) : null;
   const s = imap ? await imap.session(...creds) : await jmapSession(auth.a);
   return handleMail(req, res, url, p, { auth, creds, s, imap, userKey: auth.u, person: auth.u });
@@ -718,7 +734,7 @@ function cannotStart(e) {
 const localModule = LOCAL ? await import('./lib/local.js') : null;
 const makeLocal = (deps) => { try { return localModule.createLocal(deps); } catch (e) { return cannotStart(e); } };
 const local = LOCAL ? makeLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, takeTry, device, samePerson, renewable,
-  handleMail, book, rules, toolsOf, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
+  handleMail, handleFeeds, book, feeds, rules, toolsOf, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
 const store = local?.store ?? null;
 
 if (!LOCAL) (await import('./lib/backup.js')).createBackup({ dataDir: DATA_DIR, store: null, log });

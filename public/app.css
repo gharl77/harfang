@@ -514,6 +514,21 @@ span.cal-time-all { border-left: 0; font-size: 11px; color: var(--muted); text-a
 .cal-ev.is-block:hover, .cal-ev.is-block:focus-visible { z-index: 2; }
 .cal-ev > .ico { flex: none; margin-inline-start: auto; color: var(--muted); align-self: center; }
 .cal-ev.is-block > .ico { position: absolute; inset-inline-end: 3px; bottom: 2px; }
+.cal-note { flex: none; margin: 0; padding: 6px 14px; border-radius: var(--radius); background: var(--surface); color: var(--muted); font-size: 13px; }
+.cal-grip { position: absolute; inset-inline: 0; bottom: 0; height: 9px; cursor: ns-resize; }
+.cal-grip::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 22px; height: 3px; margin-left: -11px; border-radius: 2px; background: var(--c); opacity: 0; }
+@media (hover: hover) { .cal-ev:hover > .cal-grip::after { opacity: .9; } }
+.cal-ev.is-moving { opacity: .4; }
+.cal-ghost { --c: var(--accent); position: absolute; z-index: 4; pointer-events: none; overflow: hidden; inset-inline: 2px; top: calc(var(--t) * var(--hour)); height: max(20px, calc(var(--d) * var(--hour) - 2px)); padding: 2px 6px; border: 2px solid var(--c); border-radius: 6px; background: color-mix(in oklab, var(--c) 35%, var(--surface)); color: var(--text); font-size: 12px; line-height: 1.3; box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
+.cal-ghost b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-ghost span { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cal-dragging, .cal-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.cal-day.is-target, .cal-time-all.is-target { box-shadow: inset 0 0 0 3px var(--accent); }
+.cal-ev.is-block { touch-action: manipulation; -webkit-touch-callout: none; }
+.cal-found { max-height: min(56vh, 480px); overflow: auto; padding: 2px; }
+.cal-found h3 { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.cal-found .cal-ev { justify-content: flex-start; }
+.cal-when { flex: none; min-width: 104px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cal-now { position: absolute; inset-inline: 0; top: calc(var(--t, 0) * var(--hour)); height: 0; border-top: 2px solid var(--danger); pointer-events: none; z-index: 2; }
 .cal-now::before { content: ''; position: absolute; inset-inline-start: -4px; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
 button.cal-num { padding: 0; border: 0; background: none; cursor: pointer; }

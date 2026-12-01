@@ -1067,7 +1067,7 @@ async function openNotified({ compte = '', message = '', agenda = false, ecrire 
   if (ecrire) { if (S.view !== 'mail') await setView('mail'); composer.open({ mode: 'new', ...ecrire }); return; }
   if (L.on && compte && compte !== L.active?.id) { if (L.accounts.some((a) => a.id === compte)) await switchAccount(compte, () => (agenda ? setView('calendar') : message && openById(message))); return; }
   document.querySelectorAll('dialog[open]').forEach((d) => { if (!d.classList.contains('relogin')) d.close(); });
-  if (agenda) { if (has(CAP.calendars)) setView('calendar'); return; }
+  if (agenda) { if (agendaHere()) setView('calendar'); return; }
   if (S.view !== 'mail') await setView('mail');
   if (message) openById(message);
 }
@@ -1245,9 +1245,17 @@ export function settingsCtx(section) {
 const openSettings = (section) => { if (S.started) openSettingsDialog(settingsCtx(section)); };
 // ---------- modules : courriel, contacts, agenda ----------
 const contactList = () => [...contacts].reverse().map(([email, name]) => ({ name, email }));
+// De quoi tenir l'agenda et le carnet. Tout y reste au compte ouvert en ce moment, même si l'on en change ensuite.
+export function moduleCtx() {
+  const acc = S.acc;
+  return { accountId: () => acc, compose: (to) => { setView('mail').then(() => composer.open({ mode: 'new', to })); }, note: noteCards, own: !!S.session.ownBook, fail, imap: () => S.session.backend === 'imap', identities: () => S.identities, canSubmit: () => !!S.session.canSubmit, role, contacts: contactList,
+    run: bind(), feeds: !!S.session.feeds, openContact, openMessage: (compte, message) => openNotified({ compte, message }) };
+}
+// Un compte sans agenda montre quand même ceux auxquels on s'abonne, et ceux des autres comptes.
+const agendaHere = () => has(CAP.calendars) || !!S.session.feeds;
 function moduleButtons() {
   const btn = (view, ic, label) => h('button.module', { type: 'button', 'aria-pressed': String(S.view === view), title: label, 'aria-label': label, onclick: () => setView(view) }, icon(ic), h('span', label));
-  return [btn('mail', 'mail', t('Courriel')), has(CAP.contacts) && btn('contacts', 'users', t('Contacts')), has(CAP.calendars) && btn('calendar', 'calendar', t('Agenda'))];
+  return [btn('mail', 'mail', t('Courriel')), has(CAP.contacts) && btn('contacts', 'users', t('Contacts')), agendaHere() && btn('calendar', 'calendar', t('Agenda'))];
 }
 async function setView(view, whole = false, more = {}) {
   if (view === S.view || !S.started) return;
@@ -1256,7 +1264,7 @@ async function setView(view, whole = false, more = {}) {
   S.view = view;
   document.body.classList.remove('nav-open');
   applyLayout(); renderNav();
-  const ctx = { accountId: () => S.acc, compose: (to) => { setView('mail').then(() => composer.open({ mode: 'new', to })); }, note: noteCards, own: !!S.session.ownBook, fail, imap: () => S.session.backend === 'imap', identities: () => S.identities, canSubmit: () => !!S.session.canSubmit, role, contacts: contactList, ...more };
+  const ctx = { ...moduleCtx(), ...more };
   L.allOn = view === 'all';
   if (L.on) repaintBars();
   if (view === 'all') mountUnified(els.alt, async (id) => { await setView('mail'); openById(id); }, parseSearch);
@@ -1527,7 +1535,7 @@ export async function start(gen = S.gen) {
   if (clicked) { const c = clicked; clicked = null; openNotified(c); }
   // Le fuseau de la personne : le serveur en a besoin pour ses rappels d'agenda.
   if (prefs.zone !== ZONE) { prefs.zone = ZONE; savePrefs(); }
-  watchReminders({ accountId: () => S.acc, open: () => setView('calendar'), elsewhere: () => L.on && prefs.pushOn && !!L.active?.watch,
+  watchReminders({ accountId: () => S.acc, open: () => setView('calendar'), elsewhere: (a = L.active) => L.on && prefs.pushOn && !!a?.watch,
     notify: (text, key, join) => { if (prefs.notify && globalThis.Notification?.permission === 'granted') showHere(text, 'rappel-' + key, () => setView('calendar'), { remind: true, join: join?.url || '' }); } });
   for (const u of S.session.unsent || []) tellUnsent(u);
   if (L.active) L.active.unsent = false;

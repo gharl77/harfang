@@ -1,5 +1,5 @@
 // Les invités d'un événement : qui ils sont, comment on leur écrit, et ce que leurs réponses changent dans l'agenda.
-import { CAP, bind, has, jmap, ref, upload } from './jmap.js';
+import { CAP, bind, has, ref, upload } from './jmap.js';
 import { tidyName } from './parts.js';
 import { durationMs, utcToWall } from './ical.js';
 import { inviteIcs, replyMime } from './rsvp.js';
@@ -7,6 +7,8 @@ import { describeRule, spanOf, whenText, LOCAL_TZ } from './caltime.js';
 import { rulesOf } from './recur.js';
 import { t } from './ui.js';
 
+// Le compte dont on parle : celui du contexte, sinon celui qui est ouvert.
+const runOf = (ctx) => ctx.run || bind();
 const bare = (v) => String(v || '').trim().replace(/^mailto:/i, '');
 const addrOf = (p) => bare(p?.email || p?.sendTo?.imip || p?.calendarAddress);
 // Les deux formes de la norme (RFC 8984, et sa révision) disent la même chose autrement ; CalDAV passe par Harfang.
@@ -59,13 +61,13 @@ export async function tellGuests(ctx, e, { kind, me, guests, all }) {
   // Chacun, dans le fichier, par sa réponse ; l'organisateur en tête.
   const people = Object.fromEntries([{ ...me, owner: true, status: 'accepted' }, ...all].map((p, i) => ['p' + i, { name: p.name || '', email: p.email, roles: { attendee: true, ...(p.owner ? { owner: true } : {}) }, participationStatus: p.status || 'needs-action' }]));
   const raw = replyMime({ from: { name: me.name || '', email: me.email }, to: guests.map((g) => ({ name: g.name || '', email: g.email })), subject, text, ics: inviteIcs(e, { method, people }), method });
-  await sendRaw({ run: bind(), accountId: ctx.accountId(), role: ctx.role, identityId: me.id, raw, name: 'invitation.eml' });
+  await sendRaw({ run: runOf(ctx), accountId: ctx.accountId(), role: ctx.role, identityId: me.id, raw, name: 'invitation.eml' });
 }
 // ---------- leurs réponses ----------
 // L'événement de ce numéro, tel que l'agenda le garde ; rien s'il n'y est pas.
 export async function findEvent(ctx, uid) {
   if (!uid) return null;
-  const r = await jmap([['CalendarEvent/query', { accountId: ctx.accountId(), filter: { uid } }, 'q'], ['CalendarEvent/get', { accountId: ctx.accountId(), '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e']], [CAP.calendars]);
+  const r = await runOf(ctx)([['CalendarEvent/query', { accountId: ctx.accountId(), filter: { uid } }, 'q'], ['CalendarEvent/get', { accountId: ctx.accountId(), '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e']], [CAP.calendars]);
   const all = (r.e.list || []).filter((x) => x.uid === uid && !x.recurrenceId);
   return all.find((x) => rulesOf(x).length) || all[0] || null;
 }
@@ -79,7 +81,7 @@ export async function noteAnswer(ctx, inv, from, start = null) {
   // Une réponse à une version dépassée de l'invitation (un autre moment) ne compte plus.
   const seq = Number(inv.event.find((x) => x.key === 'SEQUENCE')?.value) || 0;
   if (seq < (Number(e.sequence) || 0) && start && start.getTime() !== spanOf(e).start.getTime()) return false;
-  if (p.status !== status) await jmap([['CalendarEvent/set', { accountId: ctx.accountId(), update: { [e.id]: { [`participants/${p.id.replace(/~/g, '~0').replace(/\//g, '~1')}/participationStatus`]: status } } }, 's']], [CAP.calendars]);
+  if (p.status !== status) await runOf(ctx)([['CalendarEvent/set', { accountId: ctx.accountId(), update: { [e.id]: { [`participants/${p.id.replace(/~/g, '~0').replace(/\//g, '~1')}/participationStatus`]: status } } }, 's']], [CAP.calendars]);
   return true;
 }
 // ---------- les invitations des autres ----------
@@ -106,7 +108,7 @@ export function inviteChange(ev, e) {
 }
 // Applique ce changement, sous l'une ou l'autre forme de la norme.
 export async function applyInvite(ctx, e, change) {
-  const send = (o) => jmap([['CalendarEvent/set', { accountId: ctx.accountId(), update: { [e.id]: o } }, 's']], [CAP.calendars]), { sequence, ...rest } = change;
+  const send = (o) => runOf(ctx)([['CalendarEvent/set', { accountId: ctx.accountId(), update: { [e.id]: o } }, 's']], [CAP.calendars]), { sequence, ...rest } = change;
   let first = null;
   for (const o of [change, newerForm(change), rest, newerForm(rest)]) { try { return await send(o); } catch (err) { if (err.auth || err.net || !(err.jmap || err.type)) throw err; first ||= err; } }
   throw first;
@@ -116,6 +118,6 @@ export async function dropInvite(ctx, uid, ev = null) {
   const e = await findEvent(ctx, uid);
   if (!e) return '';
   if (ev?.rid && (rulesOf(e).length || e.recurrenceOverrides)) { await applyInvite(ctx, e, { recurrenceOverrides: { ...e.recurrenceOverrides, [dateOf(ev, e)]: { excluded: true } } }); return 'date'; }
-  const r = await jmap([['CalendarEvent/set', { accountId: ctx.accountId(), destroy: [e.id] }, 's']], [CAP.calendars], { soft: ['s'] });
+  const r = await runOf(ctx)([['CalendarEvent/set', { accountId: ctx.accountId(), destroy: [e.id] }, 's']], [CAP.calendars], { soft: ['s'] });
   return (r.s?.destroyed || []).length ? 'gone' : '';
 }

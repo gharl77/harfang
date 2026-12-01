@@ -1,4 +1,5 @@
 // Contacts : le carnet d'adresses du serveur, ou celui que Harfang tient pour qui n'en a pas (JMAP pour les contacts, format JSContact).
+import { forgetBirths } from './agendas.js';
 import { h, icon, ibtn, t, toast, dialog, confirmDialog, avatar, locale } from './ui.js';
 import { backCheck } from './back.js';
 import { allCards, bind, jmap, CAP } from './jmap.js';
@@ -102,6 +103,10 @@ export async function editCard(ctx, c, { book, fill = null } = {}) {
   const phones = many(src.phones, 'p', 'number', 'tel', '', t('Téléphone'), t('+ Ajouter un téléphone'));
   const hadOrg = vals(src.organizations)[0]?.name || '', hadNote = vals(src.notes)[0]?.note || '', org = f('text', hadOrg), note = h('textarea.field', { rows: 3 }, hadNote);
   full.required = !split;
+  // L'anniversaire. Sans l'année, un champ de date ne sait pas le montrer : on le dit à côté.
+  const [bornKey, had] = Object.entries(src.anniversaries || {}).find(([, x]) => x?.kind === 'birth') || ['', null], on = had?.date?.utc ? { year: +had.date.utc.slice(0, 4), month: +had.date.utc.slice(5, 7), day: +had.date.utc.slice(8, 10) } : had?.date, two = (n) => String(n).padStart(2, '0');
+  const hadBirth = on?.year && on.month && on.day ? `${on.year}-${two(on.month)}-${two(on.day)}` : '', birth = f('date', hadBirth), vague = !hadBirth && birthOf(src);
+  birth.max = new Date().toISOString().slice(0, 10);
   const row = (label, el) => h('label.stack', h('span', label), el);
   // Rien ne se perd si la fiche ne s'enregistre pas : la fenêtre reste ouverte.
   let saved = null;
@@ -109,6 +114,10 @@ export async function editCard(ctx, c, { book, fill = null } = {}) {
     const g = given.value.trim(), s = surname.value.trim(), o = org.value.trim(), props = { emails: emails.value(), phones: phones.value() };
     if (!c || o !== hadOrg) props.organizations = one(src.organizations, 'o', 'name', o);
     if (!c || note.value.trim() !== hadNote.trim()) props.notes = one(src.notes, 'n', 'note', note.value.trim());
+    if (birth.value !== hadBirth) {
+      const { [bornKey]: gone, ...rest } = src.anniversaries || {}, [y, m, d] = birth.value.split('-').map(Number), next = birth.value ? { ...rest, [bornKey || 'b1']: { '@type': 'Anniversary', kind: 'birth', date: { '@type': 'PartialDate', year: y, month: m, day: d } } } : rest;
+      props.anniversaries = Object.keys(next).length ? next : null;
+    }
     if (split && (!c || g !== part('given') || s !== part('surname'))) {
       const next = parts.filter((x) => x.kind !== 'given' && x.kind !== 'surname');
       if (g) next.push({ ...parts.find((x) => x.kind === 'given'), kind: 'given', value: g });
@@ -130,12 +139,13 @@ export async function editCard(ctx, c, { book, fill = null } = {}) {
       const r = await run([['ContactCard/set', { accountId, ...args }, 's']], [CAP.contacts]);
       saved = c ? c.id : r.s.created?.n?.id;
       toast(t('Contact enregistré'));
+      forgetBirths();
       ctx.saved?.({ ...c, ...fill, ...props, id: saved });
       return true;
     } catch (e) { ctx.fail(e); return false; }
   };
   await dialog({ title: c ? t('Modifier le contact') : t('Nouveau contact'), ok: t('Enregistrer'), save, onOpen: () => (split ? given : full).focus(),
-    body: h('div.form-grid', split ? h('div.two', row(t('Prénom'), given), row(t('Nom de famille'), surname)) : row(t('Nom complet'), full), emails.el, phones.el, row(t('Entreprise'), org), row(t('Notes'), note)) });
+    body: h('div.form-grid', split ? h('div.two', row(t('Prénom'), given), row(t('Nom de famille'), surname)) : row(t('Nom complet'), full), emails.el, phones.el, row(t('Entreprise'), org), h('label.stack', h('span', t('Anniversaire')), birth, vague && h('small.muted', t('Pour l’instant : {0}, sans l’année.', vague))), row(t('Notes'), note)) });
   return saved;
 }
 
