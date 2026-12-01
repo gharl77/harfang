@@ -94,7 +94,7 @@ Harfang now answers on `http://<server>:8780`.
 | Tag | Content |
 |---|---|
 | `latest` | The latest published version |
-| `2026.11.9` | A specific version (`year.month.number` format) |
+| `2026.12.1` | A specific version (`year.month.number` format) |
 | `test` | The development branch, to try things before a release |
 
 ### Building the image yourself
@@ -440,7 +440,7 @@ In Portainer: open the stack, **Update the stack**, tick **Re-pull image**, then
 Pages that are already open detect the new version and reload on their own as soon as it is not disruptive;
 if someone is writing, a banner offers to reload.
 
-Before stopping, Harfang finishes the messages being sent. Docker gives it only ten seconds; `stop_grace_period: 30s`, in
+Before stopping, Harfang finishes the messages being sent, and sends those that could still be undone. Docker gives it only ten seconds; `stop_grace_period: 30s`, in
 `compose.yaml`, leaves time for a heavy message or a slow server. Add that line if your file, or your Portainer stack, is
 older than version 2026.11.9. If it is cut off anyway right after sending (IMAP mode), it finishes filing the message at
 the next start.
@@ -486,7 +486,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.9 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.1 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
@@ -499,15 +499,21 @@ Event names are in French. The main ones:
 | `demarrage`, `arret` | Service start and stop |
 | `connexion.ok`, `connexion.echec`, `connexion.bloquee` | Sign-in succeeded, failed, or blocked by the attempt limit |
 | `deconnexion` | Sign-out |
+| `demarrage.impossible` | Damaged database, or `/data` not writable: Harfang does not start, and says why |
+| `sauvegarde.faite`, `sauvegarde.echec` | The nightly backup was made, or could not be made |
+| `base.ecriture` | Local accounts: the database could not be written (full disk, for instance); the sign-in went through anyway |
 | `session.fermeture` | The list of closed sessions could not be written to `/data`: it will last only until the restart |
 | `direct.interrompu` | The live update stream to the mail server was cut |
 | `amont`, `jmap.refus` | The mail server was unreachable or refused a request |
 | `imap.erreur` | IMAP mode: the mail server refused an operation (the line names it) |
 | `envoi.ok`, `envoi.partiel`, `envoi.echec` | IMAP mode: a message was handed to the sending server, handed over except to some recipients it refuses, or refused by it |
+| `envoi.retenu-echec` | A message sent at the end of the undo delay was refused; the person is told in the interface |
 | `envoi.incertain` | IMAP mode: the sending server received the whole message, then the connection dropped before it answered |
 | `envoi.range-apres-coup` | IMAP mode: a message that went out just before a stop, or a cut, has just been filed |
 | `regles.sans-chiffrement` | IMAP mode: the rules service offers no encrypted connection; the password was not sent to it |
 | `envoi.sans-copie`, `envoi.classement` | IMAP mode: the server refused the copy of a sent message (mailbox full, for instance); the draft took its place, or could not be filed |
+| `ecoute.push` | Local accounts: a push service refused a notification for now; it is sent again later, or given up |
+| `ecoute.rappel-agenda` | Local accounts: a calendar reminder was sent to the devices |
 | `client.push-etat`, `client.sw-push` | Notification status of a device, and a notification it received |
 | `client.erreur-js` | An unexpected error reported by a browser |
 | `http` | One request (only at `debug` level, or for server errors) |
@@ -554,6 +560,9 @@ to the server log as `client.erreur-js`.
   counts as soon as it starts: launching a hundred at once gives only eight. A device the person has already signed in from
   has its own counter: a stranger's attempts do not keep them out.
 - **Signing out** makes the session useless, even for someone who copied its cookie beforehand.
+- **Held messages**: during the undo delay (one minute at most), Harfang keeps in memory what it needs to send the message.
+  Nothing is written to disk.
+- **Text written offline**: the browser keeps a copy of it until the server has it. It is erased on signing out.
 - **Container**: unprivileged user, read-only file system, no Linux capabilities.
 - **Headers**: strict content security policy, `X-Frame-Options: DENY`, `nosniff`, HSTS over HTTPS.
 

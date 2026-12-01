@@ -96,7 +96,7 @@ Harfang répond alors sur `http://<serveur>:8780`.
 | Étiquette | Contenu |
 |---|---|
 | `latest` | La dernière version publiée |
-| `2026.11.9` | Une version précise (format `année.mois.numéro`) |
+| `2026.12.1` | Une version précise (format `année.mois.numéro`) |
 | `test` | La branche de développement, pour essayer avant une version |
 
 ### Construire l'image soi-même
@@ -453,7 +453,7 @@ Dans Portainer : ouvrez le stack, **Update the stack**, cochez **Re-pull image**
 Les pages déjà ouvertes détectent la nouvelle version et se rechargent d'elles-mêmes dès que cela ne
 dérange pas ; si quelqu'un est en train d'écrire, un bandeau lui propose de recharger.
 
-Avant de s'arrêter, Harfang finit les envois en cours. Docker ne lui laisse que dix secondes ; `stop_grace_period: 30s`,
+Avant de s'arrêter, Harfang finit les envois en cours, et fait partir ceux qu'on pouvait encore annuler. Docker ne lui laisse que dix secondes ; `stop_grace_period: 30s`,
 dans `compose.yaml`, lui donne le temps d'un message lourd ou d'un serveur lent. Ajoutez cette ligne si votre fichier, ou
 votre stack Portainer, date d'avant la version 2026.11.9. S'il est coupé malgré tout juste après un envoi (mode IMAP), il
 finit de le ranger au démarrage suivant.
@@ -500,7 +500,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.9 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.1 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
@@ -513,15 +513,21 @@ Les principaux événements :
 | `demarrage`, `arret` | Démarrage et arrêt du service |
 | `connexion.ok`, `connexion.echec`, `connexion.bloquee` | Connexion réussie, refusée, ou bloquée par la limite de tentatives |
 | `deconnexion` | Déconnexion |
+| `demarrage.impossible` | Base abîmée, ou `/data` non inscriptible : Harfang ne démarre pas, et dit pourquoi |
+| `sauvegarde.faite`, `sauvegarde.echec` | La sauvegarde de la nuit s'est faite, ou n'a pas pu se faire |
+| `base.ecriture` | Comptes locaux : la base n'a pas pu être écrite (disque plein, par exemple) ; la connexion a eu lieu quand même |
 | `session.fermeture` | La liste des sessions fermées n'a pas pu être écrite dans `/data` : elle ne tiendra que jusqu'au redémarrage |
 | `direct.interrompu` | Le flux en direct vers le serveur de courriel a été coupé |
 | `amont`, `jmap.refus` | Le serveur de courriel était injoignable ou a refusé une demande |
 | `imap.erreur` | Mode IMAP : le serveur de courriel a refusé une opération (la ligne la nomme) |
 | `envoi.ok`, `envoi.partiel`, `envoi.echec` | Mode IMAP : un message a été remis au serveur d'envoi, remis sauf à certains destinataires qu'il refuse, ou refusé par lui |
+| `envoi.retenu-echec` | Un message parti à la fin du délai d'annulation a été refusé ; la personne l'apprend dans l'interface |
 | `envoi.incertain` | Mode IMAP : le serveur d'envoi a reçu tout le message, puis la connexion s'est coupée avant sa réponse |
 | `envoi.range-apres-coup` | Mode IMAP : un message parti juste avant un arrêt, ou une coupure, vient d'être rangé |
 | `regles.sans-chiffrement` | Mode IMAP : le service de règles n'offre pas de connexion chiffrée ; le mot de passe ne lui a pas été envoyé |
 | `envoi.sans-copie`, `envoi.classement` | Mode IMAP : le serveur a refusé la copie d'un message envoyé (boîte pleine, par exemple) ; le brouillon en a tenu lieu, ou n'a pas pu être rangé |
+| `ecoute.push` | Comptes locaux : un service de notifications en a refusé une pour l'instant ; elle repart plus tard, ou est abandonnée |
+| `ecoute.rappel-agenda` | Comptes locaux : un rappel d'agenda a été envoyé aux appareils |
 | `client.push-etat`, `client.sw-push` | État des notifications d'un appareil, et notification qu'il a reçue |
 | `client.erreur-js` | Erreur imprévue signalée par un navigateur |
 | `http` | Un appel (au niveau `debug` seulement, ou pour les erreurs du serveur) |
@@ -570,6 +576,9 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
   essai compte dès qu'il commence : en lancer cent à la fois n'en donne que huit. Un appareil d'où la personne est déjà
   entrée a son propre compteur : les essais d'un inconnu ne l'empêchent pas d'entrer.
 - **Déconnexion** : elle rend la session inutile, même pour qui aurait copié son témoin auparavant.
+- **Envoi retenu** : pendant le délai d'annulation (une minute au plus), Harfang garde en mémoire de quoi envoyer le message.
+  Rien n'est écrit sur le disque.
+- **Texte écrit hors ligne** : le navigateur en garde une copie jusqu'à ce que le serveur l'ait. Elle s'efface à la déconnexion.
 - **Conteneur** : utilisateur non privilégié, système de fichiers en lecture seule, aucune capacité Linux.
 - **En-têtes** : politique de sécurité du contenu stricte, `X-Frame-Options: DENY`, `nosniff`, HSTS en HTTPS.
 

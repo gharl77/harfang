@@ -2,7 +2,7 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.1 — 1er décembre 2026
 
 Rien ne bloque plus quand un serveur se tait, rien de ce qu'on écrit n'est perdu hors ligne, réponses aux invitations, lecture
 pendant la rédaction, avertissements, notifications choisies, rappels d'agenda, sauvegarde chaque nuit.
@@ -53,6 +53,7 @@ pendant la rédaction, avertissements, notifications choisies, rappels d'agenda,
 **Administration**
 
 - **Sauvegarde chaque nuit** dans `/data/sauvegardes` (sept jours et quatre dimanches), avec de quoi y revenir (comptes locaux). `BACKUP=off` la désactive.
+- **Essais** : 279 parcours d'interface (38, plus 101 garde-fous, 30 sur le contenu, 37 sur les gestes, 43 sur le réseau et la rédaction, 30 sur la lecture), 101 essais des comptes locaux, 93 d'IMAP, CardDAV et CalDAV, 51 de la recherche, 63 de la tenue (pannes, lenteurs, courriels fabriqués).
 
 Nothing blocks any more when a server goes silent, nothing you write is lost offline, replies to invitations, reading while writing,
 warnings, notifications of your choice, calendar reminders, a backup every night.
@@ -103,6 +104,7 @@ warnings, notifications of your choice, calendar reminders, a backup every night
 **Administration**
 
 - **A backup every night** in `/data/sauvegardes` (seven days and four Sundays), with a way back (local accounts). `BACKUP=off` turns it off.
+- **Tests**: 279 interface flows (38, plus 101 safeguards, 30 on content, 37 on gestures, 43 on network and composing, 30 on reading), 101 local accounts tests, 93 IMAP, CardDAV and CalDAV tests, 51 search tests, 63 resilience tests (failures, slowness, crafted mail).
 
 ## 2026.11.9 — 30 novembre 2026
 

@@ -7,7 +7,7 @@ services:
     ports:
       - "8780:8080"
     environment:
-      TZ: America/Toronto
+      TZ: America/Toronto           # heure des journaux, et de la sauvegarde de nuit
       # Trois façons de brancher Harfang sur le courriel — une seule à la fois.
       #
       # 1. Comptes locaux (ne rien ajouter) : chaque personne se connecte à Harfang et y rattache ses
@@ -23,6 +23,7 @@ services:
       #
       # MAIL_TLS_INSECURE: "1"      # seulement si le serveur de courriel a un certificat auto-signé
       # PUBLIC_URL: https://harfang.example.com   # requis pour la connexion par Microsoft ou Google
+      # BACKUP: "off"               # pour ne pas faire de sauvegarde chaque nuit dans /data/sauvegardes
     volumes:
       - harfang-data:/data
     read_only: true
