@@ -404,7 +404,7 @@ n'est pas envoyé à l'appareil.
 
 - **Un clic ouvre le message** lui-même, dans son compte.
 - **Des boutons**, sur Android et sur ordinateur : **Archiver** et **Marquer comme lu**, sans ouvrir Harfang ; **Rejoindre**, sur le
-  rappel d'une réunion en ligne. (Les systèmes d'Apple n'en montrent pas.)
+  rappel d'une réunion en ligne. (Safari et les iPhone n'en montrent pas.)
 - **Un message, une notification.** S'il en arrive plus de cinq à la fois, les derniers sont montrés, et une ligne dit combien
   il y en a d'autres. Celle d'un message lu s'en va, ici ou à la prochaine arrivée.
 - **Nombre de non lus sur l'icône** : sur l'icône de Harfang, une fois installé. Il se désactive au même endroit.

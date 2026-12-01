@@ -26,7 +26,7 @@ if (dav) {
   const auth = { Authorization: 'Basic ' + Buffer.from('demo@exemple.test:demo').toString('base64') };
   const mk = (p, type, name) => fetch(DAV + 'demo@exemple.test/' + p, { method: 'MKCOL', headers: { ...auth, 'Content-Type': 'application/xml' }, body: `<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="urn:ietf:params:xml:ns:carddav"><d:set><d:prop><d:resourcetype><d:collection/>${type}</d:resourcetype><d:displayname>${name}</d:displayname></d:prop></d:set></d:mkcol>` });
   await fetch(DAV, { method: 'PROPFIND', headers: { ...auth, Depth: '0' } });
-  await mk('carnet/', '<a:addressbook/>', 'Carnet'); await mk('agenda/', '<c:calendar/>', 'Agenda');
+  await mk('carnet/', '<a:addressbook/>', 'Carnet'); await mk('agenda/', '<c:calendar/>', 'Agenda'); await mk('autre/', '<c:calendar/>', 'Autre');
 }
 const start = (file, env) => { const k = spawn(process.execPath, [path.join(ROOT, file)], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); kids.push(k); k.stderr.on('data', (d) => process.stderr.write(d)); if (process.env.VERBOSE) k.stdout.on('data', (d) => process.stdout.write(d)); return k; };
 const stop = () => kids.forEach((k) => k.kill());
@@ -268,8 +268,8 @@ try {
     await jmap([['ContactCard/set', { destroy: Object.values(r.s.created).map((x) => x.id) }, 's']]);
 
     r = await jmap([['Calendar/get', {}, 'c']]);
-    const cal = r.c.list?.[0];
-    ok(cal?.name === 'Agenda', 'calendrier trouvé', JSON.stringify(r.c));
+    const cal = r.c.list?.find((c) => c.name === 'Agenda');
+    ok(cal && r.c.list.length === 2 && r.c.list.every((c) => c.myRights?.mayWriteAll !== false), 'calendriers trouvés', JSON.stringify(r.c));
     const win = { after: '2026-12-01T00:00:00Z', before: '2027-01-01T00:00:00Z' };
     r = await jmap([['CalendarEvent/set', { create: {
       a: { '@type': 'Event', title: 'Rendez-vous; dentiste', start: '2026-12-10T14:30:00', timeZone: 'America/Toronto', showWithoutTime: false, duration: 'PT45M', description: 'Apporter la carte', locations: { l1: { '@type': 'Location', name: 'Clinique du Parc' } }, calendarIds: { [cal.id]: true } },
@@ -300,19 +300,17 @@ try {
     const yoga = r.e.list.filter((x) => x.title === 'Yoga'), yogaId = r.s.created?.n?.id, rawYoga = (await (await fetch(new URL(Buffer.from(yogaId || '', 'base64url').toString(), DAV), { headers: davAuth })).text()).replace(/\r?\n[ \t]/g, '');
     ok(yoga.map((x) => x.utcStart.slice(0, 13)).sort().join() === '2026-12-01T23,2026-12-08T23,2026-12-15T23,2026-12-22T23' && /DTSTART;TZID=America\/Toronto:20261201T180000/.test(rawYoga) && /BEGIN:VTIMEZONE/.test(rawYoga) && /ATTENDEE;CN="?Léa"?;.*SCHEDULE-AGENT=CLIENT:mailto:lea@exemple\.test/.test(rawYoga) && /ORGANIZER;SCHEDULE-AGENT=CLIENT:mailto:demo@exemple\.test/.test(rawYoga) && /UNTIL=20261223T045959Z/.test(rawYoga), 'une série créée ici, avec un invité : à la bonne heure, fuseau décrit, le serveur n’écrit à personne', JSON.stringify([yoga.map((x) => x.utcStart), rawYoga.slice(-900), r.s]));
     // Un événement se retrouve par son numéro, où qu'il soit rangé, et change de calendrier.
-    await fetch(DAV + 'demo@exemple.test/autre/', { method: 'MKCOL', headers: { ...davAuth, 'Content-Type': 'application/xml' }, body: '<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Autre</d:displayname></d:prop></d:set></d:mkcol>' });
     await put('agenda/nom-quelconque.ics', 'text/calendar', ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:x', 'BEGIN:VEVENT', 'UID:numéro & <précis>', 'DTSTAMP:20261201T000000Z', 'DTSTART:20261210T150000Z', 'DTEND:20261210T160000Z', 'SUMMARY:Ailleurs', 'CATEGORIES:Garde', 'END:VEVENT', 'END:VCALENDAR']);
     r = await jmap([['CalendarEvent/query', { filter: { uid: 'numéro & <précis>' } }, 'q'], ['CalendarEvent/get', { '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e'], ['CalendarEvent/query', { filter: { uid: 'numéro' } }, 'n']]);
     ok(r.q.ids.length === 1 && r.e.list[0].title === 'Ailleurs' && r.n.ids.length === 0, 'un événement se retrouve par son numéro, quel que soit son fichier', JSON.stringify([r.q, r.n]));
     const there = r.q.ids[0];
-    // (Le serveur a pu être lu avant que ce calendrier existe : une nouvelle session le voit.)
-    await login('demo@exemple.test', 'demo');
     r = await jmap([['Calendar/get', { ids: null }, 'c']]);
     const other = r.c.list.find((c) => c.name === 'Autre');
-    if (other) {
+    {
       r = await jmap([['CalendarEvent/set', { update: { [there]: { calendarIds: { [other.id]: true }, title: 'Déménagé' } } }, 's']]);
       const moved = await fetch(DAV + 'demo@exemple.test/autre/nom-quelconque.ics', { headers: davAuth }), left = await fetch(DAV + 'demo@exemple.test/agenda/nom-quelconque.ics', { headers: davAuth }), text = await moved.text();
       ok(r.s.updated && moved.status === 200 && left.status === 404 && /Déménagé/.test(text) && /CATEGORIES:Garde/.test(text), '… et change de calendrier, avec tout ce qu’il contient', JSON.stringify([r.s, moved.status, left.status]));
+      await fetch(DAV + 'demo@exemple.test/autre/nom-quelconque.ics', { method: 'DELETE', headers: davAuth });
     }
     await jmap([['CalendarEvent/set', { destroy: [yogaId, seriesId] }, 's']]);
     await fetch(DAV + 'demo@exemple.test/agenda/serie.ics', { method: 'PUT', headers: { Authorization: 'Basic ' + Buffer.from('demo@exemple.test:demo').toString('base64'), 'Content-Type': 'text/calendar' }, body: 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:essai\r\nBEGIN:VEVENT\r\nUID:serie-1\r\nDTSTAMP:20261101T000000Z\r\nDTSTART:20261202T150000Z\r\nDTEND:20261202T160000Z\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\nSUMMARY:Cours de piano\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n' });

@@ -1060,8 +1060,10 @@ function badgeNow() {
 }
 // Une notification cliquée : le message lui-même, dans le compte qui l'a reçu.
 let clicked = null; // … avant que la page soit prête
-async function openNotified({ compte = '', message = '', agenda = false, ecrire = null }) {
-  if (!S.started) { clicked = { compte, message, agenda, ecrire }; return; }
+async function openNotified({ compte = '', message = '', agenda = false, ecrire = null, partage = '' }) {
+  if (!S.started) { clicked = { compte, message, agenda, ecrire, partage }; return; }
+  if (ecrire || partage) history.replaceState(null, '', '/');
+  if (partage && !(ecrire = partage === '1' ? await fromShare() : null)) { if (partage !== '1') toast(t('Le partage n’a pas pu être reçu. Réessayez.'), { error: true }); return; }
   if (ecrire) { if (S.view !== 'mail') await setView('mail'); composer.open({ mode: 'new', ...ecrire }); return; }
   if (L.on && compte && compte !== L.active?.id) { if (L.accounts.some((a) => a.id === compte)) await switchAccount(compte, () => (agenda ? setView('calendar') : message && openById(message))); return; }
   document.querySelectorAll('dialog[open]').forEach((d) => { if (!d.classList.contains('relogin')) d.close(); });
@@ -1523,7 +1525,6 @@ export async function start(gen = S.gen) {
     if (pending) openById(pending);
   }
   if (clicked) { const c = clicked; clicked = null; openNotified(c); }
-  if (S.lostShare) { S.lostShare = false; toast(t('Le partage n’a pas pu être reçu. Réessayez.'), { error: true }); }
   // Le fuseau de la personne : le serveur en a besoin pour ses rappels d'agenda.
   if (prefs.zone !== ZONE) { prefs.zone = ZONE; savePrefs(); }
   watchReminders({ accountId: () => S.acc, open: () => setView('calendar'), elsewhere: () => L.on && prefs.pushOn && !!L.active?.watch,
@@ -1578,13 +1579,8 @@ function refreshUnreadSoon(n) {
 // Ouvert par une adresse d'un autre site (« mailto: »), par un partage (Android) ou par un rappel d'agenda.
 function askedView() {
   const q = new URLSearchParams(location.search), mail = q.get('mailto'), share = q.get('partage');
-  if (mail != null || share != null) {
-    history.replaceState(null, '', '/');
-    if (mail != null) clicked = { ecrire: parseMailto(mail) };
-    else if (share === '1') fromShare().then((ecrire) => { if (ecrire) openNotified({ ecrire }); });
-    else S.lostShare = true;
-    return;
-  }
+  // L'adresse reste telle quelle jusqu'à ce que la page démarre : se connecter à Harfang (comptes locaux) la recharge.
+  if (mail != null || share != null) { clicked = mail != null ? { ecrire: parseMailto(mail) } : { partage: share || 'non' }; return; }
   if (q.get('vue') !== 'agenda') return;
   clicked = { compte: q.get('compte') || '', agenda: true };
   if (!q.get('compte')) history.replaceState(null, '', '/');

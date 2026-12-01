@@ -36,9 +36,10 @@ export async function reviewNudges({ call, accountId, sentId, places = [], mine,
     const t = await call([['Thread/get', { accountId, ids: [...new Set(look.map((e) => e.threadId))] }, 't'], ['Email/get', { accountId, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), properties: ANSWER }, 'm']]);
     for (const e of look) if (t.m.list.some((m) => m.threadId === e.threadId && isAnswer(m, e, mine))) done.add(e);
     // Un serveur IMAP ne relie que ce qu'on y a déjà lu : au moment de prévenir, on cherche la réponse elle-même.
-    for (const e of late.filter((x) => !done.has(x) && mid(x)).slice(0, 10)) for (const box of places) {
+    for (const e of late.filter((x) => !done.has(x) && mid(x)).slice(0, 10)) for (const box of places) for (let turn = 0, more = !done.has(e); more && turn < 20; turn++) {
       const x = await call([['Email/query', { accountId, filter: { operator: 'AND', conditions: [{ inMailbox: box }, { after: new Date(time(e) - 86400e3).toISOString().slice(0, 19) + 'Z' }, { header: ['In-Reply-To', `<${mid(e)}>`] }] }, limit: 5 }, 'q'], ['Email/get', { accountId, '#ids': ref('q', 'Email/query', '/ids'), properties: ANSWER }, 'm']]).catch(() => null);
-      if (x?.m?.list?.some((m) => isAnswer(m, e, mine))) { done.add(e); break; }
+      if (x?.m?.list?.some((m) => isAnswer(m, e, mine))) done.add(e);
+      more = !done.has(e) && !!x?.q?.searching; // un gros dossier : la recherche se poursuit, on la suit jusqu'au bout
     }
   }
   const fresh = late.filter((e) => !done.has(e)), update = Object.fromEntries([...[...done].map((e) => [e.id, unnudged(e)]), ...fresh.map((e) => [e.id, dueNow(e)])]);

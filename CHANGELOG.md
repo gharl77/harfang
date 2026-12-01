@@ -21,7 +21,7 @@ Safari remis à niveau.
 - **Invités** : l'invitation part de Harfang, les réponses reçues se notent dans l'événement, un changement ou une annulation se fait savoir.
 - **Réunions en ligne** (Teams, Zoom, Meet, Webex, Jitsi…) : « Rejoindre », dans l'événement, l'invitation et le rappel.
 - **Invitations reçues** : une mise à jour change l'agenda (il gardait l'ancienne heure) ; une seule date déplacée ou annulée ne touche qu'elle (toute la série était retirée) ; l'agenda dit ce qu'il a déjà.
-- **CalDAV** : changer un événement de calendrier le déplace vraiment ; un calendrier en lecture seule le dit, au lieu d'accuser le mot de passe.
+- **CalDAV** : changer un événement de calendrier le déplace vraiment ; un calendrier en lecture seule le dit, au lieu d'accuser le mot de passe ; un calendrier créé ailleurs paraît dans la minute.
 
 **Suivre**
 
@@ -58,7 +58,7 @@ Safari remis à niveau.
 - **Rappels d'agenda** demandés plus de deux jours d'avance : ils ne sonnaient jamais. Un rappel fermé ne revient plus à chaque rechargement. Un événement annulé est barré, et ne sonne plus.
 - **Invitations iCloud** : l'adresse de l'organisateur perdait ses majuscules, et la réponse ne lui parvenait pas.
 - **Report** : « Annuler » remet le message tel qu'il était. Sur téléphone, Retour referme une fiche de contact ; l'agenda ouvert par un rappel pendant une lecture garde son menu.
-- **Essais** : 341 parcours d'interface (38, plus 102 garde-fous, 30 sur le contenu, 37 sur les gestes, 46 sur le réseau et la rédaction, 40 sur la lecture, 30 sur l'agenda, 18 sur ce que Harfang tient lui-même), 106 essais des comptes locaux, 100 d'IMAP, CardDAV et CalDAV, 51 de la recherche, 93 de la tenue. L'essai de base relit aussi tous les fichiers.
+- **Essais** : 343 parcours d'interface (38, plus 103 garde-fous, 30 sur le contenu, 37 sur les gestes, 46 sur le réseau et la rédaction, 40 sur la lecture, 30 sur l'agenda, 19 sur ce que Harfang tient lui-même), 106 essais des comptes locaux, 100 d'IMAP, CardDAV et CalDAV, 51 de la recherche, 93 de la tenue. L'essai de base relit aussi tous les fichiers.
 
 What your mail server does not offer, Harfang keeps itself: address book, rules, out-of-office reply. A complete calendar, follow-ups,
 a page to get rid of newsletters. And fewer false alarms, mail that keeps coming, Safari brought up to par.
@@ -76,7 +76,7 @@ a page to get rid of newsletters. And fewer false alarms, mail that keeps coming
 - **Guests**: the invitation goes out from Harfang, the replies you receive are noted in the event, a change or a cancellation is told.
 - **Online meetings** (Teams, Zoom, Meet, Webex, Jitsi…): “Join”, in the event, the invitation and the reminder.
 - **Received invitations**: an update changes the calendar (it kept the old time); a single date moved or cancelled touches only that date (the whole series was removed); the calendar says what it already has.
-- **CalDAV**: changing an event's calendar really moves it; a read-only calendar says so, instead of blaming the password.
+- **CalDAV**: changing an event's calendar really moves it; a read-only calendar says so, instead of blaming the password; a calendar created elsewhere shows within a minute.
 
 **Following up**
 
@@ -113,7 +113,7 @@ a page to get rid of newsletters. And fewer false alarms, mail that keeps coming
 - **Calendar reminders** asked for more than two days ahead never rang. A reminder you close no longer comes back at every reload. A cancelled event is struck out, and no longer rings.
 - **iCloud invitations**: the organizer's address lost its capitals, and the reply did not reach them.
 - **Snoozing**: “Undo” puts the message back as it was. On a phone, Back closes a contact's card; the calendar opened by a reminder while reading keeps its menu.
-- **Tests**: 341 interface flows (38, plus 102 safeguards, 30 on content, 37 on gestures, 46 on network and composing, 40 on reading, 30 on the calendar, 18 on what Harfang keeps itself), 106 local accounts tests, 100 IMAP, CardDAV and CalDAV tests, 51 search tests, 93 resilience tests. The basic test also proofreads every file.
+- **Tests**: 343 interface flows (38, plus 103 safeguards, 30 on content, 37 on gestures, 46 on network and composing, 40 on reading, 30 on the calendar, 19 on what Harfang keeps itself), 106 local accounts tests, 100 IMAP, CardDAV and CalDAV tests, 51 search tests, 93 resilience tests. The basic test also proofreads every file.
 
 ## 2026.12.1 — 1er décembre 2026
 

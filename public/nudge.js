@@ -29,12 +29,12 @@ async function review(all = false) {
   const places = S.session.backend === 'imap' ? (box('all') ? [box('all')] : [box('inbox'), box('archive'), box('trash')].filter(Boolean)) : [];
   return reviewNudges({ call: (calls) => run(calls), accountId, sentId, places, mine: mine(), all });
 }
-let lookedAt = 0, quietUntil = 0;
+let lookedAt = 0, quietUntil = 0, looking = null; // … la page (S.gen) qu'on est en train de passer en revue
 // À l'ouverture, puis de temps en temps : rien à surveiller, on regarde moins souvent.
 export async function checkNudges(force = false) {
   const now = Date.now(), gen = S.gen;
-  if (!S.started || (!force && (now - lookedAt < 50e3 || now < quietUntil))) return;
-  lookedAt = now;
+  if (!S.started || (!force && (now - lookedAt < 50e3 || now < quietUntil || looking === gen))) return;
+  lookedAt = now; looking = gen;
   try {
     const r = await review();
     if (gen !== S.gen) return;
@@ -43,7 +43,7 @@ export async function checkNudges(force = false) {
     S.nudges = r.due.length;
     if (before !== S.nudges && S.view === 'mail') renderRows();
     if (r.fresh.length) toast(r.fresh.length > 1 ? t('{0} messages envoyés sont restés sans réponse.', r.fresh.length) : t('Pas de réponse à « {0} »', r.fresh[0].subject || t('(sans objet)')), { timeout: 15000, action: { label: t('Voir'), fn: () => nudgesDialog() } });
-  } catch { /* à la prochaine fois */ }
+  } catch { /* à la prochaine fois */ } finally { if (looking === gen) looking = null; }
 }
 export const nudgeSoon = () => { quietUntil = 0; lookedAt = 0; };
 export const nudgeNote = () => (S.nudges ? h('p.lh-note.is-due', icon('bell', 16), h('span', S.nudges > 1 ? t('{0} messages envoyés sont restés sans réponse.', S.nudges) : t('Un message envoyé est resté sans réponse.')), h('button.linkbtn', { type: 'button', onclick: () => nudgesDialog() }, t('Voir'))) : null);

@@ -606,7 +606,15 @@ try {
     for (const [title, port, color] of [['Maison', 18865, 'coral'], ['Travail', 18866, 'teal']]) await api('/api/accounts', { kind: 'jmap', title, color, username: 'demo@exemple.test', password: 'demo', url: 'http://127.0.0.1:' + port });
     const a = await acc('Maison'), b = await acc('Travail'); localStorage.setItem('harfang.account', a);
     await api('/api/a/' + b + '/prefs', { signatures: { i1: 'Signature TRAVAIL' }, favs: ['m-archive'] }, 'PUT');
-    await api('/api/a/' + a + '/prefs', { signatures: { i1: 'Signature MAISON' }, favs: [] }, 'PUT');`);
+    await api('/api/a/' + a + '/prefs', { signatures: { i1: 'Signature MAISON' }, favs: [] }, 'PUT');
+    await api('/api/logout', {});`);
+  // Une adresse venue d'un autre site, ouverte avant d'être connecté : se connecter recharge la page, la demande reste.
+  await browser.open(B + '/?mailto=' + encodeURIComponent('mailto:lea@exemple.test?subject=Depuis%20ailleurs'), 1200);
+  await lstep('connexion', `await until(() => $('form input[type=password]'), 6000); type($('form input[name=username]'), 'camille'); type($('form input[type=password]'), 'essais-interface-1'); setTimeout(() => $('form').requestSubmit(), 50);`);
+  await sleep(1500);
+  r = await lstep('demande', `const objet = await until(() => $('.comp-subject')?.value, 12000), a = { objet, adresse: location.search, pour: $('.composer')?.innerText };
+    $$('.comp-bar .ibtn').find((b) => /Supprimer/.test(b.title))?.click(); await wait(400); dlg()?.querySelector('form').requestSubmit(); await until(() => !$('.composer'), 5000); return a;`);
+  ok(r?.objet === 'Depuis ailleurs' && r.adresse === '' && /lea@exemple\.test|Léa/.test(r.pour), 'adresse d’un autre site : elle survit à la connexion', r);
   await browser.open(B + '/', 2500);
 
   r = await lstep('signatures', `

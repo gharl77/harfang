@@ -8,27 +8,35 @@ import { avatar, confirmDialog, dialog, h, icon, menu, shortDate, t, toast, undo
 
 const MOST = 1500, PAGE = 250, LIST_ID = 'header:List-Id:asText';
 const props = () => ['from', 'receivedAt', 'keywords', 'subject', 'mailboxIds', UNSUB, LIST_ID];
-// Les messages d'un dossier qui disent comment se désabonner, les plus récents d'abord. Un serveur qui ne sait pas chercher cet
-// en-tête les rend tous : on trie ici.
+// Les messages d'un dossier qui disent comment se désabonner, les plus récents d'abord.
 async function scan(run, accountId, box, alive, tell) {
-  const sort = [{ property: 'receivedAt', isAscending: false }], ids = [];
-  for (const filter of [{ operator: 'AND', conditions: [{ inMailbox: box.id }, { header: ['List-Unsubscribe'] }] }, { inMailbox: box.id }]) {
-    try {
-      while (ids.length < MOST) {
-        const r = await run([['Email/query', { accountId, filter, sort, position: ids.length, limit: 500 }, 'q']]);
-        ids.push(...r.q.ids);
-        if (!r.q.ids.length || r.q.ids.length < Math.min(500, r.q.limit || 500) || !alive()) break;
-      }
-      break;
-    } catch (e) { if (e.auth || e.net) throw e; ids.length = 0; }
-  }
-  const out = [];
-  for (let n = 0; n < Math.min(ids.length, MOST); n += PAGE) {
-    if (!alive()) return [];
-    tell(Math.min(ids.length, n + PAGE), Math.min(ids.length, MOST));
-    out.push(...(await run([['Email/get', { accountId, ids: ids.slice(n, n + PAGE), properties: props() }, 'e']])).e.list.filter((e) => e[UNSUB]?.length));
-  }
-  return out;
+  const sort = [{ property: 'receivedAt', isAscending: false }], whole = { inMailbox: box.id };
+  const find = async (filter, most) => {
+    const ids = [];
+    for (let turn = 0; ids.length < most && turn < 200; turn++) {
+      const { q } = await run([['Email/query', { accountId, filter, sort, position: ids.length, limit: Math.min(500, most) }, 'q']]);
+      ids.push(...q.ids);
+      if (!alive()) break;
+      // Un gros dossier : la recherche se poursuit sur le serveur, on attend qu'elle aboutisse.
+      if (!q.ids.length && q.searching) { await new Promise((r) => setTimeout(r, 300)); continue; }
+      if (!q.ids.length || q.ids.length < Math.min(500, most, q.limit || 500)) break;
+    }
+    return ids.slice(0, most);
+  };
+  const read = async (ids, said = tell) => {
+    const out = [];
+    for (let n = 0; n < ids.length; n += PAGE) {
+      if (!alive()) return [];
+      said(Math.min(ids.length, n + PAGE), ids.length);
+      out.push(...(await run([['Email/get', { accountId, ids: ids.slice(n, n + PAGE), properties: props() }, 'e']])).e.list.filter((e) => e[UNSUB]?.length));
+    }
+    return out;
+  };
+  let ids = null;
+  try { ids = await find({ operator: 'AND', conditions: [whole, { header: ['List-Unsubscribe'] }] }, MOST); } catch (e) { if (e.auth || e.net) throw e; }
+  // Un serveur peut ne pas savoir chercher cet en-tête, et même ne pas le dire : quelques messages le montrent. On trie alors ici.
+  if (ids && !ids.length && !(await read(await find(whole, 100), () => {})).length) return [];
+  return read(ids?.length ? ids : await find(whole, MOST));
 }
 // Par expéditeur ; une liste de discussion, où plusieurs écrivent, par liste.
 const listOf = (e) => (/<([^<>\s]+)>/.exec(e[LIST_ID] || '')?.[1] || '').toLowerCase();

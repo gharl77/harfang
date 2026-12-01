@@ -384,7 +384,7 @@ What you choose can be read on the lock screen. With local accounts, what must n
 
 - **A click opens the message** itself, in its account.
 - **Buttons**, on Android and on computers: **Archive** and **Mark as read**, without opening Harfang; **Join**, on the reminder of an
-  online meeting. (Apple's systems show none.)
+  online meeting. (Safari and iPhones show none.)
 - **One message, one notification.** If more than five arrive at once, the latest are shown, and a line says how many others
   there are. The one for a message you have read goes away, here or at the next arrival.
 - **Unread count on the icon**: on Harfang's icon, once installed. It is turned off in the same place.
