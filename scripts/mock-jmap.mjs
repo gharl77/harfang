@@ -3,6 +3,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import { startOf } from '../public/alarms.js';
 
 const PORT = Number(process.env.MOCK_PORT) || 8790;
 const ACC = 'a1';
@@ -352,10 +353,11 @@ const methods = {
   // ----- agenda -----
   'Calendar/get': () => ({ accountId: ACC, state: '1', notFound: [], list: [{ id: 'cal1', name: process.env.MOCK_LANG === 'en' ? 'Personal' : 'Personnel', color: '#2f5a9e', isDefault: true }, { id: 'cal2', name: process.env.MOCK_LANG === 'en' ? 'Family' : 'Famille', color: '#2f9e5b' }] }),
   'CalendarEvent/query': (a) => {
-    const end = (e) => new Date(new Date(e.start).getTime() + durMs(e.duration)).toISOString();
+    // L'heure d'un événement est celle de son fuseau, non celle de la machine qui fait l'essai.
+    const iso = (ms) => new Date(ms).toISOString(), from = (e) => iso(startOf(e)), end = (e) => iso(startOf(e) + durMs(e.duration));
     const f = a.filter || {};
     return { accountId: ACC, queryState: '1', position: 0,
-      ids: [...events.values()].filter((e) => (!f.uid || e.uid === f.uid) && (!f.before || new Date(e.start).toISOString() < f.before) && (!f.after || end(e) > f.after)).map((e) => e.id) };
+      ids: [...events.values()].filter((e) => (!f.uid || e.uid === f.uid) && (!f.before || from(e) < f.before) && (!f.after || end(e) > f.after)).map((e) => e.id) };
   },
   'CalendarEvent/get': (a) => ({ accountId: ACC, state: '1', notFound: [], list: (a.ids || [...events.keys()]).map((id) => events.get(id)).filter(Boolean) }),
   'CalendarEvent/set': (a) => {
