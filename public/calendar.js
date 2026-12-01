@@ -77,7 +77,7 @@ export async function mountCalendar(host, ctx) {
   const st = { day: dayOf(new Date()), mode: MODES.includes(prefs.calMode) ? prefs.calMode : 'month', lists: new Map(), waiting: new Set(), failed: new Set() };
   const title = h('h1'), grid = h('div.cal-grid', { role: 'grid' }), hours = h('div.cal-time'), agenda = h('div.cal-agenda'), note = h('p.cal-note', { role: 'status', hidden: true });
   const fmt = (o) => new Intl.DateTimeFormat(locale(), o);
-  const fmtMonth = fmt({ month: 'long', year: 'numeric' }), fmtDow = fmt({ weekday: 'short' }), fmtShort = fmt({ day: 'numeric', month: 'short', year: 'numeric' }), fmtDayMonth = fmt({ day: 'numeric', month: 'short' }), fmtDay = fmt({ weekday: 'long', day: 'numeric', month: 'long' }), fmtFull = fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), fmtTime = fmt({ hour: '2-digit', minute: '2-digit' }), fmtHour = fmt({ hour: '2-digit' });
+  const fmtMonth = fmt({ month: 'long', year: 'numeric' }), fmtDow = fmt({ weekday: 'short' }), fmtShort = fmt({ day: 'numeric', month: 'short', year: 'numeric' }), fmtDayMonth = fmt({ day: 'numeric', month: 'short' }), fmtDay = fmt({ weekday: 'long', day: 'numeric', month: 'long' }), fmtFull = fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), fmtTime = fmt({ hour: '2-digit', minute: '2-digit' }), fmtHour = fmt({ hour: 'numeric' });
   const monthOf = () => new Date(st.day.getFullYear(), st.day.getMonth(), 1);
   const go = (n) => {
     if (n === 0) st.day = dayOf(new Date());
@@ -133,7 +133,7 @@ export async function mountCalendar(host, ctx) {
   const soon = (day) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.min(23, new Date().getHours() + 1), 0);
   // Un nouvel événement a besoin de savoir dans quel calendrier aller : sur un serveur lent, on attend qu'ils soient lus.
   async function create(at, fill = null) {
-    if (!spots().length) { await st.loading; if (!root.isConnected || (main && st.failed.has(main) && !spots().length)) return; }
+    if (!spots().length) { await (st.waiting.size ? st.loading : load()); if (!root.isConnected || (main && st.failed.has(main) && !spots().length)) return; }
     if (!spots().length) return void toast(t('Aucun calendrier sur le serveur'), { error: true });
     newEvent(calFor(sources.find((s) => s.ctx)), at, { fill });
   }
@@ -258,7 +258,7 @@ export async function mountCalendar(host, ctx) {
       const day = addDays(start, i), evs = eventsOn(day);
       cells.push(h('div.cal-day', { role: 'gridcell', tabIndex: 0, 'data-day': ymd(day), class: [day.getMonth() !== st.day.getMonth() && 'is-out', ymd(day) === today() && 'is-today'].filter(Boolean).join(' '),
         'aria-label': fmtDay.format(day), onclick: () => create(soon(day)), onkeydown: (ev) => { if (ev.key === 'Enter' && ev.target === ev.currentTarget) create(soon(day)); } },
-      h('button.cal-num', { type: 'button', tabIndex: -1, title: t('Voir cette journée'), 'aria-label': fmtDay.format(day), onclick: (ev) => { ev.stopPropagation(); setMode('day', day); } }, String(day.getDate())), evs.slice(0, 3).map((x) => chip(x, day)), evs.length > 3 && h('button.cal-more', { type: 'button', 'aria-label': t('{0} : les {1} événements', fmtDay.format(day), evs.length), onclick: (ev) => { ev.stopPropagation(); showDay(day); } }, `+ ${evs.length - 3}`)));
+      h('button.cal-num', { type: 'button', tabIndex: -1, title: t('Voir cette journée'), 'aria-label': fmtDay.format(day), onclick: (ev) => { ev.stopPropagation(); setMode('day', day); } }, String(day.getDate())), evs.slice(0, 3).map((x) => chip(x, day)), evs.length > 3 && h('button.cal-more', { type: 'button', 'aria-label': t('{0} : les {1} événements', fmtDay.format(day), evs.length), onclick: (ev) => { ev.stopPropagation(); showDay(day); } }, evs.length === 4 ? t('+1 autre') : t('+{0} autres', evs.length - 3))));
     }
     grid.replaceChildren(...cells);
   }
