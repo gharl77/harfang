@@ -414,6 +414,12 @@ export function createComposer(ctx) {
     ctx.docked(to);
     if (!to) c.editor.focus({ preventScroll: true });
   }
+  // On rouvre le brouillon qu'on est justement en train d'écrire : il reprend sa place.
+  function resume(id) {
+    if (!c || !(c.draftId === id || c.old.includes(id) || c.past?.has(id))) return false;
+    if (c.dock) setDock(''); else c.editor.focus({ preventScroll: true });
+    return true;
+  }
   // On veut lire un message : la rédaction lui laisse le volet. Rien d'écrit : elle se ferme, simplement.
   async function aside() {
     if (!c || c.dock) return true;
@@ -621,7 +627,7 @@ export function createComposer(ctx) {
       if (e.unsure) cur.lost.push({ ...pack, after: cur.draftId });
       throw e;
     }
-    if (cur.draftId) cur.old.push(cur.draftId);
+    if (cur.draftId) { cur.old.push(cur.draftId); (cur.past ||= new Set()).add(cur.draftId); }
     cur.draftId = r.s.created.d.id; cur.seenAt = Date.now(); cur.short = pack.short;
     cur.pack = pack.pics.length || pack.atts.length ? pack : null;
   }
@@ -1018,5 +1024,5 @@ export function createComposer(ctx) {
     const own = new Set(hiddenCopies(c.identityId).map((a) => a.email.toLowerCase())); // celles de cette identité ne suivent pas
     return c === cur ? { to: c.to, cc: c.cc, bcc: c.bcc.filter((a) => !own.has(a.email.toLowerCase())), subject: c.subject, body: bodyWithoutSignature(), atts: c.atts.filter((a) => a.blobId || a.file).map((a) => ({ blobId: a.blobId || '', name: a.name, type: a.type, size: a.size, file: a.file })) } : null;
   }
-  return { open, close, park, peek, flush, detach, adoptImages, attach: (files) => addFiles(files), isOpen: () => !!c && !c.dock, isActive: () => !!c, aside, dockFor: (phone) => { if (c?.dock === 'float' && phone) setDock('mini'); }, holds: (el) => !!c && !!el && (c.el.contains(el) || c.dockBar.contains(el)), isDirty: () => !!c?.dirty, isWaiting: () => waiting.size > 0 || going.size > 0, isSending: () => going.size > 0 };
+  return { open, close, park, resume, peek, flush, detach, adoptImages, attach: (files) => addFiles(files), isOpen: () => !!c && !c.dock, isActive: () => !!c, aside, dockFor: (phone) => { if (c?.dock === 'float' && phone) setDock('mini'); }, holds: (el) => !!c && !!el && (c.el.contains(el) || c.dockBar.contains(el)), isDirty: () => !!c?.dirty, isWaiting: () => waiting.size > 0 || going.size > 0, isSending: () => going.size > 0 };
 }

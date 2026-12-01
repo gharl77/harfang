@@ -104,11 +104,13 @@ async function reach(a) {
   if (role('inbox')) L.unread.set(a.id, role('inbox').unreadEmails || 0);
   return { a, accountId: s.accountId, run, role, snooze: boxes.some((b) => !b.role && /^(reportés|snoozed)$/i.test(b.name)), archive: role('archive') || role('all') || boxes.find((b) => !b.role && /^archives?$/i.test(b.name) && (!b.parentId || b.parentId === role('inbox')?.id)) };
 }
-// « part » reçoit les résultats déjà connus d'une recherche qui se poursuit ; « alive » dit si on les attend encore.
-async function listOf(a, query, parse, part, alive) {
+// « want » : combien de conversations. « part » reçoit les résultats déjà connus d'une recherche qui se poursuit ; « alive » dit si
+// on les attend encore. Rend les lignes, et s'il en reste.
+const STEP = 40, SLICE = 200, FAR = 2000;
+async function listOf(a, query, parse, want, part, alive) {
   const c = await reach(a);
   const inbox = c.role('inbox');
-  if (!inbox) return [];
+  if (!inbox) return { rows: [], more: false };
   const skip = ['trash', 'junk'].map((r) => c.role(r)?.id).filter(Boolean);
   // Mêmes opérateurs que dans une boîte : de:, à:, objet:, avant:, après:, pj.
   const conds = [];
@@ -122,8 +124,8 @@ async function listOf(a, query, parse, part, alive) {
   }
   const filter = query ? { operator: 'AND', conditions: [...(skip.length ? [{ inMailboxOtherThan: skip }] : []), ...conds] } : { inMailbox: inbox.id };
   const threads = prefs.threads === 'on';
-  const ask = () => c.run([
-    ['Email/query', { accountId: c.accountId, filter, sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: threads, limit: 40 }, 'q'],
+  const ask = (position, limit) => c.run([
+    ['Email/query', { accountId: c.accountId, filter, sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: threads, position, limit }, 'q'],
     ['Email/get', { accountId: c.accountId, '#ids': ref('q', 'Email/query', '/ids'), properties: ['threadId', 'from', 'subject', 'receivedAt', 'preview', 'keywords', 'hasAttachment', 'mailboxIds'] }, 'e'],
     ...(threads ? [['Thread/get', { accountId: c.accountId, '#ids': ref('e', 'Email/get', '/list/*/threadId') }, 't'],
       ['Email/get', { accountId: c.accountId, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), properties: ['threadId', 'keywords', 'mailboxIds'] }, 'm']] : [])], [], { soft: ['t', 'm'] });
@@ -140,13 +142,21 @@ async function listOf(a, query, parse, part, alive) {
       ['Email/get', { accountId: c.accountId, '#ids': ref('q', 'Email/query', '/ids'), properties: ['threadId', 'from', 'subject', 'receivedAt', 'preview', 'keywords', 'hasAttachment', 'mailboxIds'] }, 'e']]).catch(() => null);
     back = rowsOf(r || { e: {} }).map((x) => ({ ...x, back: true }));
   }
-  for (;;) {
-    const r = await ask(), rows = [...back, ...rowsOf(r).filter((x) => !back.some((y) => y.e.id === x.e.id))];
-    if (!r.q.searching || !alive()) return rows;
-    part(rows);
-    await new Promise((next) => setTimeout(next, 350));
-    if (!alive()) return rows;
+  const rows = [...back], known = new Set(back.map((x) => x.e.id));
+  let more = true;
+  for (let at = 0; at < want && more && alive();) {
+    const size = Math.min(SLICE, want - at);
+    let r = await ask(at, size);
+    const fresh = () => rowsOf(r).filter((x) => !known.has(x.e.id));
+    while (r.q.searching && alive()) {
+      part([...rows, ...fresh()]);
+      await new Promise((next) => setTimeout(next, 350));
+      if (alive()) r = await ask(at, size);
+    }
+    for (const x of fresh()) { known.add(x.e.id); rows.push(x); }
+    at += r.q.ids.length; more = r.q.ids.length >= size;
   }
+  return { rows, more };
 }
 export function mountUnified(host, openHere, parse = (q) => ({ text: q })) {
   const list = h('div.all-rows', { role: 'list', 'aria-label': t('Toutes les boîtes') }, h('p.muted.pad', t('Chargement…')));
@@ -180,7 +190,7 @@ export function mountUnified(host, openHere, parse = (q) => ({ text: q })) {
     const archive = c.archive, trash = c.role('trash'), f = a.id + ':' + e.id;
     return h('div.all-row', { role: 'listitem', class: unread(x) ? 'is-unread' : '', 'data-id': f },
       h('button.all-open', { type: 'button', 'data-f': f, onclick: open }, pastille(a, { count: false }),
-        h('span.all-text', h('span.all-top', h('b', who(e.from?.[0]) || t('(expéditeur inconnu)')), x.members.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', x.members.length) }, String(x.members.length)), h('small', a.title), h('time', shortDate(e.receivedAt))),
+        h('span.all-text', h('span.all-top', h('b', who(e.from?.[0]) || t('(expéditeur inconnu)')), x.members.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', x.members.length) }, String(x.members.length)), h('small', a.title), e.hasAttachment && icon('clip', 14), x.members.some((m) => m.keywords?.$flagged) && h('span.all-flag', { title: t('Avec indicateur') }, icon('flag', 14)), h('time', shortDate(e.receivedAt))),
           h('span.all-subject', e.subject || t('(sans objet)')), h('span.all-preview', e.preview || ''))),
       h('span.all-actions',
         ibtn2('mailOpen', t('Lu / non lu'), () => act(x, { 'keywords/$seen': unread(x) ? true : null }, '')),
@@ -190,23 +200,37 @@ export function mountUnified(host, openHere, parse = (q) => ({ text: q })) {
   // La vue se tient à jour seule tant qu'elle est à l'écran ; une actualisation silencieuse ne vide pas la liste.
   const timer = setInterval(() => { if (!list.isConnected) return clearInterval(timer); if (!document.hidden && !query && !document.body.classList.contains('locked')) load(true); }, 60000);
   // Chaque compte s'affiche dès qu'il répond : un serveur lent ou en panne ne retient pas les autres.
-  const results = new Map(); // compte → { rows } ou { error }
-  let turn = 0;
+  const results = new Map(); // compte → { rows, more } ou { error }
+  let turn = 0, want = STEP, busy = false;
+  // La suite vient quand on arrive au bas de la liste, ou d'un clic.
+  const further = h('button.btn.all-more', { type: 'button', onclick: () => next() }, t('Afficher la suite'));
+  const sight = new IntersectionObserver((seen) => { if (seen.some((x) => x.isIntersecting)) next(); }, { rootMargin: '400px' });
+  async function next() {
+    if (busy || want >= FAR) return;
+    busy = true; want += STEP;
+    further.disabled = true;
+    await load(true).catch(() => {});
+    busy = false; further.disabled = false;
+  }
   function paint(waiting = []) {
-    const items = [...results.values()], rows = items.flatMap((x) => x.rows || []).sort((x, y) => !!y.back - !!x.back || (x.e.receivedAt < y.e.receivedAt ? 1 : -1));
+    const items = [...results.values()], oldest = (x) => x.rows.filter((y) => !y.back).reduce((low, y) => (y.e.receivedAt < low ? y.e.receivedAt : low), '9');
+    // Un compte bavard remonte moins loin que les autres : on s'arrête là où l'on sait encore tout.
+    const edge = items.filter((x) => x.more).map(oldest).sort().pop() || '', left = !!edge && want < FAR;
+    const rows = items.flatMap((x) => x.rows || []).filter((x) => x.back || x.e.receivedAt >= edge).sort((x, y) => !!y.back - !!x.back || (x.e.receivedAt < y.e.receivedAt ? 1 : -1));
     keepFocus(list, () => list.replaceChildren(
       ...items.filter((x) => x.error).map((x) => h('p.form-error.pad', `${x.a.title} : ${x.error}`)),
       ...waiting.map((a) => h('p.muted.pad', t('{0} : chargement…', a.title))),
-      ...(rows.length || waiting.length ? rows.map(row) : [h('p.muted.pad', query ? t('Aucun résultat') : t('Aucun message dans vos boîtes de réception.'))])));
+      ...(rows.length || waiting.length ? rows.map(row) : [h('p.muted.pad', query ? t('Aucun résultat') : t('Aucun message dans vos boîtes de réception.'))]), ...(left ? [further] : [])));
+    sight.disconnect(); if (left) sight.observe(further);
   }
   async function load(quiet = false) {
     const mine = ++turn, accounts = L.accounts.filter((a) => !a.needsPassword), left = new Set(accounts);
     title.textContent = query ? t('Résultats pour « {0} »', query) : t('Toutes les boîtes');
-    if (!quiet) { results.clear(); paint([...left]); }
+    if (!quiet) { want = STEP; results.clear(); paint([...left]); }
     await Promise.all(accounts.map(async (a) => {
       const alive = () => mine === turn && list.isConnected;
       const part = (rows) => { if (alive()) { results.set(a.id, { a, rows }); paint(quiet ? [] : [...left]); } };
-      const r = await listOf(a, query, parse, part, alive).then((rows) => ({ a, rows }), (e) => ({ a, error: t(e.message) }));
+      const r = await listOf(a, query, parse, want, part, alive).then((x) => ({ a, ...x }), (e) => ({ a, error: t(e.message) }));
       if (!alive()) return; // une recherche plus récente a pris le relais
       left.delete(a); results.set(a.id, r);
       paint(quiet ? [] : [...left]);

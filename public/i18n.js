@@ -451,6 +451,8 @@ Object.assign(EN, {
   'Le texte de ce message est d’un genre que Harfang n’affiche pas ({0}) : il se trouve dans la pièce jointe.': 'The text of this message is of a kind Harfang doesn’t display ({0}): it is in the attachment.',
   'Ce message n’a pas de texte.': 'This message has no text.',
   'Message signé ({0}). Harfang ne vérifie pas cette signature.': 'Signed message ({0}). Harfang does not verify this signature.',
+  'jusqu’à {0}': 'until {0}',
+  'Afficher la suite': 'Show more',
   'Un message n’est pas parti : {0}': 'A message was not sent: {0}',
   'Reprendre votre message ?': 'Resume your message?',
   'Reprendre': 'Resume',

@@ -1288,6 +1288,8 @@ function layersOpen() {
   const list = [], on = (cond, close) => { if (cond) list.push(close); }, phone = mobile.matches, inbox = role('inbox')?.id;
   on(phone && S.view === 'mail' && inbox && S.boxId !== inbox, () => selectBox(inbox));
   on(S.view !== 'mail', () => setView('mail'));
+  const card = phone && S.view === 'contacts' && els.alt.querySelector('.mod.is-detail');
+  on(card, () => card.classList.remove('is-detail'));
   on(S.search && S.view === 'mail', () => runSearch(''));
   on(onePane() && S.view === 'mail' && (S.thread || (S.openId && !composer.isOpen())) && !S.sel.size, closeReader);
   on(phone && S.sel.size, () => { S.sel.clear(); afterSelect(); });
@@ -1491,6 +1493,7 @@ function tellUnsent({ id, emailId, why }) {
   toast(partial ? t(why) : `${t('Un message n’est pas parti : {0}', t(why))} ${t('Le message est resté dans les brouillons.')}`, { error: true, timeout: 15 * 60e3, ...(emailId && !partial ? { action: { label: t('Ouvrir'), fn: () => openDraft(emailId) } } : {}) });
 }
 async function openDraft(id) {
+  if (composer.resume(id)) return;
   const r = await jmap([['Email/get', { accountId: S.acc, ids: [id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']]).catch(fail);
   if (r?.e.list[0]) composer.open({ mode: 'draft', email: r.e.list[0] });
   else if (r) toast(t('Ce message n’est plus là : il a été supprimé ou déplacé.'));

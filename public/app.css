@@ -935,7 +935,18 @@ body.comp-float .main[data-pane="off"] .compose-host, body.comp-mini .main[data-
 .row mark { background: color-mix(in oklab, var(--pop, #f2b84b) 60%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
 .lh-note.is-whole { flex-wrap: wrap; padding: 6px 10px; border-radius: 9px; background: var(--selected); color: var(--text); }
 .lh-note.is-whole .linkbtn, .alert-acts > .linkbtn:first-child { margin-inline-start: -4px; }
-.check { width: 18px; height: 18px; }
+.check { width: 18px; height: 18px; appearance: none; -webkit-appearance: none; border: 2px solid var(--ink, var(--border)); border-radius: 5px; background: var(--surface); cursor: pointer; }
+.check:not(.row-check) { position: relative; }
+.check::before { content: ''; position: absolute; inset: 14%; clip-path: polygon(10% 48%, 0 60%, 38% 96%, 100% 20%, 86% 8%, 37% 68%); background: var(--pop-ink, var(--on-accent)); transform: scale(0); }
+.check:checked, .check:indeterminate { background: var(--pop, var(--accent)); }
+.check:checked::before, .check:indeterminate::before { transform: none; }
+.check:indeterminate::before { clip-path: inset(38% 6%); }
+.check:disabled { opacity: .5; cursor: default; }
+select.field { appearance: none; -webkit-appearance: none; padding-inline-end: 32px; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 18px) 55%, calc(100% - 13px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+.all-more { display: block; margin: 14px auto; }
+.all-flag { display: inline-flex; color: var(--flag); }
+.cal-ev.is-off { opacity: .6; text-decoration: line-through; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .row.is-checked .row-check, .row-check:focus-visible { inset: 6px; width: 22px; height: 22px; }
 @media (hover: hover) { .row:hover .row-check { inset: 6px; width: 22px; height: 22px; } }
 :root[data-avatars="off"] .row-check, :root[data-avatars="off"] .row:hover .row-check, :root[data-avatars="off"] .row.is-checked .row-check { width: 18px; height: 18px; inset: 0; }
@@ -945,6 +956,8 @@ body.comp-float .main[data-pane="off"] .compose-host, body.comp-mini .main[data-
   .row.is-open *, .row.is-checked *, .folder.is-active * { color: HighlightText; }
   .row.is-unread::before { background: Highlight; }
   .att-progress::-webkit-progress-value { background: Highlight; }
+  .check, select.field { appearance: auto; -webkit-appearance: auto; background-image: none; }
+  .check::before { content: none; }
 }
 
 /* ---------- avertissements, réponses aux invitations ---------- */

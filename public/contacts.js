@@ -1,5 +1,6 @@
 // Contacts : le carnet d'adresses du serveur (JMAP pour les contacts, format JSContact).
 import { h, icon, ibtn, t, toast, dialog, confirmDialog, avatar, locale } from './ui.js';
+import { backCheck } from './back.js';
 import { allCards, bind, jmap, CAP } from './jmap.js';
 import { textOf } from './parts.js';
 import { cardKey, plain, readCards } from './vcard.js';
@@ -8,6 +9,13 @@ const vals = (o) => Object.values(o || {});
 const nameOf = (c) => c.name?.full || (c.name?.components || []).map((x) => x.value).join(' ').trim() || vals(c.emails)[0]?.address || t('(sans nom)');
 const emailsOf = (c) => vals(c.emails).map((e) => e.address).filter(Boolean);
 const phonesOf = (c) => vals(c.phones).map((p) => p.number).filter(Boolean);
+// De quoi composer un numéro : le poste ne se colle pas au numéro, il se compose après une pause.
+export function telOf(n) {
+  const m = /^(.*?\d)\s*(?:,+|;\s*ext=|;|(?:poste|post|ext(?:ension)?|p|x|#)\.?(?=\s*\d)|#)\s*(\d[\d#*]*)\s*$/i.exec(n) || [null, n, ''];
+  return 'tel:' + m[1].replace(/[^\d+]/g, '') + (m[2] ? ',' + m[2].replace(/#/g, '%23') : '');
+}
+// Un numéro se cherche avec ou sans ses tirets.
+const digits = (s) => String(s).replace(/\D/g, '');
 
 export async function mountContacts(host, ctx) {
   const st = { cards: [], book: null, sel: null, q: '' };
@@ -53,32 +61,45 @@ export async function mountContacts(host, ctx) {
       const books = (await run([['AddressBook/get', { accountId, ids: null }, 'b']], [CAP.contacts])).b.list, cards = await allCards(run, accountId);
       st.book = (books.find((b) => b.isDefault) || books[0])?.id || null;
       st.cards = cards.sort((a, b) => nameOf(a).localeCompare(nameOf(b), locale()));
-      st.texts = new Map(cards.map((c) => [c, plain([nameOf(c), ...emailsOf(c), ...phonesOf(c), ...vals(c.organizations).map((o) => o.name || '')].join(' '))]));
+      st.texts = new Map(cards.map((c) => [c, plain([nameOf(c), ...emailsOf(c), ...phonesOf(c), ...vals(c.organizations).map((o) => o.name || '')].join(' ')) + ' ' + phonesOf(c).map(digits).join(' ')]));
       ctx.remember(st.cards.flatMap((c) => emailsOf(c).map((email) => ({ name: nameOf(c), email }))));
       if (!st.cards.some((c) => c.id === st.sel)) st.sel = null;
     } catch (e) { ctx.fail(e); st.cards = []; }
     paintList(); paintDetail();
   }
   function paintList() {
-    const shown = st.cards.filter((c) => !st.q || st.texts.get(c).includes(st.q));
-    listEl.replaceChildren(...(shown.length ? shown.map((c) => h('button.c-row', { type: 'button', role: 'option', 'aria-selected': String(c.id === st.sel),
-      onclick: () => { st.sel = c.id; paintList(); paintDetail(); host.querySelector('.mod').classList.add('is-detail'); } },
+    const q = /^[\d\s().+-]{4,}$/.test(st.q) ? digits(st.q) : st.q, shown = st.cards.filter((c) => !q || st.texts.get(c).includes(q) || st.texts.get(c).includes(st.q));
+    listEl.replaceChildren(...(shown.length ? shown.map((c) => h('button.c-row', { type: 'button', role: 'option', 'aria-selected': String(c.id === st.sel), 'data-id': c.id,
+      onclick: () => choose(c.id, true) },
       avatar({ name: nameOf(c), email: emailsOf(c)[0] }), h('span.c-row-main', h('strong', nameOf(c)), h('span.muted', emailsOf(c)[0] || phonesOf(c)[0] || ''))))
       : [h('div.empty', icon('users', 44), h('p', st.q ? t('Aucun résultat') : t('Aucun contact pour l’instant')))]));
   }
+  // La liste n'est pas redessinée : le curseur reste sur la fiche choisie, et les flèches passent à la suivante.
+  function choose(id, open = false) {
+    st.sel = id;
+    for (const r of listEl.children) r.setAttribute?.('aria-selected', String(r.dataset.id === id));
+    paintDetail();
+    if (open) { host.querySelector('.mod').classList.add('is-detail'); backCheck(); }
+  }
+  listEl.addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], rows = [...listEl.querySelectorAll('.c-row')], i = rows.indexOf(document.activeElement);
+    const next = step ? rows[i + step] : e.key === 'Home' ? rows[0] : e.key === 'End' ? rows.at(-1) : null;
+    if (!next || i < 0) return;
+    e.preventDefault(); next.focus(); choose(next.dataset.id);
+  });
   function paintDetail() {
     const c = st.cards.find((x) => x.id === st.sel);
     if (!c) return detail.replaceChildren(h('div.empty', icon('users', 56), h('p.big', t('Sélectionnez un contact'))));
     const org = vals(c.organizations)[0]?.name, note = vals(c.notes)[0]?.note;
     const line = (ic, content) => h('div.c-line', icon(ic, 18), content);
     detail.replaceChildren(
-      h('div.c-head', ibtn('back', t('Retour à la liste'), () => host.querySelector('.mod').classList.remove('is-detail'), { class: 'only-mobile' }),
+      h('div.c-head', ibtn('back', t('Retour à la liste'), () => { host.querySelector('.mod').classList.remove('is-detail'); backCheck(); }, { class: 'only-mobile' }),
         avatar({ name: nameOf(c), email: emailsOf(c)[0] }, 'xl'), h('div', h('h2', nameOf(c)), org && h('p.muted', org)),
         h('div.c-actions', emailsOf(c)[0] && h('button.btn.primary', { type: 'button', onclick: () => ctx.compose(emailsOf(c).slice(0, 1).map((email) => ({ name: nameOf(c), email }))) }, icon('compose', 16), h('span', t('Écrire'))),
           ibtn('compose', t('Modifier'), () => edit(c)), ibtn('trash', t('Supprimer'), () => remove(c)))),
       h('div.c-body',
         emailsOf(c).map((email) => line('mail', h('button.linkbtn', { type: 'button', onclick: () => ctx.compose([{ name: nameOf(c), email }]) }, email))),
-        phonesOf(c).map((n) => line('phone', h('a', { href: 'tel:' + n.replace(/[^\d+]/g, '') }, n))),
+        phonesOf(c).map((n) => line('phone', h('a', { href: telOf(n) }, n))),
         org && line('users', h('span', org)), note && line('draft', h('p.c-note', note))));
   }
   // Plusieurs courriels ou téléphones : un champ chacun. Ce que Harfang ne montre pas (étiquettes, usage…) reste

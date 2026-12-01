@@ -15,6 +15,7 @@ import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, keepFo
 // Les images externes de ce message peuvent-elles être chargées ? Aussi pour le citer dans une réponse.
 export const imagesAllowed = (e) => prefs.images === 'always' || S.imagesOk.has(e.id) || isSafe(e.from?.[0]?.email);
 export async function openRow(row) {
+  if (row.email.keywords.$draft && composer.resume(row.id)) return;
   // Une rédaction en cours laisse lire un message ; un autre brouillon, lui, prend sa place.
   if (!S.started || (composer.isActive() && !(await (row.email.keywords.$draft ? composer.close() : composer.aside())))) return;
   S.openId = row.id; S.sel.clear();

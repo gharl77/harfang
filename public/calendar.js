@@ -97,7 +97,16 @@ export async function mountCalendar(host, ctx) {
     else st.month = n === 0 ? new Date(new Date().getFullYear(), new Date().getMonth(), 1) : new Date(st.month.getFullYear(), st.month.getMonth() + n, 1);
     load();
   };
-  const modeBtn = (key, label) => h('button.chipbtn', { type: 'button', 'aria-pressed': String(st.mode === key), onclick: () => { st.mode = key; if (key === 'week') st.week = addDays(st.month.getMonth() === new Date().getMonth() ? today0() : st.month, 0), st.week = addDays(st.week, -st.week.getDay()); modes.replaceChildren(modeBtn('month', t('Mois')), modeBtn('week', t('Semaine'))); load(); } }, label);
+  const modeBtn = (key, label) => h('button.chipbtn', { type: 'button', 'aria-pressed': String(st.mode === key), onclick: () => { setMode(key); modes.replaceChildren(modeBtn('month', t('Mois')), modeBtn('week', t('Semaine'))); load(); } }, label);
+  // D'un affichage à l'autre, on reste au même moment : la semaine d'aujourd'hui si elle est de ce mois-là, sinon la première ; et le
+  // mois de la semaine qu'on regardait.
+  function setMode(key) {
+    if (key === st.mode) return;
+    const now = today0(), same = (d) => d.getFullYear() === st.month.getFullYear() && d.getMonth() === st.month.getMonth();
+    if (key === 'week') { const d = same(now) ? now : st.month; st.week = addDays(d, -d.getDay()); }
+    else { const mid = addDays(st.week, 3), week = now >= st.week && now < addDays(st.week, 7) ? now : mid; st.month = new Date(week.getFullYear(), week.getMonth(), 1); }
+    st.mode = key;
+  }
   const modes = h('div.cal-modes', { role: 'group', 'aria-label': t('Affichage') });
   modes.append(modeBtn('month', t('Mois')), modeBtn('week', t('Semaine')));
   host.replaceChildren(h('div.mod',
@@ -136,15 +145,22 @@ export async function mountCalendar(host, ctx) {
     }
     paint();
   }
-  const eventsOn = (day) => { const a = day.getTime(), b = addDays(day, 1).getTime(); return st.events.filter((x) => x.start.getTime() < b && x.end.getTime() > a && !(x.allDay && x.end.getTime() === a)); };
-  const chip = (x, open = () => edit(x)) => h('button.cal-ev', { type: 'button', style: `--c:${colorOf(x.e)}`, class: x.allDay ? 'is-allday' : '', title: x.e.title || '',
-    onclick: (ev) => { ev.stopPropagation(); open(); } }, !x.allDay && h('time', fmtTime.format(x.start)), h('span', x.e.title || t('(sans titre)')));
+  const eventsOn = (day) => { const a = day.getTime(), b = addDays(day, 1).getTime(); return st.events.filter((x) => x.start.getTime() < b && (x.end.getTime() > a || (x.start.getTime() === x.end.getTime() && x.start.getTime() >= a))); };
+  // Le premier jour, l'heure du début ; le dernier, celle de la fin ; entre les deux, aucune.
+  const hourOn = (x, day) => {
+    if (x.allDay) return null;
+    const a = day.getTime(), b = addDays(day, 1).getTime();
+    return x.start.getTime() >= a ? h('time', fmtTime.format(x.start)) : x.end.getTime() < b ? h('time', t('jusqu’à {0}', fmtTime.format(x.end))) : null;
+  };
+  const gone = (x) => x.e.status === 'cancelled';
+  const chip = (x, day, open = () => edit(x)) => h('button.cal-ev', { type: 'button', style: `--c:${colorOf(x.e)}`, class: [x.allDay && 'is-allday', gone(x) && 'is-off'].filter(Boolean).join(' '), title: [gone(x) && t('Annulé'), x.e.title].filter(Boolean).join(' : '),
+    onclick: (ev) => { ev.stopPropagation(); open(); } }, hourOn(x, day), gone(x) && h('span.sr', t('Annulé')), h('span', x.e.title || t('(sans titre)')));
   // Un jour chargé : tous ses événements.
   async function showDay(day) {
     let dlg, next = null;
     const then = (fn) => () => { next = fn; dlg.close(); };
     await dialog({ title: upFirst(fmtDay.format(day)), ok: null, cancel: t('Fermer'), onOpen: (d) => { dlg = d; },
-      body: h('div.cal-list', eventsOn(day).map((x) => chip(x, then(() => edit(x)))), h('button.btn', { type: 'button', onclick: then(() => edit(null, day)) }, icon('plus', 16), h('span', t('Nouvel événement')))) });
+      body: h('div.cal-list', eventsOn(day).map((x) => chip(x, day, then(() => edit(x)))), h('button.btn', { type: 'button', onclick: then(() => edit(null, day)) }, icon('plus', 16), h('span', t('Nouvel événement')))) });
     next?.();
   }
 
@@ -160,10 +176,10 @@ export async function mountCalendar(host, ctx) {
       if ((weekly || day.getMonth() === st.month.getMonth()) && evs.length) days.push([day, evs]);
       cells.push(h('div.cal-day', { role: 'gridcell', tabIndex: 0, class: [!weekly && day.getMonth() !== st.month.getMonth() && 'is-out', ymd(day) === today && 'is-today'].filter(Boolean).join(' '),
         'aria-label': fmtDay.format(day), onclick: () => edit(null, day), onkeydown: (ev) => { if (ev.key === 'Enter' && ev.target === ev.currentTarget) edit(null, day); } },
-      h('span.cal-num', String(day.getDate())), evs.slice(0, weekly ? 40 : 3).map((x) => chip(x)), !weekly && evs.length > 3 && h('button.cal-more', { type: 'button', 'aria-label': t('{0} : les {1} événements', fmtDay.format(day), evs.length), onclick: (ev) => { ev.stopPropagation(); showDay(day); } }, evs.length === 4 ? t('+1 autre') : t('+{0} autres', evs.length - 3))));
+      h('span.cal-num', String(day.getDate())), evs.slice(0, weekly ? 40 : 3).map((x) => chip(x, day)), !weekly && evs.length > 3 && h('button.cal-more', { type: 'button', 'aria-label': t('{0} : les {1} événements', fmtDay.format(day), evs.length), onclick: (ev) => { ev.stopPropagation(); showDay(day); } }, evs.length === 4 ? t('+1 autre') : t('+{0} autres', evs.length - 3))));
     }
     grid.replaceChildren(...cells);
-    agenda.replaceChildren(...(days.length ? days.map(([day, evs]) => h('section.cal-agenda-day', { class: ymd(day) === today ? 'is-today' : '' }, h('h3', upFirst(fmtDay.format(day))), evs.map((x) => chip(x))))
+    agenda.replaceChildren(...(days.length ? days.map(([day, evs]) => h('section.cal-agenda-day', { class: ymd(day) === today ? 'is-today' : '' }, h('h3', upFirst(fmtDay.format(day))), evs.map((x) => chip(x, day))))
       : [h('div.empty', icon('calendar', 44), h('p', st.waiting ? t('Chargement…') : weekly ? t('Aucun événement cette semaine') : t('Aucun événement ce mois-ci')))]));
   }
 

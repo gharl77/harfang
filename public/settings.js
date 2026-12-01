@@ -291,11 +291,14 @@ export function openSettings(ctx) {
       const subject = h('input.field', { type: 'text', placeholder: t('Absent du bureau'), maxlength: '200' });
       const text = h('textarea.field', { rows: 5, placeholder: t('Votre message d’absence') });
       const from = h('input.field', { type: 'date' }), to = h('input.field', { type: 'date' });
+      // Les jours d'ici ; le serveur, lui, compte en temps universel. (Une date gardée par une version d'avant était déjà universelle.)
+      const edge = (day, time) => (day ? new Date(`${day}T${time}`).toISOString().replace(/\.\d+/, '') : null), two = (n) => String(n).padStart(2, '0');
+      const dayOf = (iso) => { const d = new Date(iso); return !iso ? '' : /T(?:00:00:00|23:59:59)Z$/.test(iso) ? iso.slice(0, 10) : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
       const save = h('button.btn.primary', { type: 'button', disabled: true, onclick: async () => {
         save.disabled = true;
         try {
           await jmap([['VacationResponse/set', { accountId: ctx.session.accountId, update: { singleton: { isEnabled: on.checked, subject: subject.value.trim() || null, textBody: text.value || null,
-            fromDate: from.value ? from.value + 'T00:00:00Z' : null, toDate: to.value ? to.value + 'T23:59:59Z' : null } } }, 'v']], [CAP.vacation]);
+            fromDate: edge(from.value, '00:00:00'), toDate: edge(to.value, '23:59:59') } } }, 'v']], [CAP.vacation]);
           toast(on.checked ? t('Réponse automatique activée') : t('Réponse automatique désactivée'));
         } catch (e) { fail(e); }
         save.disabled = false;
@@ -307,7 +310,7 @@ export function openSettings(ctx) {
       jmap([['VacationResponse/get', { accountId: ctx.session.accountId, ids: ['singleton'] }, 'v']], [CAP.vacation]).then((r) => {
         const v = r.v.list[0] || {};
         on.checked = !!v.isEnabled; subject.value = v.subject || ''; text.value = v.textBody || '';
-        from.value = (v.fromDate || '').slice(0, 10); to.value = (v.toDate || '').slice(0, 10);
+        from.value = dayOf(v.fromDate); to.value = dayOf(v.toDate);
         save.disabled = false;
       }).catch(fail);
     }
