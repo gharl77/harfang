@@ -18,7 +18,10 @@ import { attachPull, attachSwipe } from './gestures.js';
 import { plainCopy } from './paste.js';
 import { bootLocal, renderLogin, renderProblem, signInAgain, signOut } from './login.js';
 import { closeReader, imagesAllowed, newest, openRow, refreshOpenThread, renderReader, renderThreadHead } from './reader.js';
+import { newslettersDialog } from './newsletters.js';
 import { scheduledDialog } from './scheduled.js';
+import { checkNudges, nudgeNote, nudgeSoon, nudgeable, nudgesDialog } from './nudge.js';
+import { nudgeAt, nudgeDue } from './relance.js';
 import { snoozeBox, snoozeMenu, snoozedUntil, unsnoozed, wakeSnoozed } from './snooze.js';
 import { backCheck, followBack } from './back.js';
 import { createComposer, sameHouse } from './compose.js';
@@ -58,6 +61,7 @@ export const S = {
   read: new Map(),   // conversations déjà lues depuis l'ouverture de la page (voir reader.js)
   cards: new Map(),  // adresse → { id, name } : les fiches du carnet
   away: null,        // la réponse d'absence, si elle répond en ce moment
+  nudges: 0,         // messages envoyés restés sans réponse, l'heure du rappel passée
 };
 export const els = {};
 export let composer;
@@ -158,7 +162,7 @@ function childrenOf(pid) {
   return [...S.boxes.values()].filter((b) => parentOf(b) === pid)
     .sort((a, b) => rank(a) - rank(b) || (a.sortOrder || 0) - (b.sortOrder || 0) || boxName(a).localeCompare(boxName(b), locale()));
 }
-function flatBoxes() {
+export function flatBoxes() {
   const out = [];
   const walk = (pid, depth) => { for (const b of childrenOf(pid)) { out.push({ box: b, depth }); walk(b.id, depth + 1); } };
   walk(null, 0);
@@ -547,6 +551,7 @@ function renderListHead() {
       ibtn('sort', t('Trier et filtrer'), (e) => sortMenu(e.currentTarget), { class: 'lh-sort' })),
     ...(S.away && S.boxes.get(S.boxId)?.role === 'inbox' && !S.search ? [h('p.lh-note.is-away', icon('send', 16), h('span', S.away.to ? t('Réponse automatique active jusqu’au {0}', dayLabel(S.away.to)) : t('Réponse automatique active')),
       h('button.linkbtn', { type: 'button', onclick: awayOff }, t('Désactiver')), h('button.linkbtn', { type: 'button', onclick: () => openSettings('account') }, t('Régler…')))] : []),
+    ...(S.boxes.get(S.boxId)?.role === 'inbox' && !S.search ? [nudgeNote()].filter(Boolean) : []),
     ...(S.work ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', S.work))] : []),
     ...((S.whole || (all && S.pos < S.total && !S.searching)) && !S.work ? [h('p.lh-note.is-whole', { role: 'status' }, S.whole ? h('span', t('Les {0} éléments sont sélectionnés, y compris ceux qui ne sont pas affichés.', S.wholeTotal)) : h('span', t('Les {0} éléments affichés sont sélectionnés.', S.rows.length)),
       S.whole ? h('button.linkbtn', { type: 'button', onclick: () => { S.sel.clear(); afterSelect(); } }, t('Annuler la sélection')) : h('button.linkbtn', { type: 'button', onclick: selectWhole }, t('Sélectionner les {0}', S.total)))] : []),
@@ -688,6 +693,7 @@ function rowEl(box) {
       row.members.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', row.members.length) }, String(row.members.length)),
       h('span.row-icons',
         e.keywords.$answered && h('span', { title: t('Vous avez répondu') }, icon('reply', 14)),
+        (nudgeAt(e) || nudgeDue(e)) && h('span', { title: nudgeDue(e) ? t('Sans réponse') : t('Rappel si personne ne répond') }, icon('bell', 14)),
         e.hasAttachment && h('span', { title: t('Pièce jointe') }, icon('clip', 14)),
         pinned && h('span.pinned', { title: t('Épinglé') }, icon('pin', 14)),
         flagged && h('span.flagged', { title: t('Avec indicateur') }, icon('flag', 14))),
@@ -998,7 +1004,7 @@ export async function sync() {
   const before = role('inbox')?.unreadEmails || 0, had = new Set(S.rows.map((r) => r.id)), gen = S.gen;
   try {
     await Promise.all([loadBoxes(), loadList({ silent: true })]);
-    if (gen === S.gen) { wakeSnoozed(); tidyNotices(); }
+    if (gen === S.gen) { wakeSnoozed(); checkNudges(); tidyNotices(); }
     const inbox = gen === S.gen && role('inbox');
     const r = rules(), here = L.on ? L.active?.id || '' : '';
     if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted' && !quietNow(r) && boxWanted(r, here, inbox.id, inbox.id)) {
@@ -1141,7 +1147,7 @@ export async function switchAccount(id, then) {
   L.active = acc; L.allOn = false;
   setAccount(id); scopePrefs(mailPath('/prefs'));
   Object.assign(S, { pos: 0, cat: null, view: 'mail', headersOk: true, identities: [], boxes: new Map(), boxId: null, filter: 'all', search: '', searchAll: false,
-    rows: [], total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map(), cards: new Map(), away: null });
+    rows: [], nudges: 0, total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map(), cards: new Map(), away: null });
   S.listToken++; S.readToken++;
   if (els.nav) renderOpening(acc);
   try {
@@ -1213,7 +1219,7 @@ function fromAccounts(c) {
     } }, L.accounts.filter((a) => !a.needsPassword).map((a) => h('option', { value: a.id, selected: a.id === L.active.id }, `${a.title} — ${a.email || a.username}`))));
 }
 // Ouvre un message désigné par son identifiant, qu'il soit ou non dans la liste affichée.
-async function openById(id) {
+export async function openById(id) {
   let row = rowById(id);
   if (!row) {
     try {
@@ -1378,6 +1384,8 @@ function buildShell() {
       '-',
       { label: t('Actualiser'), icon: 'refresh', fn: () => { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); } },
       S.session.maxDelayedSend > 0 && { label: t('Envois programmés'), icon: 'clock', fn: scheduledDialog },
+      nudgeable() && { label: t('Relances') + (S.nudges ? ` (${S.nudges})` : ''), icon: 'bell', fn: nudgesDialog },
+      role('inbox') && { label: t('Infolettres'), icon: 'list', fn: newslettersDialog },
       { label: t('Paramètres'), icon: 'settings', fn: () => openSettings() },
       { label: t('Raccourcis clavier'), icon: 'keyboard', fn: showShortcuts, hint: '?' },
       { label: t('Se déconnecter'), icon: 'logout', fn: logout },
@@ -1431,7 +1439,7 @@ export async function start(gen = S.gen) {
   composer ||= createComposer({
     fromAccounts,
     get host() { return els.compose; },
-    accountId: () => S.acc, identities: () => S.identities, role, maxUpload: () => S.session.maxSizeUpload, maxDelay: () => S.session.maxDelayedSend || 0,
+    accountId: () => S.acc, identities: () => S.identities, role, maxUpload: () => S.session.maxSizeUpload, maxDelay: () => S.session.maxDelayedSend || 0, canNudge: nudgeable, nudged: nudgeSoon,
     contacts: contactList,
     remember, imagesAllowed, known: knownAddr, phone: () => mobile.matches || low.matches,
     opened: () => { document.body.classList.add('reading'); renderCmd(); },
@@ -1487,6 +1495,7 @@ export async function start(gen = S.gen) {
   if (page && !prefs.snoozeBox && snoozeBox()) loadList({ silent: true });
   connectEvents();
   wakeSnoozed(); // ceux dont l'heure est passée pendant que Harfang était fermé
+  setTimeout(() => { if (gen === S.gen) checkNudges(); }, 2500);
   if (ownRules() && S.session.rulesActive) syncSoon(); // ce qui est arrivé pendant ce temps-là attend ses règles
   setTimeout(() => { if (gen === S.gen) refreshAway(); }, 1200);
   // Les adresses du carnet du serveur servent de suggestions dès la rédaction.

@@ -1,9 +1,11 @@
 // Volet de lecture : ouverture d'une conversation, affichage des messages, actions sur un message.
-import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, knownAs, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, targets, toggleRead, unique } from './app.js';
+import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, knownAs, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique } from './app.js';
 import { authOf, oddLinks } from './alerts.js';
 import { describeRule, parseIcs } from './calendar.js';
 import { eventIds, noteAnswer, sendRaw } from './guests.js';
 import { meetingOf } from './meet.js';
+import { nudgeLabel, nudgeMenu, nudgeSoon, nudgeable } from './nudge.js';
+import { laterOn, nudgeAt, nudgeDue, unnudged } from './relance.js';
 import { joinButton } from './event.js';
 import { inviteOf, replyIcs, replyMime } from './rsvp.js';
 import { parseMailto } from './compose.js';
@@ -317,6 +319,7 @@ function msgMenu(e, anchor, card) {
     role('junk') && !isJunk(e) && { label: t('Signaler un hameçonnage'), icon: 'hook', danger: true, fn: () => reportPhishing(e) },
     '-',
     !S.noKeywords && { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, [e]) },
+    nudgeable() && e.mailboxIds[role('sent')?.id] && { label: t('Me rappeler si personne ne répond…'), icon: 'bell', fn: () => nudgeMenu(anchor, (ms) => nudgeSent(e, ms), nudgeAt(e) || nudgeDue(e)) },
     sender && rulesAvailable() && (isBlocked(sender) ? null : { label: t('Bloquer {0}', sender), icon: 'junk', fn: () => blockSender(e) }),
     sender && rulesAvailable() && !isSafe(sender) && { label: t('Approuver {0}', sender), icon: 'shield', fn: () => senderRule('safe', sender) },
     sender && rulesAvailable() && { label: t('Créer une règle…'), icon: 'move', fn: () => editRule(settingsCtx(), { id: newId(), name: who(e.from[0]), enabled: true, match: 'all', conds: [{ field: 'from', op: 'is', value: sender }], stop: true }, true) },
@@ -343,7 +346,7 @@ function printMessage(e, card) {
   win.focus();
   win.print();
 }
-async function senderRule(kind, addr) {
+export async function senderRule(kind, addr) {
   try {
     if (await addSender(kind, addr)) { toast(kind === 'safe' ? t('{0} est maintenant un expéditeur approuvé', addr) : t('{0} est bloqué', addr)); if (S.thread) renderThread(); return true; }
   } catch (err) { fail(err); }
@@ -502,18 +505,35 @@ async function addInvite(cal, ev, att, text) {
   }
   return false;
 }
+// Un message déjà envoyé : le rappel s'y note après coup.
+async function nudgeSent(e, ms) {
+  const patch = ms ? laterOn(e, ms) : unnudged(e);
+  if (!Object.keys(patch).length) return;
+  try {
+    await setEmails(bind(), S.acc, { update: { [e.id]: patch } });
+    for (const [k, v] of Object.entries(patch)) if (v) e.keywords[k.slice(9)] = true; else delete e.keywords[k.slice(9)];
+    nudgeSoon(); syncSoon();
+    toast(ms ? nudgeLabel(ms) : t('Ce message ne sera plus rappelé.'));
+  } catch (err) { fail(err); }
+}
 // ----- désabonnement d'une liste de diffusion -----
-async function unsubscribe(e) {
+// Rend vrai si la démarche est lancée. « before » : avant d'ouvrir une rédaction (fermer la fenêtre d'où l'on vient).
+export async function unsubscribe(e, before = () => {}) {
   const urls = e[UNSUB] || [];
   const web = urls.find((u) => /^https:/i.test(u)), mail = urls.find((u) => /^mailto:/i.test(u));
   const name = who(e.from?.[0]);
   if (web) {
-    if (await confirmDialog(t('Se désabonner de {0} ?', name), t('La page de désabonnement de l’expéditeur s’ouvrira dans un nouvel onglet.'), t('Ouvrir la page'), false)) window.open(web, '_blank', 'noopener,noreferrer');
+    if (!(await confirmDialog(t('Se désabonner de {0} ?', name), t('La page de désabonnement de l’expéditeur s’ouvrira dans un nouvel onglet.'), t('Ouvrir la page'), false))) return false;
+    window.open(web, '_blank', 'noopener,noreferrer');
+    return true;
   } else if (mail) {
     const m = parseMailto(mail);
-    if (await confirmDialog(t('Se désabonner de {0} ?', name), t('Un message de désabonnement sera préparé ; il vous restera à l’envoyer.'), t('Préparer le message'), false))
-      composer.open({ mode: 'new', ...m, subject: m.subject || 'unsubscribe' });
+    if (!(await confirmDialog(t('Se désabonner de {0} ?', name), t('Un message de désabonnement sera préparé ; il vous restera à l’envoyer.'), t('Préparer le message'), false))) return false;
+    before();
+    composer.open({ mode: 'new', ...m, subject: m.subject || 'unsubscribe' });
+    return true;
   }
+  return false;
 }
 // Action sur un seul message d'une conversation ouverte.
 async function moveOne(e, destId) {

@@ -1,5 +1,5 @@
 // Un événement de l'agenda : sa fiche, son formulaire, ses répétitions, ses invités, sa suppression.
-import { h, icon, t, toast, dialog, locale, who } from './ui.js';
+import { h, icon, t, toast, dialog, who } from './ui.js';
 import { CAP, jmap, ref } from './jmap.js';
 import { parseAddrs } from './compose.js';
 import { durationMs, icsStamp, utcToWall, wall, wallToUtc, zoneOf } from './ical.js';

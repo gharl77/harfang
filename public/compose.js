@@ -8,6 +8,8 @@ import { plainText } from './plaintext.js';
 import { offersFile } from './offers.js';
 import { unnamed } from './parts.js';
 import { plain } from './vcard.js';
+import { nudgeAt, nudgeWords } from './relance.js';
+import { nudgeLabel, nudgeMenu } from './nudge.js';
 import { dropRescue, keepRescue, rescueId } from './rescue.js';
 import { onNet } from './net.js';
 import { FULL, IMAGE, dataFile, imageFile, lasting, pastedFiles } from './images.js';
@@ -146,13 +148,14 @@ export function createComposer(ctx) {
     // « pics » : les images que le texte peut montrer (l'adresse affichée → la pièce à joindre, et le fichier si on l'a) ;
     // « old » : les versions précédentes du brouillon, à retirer ; « lost » : les enregistrements dont la réponse s'est perdue.
     c = { mode, orig: email, draftId, identityId: ids[0]?.id, to: [...to], cc: [...cc], bcc: [...bcc], atts: [...atts], subject, html: '', dirty: false, busy: false, refs: null, run: bind(), acc: ctx.accountId(),
-      pics: new Map(), old: [], lost: [], pack: null, doubt: false, tried: '', already: false, seenAt: Date.now(), home: mode === 'draft' ? Object.keys(email.mailboxIds || {}) : [], safe: rescue?.id || rescueId() };
+      pics: new Map(), old: [], lost: [], pack: null, doubt: false, tried: '', already: false, nudge: 0, seenAt: Date.now(), home: mode === 'draft' ? Object.keys(email.mailboxIds || {}) : [], safe: rescue?.id || rescueId() };
     const from = email ? bodyOf(email, { edit: true }) : null;
     for (const id of from?.used || []) c.pics.set(id, { blobId: id });
     if (mode === 'draft') {
       Object.assign(c, { draftId: email.id, to: [...(email.to || [])], cc: [...(email.cc || [])], bcc: [...(email.bcc || [])], subject: email.subject || '', html: sanitize(from.html, { images: 'hold', own: from.used }), orig: null });
       c.atts = [...(email.attachments || []), ...from.media].filter((a) => !from.used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: attName(a), type: a.type, size: a.size }));
       if (email.inReplyTo) c.refs = { inReplyTo: email.inReplyTo, references: email.references || email.inReplyTo };
+      c.nudge = nudgeAt(email) > Date.now() ? nudgeAt(email) : 0;
       const sender = email.from?.[0]?.email?.toLowerCase();
       c.identityId = ids.find((i) => i.email.toLowerCase() === sender)?.id || c.identityId;
     } else if (rescue) {
@@ -358,7 +361,8 @@ export function createComposer(ctx) {
       h('div.comp-bar',
         ibtn('back', t('Fermer et garder le brouillon'), () => close(), { class: 'only-mobile', 'data-close': '1' }),
         c.sendBtn,
-        ctx.maxDelay?.() > 0 && ibtn('clock', t('Envoyer plus tard'), (e) => later(e.currentTarget)),
+        ctx.maxDelay?.() > 0 && ibtn('clock', t('Envoyer plus tard'), (e) => later(e.currentTarget), { class: 'comp-clock' }),
+        ctx.canNudge?.() && ibtn('bell', t('Me rappeler si personne ne répond'), (e) => nudgeMenu(e.currentTarget, setNudge, c.nudge), { class: 'comp-bell', 'aria-pressed': String(!!c.nudge) }),
         h('button.btn.comp-attach', { type: 'button', title: t('Joindre'), 'aria-label': t('Joindre'), onclick: () => fileInput.click() }, icon('clip', 16), h('span', t('Joindre'))), fileInput,
         c.statusEl,
         ibtn('down', t('Réduire pour lire un autre message'), () => { if (c.dock) return; if (!c.touched) return close(); setDock(ctx.phone() ? 'mini' : 'float'); }, { class: 'comp-fold' }),
@@ -372,6 +376,7 @@ export function createComposer(ctx) {
         row(t('À'), fields.to, 'to', h('span.comp-more', !c.cc.length && reveal('cc'), !c.bcc.length && reveal('bcc'))),
         row(t('Cc'), fields.cc, 'cc'), row(t('Cci'), fields.bcc, 'bcc'),
         h('div.comp-row', subject)),
+      c.nudgeEl = h('div.comp-nudge', { role: 'status', hidden: true }),
       c.diverted && divertedNote(c),
       h('div.comp-tools', { role: 'toolbar', 'aria-label': t('Mise en forme') }, richTools(editor, touch, (files) => placeFiles(files)), h('span.tool-sep'),
         h('button.tool.tool-wide', { type: 'button', title: t('Modèles'), 'aria-label': t('Modèles'), onclick: tplMenu }, icon('template', 16), h('span', t('Modèles')))),
@@ -381,6 +386,7 @@ export function createComposer(ctx) {
     c.dockBar = h('div.dock-bar', { onclick: (e) => { if (c?.dock === 'mini' && !e.target.closest('button')) setDock(ctx.phone() ? '' : 'float'); } }, icon('draft', 16), c.dockTitle,
       ibtn('down', t('Réduire'), () => setDock(c.dock !== 'mini' ? 'mini' : ctx.phone() ? '' : 'float'), { class: 'dock-fold' }),
       ibtn('expand', t('Reprendre en grand'), () => setDock('')), ibtn('x', t('Fermer et garder le brouillon'), () => close()));
+    paintNudge();
     suggest();
     watchPaste(editor, touch);
     ctx.host.replaceChildren(c.dockBar, el);
@@ -570,13 +576,26 @@ export function createComposer(ctx) {
     }));
   }
 
+  // « Me rappeler si personne ne répond » : noté sur le brouillon, puis sur le message envoyé.
+  const wanted = (cur) => (cur.nudge > Date.now() && ctx.canNudge?.() ? nudgeWords(cur.nudge) : {});
+  function setNudge(ms) {
+    if (!c) return;
+    c.nudge = ms;
+    paintNudge(); touch();
+  }
+  function paintNudge() {
+    const cur = c;
+    cur.nudgeEl.replaceChildren(...(cur.nudge ? [icon('bell', 14), h('span', nudgeLabel(cur.nudge)), h('button.ibtn', { type: 'button', title: t('Ne plus me le rappeler'), 'aria-label': t('Ne plus me le rappeler'), onclick: () => setNudge(0) }, icon('x', 14))] : []));
+    cur.nudgeEl.hidden = !cur.nudge;
+    cur.el?.querySelector('.comp-bell')?.setAttribute('aria-pressed', String(!!cur.nudge));
+  }
   // Le message tel qu'on l'enregistre, et les pièces qu'il emporte (pour les retrouver ensuite dans le brouillon).
   function packed(cur) {
     const ident = ctx.identities().find((i) => i.id === cur.identityId) || ctx.identities()[0];
     const { html, parts, pics, short } = inlineImages(cur), atts = cur.atts.filter((a) => a.blobId), text = plainText(cur.editor);
     const files = [...parts, ...atts.map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, disposition: 'attachment' }))];
     return { pics, atts, short, subject: cur.subject, text, email: {
-      mailboxIds: { [cur.box]: true }, keywords: { $draft: true, $seen: true },
+      mailboxIds: { [cur.box]: true }, keywords: { $draft: true, $seen: true, ...wanted(cur) },
       // Ni valeur nulle ni liste vide : certains serveurs les refusent à la création.
       from: [addr({ name: ident.name, email: ident.email })], ...(ident.replyTo?.length ? { replyTo: ident.replyTo.filter((a) => a?.email).map(addr) } : {}),
       ...(cur.to.length ? { to: cur.to.map(addr) } : {}), ...(cur.cc.length ? { cc: cur.cc.map(addr) } : {}), ...(cur.bcc.length ? { bcc: cur.bcc.map(addr) } : {}),
@@ -586,7 +605,7 @@ export function createComposer(ctx) {
       ...(files.length ? { attachments: files } : {}),
     } };
   }
-  const done = (cur) => { dropRescue(cur.safe, true); };
+  const done = (cur) => { dropRescue(cur.safe, true); if (cur.nudge) ctx.nudged?.(); };
   const draftBox = () => ctx.role('drafts') || ctx.role('sent') || ctx.role('inbox');
   const place = (cur) => { cur.box ||= draftBox().id; cur.sentId ||= ctx.role('sent')?.id || ''; };
 
@@ -742,6 +761,7 @@ export function createComposer(ctx) {
       monday > 1 && { label: t('Lundi matin — {0}', label(at(monday, 8))), fn: () => send(at(monday, 8)) },
       '-',
       { label: t('Choisir la date et l’heure…'), fn: pick },
+      ...(ctx.canNudge?.() ? ['-', { label: t('Me rappeler si personne ne répond…'), icon: 'bell', fn: () => nudgeMenu(anchor, setNudge, c?.nudge) }] : []),
     ].filter(Boolean));
   }
   // Envois retenus par le délai d'annulation, et envois en cours. Avant de changer de compte de courriel ou de se
@@ -863,7 +883,7 @@ export function createComposer(ctx) {
       const args = { accountId: cur.acc, create: { sub: { identityId: cur.identityId, emailId: cur.draftId } } };
       // Après l'envoi : le message quitte les brouillons pour les éléments envoyés. On remplace
       // les propriétés en entier plutôt que de les retoucher, ce que tous les serveurs acceptent.
-      if (cur.sentId) args.onSuccessUpdateEmail = { '#sub': { mailboxIds: { [cur.sentId]: true }, keywords: { $seen: true } } };
+      if (cur.sentId) args.onSuccessUpdateEmail = { '#sub': { mailboxIds: { [cur.sentId]: true }, keywords: { $seen: true, ...wanted(cur) } } };
       else args.onSuccessDestroyEmail = ['#sub'];
       if (holdUntil) {
         const ident = ctx.identities().find((i) => i.id === cur.identityId) || ctx.identities()[0];

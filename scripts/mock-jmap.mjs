@@ -72,7 +72,7 @@ function addEmail(o) {
     subject: o.subject || '', receivedAt: o.receivedAt || new Date().toISOString(), sentAt: o.receivedAt || new Date().toISOString(),
     messageId: o.messageId || [id + '@exemple.test'], inReplyTo: o.inReplyTo || null, references: o.references || null,
     html: o.html || null, text, flowed: o.flowed || '', attachments: o.attachments || [],
-    hasAttachment: (o.attachments || []).some((a) => a.disposition !== 'inline'), newsletter: !!o.newsletter, ...(o.auth ? { auth: o.auth } : {}),
+    hasAttachment: (o.attachments || []).some((a) => a.disposition !== 'inline'), newsletter: !!o.newsletter, ...(o.listId ? { listId: o.listId } : {}), ...(o.auth ? { auth: o.auth } : {}),
     size: 1200 + text.length + (o.html || '').length, preview: text.slice(0, 200),
   };
   emails.set(id, e);
@@ -208,6 +208,7 @@ function emailOut(e, props, partProps = []) {
   delete full.html; delete full.text; delete full.flowed;
   delete full.newsletter;
   if (e.auth) { full['header:Authentication-Results:all'] = [' ' + e.auth]; delete full.auth; }
+  if (e.listId) full['header:List-Id:asText'] = e.listId;
   if (e.newsletter) full['header:List-Unsubscribe:asURLs'] = ['https://exemple.test/desabonnement', 'mailto:stop@exemple.test?subject=unsubscribe'];
   if (!props) return full;
   const out = { id: e.id };
@@ -225,6 +226,11 @@ function matches(e, f) {
   if (f.hasKeyword && !e.keywords[f.hasKeyword]) return false;
   if (f.notKeyword && e.keywords[f.notKeyword]) return false;
   if (f.hasAttachment != null && e.hasAttachment !== f.hasAttachment) return false;
+  if (f.header) {
+    const [name, want] = [f.header[0].toLowerCase(), f.header[1]], said = { 'list-unsubscribe': e.newsletter ? ['x'] : [], 'list-id': e.listId ? [e.listId] : [], 'in-reply-to': (e.inReplyTo || []).map((x) => `<${x}>`), references: (e.references || []).map((x) => `<${x}>`) }[name];
+    if (!said) throw Object.assign(new Error('unsupportedFilter'), { type: 'unsupportedFilter' });
+    if (!said.some((x) => !want || x.includes(want))) return false;
+  }
   const inc = (list, q) => (list || []).some((x) => `${x.name || ''} ${x.email}`.toLowerCase().includes(q.toLowerCase()));
   if (f.from && !inc(e.from, f.from)) return false;
   if (f.to && !inc(e.to, f.to)) return false;
@@ -261,7 +267,7 @@ function createEmail(o) {
   const bv = o.bodyValues || {};
   const val = (parts) => (parts || []).map((p) => bv[p.partId]?.value || '').join('');
   return addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords, from: o.from, to: o.to || [], cc: o.cc, bcc: o.bcc, replyTo: o.replyTo, subject: o.subject, receivedAt: o.receivedAt,
-    messageId: o.messageId, auth: o['header:Authentication-Results'], inReplyTo: o.inReplyTo, references: o.references, html: val(o.htmlBody) || null, text: val(o.textBody) || undefined, flowed: o.flowed,
+    messageId: o.messageId, newsletter: !!o['header:List-Unsubscribe:asURLs'] || !!o.newsletter, listId: o['header:List-Id:asText'], auth: o['header:Authentication-Results'], inReplyTo: o.inReplyTo, references: o.references, html: val(o.htmlBody) || null, text: val(o.textBody) || undefined, flowed: o.flowed,
     threadId: o.inReplyTo ? [...emails.values()].find((e) => o.inReplyTo.includes(e.messageId[0]))?.threadId : undefined,
     attachments: (o.attachments || []).map((a) => { const b = blobs.get(a.blobId); return { cid: null, disposition: 'attachment', size: b.data.length, ...a, blobId: addBlob(b.type, b.data) }; }) });
 }

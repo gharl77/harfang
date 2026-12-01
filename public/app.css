@@ -1005,6 +1005,25 @@ body.comp-float .main[data-pane="off"] .compose-host, body.comp-mini .main[data-
 .check:indeterminate::before { clip-path: inset(38% 6%); }
 .check:disabled { opacity: .5; cursor: default; }
 select.field { appearance: none; -webkit-appearance: none; padding-inline-end: 32px; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 18px) 55%, calc(100% - 13px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+/* Infolettres. */
+.nl { display: grid; gap: 10px; }
+.nl > p { margin: 0; }
+.nl-list { display: grid; gap: 6px; }
+.nl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 10px; border: 2px solid var(--ink, var(--border)); border-radius: 10px; background: var(--surface-2); }
+.nl-main { flex: 1 1 200px; min-width: 0; display: grid; }
+.nl-main > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nl-main small { color: var(--muted); font-size: 12.5px; }
+.nl-acts { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+.nl-row.is-off { opacity: .6; }
+.lh-note.is-due { flex-wrap: wrap; padding: 6px 10px; border-radius: 9px; background: color-mix(in oklab, var(--pop, var(--accent)) 24%, transparent); color: var(--text); }
+.comp-nudge:not([hidden]) { display: flex; align-items: center; gap: 8px; padding: 4px 16px; font-size: 13px; color: var(--muted); }
+.comp-nudge .ibtn { width: 26px; height: 26px; }
+.comp-bell[aria-pressed="true"] { color: var(--accent); }
+.acct-row.is-nudge { flex-wrap: wrap; }
+.acct-row.is-nudge button.acct-row-text { flex: 1 1 220px; padding: 0; border: 0; background: none; text-align: start; }
+.acct-row.is-nudge button.acct-row-text:hover b { text-decoration: underline; }
+.acct-row.is-late { box-shadow: inset 4px 0 0 var(--accent); }
+.acct-row-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .lh-note.is-away { flex-wrap: wrap; padding: 6px 10px; border-radius: 9px; background: color-mix(in oklab, var(--pop, var(--accent)) 24%, transparent); color: var(--text); }
 .all-more { display: block; margin: 14px auto; }
 .all-flag { display: inline-flex; color: var(--flag); }
