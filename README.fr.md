@@ -1,7 +1,7 @@
 # Harfang
 
 [![Image Docker](https://github.com/gharl77/harfang/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/harfang/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.11.8-blue)
+![Version](https://img.shields.io/badge/version-2026.11.9-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![Plateformes](https://img.shields.io/badge/plateformes-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -26,7 +26,8 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
 - **Règles** : classement automatique à plusieurs conditions et actions ; expéditeurs bloqués et approuvés ¹
 - **Recherche** : dossier courant ou partout, avec opérateurs (`de:` `à:` `objet:` `avant:` `après:`)
 - **Contacts et agenda** : le carnet d'adresses du serveur, vues mois et semaine ¹
-- **En direct** : les nouveaux courriels arrivent sans recharger ; notifications même application fermée ¹
+- **En direct** : les nouveaux courriels arrivent sans recharger ; notifications même application fermée, qui
+  montrent ce que vous voulez du message ¹
 - **Sur téléphone** : affichage plein écran, gestes, installation sur l'écran d'accueil
 - Des réglages qui vous suivent d'un appareil à l'autre
 - **Plusieurs comptes** : connexion locale facultative, avec autant de comptes de courriel par personne

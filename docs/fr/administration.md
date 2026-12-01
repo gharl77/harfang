@@ -96,7 +96,7 @@ Harfang répond alors sur `http://<serveur>:8780`.
 | Étiquette | Contenu |
 |---|---|
 | `latest` | La dernière version publiée |
-| `2026.11.8` | Une version précise (format `année.mois.numéro`) |
+| `2026.11.9` | Une version précise (format `année.mois.numéro`) |
 | `test` | La branche de développement, pour essayer avant une version |
 
 ### Construire l'image soi-même
@@ -453,8 +453,9 @@ Les pages déjà ouvertes détectent la nouvelle version et se rechargent d'elle
 dérange pas ; si quelqu'un est en train d'écrire, un bandeau lui propose de recharger.
 
 Avant de s'arrêter, Harfang finit les envois en cours. Docker ne lui laisse que dix secondes ; `stop_grace_period: 30s`,
-dans `compose.yaml`, lui donne le temps d'un message lourd ou d'un serveur lent. S'il est coupé malgré tout juste après un
-envoi (mode IMAP), il finit de le ranger au démarrage suivant.
+dans `compose.yaml`, lui donne le temps d'un message lourd ou d'un serveur lent. Ajoutez cette ligne si votre fichier, ou
+votre stack Portainer, date d'avant la version 2026.11.9. S'il est coupé malgré tout juste après un envoi (mode IMAP), il
+finit de le ranger au démarrage suivant.
 
 ## Données et sauvegarde
 
@@ -486,7 +487,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.8 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.9 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"

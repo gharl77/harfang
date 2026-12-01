@@ -2,14 +2,14 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.11.9 — 30 novembre 2026
 
 Notifications refaites (expéditeur et compte, contenu au choix), courriels piégés et mouchards arrêtés, réponses et
 transferts fidèles, envois sûrs même quand un serveur s'arrête, bouton Retour, agenda.
 
 **Notifications**
 
-- **L'expéditeur et, entre parenthèses, le compte** qui a reçu le message : « Léa Fortin (Travail) ». Harfang n'y est plus nommé : son icône suffit. (Sur iPhone et iPad, le système ajoute de lui-même « from » et le nom de l'icône ; aucun site ne peut l'enlever.)
+- **L'expéditeur et, entre parenthèses, le compte** qui a reçu le message, s'il y en a plusieurs : « Léa Fortin (Travail) ». Harfang n'y est plus nommé : son icône suffit. (Sur iPhone et iPad, le système ajoute de lui-même « from » et le nom de l'icône ; aucun site ne peut l'enlever.)
 - **Ce qu'elles montrent se choisit**, sur chaque appareil, dans Réglages → Notifications, exemple à l'appui : objet et message, objet et début du message, objet, expéditeur seulement, aucun détail. Avec les comptes locaux, ce qui ne doit pas être montré n'est pas envoyé.
 - **Un message, une notification** : seul le plus récent était annoncé, et il remplaçait le précédent. Au-delà de cinq à la fois, les derniers paraissent, et une ligne dit combien il y en a d'autres. Ce qui arrive pendant une mise à jour de Harfang est annoncé ensuite (comptes locaux).
 - **Un clic ouvre le message** lui-même, et non plus seulement son compte. Celle d'un message lu ici ou ailleurs s'en va.
@@ -73,7 +73,7 @@ and forwards, safe sending even when a server stops, Back button, calendar.
 
 **Notifications**
 
-- **The sender and, in parentheses, the account** that received the message: “Lea Fortin (Work)”. Harfang is no longer named: its icon is enough. (On iPhone and iPad, the system adds “from” and the icon's name by itself; no site can remove it.)
+- **The sender and, in parentheses, the account** that received the message, if there are several: “Lea Fortin (Work)”. Harfang is no longer named: its icon is enough. (On iPhone and iPad, the system adds “from” and the icon's name by itself; no site can remove it.)
 - **What they show is chosen**, on each device, in Settings → Notifications, with an example: subject and message, subject and start of the message, subject, sender only, no details. With local accounts, what must not be shown is not sent.
 - **One message, one notification**: only the latest was announced, and it replaced the previous one. Beyond five at once, the latest appear, and a line says how many others there are. What arrives while Harfang is being updated is announced afterwards (local accounts).
 - **A click opens the message** itself, no longer only its account. The one for a message read here or elsewhere goes away.

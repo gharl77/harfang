@@ -94,7 +94,7 @@ Harfang now answers on `http://<server>:8780`.
 | Tag | Content |
 |---|---|
 | `latest` | The latest published version |
-| `2026.11.8` | A specific version (`year.month.number` format) |
+| `2026.11.9` | A specific version (`year.month.number` format) |
 | `test` | The development branch, to try things before a release |
 
 ### Building the image yourself
@@ -440,8 +440,9 @@ Pages that are already open detect the new version and reload on their own as so
 if someone is writing, a banner offers to reload.
 
 Before stopping, Harfang finishes the messages being sent. Docker gives it only ten seconds; `stop_grace_period: 30s`, in
-`compose.yaml`, leaves time for a heavy message or a slow server. If it is cut off anyway right after sending (IMAP mode),
-it finishes filing the message at the next start.
+`compose.yaml`, leaves time for a heavy message or a slow server. Add that line if your file, or your Portainer stack, is
+older than version 2026.11.9. If it is cut off anyway right after sending (IMAP mode), it finishes filing the message at
+the next start.
 
 ## Data and backup
 
@@ -472,7 +473,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.8 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.11.9 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"

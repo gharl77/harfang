@@ -1,7 +1,7 @@
 # Harfang
 
 [![Docker image](https://github.com/gharl77/harfang/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/harfang/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.11.8-blue)
+![Version](https://img.shields.io/badge/version-2026.11.9-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -25,7 +25,8 @@ database.
 - **Rules**: automatic filing with several conditions and actions; blocked and safe senders ¹
 - **Search**: current folder or everywhere, with operators (`from:` `to:` `subject:` `before:` `after:`)
 - **Contacts and calendar**: the server's address book, month and week views ¹
-- **Live**: new mail appears without reloading; notifications even when the app is closed ¹
+- **Live**: new mail appears without reloading; notifications even when the app is closed, showing as much of the
+  message as you choose ¹
 - **On a phone**: full-screen layout, gestures, installable on the Home Screen
 - Settings that follow you from one device to another
 - **Several accounts**: optional local sign-in, with as many mail accounts per person as you like — each
