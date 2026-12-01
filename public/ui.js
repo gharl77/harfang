@@ -11,10 +11,10 @@ const DEFAULTS = {
   preview: '1', avatars: 'on', threads: 'on', sort: 'date', convOrder: 'newest', markRead: 'now', afterDelete: 'next',
   signatures: {}, font: 'system', fontSize: '11', undoSend: '0', replyAll: 'off', quick: ['archive', 'trash', 'read', 'flag'],
   favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on', snoozeBox: '', notifDetail: USUAL, notifBadge: true, attachCheck: 'on', trusted: {},
-  notifQuiet: false, notifFrom: '22:00', notifTo: '07:00', notifPeople: 'all', notifList: [], notifBoxes: {}, remind: 'own', zone: '',
+  notifQuiet: false, notifFrom: '22:00', notifTo: '07:00', notifPeople: 'all', notifList: [], notifBoxes: {}, remind: 'own', zone: '', weekStart: 'auto', hiddenCals: [], calMode: 'month',
 };
 // Ceux-ci tiennent à l'appareil, quelle que soit la personne ; le reste est à elle.
-const DEVICE = ['theme', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look', 'notifDetail', 'notifBadge', 'notifQuiet', 'notifFrom', 'notifTo'];
+const DEVICE = ['theme', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look', 'notifDetail', 'notifBadge', 'notifQuiet', 'notifFrom', 'notifTo', 'calMode'];
 export const prefs = (() => {
   try { return { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}') }; } catch { return structuredClone(DEFAULTS); }
 })();
@@ -52,9 +52,9 @@ export function forgetPerson() {
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
-const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted'];
+const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals'];
 // Avec plusieurs comptes de courriel, ceux-ci sont propres à chaque compte ; le reste suit la personne.
-const PER_ACCOUNT = ['signatures', 'favs', 'snoozeBox'];
+const PER_ACCOUNT = ['signatures', 'favs', 'snoozeBox', 'hiddenCals'];
 // Un lieu où des réglages sont gardés : son adresse, lesquels, ce que le serveur en a (« base »), et les retouches
 // qui restent à envoyer. Rien n'y est écrit tant qu'il n'a pas été lu.
 // « tag » : l'empreinte de ce que le serveur a, pour ne pas tout retélécharger quand rien n'a changé.
@@ -254,6 +254,7 @@ const ICONS = {
   sort: P('M4 7h12M4 12h9M4 17h6') + P('m17 14 3 3 3-3M20 7v10'),
   play: '<circle cx="12" cy="12" r="9"/>' + P('M10 8.500v7l5.500-3.500z'),
   upload: P('M12 16V4') + P('m7 9 5-5 5 5') + P('M5 20h14'),
+  video: '<rect x="3" y="6" width="12" height="12" rx="2"/>' + P('m15 11 6-4v10l-6-4z'),
   place: P('M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z') + '<circle cx="12" cy="10" r="2.500"/>',
   userPlus: '<circle cx="9" cy="8" r="4"/>' + P('M2 20c.6-3.600 3.400-6 7-6s6.400 2.400 7 6') + P('M19 8v6M16 11h6'),
   users: '<circle cx="9" cy="8" r="3.500"/>' + P('M2.500 20c.500-4 3-6 6.500-6s6 2 6.500 6') + P('M16 4.700a3.500 3.500 0 0 1 0 6.600M18.500 14.500c1.800.900 2.800 2.700 3 5.500'),
@@ -305,11 +306,11 @@ export function menu(anchor, items, head = null) {
   closeMenu();
   const prevFocus = document.activeElement;
   const el = h('div.menu', { role: 'menu', tabIndex: -1 }, head, items.filter(Boolean).map((it) => (it === '-'
-    ? h('div.menu-sep', { role: 'separator' })
-    : h('button.menu-item', { type: 'button', role: 'menuitem', disabled: !!it.disabled, class: it.danger ? 'is-danger' : '',
+    ? h('div.menu-sep', { role: 'separator' }) : it.title ? h('div.menu-title', it.title)
+    : h('button.menu-item', { type: 'button', role: it.checked != null ? 'menuitemcheckbox' : 'menuitem', 'aria-checked': it.checked != null ? String(!!it.checked) : null, disabled: !!it.disabled, class: it.danger ? 'is-danger' : '',
         style: it.depth ? `padding-inline-start:${12 + it.depth * 16}px` : null,
         onclick: () => { done(); it.fn?.(); } },
-      it.swatch ? h('i.dot', { style: `--c:${it.swatch}` }) : it.checked != null ? h('span.menu-check', it.checked ? icon('check', 16) : null) : (it.icon ? icon(it.icon, 16) : null),
+      it.swatch ? h('i.dot', { style: `--c:${it.swatch}`, class: it.checked === false ? 'is-off' : '' }) : it.checked != null ? h('span.menu-check', it.checked ? icon('check', 16) : null) : (it.icon ? icon(it.icon, 16) : null),
       h('span.menu-label', it.label), it.hint && h('kbd', it.hint)))));
   // Dans un dialogue modal, le menu doit vivre dans le dialogue, sinon il passe derrière.
   ((anchor instanceof Element && anchor.closest('dialog')) || document.body).append(el);

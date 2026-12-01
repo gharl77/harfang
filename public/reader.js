@@ -2,9 +2,12 @@
 import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, knownAs, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, targets, toggleRead, unique } from './app.js';
 import { authOf, oddLinks } from './alerts.js';
 import { describeRule, parseIcs } from './calendar.js';
+import { eventIds, noteAnswer, sendRaw } from './guests.js';
+import { meetingOf } from './meet.js';
+import { joinButton } from './event.js';
 import { inviteOf, replyIcs, replyMime } from './rsvp.js';
 import { parseMailto } from './compose.js';
-import { CAP, bind, blobText, blobUrl, has, jmap, ref, setEmails, upload } from './jmap.js';
+import { CAP, bind, blobText, blobUrl, has, jmap, ref, setEmails } from './jmap.js';
 import { attName, bodyOf, filesOf, isBlank, mailFrame } from './mailview.js';
 import { aloneOf, flowedOf, shapeOf, tidyName, unflow } from './parts.js';
 import { addCardFile, isCardFile, personCard } from './person.js';
@@ -427,6 +430,10 @@ function inviteCard(att, e) {
       try { const gone = await dropInvite(inv.uid); btn.replaceWith(h('span.muted', gone ? t('Retiré de votre agenda') : t('Cet événement n’est pas dans votre agenda.'))); } catch (err) { btn.disabled = false; fail(err); }
     };
     paint();
+    // Une réponse à une de nos invitations se note toute seule dans l'agenda.
+    if (ev.method === 'REPLY') noteAnswer(calCtx(), inv, e.from?.[0], ev.startDate).then((ok) => { if (ok) note.textContent = t('Noté dans votre agenda.'); }).catch(() => {});
+    const join = cancelled || reply ? null : meetingOf({ locations: { l: { name: ev.location } }, description: ev.description, virtualLocations: ev.online ? { v: { uri: ev.online } } : null });
+    if (join) acts.after(joinButton(join, 'btn'));
     box.replaceChildren(icon('calendar', 22), h('div.invite-main',
       h('strong', cancelled ? t('Annulé : {0}', ev.title) : ev.title || t('(sans titre)')), reply && h('span', (ev.method === 'COUNTER' ? t('{0} propose un autre moment.', who(who1)) : told[who1?.status]) || t('Réponse à une invitation')), h('span', when),
       ev.repeats && h('span.muted', t('Se répète : {0}', describeRule(ev.rule))),
@@ -444,14 +451,7 @@ async function sendAnswer(e, inv, text, k) {
   const me = { name: mine.name || '', email: mine.email }, name = me.name || me.email;
   const said = { accepted: [t('Accepté'), t('{0} a accepté l’invitation.', name)], tentative: [t('Peut-être'), t('{0} viendra peut-être.', name)], declined: [t('Refusé'), t('{0} a décliné l’invitation.', name)] }[k];
   const raw = replyMime({ from: me, to: inv.organizer, subject: `${said[0]} : ${inv.title || e.subject || t('(sans titre)')}`, text: said[1] + '\r\n', ics: replyIcs(text, { ...me, answer: k }), inReplyTo: e.messageId || [] });
-  const up = await upload(new File([raw], 'reponse.eml', { type: 'message/rfc822' }), run.base), drafts = role('drafts') || role('sent') || role('inbox'), sent = role('sent');
-  const id = (await run([['Email/import', { accountId: acc, emails: { r: { blobId: up.blobId, mailboxIds: { [drafts.id]: true }, keywords: { $draft: true, $seen: true } } } }, 'i']])).i.created.r.id;
-  try {
-    await run([['EmailSubmission/set', { accountId: acc, create: { sub: { identityId: mine.id, emailId: id } }, ...(sent ? { onSuccessUpdateEmail: { '#sub': { mailboxIds: { [sent.id]: true }, keywords: { $seen: true } } } } : { onSuccessDestroyEmail: ['#sub'] }) }, 'x']]);
-  } catch (err) {
-    if (err.jmap?.method === 'EmailSubmission/set') run([['Email/set', { accountId: acc, destroy: [id] }, 'd']], [], { soft: ['d'] }).catch(() => {}); // refusé : il n'a pas à rester dans les brouillons
-    throw err;
-  }
+  await sendRaw({ run, accountId: acc, role, identityId: mine.id, raw, name: 'reponse.eml' });
   for (const x of ['accepted', 'tentative', 'declined']) if (x === k) e.keywords[RSVP + x] = true; else delete e.keywords[RSVP + x];
   if (!S.noKeywords) setEmails(run, acc, { update: { [e.id]: Object.fromEntries(['accepted', 'tentative', 'declined'].map((x) => ['keywords/' + RSVP + x, x === k ? true : null])) } }).catch(() => {});
 }
@@ -462,19 +462,12 @@ async function keepInvite(ev, att, text) {
   if (ev.uid && (await inviteIds(ev.uid)).length) return true;
   try { return await addInvite(cal, ev, att, text); } catch (err) { if (/existe déjà/.test(err.message)) return true; throw err; }
 }
-// L'événement de cette invitation, s'il est dans l'agenda. (CalDAV : là où Harfang l'aurait rangé.)
-async function inviteIds(uid) {
-  if (S.session.backend === 'imap') return [];
-  const r = await jmap([['CalendarEvent/query', { accountId: S.acc, filter: { uid } }, 'q'], ['CalendarEvent/get', { accountId: S.acc, '#ids': ref('q', 'CalendarEvent/query', '/ids'), properties: ['id', 'uid'] }, 'e']], [CAP.calendars]).catch(() => null);
-  return (r?.e.list || []).filter((x) => x.uid === uid).map((x) => x.id);
-}
+// L'agenda du compte ouvert, pour ce qui s'y note depuis un message.
+const calCtx = () => ({ accountId: () => S.acc, imap: () => S.session.backend === 'imap', identities: () => S.identities, role });
+// L'événement de cette invitation, s'il est dans l'agenda. (CalDAV : là où Harfang l'aurait rangé ; on ne l'y cherche que pour l'ôter.)
+const inviteIds = async (uid) => (S.session.backend === 'imap' ? [] : eventIds(calCtx(), uid));
 async function dropInvite(uid) {
-  if (!uid) return false;
-  let ids = await inviteIds(uid);
-  if (S.session.backend === 'imap') {
-    const c = await jmap([['Calendar/get', { accountId: S.acc, ids: null }, 'c']], [CAP.calendars]), b64 = (x) => btoa(String.fromCharCode(...new TextEncoder().encode(x))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), un = (x) => new TextDecoder().decode(Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0)));
-    ids = c.c.list.map((x) => b64(un(x.id).replace(/\/?$/, '/') + encodeURIComponent(uid) + '.ics'));
-  }
+  const ids = uid ? await eventIds(calCtx(), uid) : [];
   if (!ids.length) return false;
   const r = await jmap([['CalendarEvent/set', { accountId: S.acc, destroy: ids }, 's']], [CAP.calendars], { soft: ['s'] });
   return (r.s?.destroyed || []).length > 0;

@@ -3,6 +3,8 @@
 import { CAP, has, jmap, ref } from './jmap.js';
 import { onWake } from './net.js';
 import { FAR, FAR_AGAIN, NEAR, alarmKey, alarmsOf, alarmText, remindOf } from './alarms.js';
+import { meetingOf } from './meet.js';
+import { spread } from './recur.js';
 import { lang, prefs, t, toast } from './ui.js';
 
 export const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -20,7 +22,8 @@ function mark(key) {
 }
 const closed = (key) => { shown.add(key); write({ ...said(), [key]: -Date.now() }); };
 // Un mot dans la page, qui reste jusqu'à ce qu'on le ferme.
-export const tellAlarm = ({ title, body }, key, open) => toast(`${t('Rappel')} : ${title} — ${body}`, { timeout: 15 * 60e3, onClose: () => closed(key), action: { label: t('Agenda'), fn: open } });
+// « join » : la réunion en ligne, s'il y en a une.
+export const tellAlarm = ({ title, body }, key, open, join = null) => toast(`${t('Rappel')} : ${title} — ${body}`, { timeout: 15 * 60e3, onClose: () => closed(key), action: join ? { label: t('Rejoindre'), fn: () => window.open(join.url, '_blank', 'noopener,noreferrer') } : { label: t('Agenda'), fn: open } });
 export async function readAlarms(all = false) {
   if (!ctx || !has(CAP.calendars) || remindOf(prefs.remind) === 'off') { list = []; far = []; return; }
   const mine = ctx, accountId = mine.accountId(), now = readAt = Date.now(), stamp = (ms) => new Date(ms).toISOString().slice(0, 19) + 'Z';
@@ -29,7 +32,7 @@ export async function readAlarms(all = false) {
       ['CalendarEvent/get', { accountId, '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e']], [CAP.calendars]);
     const r = await query(true).catch((e) => { if (e.auth || e.net) throw e; return query(false); });
     const usualOf = (e) => { const c = r.c.list.find((x) => e.calendarIds?.[x.id]); return (e.showWithoutTime ? c?.defaultAlertsWithoutTime : c?.defaultAlertsWithTime) || null; };
-    return r.e.list.flatMap((e) => alarmsOf(e, prefs.remind, ZONE, usualOf(e)).map((at) => ({ e, at, key: alarmKey(e, at) })));
+    return spread(r.e.list, from, to, ZONE).flatMap((e) => alarmsOf(e, prefs.remind, ZONE, usualOf(e)).map((at) => ({ e, at, key: alarmKey(e, at) })));
   };
   try {
     const near = await read(now - 3600e3, now + NEAR, 300);
@@ -51,7 +54,7 @@ function tick() {
     if (said()[key] < 0) continue; // fermé avant un rechargement, ou dans un autre onglet
     const before = mark(key), said1 = alarmText(e, { lang: lang(), zone: ZONE });
     // Sous les yeux : un mot dans la page. Sinon, une notification, sauf si le serveur s'en charge.
-    if (!document.hidden) tellAlarm(said1, key, () => ctx.open());
+    if (!document.hidden) tellAlarm(said1, key, () => ctx.open(), meetingOf(e));
     else if (!before && !ctx.elsewhere()) ctx.notify(said1, key);
   }
 }

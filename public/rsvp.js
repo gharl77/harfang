@@ -1,19 +1,10 @@
 // Répondre à une invitation : le fichier de réponse (iTIP, « METHOD:REPLY ») et le courriel qui le porte. L'organisateur le reçoit
 // comme de n'importe quel agenda, qui note alors la réponse de lui-même.
 import { icsLine, icsParam, icsText, unfold } from './ical.js';
+import { calendarLines, calendarText, foldIcs as fold, peopleLines } from './icswrite.js';
 
 export const ANSWERS = { accepted: 'ACCEPTED', tentative: 'TENTATIVE', declined: 'DECLINED' };
 const addrOf = (p) => String(p?.value || '').trim().replace(/^mailto:/i, '');
-const fold = (line) => {
-  const out = [], enc = new TextEncoder();
-  let cur = '', size = 0;
-  for (const ch of line) {
-    const n = enc.encode(ch).length;
-    if (size + n > 73) { out.push(cur); cur = ' '; size = 1; }
-    cur += ch; size += n;
-  }
-  return [...out, cur].join('\r\n');
-};
 // Ce qu'il faut savoir d'une invitation pour y répondre, ou pour lire la réponse de quelqu'un.
 export function inviteOf(text) {
   const zones = [], event = [], out = { method: '', uid: '', organizer: null, attendees: [], zones, event };
@@ -47,6 +38,14 @@ export function replyIcs(text, { email, name = '', answer, now = new Date() }) {
     `ATTENDEE${cn ? `;CN="${cn}"` : ''};PARTSTAT=${ANSWERS[answer]}:mailto:${email}`, 'END:VEVENT', 'END:VCALENDAR'];
   return lines.map(fold).join('\r\n') + '\r\n';
 }
+// ----- inviter -----
+// Une invitation, ou son annulation : tout l'événement, ses exceptions comprises. Les rappels de la personne n'y sont pas.
+export function inviteIcs(e, { method = 'REQUEST', people, now = Date.now() }) {
+  const online = Object.values(e.virtualLocations || {}).map((v) => v?.uri).find((u) => /^https:/i.test(u || '')), where = Object.values(e.locations || {})[0]?.name || '', said = `${where}\n${e.description || ''}`;
+  const full = { ...e, participants: people, description: online && !said.includes(online) ? [e.description, online].filter(Boolean).join('\n\n') : e.description };
+  const { zone, events } = calendarLines(full, { uid: e.uid, people: (list) => [...peopleLines(list, false), 'STATUS:' + (method === 'CANCEL' ? 'CANCELLED' : 'CONFIRMED')], alarms: false, now });
+  return calendarText([...zone, ...events], method);
+}
 // ----- le courriel -----
 const bytes = (s) => new TextEncoder().encode(s);
 const b64 = (s) => { let bin = ''; for (const b of bytes(s)) bin += String.fromCharCode(b); return btoa(bin); };
@@ -69,11 +68,12 @@ export function plainMime({ from, to, subject, text, inReplyTo = [], headers = [
   return [`From: ${person(from)}`, `To: ${person(to)}`, `Subject: ${word(subject.replace(/[\r\n]+/g, ' '))}`, `Date: ${dateLine(now)}`, `Message-ID: <${mark}@${house}>`,
     ...(refs ? [`In-Reply-To: ${refs}`, `References: ${refs}`] : []), ...headers, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', lines76(text), ''].join('\r\n');
 }
-export function replyMime({ from, to, subject, text, ics, inReplyTo = [], now = new Date() }) {
+// « to » : une personne, ou plusieurs.
+export function replyMime({ from, to, subject, text, ics, method = 'REPLY', inReplyTo = [], now = new Date() }) {
   const mark = [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join(''), cut = 'harfang-' + mark, house = from.email.split('@').pop().replace(/[^\w.-]/g, '') || 'harfang.invalid';
   const refs = inReplyTo.filter((x) => /^[^\s<>]+$/.test(x)).map((x) => `<${x}>`).join(' ');
-  return [`From: ${person(from)}`, `To: ${person(to)}`, `Subject: ${word(subject.replace(/[\r\n]+/g, ' '))}`, `Date: ${dateLine(now)}`, `Message-ID: <${mark}@${house}>`,
+  return [`From: ${person(from)}`, `To: ${[].concat(to).map(person).join(',\r\n ')}`, `Subject: ${word(subject.replace(/[\r\n]+/g, ' '))}`, `Date: ${dateLine(now)}`, `Message-ID: <${mark}@${house}>`,
     ...(refs ? [`In-Reply-To: ${refs}`, `References: ${refs}`] : []), 'MIME-Version: 1.0', `Content-Type: multipart/alternative; boundary="${cut}"`, '',
     `--${cut}`, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', lines76(text), '',
-    `--${cut}`, 'Content-Type: text/calendar; charset=utf-8; method=REPLY', 'Content-Transfer-Encoding: base64', '', lines76(ics), '', `--${cut}--`, ''].join('\r\n');
+    `--${cut}`, `Content-Type: text/calendar; charset=utf-8; method=${method}`, 'Content-Transfer-Encoding: base64', '', lines76(ics), '', `--${cut}--`, ''].join('\r\n');
 }

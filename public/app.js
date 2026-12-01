@@ -1235,6 +1235,7 @@ export function settingsCtx(section) {
 }
 const openSettings = (section) => { if (S.started) openSettingsDialog(settingsCtx(section)); };
 // ---------- modules : courriel, contacts, agenda ----------
+const contactList = () => [...contacts].reverse().map(([email, name]) => ({ name, email }));
 function moduleButtons() {
   const btn = (view, ic, label) => h('button.module', { type: 'button', 'aria-pressed': String(S.view === view), title: label, 'aria-label': label, onclick: () => setView(view) }, icon(ic), h('span', label));
   return [btn('mail', 'mail', t('Courriel')), has(CAP.contacts) && btn('contacts', 'users', t('Contacts')), has(CAP.calendars) && btn('calendar', 'calendar', t('Agenda'))];
@@ -1246,7 +1247,7 @@ async function setView(view, whole = false, more = {}) {
   S.view = view;
   document.body.classList.remove('nav-open');
   applyLayout(); renderNav();
-  const ctx = { accountId: () => S.acc, compose: (to) => { setView('mail').then(() => composer.open({ mode: 'new', to })); }, note: noteCards, own: !!S.session.ownBook, fail, ...more };
+  const ctx = { accountId: () => S.acc, compose: (to) => { setView('mail').then(() => composer.open({ mode: 'new', to })); }, note: noteCards, own: !!S.session.ownBook, fail, imap: () => S.session.backend === 'imap', identities: () => S.identities, canSubmit: () => !!S.session.canSubmit, role, contacts: contactList, ...more };
   L.allOn = view === 'all';
   if (L.on) repaintBars();
   if (view === 'all') mountUnified(els.alt, async (id) => { await setView('mail'); openById(id); }, parseSearch);
@@ -1431,7 +1432,7 @@ export async function start(gen = S.gen) {
     fromAccounts,
     get host() { return els.compose; },
     accountId: () => S.acc, identities: () => S.identities, role, maxUpload: () => S.session.maxSizeUpload, maxDelay: () => S.session.maxDelayedSend || 0,
-    contacts: () => [...contacts].reverse().map(([email, name]) => ({ name, email })),
+    contacts: contactList,
     remember, imagesAllowed, known: knownAddr, phone: () => mobile.matches || low.matches,
     opened: () => { document.body.classList.add('reading'); renderCmd(); },
     // Rangée, elle rend le volet ; reprise en grand, elle le reprend.

@@ -4,6 +4,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { startOf } from '../public/alarms.js';
+import { isSeries, occurrences } from '../public/recur.js';
 
 const PORT = Number(process.env.MOCK_PORT) || 8790;
 const ACC = 'a1';
@@ -355,17 +356,34 @@ const methods = {
   'CalendarEvent/query': (a) => {
     // L'heure d'un événement est celle de son fuseau, non celle de la machine qui fait l'essai.
     const iso = (ms) => new Date(ms).toISOString(), from = (e) => iso(startOf(e)), end = (e) => iso(startOf(e) + durMs(e.duration));
-    const f = a.filter || {};
+    const f = a.filter || {}, low = f.after ? Date.parse(f.after) : -8e15, high = f.before ? Date.parse(f.before) : 8e15;
+    // Une série se déplie, si on le demande ; sinon, elle compte si l'une de ses dates tombe dans la période.
+    const dates = (e) => occurrences(e, low, Math.min(high, Date.now() + 2 * 366 * 864e5), a.timeZone || 'Etc/UTC');
+    if (a.expandRecurrences && process.env.MOCK_EXPAND === 'non') throw new Error('unsupportedFilter');
     return { accountId: ACC, queryState: '1', position: 0,
-      ids: [...events.values()].filter((e) => (!f.uid || e.uid === f.uid) && (!f.before || from(e) < f.before) && (!f.after || end(e) > f.after)).map((e) => e.id) };
+      ids: [...events.values()].filter((e) => !f.uid || e.uid === f.uid).flatMap((e) => (isSeries(e) ? (a.expandRecurrences ? dates(e).map((x) => x.id) : dates(e).length ? [e.id] : []) : (!f.before || from(e) < f.before) && (!f.after || end(e) > f.after) ? [e.id] : [])) };
   },
-  'CalendarEvent/get': (a) => ({ accountId: ACC, state: '1', notFound: [], list: (a.ids || [...events.keys()]).map((id) => events.get(id)).filter(Boolean) }),
+  'CalendarEvent/get': (a) => ({ accountId: ACC, state: '1', notFound: [], list: (a.ids || [...events.keys()]).map((id) => {
+    const [base, rid] = String(id).split('~'), e = events.get(base);
+    if (!rid || !e) return e;
+    const one = occurrences(e, -8e15, 8e15).find((x) => x.recurrenceId === rid) || occurrences(e, startOf({ ...e, utcStart: null, start: rid }) - 864e5, startOf({ ...e, utcStart: null, start: rid }) + 864e5).find((x) => x.recurrenceId === rid);
+    return one && { ...one, utcStart: one.showWithoutTime ? undefined : new Date(startOf(one)).toISOString() };
+  }).filter(Boolean) }),
   'CalendarEvent/set': (a) => {
-    const created = {}, updated = {}, destroyed = [];
-    for (const [k, o] of Object.entries(a.create || {})) { const id = nid('ev'); events.set(id, { ...o, id }); created[k] = { id }; }
-    for (const [id, u] of Object.entries(a.update || {})) { patch(events.get(id), u); updated[id] = null; }
+    const created = {}, updated = {}, destroyed = [], notCreated = {}, notUpdated = {};
+    // Des serveurs de toutes sortes : qui ne suivent qu'une des deux formes de la norme, ou qui ne gardent pas les invités.
+    const bad = (o) => (process.env.MOCK_CAL === 'bis' && (o.recurrenceRules || o.replyTo) ? ['recurrenceRules'] : process.env.MOCK_CAL === 'seul' && o.participants ? ['participants'] : null);
+    for (const [k, o] of Object.entries(a.create || {})) {
+      if (bad(o)) { notCreated[k] = { type: 'invalidProperties', properties: bad(o) }; continue; }
+      const id = nid('ev'); events.set(id, { uid: crypto.randomUUID(), ...o, id }); created[k] = { id };
+    }
+    for (const [id, u] of Object.entries(a.update || {})) {
+      if (!events.has(id)) { notUpdated[id] = { type: 'notFound' }; continue; }
+      if (bad(u)) { notUpdated[id] = { type: 'invalidProperties', properties: bad(u) }; continue; }
+      patch(events.get(id), u); updated[id] = null;
+    }
     for (const id of a.destroy || []) { events.delete(id); destroyed.push(id); }
-    return { accountId: ACC, created, updated, destroyed };
+    return { accountId: ACC, created, updated, destroyed, ...(Object.keys(notCreated).length ? { notCreated } : {}), ...(Object.keys(notUpdated).length ? { notUpdated } : {}) };
   },
   // Un message tout fait, déposé en entier : on n'en lit que ce qu'il faut.
   'Email/import': (a) => {

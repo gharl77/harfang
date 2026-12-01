@@ -1,0 +1,362 @@
+// Un événement de l'agenda : sa fiche, son formulaire, ses répétitions, ses invités, sa suppression.
+import { h, icon, t, toast, dialog, locale, who } from './ui.js';
+import { CAP, jmap, ref } from './jmap.js';
+import { parseAddrs } from './compose.js';
+import { durationMs, icsStamp, utcToWall, wall, wallToUtc, zoneOf } from './ical.js';
+import { meetingOf } from './meet.js';
+import { plain } from './vcard.js';
+import { plainText } from './plaintext.js';
+import { choiceOf, isSeries, occurrences, patched, ruleFrom, rulesOf } from './recur.js';
+import { readAlarms } from './reminders.js';
+import { guestsOf, newerForm, ownerOf, peopleFor, tellGuests } from './guests.js';
+import { DOW, LOCAL_TZ, addDays, dayOf, describeRule, dowName, durationIso, hm, nthName, spanOf, upFirst, weekStart, whenText, ymd } from './caltime.js';
+
+// Le rappel d'un événement, quand il n'en a qu'un, d'un des moments proposés. « keep » : autre chose, qu'on laisse tel quel.
+const TIMED = ['PT0S', '-PT5M', '-PT10M', '-PT15M', '-PT30M', '-PT1H', '-PT2H', '-P1D'], WHOLE = ['PT9H', '-PT6H', '-PT15H'];
+const alertOf = (e, allDay) => {
+  const list = Object.values(e?.alerts || {});
+  if (!list.length) return '';
+  const tr = list.length === 1 && list[0].trigger, ms = (x) => durationMs(x.replace(/^[+-]/, '')) * (x.startsWith('-') ? -1 : 1);
+  return (tr?.offset && tr.relativeTo !== 'end' && (allDay ? WHOLE : TIMED).find((x) => ms(x) === ms(tr.offset))) || 'keep';
+};
+const alertNames = () => ({ PT0S: t('À l’heure dite'), '-PT5M': t('5 minutes avant'), '-PT10M': t('10 minutes avant'), '-PT15M': t('15 minutes avant'), '-PT30M': t('30 minutes avant'), '-PT1H': t('1 heure avant'), '-PT2H': t('2 heures avant'), '-P1D': t('1 jour avant'),
+  PT9H: t('Le jour même, à 9 h'), '-PT6H': t('La veille, à 18 h'), '-PT15H': t('La veille, à 9 h'), keep: t('Personnalisé (inchangé)'), '': t('Aucun') });
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const placeOf = (e) => Object.values(e?.locations || {})[0]?.name || '';
+const titleOf = (e) => e?.title || t('(sans titre)');
+const statusWord = (s) => ({ accepted: t('a accepté'), declined: t('a décliné'), tentative: t('viendra peut-être'), delegated: t('a confié l’invitation à quelqu’un d’autre') })[s] || t('n’a pas encore répondu');
+const statusIcon = (s) => ({ accepted: 'check', declined: 'x', tentative: 'info' })[s] || 'clock';
+// Une description peut être écrite en HTML : on n'en lit que le texte.
+const words = (text) => (/<(?:br|p|a|b|i|u|ul|ol|li|div|span|html)\b[^>]*>/i.test(text) ? plainText(new DOMParser().parseFromString(text, 'text/html').body) : text);
+// Un texte dont les adresses se cliquent.
+const linked = (text) => String(text).split(/(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]»])/).map((x, i) => (i % 2 ? h('a', { href: x, target: '_blank', rel: 'noopener noreferrer' }, x) : x));
+export const joinButton = (m, cls = 'btn primary') => h('a', { class: cls, href: m.url, target: '_blank', rel: 'noopener noreferrer', title: m.host }, icon('video', 16), h('span', m.name ? t('Rejoindre ({0})', m.name) : t('Rejoindre ({0})', m.host)));
+
+// « cal » : { ctx, cals(), reload() }. « x » : { e, start, end, allDay }.
+export const partOfSeries = (e) => !!(e && (e.recurrenceId || isSeries(e) || (e.baseEventId && e.baseEventId !== e.id)));
+const calOf = (cal, e) => cal.cals().find((c) => e.calendarIds?.[c.id]);
+export const writable = (c) => !c?.myRights || ['mayWriteAll', 'mayWriteOwn', 'mayUpdateAll', 'mayUpdateOwn', 'mayAddItems'].some((k) => c.myRights[k]) || !Object.keys(c.myRights).some((k) => /^may(?:Write|Update|Add)/.test(k));
+const mineToo = (cal, p) => cal.ctx.identities().some((i) => i.email?.toLowerCase() === p.email.toLowerCase());
+const foreign = (cal, e) => { const o = ownerOf(e); return !!o && !mineToo(cal, o); };
+const inviter = (cal, e) => { const ids = cal.ctx.canSubmit() ? cal.ctx.identities().filter((i) => i.id && i.email) : [], o = ownerOf(e); return ids.find((i) => i.email.toLowerCase() === o?.email.toLowerCase()) || ids[0] || null; };
+
+async function baseOf(cal, e) {
+  const accountId = cal.ctx.accountId(), get = async (id) => (await jmap([['CalendarEvent/get', { accountId, ids: [id] }, 'e']], [CAP.calendars])).e.list[0];
+  const id = e.baseEventId || (isSeries(e) ? e.id : '');
+  let b = id ? await get(id) : null;
+  if (!b && e.uid) {
+    const r = await jmap([['CalendarEvent/query', { accountId, filter: { uid: e.uid } }, 'q'], ['CalendarEvent/get', { accountId, '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e']], [CAP.calendars]);
+    b = r.e.list.find((x) => x.uid === e.uid && isSeries(x)) || null;
+  }
+  if (!b) throw new Error(t('Cet événement n’est plus dans l’agenda.'));
+  return b;
+}
+// La date d'une série que désigne cette occurrence, à l'heure murale de la série : « 20261209T150000Z » (CalDAV) ou déjà écrite ainsi.
+function keyOf(e, base) {
+  const rid = String(e.recurrenceId || e.start), raw = !rid.includes('-') && icsStamp(rid);
+  if (!raw) return rid;
+  if (raw.date || base.showWithoutTime) return raw.local.slice(0, 11) + (base.showWithoutTime ? '00:00:00' : base.start.slice(11));
+  return raw.utc && base.timeZone ? utcToWall(wall(raw.local), base.timeZone) : raw.local;
+}
+// Enregistre, sous l'une ou l'autre forme de la norme ; au besoin, sans ce que le serveur ne garde pas. Rend l'identifiant et ce qui
+// manque.
+async function put(cal, id, what) {
+  const accountId = cal.ctx.accountId(), tries = [];
+  const send = (o) => jmap([['CalendarEvent/set', { accountId, ...(id ? { update: { [id]: o } } : { create: { n: { '@type': 'Event', ...o } } }) }, 's']], [CAP.calendars]);
+  for (const lost of [[], ['alerts'], ['people'], ['alerts', 'people']]) {
+    const { alerts, useDefaultAlerts, participants, replyTo, sequence, ...rest } = what;
+    if ((lost.includes('alerts') && !('alerts' in what)) || (lost.includes('people') && !('participants' in what))) continue;
+    const o = { ...rest, ...(!lost.includes('alerts') && 'alerts' in what ? { alerts, useDefaultAlerts } : {}), ...(!lost.includes('people') && 'participants' in what ? { participants, replyTo } : {}) };
+    // Un serveur peut aussi tenir lui-même le numéro de version.
+    for (const form of [...(sequence ? [{ ...o, sequence }, { ...newerForm(o), sequence }] : []), o, newerForm(o)]) if (!tries.some(([, x]) => same(x, form))) tries.push([lost, form]);
+  }
+  let first = null;
+  for (const [lost, o] of tries) {
+    if (!Object.keys(o).length) return { id, lost };
+    try { const r = await send(o); return { id: id || r.s.created.n.id, lost }; } catch (err) {
+      if (err.auth || err.net || !(err.jmap || err.type) || /^(?:forbidden|notFound|stateMismatch|overQuota|tooLarge|rateLimit)$/.test(err.jmap?.type || err.type || '')) throw err;
+      first ||= err;
+    }
+  }
+  throw first;
+}
+const told = (lost) => toast(lost.includes('people') ? t('Événement enregistré, sans ses invités : ce serveur d’agenda ne les garde pas.') : lost.includes('alerts') ? t('Événement enregistré, sans son rappel : ce serveur d’agenda ne les garde pas.') : t('Événement enregistré'), lost.length ? { timeout: 10000 } : {});
+
+// ---------- ouvrir ----------
+export async function openEvent(cal, x) {
+  const { e } = x;
+  if (!partOfSeries(e)) return foreign(cal, e) || !writable(calOf(cal, e)) ? card(cal, x, null) : form(cal, { mode: 'one', e, x });
+  let base;
+  try { base = await baseOf(cal, e); } catch (err) { return cal.ctx.fail(err); }
+  return card(cal, x, base);
+}
+export const newEvent = (cal, start, opts = {}) => form(cal, { mode: 'new', start, ...opts });
+
+// La fiche : ce qui se lit, et ce qu'on peut faire d'un événement qui se répète ou qu'un autre organise.
+async function card(cal, x, base) {
+  const { e } = x, join = meetingOf(e) || meetingOf(base), rule = rulesOf(base || e)[0], people = guestsOf(base || e), owner = ownerOf(base || e), c = calOf(cal, e) || calOf(cal, base || {}), free = writable(c), mine = free && !foreign(cal, base || e);
+  const line = (ic, ...kids) => h('div.ev-line', icon(ic, 17), h('div', kids));
+  let next = null, dlg = null;
+  const act = (ic, label, fn, cls = '') => h('button.btn', { type: 'button', class: cls, onclick: () => { next = fn; dlg.close(); } }, icon(ic, 16), h('span', label));
+  const unreadable = rule?.unreadable || (rule && rulesOf(base || e).length > 1);
+  await dialog({ title: titleOf(e), ok: null, cancel: t('Fermer'), onOpen: (d) => { dlg = d; }, body: h('div.ev-card',
+    e.status === 'cancelled' && h('p.banner.is-warn', icon('info', 16), t('Annulé')),
+    line('calendar', h('span', upFirst(whenText(x))), rule && h('span.muted', t('Se répète : {0}', describeRule(unreadable ? null : rule)))),
+    placeOf(e) && line('place', h('span', linked(placeOf(e)))),
+    owner && line('users', h('span', t('Organisé par {0}', owner.name ? `${owner.name} <${owner.email}>` : owner.email)), people.length > 0 && guestList(people)),
+    !owner && people.length > 0 && line('users', guestList(people)),
+    e.description && line('template', h('div.ev-text', linked(words(e.description)))),
+    c && line('tag', h('span', h('i.dot', { style: `--c:${c.color || '#4353d6'}` }), ' ', c.name)),
+    h('div.ev-acts', join && joinButton(join),
+      mine && base && act('compose', t('Modifier cette date'), () => form(cal, { mode: 'date', e, x, base })),
+      mine && base && act('refresh', t('Modifier la série'), () => form(cal, { mode: 'series', e: base, x: { e: base, ...spanOf(base) }, base })),
+      free && act('trash', t('Supprimer…'), () => remove(cal, x, base), 'danger-text'))) });
+  return next?.();
+}
+const guestList = (people) => h('ul.ev-guests', people.map((p) => h('li', { class: 'is-' + p.status, title: p.email }, icon(statusIcon(p.status), 14), h('span', p.name || p.email), h('span.muted', statusWord(p.status)))));
+
+// ---------- supprimer ----------
+async function remove(cal, x, base) {
+  const { e } = x, accountId = cal.ctx.accountId(), whole = base || e, guests = guestsOf(whole), me = !foreign(cal, whole) && guests.length ? inviter(cal, whole) : null;
+  const key = base ? keyOf(e, base) : '', firstKey = base ? base.start : '', limited = base && !rulesOf(base).some((r) => r.unreadable);
+  const pick = h('div.stack.thin', base && [['date', t('Cette date seulement')], ...(limited && key > firstKey ? [['next', t('Cette date et les suivantes')]] : []), ['series', t('Toute la série')]].map(([v, label], i) => h('label.inline', h('input', { type: 'radio', name: 'ev-del', value: v, checked: !i }), h('span', label))));
+  const tell = h('input.check', { type: 'checkbox', checked: true });
+  const ok = await dialog({ title: t('Supprimer « {0} » ?', titleOf(e)), ok: t('Supprimer'), danger: true, body: h('div.stack', base ? pick : h('p', t('Cette action est irréversible.')), me && h('label.inline', tell, h('span', t('Prévenir les invités par courriel')))) });
+  if (!ok) return;
+  const what = base ? pick.querySelector('input:checked')?.value || 'date' : 'series';
+  try {
+    if (what === 'series') await jmap([['CalendarEvent/set', { accountId, destroy: [whole.id] }, 's']], [CAP.calendars]);
+    else {
+      const over = { ...base.recurrenceOverrides };
+      let patch;
+      if (what === 'date') { over[key] = { excluded: true }; patch = { recurrenceOverrides: over }; } else {
+        for (const k of Object.keys(over)) if (k >= key) delete over[k];
+        const { count, ...rule } = rulesOf(base)[0], until = new Date(wall(key.slice(0, 10)) - 1000).toISOString().slice(0, 19);
+        patch = { recurrenceRules: [{ ...rule, until }], recurrenceOverrides: Object.keys(over).length ? over : null };
+      }
+      if (me && tell.checked) patch.sequence = (Number(base.sequence) || 0) + 1;
+      await put(cal, base.id, patch);
+      if (me && tell.checked) await tellGuests(cal.ctx, clean(patched(base, patch)), { kind: 'change', me, guests, all: guests }).catch((err) => toast(t('Agenda mis à jour, mais les invités n’ont pas pu être prévenus : {0}', t(err.message)), { error: true }));
+    }
+    toast(t('Événement supprimé'));
+    cal.reload(); readAlarms(true);
+    if (what === 'series' && me && tell.checked) await tellGuests(cal.ctx, clean({ ...whole, sequence: (Number(whole.sequence) || 0) + 1 }), { kind: 'cancel', me, guests, all: guests }).catch((err) => toast(t('Agenda mis à jour, mais les invités n’ont pas pu être prévenus : {0}', t(err.message)), { error: true }));
+  } catch (err) { cal.ctx.fail(err); }
+}
+// L'événement, prêt à être écrit dans une invitation.
+const clean = (e) => ({ ...e, recurrenceRules: rulesOf(e).filter((r) => !r.unreadable), recurrenceRule: undefined, uid: e.uid || e.id });
+
+// ---------- formulaire ----------
+function guestField(arr, contacts, changed) {
+  const list = h('datalist', { id: 'harfang-guests' }), input = h('input', { type: 'text', list: 'harfang-guests', 'aria-label': t('Ajouter un invité'), placeholder: t('Ajouter une adresse'), autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none' });
+  const box = h('div.recips.ev-recips', { onclick: (ev) => { if (ev.target === box) input.focus(); } }, input, list);
+  const paint = () => {
+    box.querySelectorAll('.chip').forEach((n) => n.remove());
+    input.before(...arr.map((a, i) => h('span.chip', { title: `${a.email} — ${statusWord(a.status)}`, class: 'is-' + (a.status || 'needs-action') }, icon(statusIcon(a.status), 13), h('span', who(a)), h('button', { type: 'button', 'aria-label': t('Retirer {0}', who(a)), onclick: () => { arr.splice(i, 1); paint(); changed(); input.focus(); } }, icon('x', 12)))));
+  };
+  const commit = () => {
+    const { ok, bad } = parseAddrs(input.value), fresh = ok.filter((a) => !arr.some((b) => b.email.toLowerCase() === a.email.toLowerCase()));
+    if (ok.length) { arr.push(...fresh); paint(); changed(); }
+    input.value = bad.join('; ');
+    input.setCustomValidity(bad.length ? t('Cette adresse n’est pas complète.') : '');
+    return !bad.length;
+  };
+  const done = () => { const { ok, bad } = parseAddrs(input.value); return ok.length > 0 && !bad.length; };
+  input.addEventListener('keydown', (ev) => {
+    if ((ev.key === 'Enter' && input.value.trim()) || ev.key === ';' || (ev.key === ',' && done())) { ev.preventDefault(); commit(); } else if (ev.key === 'Backspace' && !input.value && arr.length) { arr.pop(); paint(); changed(); }
+  });
+  input.addEventListener('input', () => {
+    input.setCustomValidity('');
+    if (/<[^<>\s]+@[^<>\s]+>\s*$/.test(input.value)) return void commit();
+    const q = plain(input.value).trim();
+    list.replaceChildren(...(q ? contacts().filter((a) => plain(`${a.name} ${a.email}`).includes(q)).slice(0, 40).map((a) => h('option', { value: a.name ? `${a.name.replace(/[",;<>@]/g, '')} <${a.email}>` : a.email })) : []));
+  });
+  input.addEventListener('blur', () => { if (done()) commit(); });
+  paint();
+  return { box, commit };
+}
+// « mode » : « new », « one » (un événement simple), « date » (une date d'une série), « series » (toute la série).
+async function form(cal, { mode, e = null, x = null, base = null, start = null, guest = null }) {
+  const { ctx } = cal, at = start || new Date(), alone = mode === 'date', cals = cal.cals().filter((c) => writable(c) || e?.calendarIds?.[c.id]);
+  const s0 = x ? x.start : at, e0 = x ? (x.allDay ? addDays(x.end, -1) : x.end) : new Date(s0.getTime() + 3600e3);
+  const f = (type, value = '') => h('input.field', { type, value });
+  const name = f('text', e?.title || ''), d1 = f('date', ymd(s0)), t1 = f('time', hm(s0)), d2 = f('date', ymd(e0)), t2 = f('time', hm(e0)), place = f('text', placeOf(e));
+  const allDay = h('input.check', { type: 'checkbox', checked: !!x?.allDay, onchange: () => {
+    t1.hidden = t2.hidden = allDay.checked;
+    if (!allDay.checked && t1.value === '00:00' && t2.value === '00:00') { t1.value = '09:00'; t2.value = '10:00'; }
+    was = moment(d1, t1); check();
+  } });
+  t1.hidden = t2.hidden = allDay.checked;
+  // Le rappel : selon que l'événement a une heure ou non, on ne propose pas les mêmes moments.
+  const bell = h('select.field', { 'aria-label': t('Rappel') }), had = alertOf(e, !!x?.allDay), bells = (want) => { const all = alertNames(), keys = ['', ...(had === 'keep' ? ['keep'] : []), ...(allDay.checked ? WHOLE : TIMED)]; bell.replaceChildren(...keys.map((k) => h('option', { value: k, selected: k === want }, all[k]))); };
+  bells(had);
+  allDay.addEventListener('change', () => bells(bell.value === 'keep' ? 'keep' : ''));
+  const desc = h('textarea.field', { rows: 3 }, e?.description || '');
+  const pick = h('select.field', cals.map((c) => h('option', { value: c.id, selected: e ? !!e.calendarIds?.[c.id] : !!c.isDefault }, c.name)));
+  const when = () => JSON.stringify([allDay.checked, d1.value, d2.value, ...(allDay.checked ? [] : [t1.value, t2.value])]), asOpened = when();
+  // La fin suit le début : déplacer un événement ne change pas sa durée.
+  const moment = (d, tm) => Date.parse(`${d.value}T${(!allDay.checked && tm.value) || '00:00'}:00Z`);
+  let was = moment(d1, t1);
+  const check = () => {
+    const [a, b] = [moment(d1, t1), moment(d2, t2)], bad = when() !== asOpened && (allDay.checked ? b < a : b <= a);
+    for (const el of [d2, t2]) el.setCustomValidity(bad && el === (allDay.checked ? d2 : t2) ? t('La fin doit suivre le début.') : '');
+  };
+  const follow = () => {
+    const to = moment(d1, t1), y = new Date(moment(d2, t2) + to - was), n = y.getUTCFullYear();
+    if (n > 0 && n < 10000) { d2.value = y.toISOString().slice(0, 10); if (!allDay.checked) t2.value = y.toISOString().slice(11, 16); }
+    if (!Number.isNaN(to)) was = to;
+    check(); repeats.moved();
+  };
+  for (const el of [d1, t1]) el.addEventListener('input', follow);
+  for (const el of [d2, t2]) el.addEventListener('input', check);
+  name.required = d1.required = true; name.placeholder = t('Ajouter un titre');
+  const repeats = repeatField(alone ? null : rulesOf(e)[0] || null, d1);
+  // Les invités : ceux d'un événement qu'on organise.
+  const me = alone ? null : inviter(cal, e), guests = e ? guestsOf(e).map((g) => ({ ...g })) : guest ? [guest] : [], before = JSON.stringify(guests.map((g) => g.email.toLowerCase()).sort());
+  const tell = h('input.check', { type: 'checkbox', checked: true, onchange: () => name2() }), tellRow = h('label.inline', tell, h('span', t('Prévenir les invités par courriel')));
+  let dlg = null;
+  const name2 = () => { tellRow.hidden = !guests.length && before === '[]'; const b = dlg?.querySelector('.dlg-actions .btn.primary'); if (b) b.textContent = !tellRow.hidden && tell.checked && guests.length ? (before === '[]' ? t('Enregistrer et inviter') : t('Enregistrer et prévenir')) : t('Enregistrer'); };
+  const people = me && guestField(guests, () => ctx.contacts(), name2);
+  const row = (label, ...el) => h('label.stack', h('span', label), h('div.two', el)), join = meetingOf(e);
+  const del = e && !alone && h('button.btn.danger-text', { type: 'button', onclick: () => { dlg.close(); remove(cal, x, null); } }, icon('trash', 16), t('Supprimer'));
+  const ok = await dialog({ title: { new: t('Nouvel événement'), one: t('Événement'), date: t('Cette date seulement'), series: t('Toute la série') }[mode], ok: t('Enregistrer'),
+    onOpen: (d) => { dlg = d; name2(); name.focus(); d.querySelector('form').addEventListener('submit', (ev) => { if (people && !people.commit()) { ev.preventDefault(); ev.stopImmediatePropagation(); people.box.querySelector('input').reportValidity(); } }, true); },
+    body: h('div.form-grid', join && h('div.ev-acts', joinButton(join)),
+      h('label.stack', h('span', t('Titre')), name), h('label.inline', allDay, h('span', t('Toute la journée'))),
+      row(t('Début'), d1, t1), row(t('Fin'), d2, t2), !alone && repeats.el, h('label.stack', h('span', t('Rappel')), bell), h('label.stack', h('span', t('Lieu')), place),
+      people && h('div.stack', h('span', t('Invités')), people.box, tellRow), !me && guests.length > 0 && h('div.stack', h('span', t('Invités')), guestList(guests)),
+      !alone && cals.length > 1 && h('label.stack', h('span', t('Calendrier')), pick), h('label.stack', h('span', t('Description')), desc), del) });
+  if (!ok || !name.value.trim() || !d1.value) return;
+  const full = allDay.checked;
+  let first = new Date(`${d1.value}T${full ? '00:00' : t1.value || '09:00'}:00`), end = new Date(`${d2.value || d1.value}T${full ? '00:00' : t2.value || t1.value || '10:00'}:00`);
+  if (full) end = addDays(end, 1);
+  if (end <= first) end = new Date(first.getTime() + (full ? 86400e3 : 3600e3));
+  // Une répétition certains jours de la semaine commence le premier d'entre eux.
+  const rule = alone ? undefined : repeats.value(), days = rule && repeats.changed() && rule.frequency === 'weekly' ? (rule.byDay || []).map((d) => DOW.indexOf(d.day)) : [];
+  if (days.length && !days.includes(first.getDay())) { const n = [1, 2, 3, 4, 5, 6].find((k) => days.includes((first.getDay() + k) % 7)) || 0; first = addDays(first, n); end = addDays(end, n); }
+  const spot = placeText(e, place.value.trim()), newRule = rule !== undefined && repeats.changed();
+  const props = {
+    title: name.value.trim(), start: `${ymd(first)}T${full ? '00:00' : hm(first)}:00`, timeZone: full ? null : LOCAL_TZ, showWithoutTime: full,
+    duration: full ? `P${Math.round((dayOf(end) - dayOf(first)) / 86400e3)}D` : durationIso(end - first), description: desc.value.trim(), locations: spot.locations,
+    calendarIds: { [pick.value || cals[0]?.id]: true },
+    ...(bell.value === had ? {} : { alerts: bell.value ? { a1: { '@type': 'Alert', action: 'display', trigger: { '@type': 'OffsetTrigger', offset: bell.value, relativeTo: 'start' } } } : null, useDefaultAlerts: false }),
+    ...(newRule ? { recurrenceRules: rule ? [rule] : null } : {}),
+  };
+  if (!e && !bell.value) { delete props.alerts; delete props.useDefaultAlerts; }
+  if (!e && props.recurrenceRules === null) delete props.recurrenceRules;
+  const moved = when() !== asOpened || !!days.length;
+  // Un événement existant ne reçoit que ce qui a changé : son fuseau, ses lieux, ses autres détails sont gardés.
+  if (e) {
+    // L'heure se dit dans le fuseau de l'événement ; une répétition choisie ici, dans celui d'ici : elle y reste à la même heure.
+    const zone = alone ? base.timeZone : e.timeZone, there = !full && !e.showWithoutTime && zone !== LOCAL_TZ && !(newRule && rule);
+    if (there && zone) Object.assign(props, inZone(first, zone)); else if (there && moved) props.timeZone = null;
+    if (!moved && (!newRule || !rule || full || zone === LOCAL_TZ)) for (const k of ['start', 'timeZone', 'showWithoutTime', 'duration']) delete props[k];
+    if (props.title === (e.title || '')) delete props.title;
+    if (props.description === (e.description || '').trim()) delete props.description;
+    if (!spot.changed) delete props.locations;
+    if (alone || e.calendarIds?.[pick.value || cals[0]?.id]) delete props.calendarIds;
+  }
+  const changedPeople = !!people && JSON.stringify(guests.map((g) => g.email.toLowerCase()).sort()) !== before;
+  if (e && !Object.keys(props).length && !changedPeople) return;
+  try {
+    if (alone) await saveDate(cal, { e, base, props });
+    else await saveWhole(cal, { mode, e, props, guests, me: people ? me : null, changedPeople, tell: tell.checked, moved });
+  } catch (err) { ctx.fail(err); }
+}
+// Le même instant, dit dans le fuseau de l'événement.
+const inZone = (d, zone) => ({ start: utcToWall(d.getTime(), zone), timeZone: zone });
+function placeText(e, at) {
+  const [spot = 'l1'] = Object.keys(e?.locations || {}), { [spot]: here, ...others } = e?.locations || {};
+  const locations = { ...(at ? { [spot]: { '@type': 'Location', ...here, name: at } } : {}), ...others };
+  return { locations: Object.keys(locations).length ? locations : null, changed: at !== (here?.name || '') };
+}
+// Une date d'une série : ce qui la distingue des autres.
+async function saveDate(cal, { e, base, props }) {
+  const key = keyOf(e, base), { useDefaultAlerts, ...patch } = props, old = base.recurrenceOverrides?.[key] || {};
+  const next = { ...old, ...patch };
+  if (next.start === key) delete next.start;
+  for (const k of ['timeZone', 'showWithoutTime']) if (k in next && same(next[k], base[k])) delete next[k];
+  const over = { ...base.recurrenceOverrides, [key]: next }, guests = guestsOf(base), me = guests.length && !foreign(cal, base) ? inviter(cal, base) : null;
+  const tell = me && (await dialog({ title: t('Prévenir les invités ?'), ok: t('Prévenir'), cancel: t('Non merci'), body: h('p', t('Cette date a changé : ils en seront avertis par courriel.')) }));
+  const all = { recurrenceOverrides: over, ...(tell ? { sequence: (Number(base.sequence) || 0) + 1 } : {}) };
+  const { lost } = await put(cal, base.id, all);
+  told(lost); cal.reload(); readAlarms(true);
+  if (tell) await tellGuests(cal.ctx, clean(patched(base, all)), { kind: 'change', me, guests, all: guests }).catch((err) => toast(t('Agenda mis à jour, mais les invités n’ont pas pu être prévenus : {0}', t(err.message)), { error: true }));
+}
+const randomUid = () => { const x = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join(''); return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`; };
+async function saveWhole(cal, { mode, e, props, guests, me, changedPeople, tell, moved }) {
+  const gone = e ? guestsOf(e).filter((g) => !guests.some((x) => x.email.toLowerCase() === g.email.toLowerCase())) : [], fresh = e ? guests.filter((g) => !guestsOf(e).some((x) => x.email.toLowerCase() === g.email.toLowerCase())) : guests;
+  const other = !e || ['title', 'start', 'duration', 'timeZone', 'showWithoutTime', 'locations', 'description', 'recurrenceRules'].some((k) => k in props);
+  const speak = !!me && tell && (guests.length > 0 || gone.length > 0) && (other || changedPeople), again = speak && (moved || 'recurrenceRules' in props);
+  if (me && (changedPeople || (again && guests.length))) Object.assign(props, guests.length ? peopleFor({ name: me.name || '', email: me.email }, guests, e, again) : { participants: null, replyTo: null });
+  if (guests.length && !e) props.uid = randomUid();
+  if (speak && e) props.sequence = (Number(e.sequence) || 0) + 1;
+  // Toute la série se déplace : ses exceptions suivent ; celles d'une règle qui a changé n'ont plus cours.
+  if (e && mode === 'series' && e.recurrenceOverrides) {
+    const over = shifted(e, props);
+    if (!same(over, e.recurrenceOverrides)) props.recurrenceOverrides = over;
+  }
+  if (e && 'recurrenceRules' in props && !props.recurrenceRules) props.recurrenceOverrides = null;
+  const { id, lost } = await put(cal, e?.id || null, props);
+  told(lost); cal.reload(); readAlarms(true);
+  if (!speak || lost.includes('people')) return;
+  const now = clean({ ...(e ? patched(e, props) : props), id, uid: e?.uid || props.uid }), list = guestsOf(now);
+  const old = e ? guests.filter((g) => !fresh.includes(g)) : [];
+  try {
+    await tellGuests(cal.ctx, now, { kind: 'new', me, guests: fresh, all: list });
+    if (e && other) await tellGuests(cal.ctx, now, { kind: 'change', me, guests: old, all: list });
+    if (gone.length) await tellGuests(cal.ctx, now, { kind: 'cancel', me, guests: gone, all: gone });
+    if (fresh.length || (other && old.length) || gone.length) toast(fresh.length ? t('Invitations envoyées') : t('Invités prévenus'));
+  } catch (err) { toast(t('Agenda mis à jour, mais les invités n’ont pas pu être prévenus : {0}', t(err.message)), { error: true }); }
+}
+function shifted(e, props) {
+  const gap = props.start ? wall(props.start) - wall(e.start) : 0, next = { ...e, ...props, recurrenceOverrides: undefined }, out = {};
+  const zone = zoneOf(next.timeZone || LOCAL_TZ), rules = 'recurrenceRules' in props;
+  for (const [k, v] of Object.entries(e.recurrenceOverrides)) {
+    const key = new Date(wall(k) + gap).toISOString().slice(0, 19), ms = wallToUtc(key, zone) ?? wall(key);
+    if (rules && !(v && !v.excluded && !Object.keys(v).length) && !occurrences(next, ms, ms + 1000, LOCAL_TZ).some((o) => o.recurrenceId === key)) continue;
+    // Une date qu'on avait déplacée suit la série d'un jour à l'autre, mais garde son heure.
+    const days = Math.round(gap / 86400e3) * 86400e3;
+    out[key] = days && v?.start && !v.excluded ? { ...v, start: new Date(wall(v.start) + days).toISOString().slice(0, 19) } : v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+// Répéter : les choix courants ; une règle plus savante est gardée telle quelle.
+function repeatField(rule, d1) {
+  const day = () => (d1.value ? new Date(d1.value + 'T00:00:00') : new Date()), had = known(rule, day()), local = () => `${d1.value || ymd(new Date())}T00:00:00`;
+  const choice = h('select.field', { 'aria-label': t('Répéter') }), order = Array.from({ length: 7 }, (_, i) => DOW[(weekStart() + i) % 7]);
+  const picked = new Set(rule?.byDay?.length && ['weekly', 'biweekly'].includes(had) ? rule.byDay.map((x) => x.day) : [DOW[day().getDay()]]);
+  let own = !!rule?.byDay?.length, opened = '';
+  const days = h('div.ev-days', { role: 'group', 'aria-label': t('Jours') }), paintDays = () => days.replaceChildren(...order.map((k) => h('button.chipbtn', { type: 'button', title: dowName(k), 'aria-pressed': String(picked.has(k)), onclick: () => { own = true; if (picked.has(k) && picked.size > 1) picked.delete(k); else picked.add(k); paintDays(); } }, dowName(k, 'short'))));
+  const end = h('select.field', { 'aria-label': t('Fin de la répétition') }, [['', t('Sans fin')], ['until', t('Jusqu’au')], ['count', t('Un nombre de fois')]].map(([v, l]) => h('option', { value: v, selected: v === (rule?.until ? 'until' : rule?.count ? 'count' : '') }, l)));
+  const until = h('input.field', { type: 'date', 'aria-label': t('Jusqu’au'), value: rule?.until ? rule.until.slice(0, 10) : '' }), count = h('input.field', { type: 'number', min: 1, max: 999, 'aria-label': t('Un nombre de fois'), value: String(rule?.count || 10) });
+  const names = () => {
+    const n = Math.ceil(day().getDate() / 7), last = n > 3 && day().getDate() + 7 > new Date(day().getFullYear(), day().getMonth() + 1, 0).getDate() ? -1 : n;
+    return [['never', t('Jamais')], ['daily', t('Chaque jour')], ['weekly', t('Chaque semaine')], ['biweekly', t('Toutes les deux semaines')], ['monthly', t('Chaque mois, le {0}', day().getDate())], ['nth', t('Chaque mois, le {0} {1}', nthName(last), dowName(DOW[day().getDay()]))], ['yearly', t('Chaque année')], ...(had === 'keep' ? [['keep', t('Personnalisé (inchangé)')]] : [])];
+  };
+  const paint = (want) => choice.replaceChildren(...names().map(([v, l]) => h('option', { value: v, selected: v === want }, l)));
+  const show = () => {
+    const c = choice.value, on = c !== 'never' && c !== 'keep';
+    days.hidden = !['weekly', 'biweekly'].includes(c); endRow.hidden = !on; until.hidden = end.value !== 'until'; count.hidden = end.value !== 'count';
+    until.required = on && end.value === 'until'; count.required = on && end.value === 'count'; until.min = d1.value;
+    if (until.required && !until.value) until.value = ymd(addDays(day(), c === 'daily' ? 30 : c === 'yearly' ? 5 * 365 : 180));
+  };
+  const endRow = h('div.two', end, until, count), state = () => JSON.stringify([choice.value, ['weekly', 'biweekly'].includes(choice.value) ? [...picked].sort() : '', end.value, end.value === 'until' ? until.value : '', end.value === 'count' ? count.value : '']);
+  choice.addEventListener('change', show); end.addEventListener('change', show);
+  const turns = () => JSON.stringify(shape(ruleFrom(choice.value, local(), { days: [...picked] })));
+  paint(had); paintDays(); show(); opened = state();
+  const openedTurns = turns();
+  return {
+    el: h('div.stack', h('label.stack', h('span', t('Répéter')), choice), days, endRow),
+    moved: () => { if (!own) { picked.clear(); picked.add(DOW[day().getDay()]); paintDays(); } paint(choice.value); show(); },
+    // Le jour du mois, ou de la semaine, suit le début : un changement de date change alors la règle.
+    changed: () => state() !== opened || (!!rule && turns() !== openedTurns),
+    value: () => (choice.value === 'keep' ? rule : ruleFrom(choice.value, local(), { days: [...picked], end: end.value === 'until' ? { until: until.value } : end.value === 'count' ? { count: Number(count.value) } : {} })),
+  };
+}
+const shape = (r) => [(r?.byDay || []).map((x) => (x.nthOfPeriod || '') + x.day).sort(), r?.byMonthDay || []];
+// Le choix que fait une règle ; « keep » si elle dit autre chose que le jour de son début (« le 15 », alors qu'elle commence le 12).
+function known(rule, day) {
+  const c = choiceOf(rule?.unreadable ? { frequency: 'x' } : rule), own = { monthly: rule?.byMonthDay?.length && rule.byMonthDay[0] !== day.getDate(), nth: rule?.byDay?.[0]?.day !== DOW[day.getDay()] }[c];
+  return own ? 'keep' : c;
+}
