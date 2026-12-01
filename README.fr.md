@@ -1,7 +1,7 @@
 # Harfang
 
 [![Image Docker](https://github.com/gharl77/harfang/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/harfang/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.12.1-blue)
+![Version](https://img.shields.io/badge/version-2026.12.2-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![Plateformes](https://img.shields.io/badge/plateformes-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 

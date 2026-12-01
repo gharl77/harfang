@@ -2,7 +2,7 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.2 — 1er décembre 2026
 
 Ce que votre serveur de courriel n'offre pas, Harfang le tient lui-même : carnet d'adresses, règles, réponse d'absence. Un agenda
 complet, des relances, une page pour se défaire des infolettres. Et moins de fausses alertes, un courrier qui continue d'arriver,

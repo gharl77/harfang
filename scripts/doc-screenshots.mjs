@@ -194,6 +194,7 @@ async function capture(lang, browser) {
     await browser.run(`document.querySelector('.rules-head .btn').click(); ${WAIT(500)} const d = [...document.querySelectorAll('dialog[open]')].pop(); const i = d.querySelectorAll('input.field'); i[0].value = ${JSON.stringify(en ? 'Bills' : 'Factures')}; i[0].dispatchEvent(new Event('input')); i[1].value = 'hydro.exemple.test'; i[1].dispatchEvent(new Event('input')); const s = d.querySelectorAll('select'); s[3].value = 'm-fact'; s[3].dispatchEvent(new Event('change')); ${WAIT(200)}`);
     await browser.shot(file('regle'));
     await browser.run(`[...document.querySelectorAll('dialog[open]')].pop().querySelector('.btn.primary').click(); ${WAIT(1500)}`);
+    await browser.run(`document.querySelectorAll('.toast').forEach((x) => x.remove());`);
     await browser.shot(file('regles'));
     for (const k of ['cats', 'account']) await browser.run(TAB(k));
     await browser.shot(file('reglages-compte'));
