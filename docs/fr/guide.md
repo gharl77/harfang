@@ -7,10 +7,10 @@ centre, le message ouvert à droite.
 
 ![La boîte de réception](../images/fr/boite-de-reception.jpg)
 
-> **Selon votre serveur de courriel.** Les règles, les expéditeurs bloqués et approuvés, les contacts,
-> l'agenda, la réponse d'absence et les notifications quand Harfang est fermé demandent un serveur qui les
-> offre (un serveur JMAP comme Stalwart). Avec un serveur IMAP, Harfang lit, classe, recherche et envoie, et
-> masque le reste. La personne qui a installé Harfang sait lequel vous avez ; le détail est dans le
+> **Selon votre serveur de courriel.** L'agenda demande un serveur qui l'offre ; les notifications quand Harfang est
+> fermé, un serveur JMAP comme Stalwart, ou les comptes locaux. Les contacts, les règles, les expéditeurs bloqués et
+> approuvés et la réponse d'absence viennent de votre serveur s'il les offre ; sinon, Harfang les tient lui-même. La
+> personne qui a installé Harfang sait ce que vous avez ; le détail est dans le
 > [guide d'administration](administration.md#serveurs-de-courriel).
 
 ## Sommaire
@@ -19,9 +19,12 @@ centre, le message ouvert à droite.
 - [Trier et organiser](#trier-et-organiser)
 - [Rechercher](#rechercher)
 - [Écrire](#écrire)
+- [Relances](#relances)
 - [Indésirables et expéditeurs](#indésirables-et-expéditeurs)
 - [Règles](#règles)
-- [Contacts et agenda](#contacts-et-agenda)
+- [Réponse d'absence](#réponse-dabsence)
+- [Contacts](#contacts)
+- [Agenda](#agenda)
 - [Plusieurs comptes de courriel](#plusieurs-comptes-de-courriel)
 - [Sur téléphone](#sur-téléphone)
 - [Notifications](#notifications)
@@ -39,12 +42,19 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
   avez ouvert son message. « Afficher les images » les charge pour ce message.
 - **Pièces jointes** : un clic ouvre un aperçu pour les images, les PDF et le texte ; la flèche télécharge
   le fichier. « Tout télécharger » apparaît quand il y en a plusieurs.
-- **Se désabonner** : le lien apparaît à côté des destinataires quand l'infolettre le permet.
+- **Se désabonner** : le lien apparaît à côté des destinataires quand l'infolettre le permet. Pour voir toutes vos infolettres à la
+  fois, voir [Trier et organiser](#trier-et-organiser).
+- **La fiche d'une personne** : un clic sur un nom, expéditeur ou destinataire, montre son adresse et dit si vous la connaissez. On
+  peut lui écrire, chercher ses messages, l'ajouter aux contacts, l'approuver ou la bloquer.
+
+  ![La fiche d'un expéditeur](../images/fr/fiche.jpg)
+
+- **Une carte reçue** (`.vcf`) s'ajoute aux contacts d'un clic, à côté de la pièce.
 - **Invitations** : une carte résume l'événement, à votre heure. **Accepter**, **Peut-être** ou **Refuser** envoie votre
   réponse à l'organisateur, dont l'agenda la note de lui-même, et met l'événement dans le vôtre (ou l'en retire). Vous pouvez
   changer d'avis. Une invitation sans réponse attendue s'ajoute d'un clic. Une invitation répétée est ajoutée avec toutes ses
-  dates ; si votre serveur d'agenda n'en prend qu'une, Harfang le dit. La réponse d'un invité, ou une annulation, se lit de la
-  même façon.
+  dates ; si votre serveur d'agenda n'en prend qu'une, Harfang le dit. Si elle a lieu en ligne, un bouton permet de la rejoindre.
+  La réponse d'un de vos invités se note toute seule dans votre agenda ; une annulation se lit de la même façon.
 - **« Prudence avec ce message »** : Harfang prévient quand un lien mène ailleurs qu'il ne le dit, quand votre serveur n'a pas pu
   authentifier l'expéditeur, ou quand quelqu'un porte le nom d'un de vos correspondants avec une autre adresse. Le message,
   lui, n'est pas modifié. « Signaler un hameçonnage » l'écarte ; « Masquer » retire l'avertissement de ce message ; « Ne plus
@@ -95,6 +105,12 @@ Un bandeau « Annuler » apparaît après un déplacement ou une suppression.
 - **Filtres** : Tous, Non lus, Avec indicateur, Pièces jointes, au-dessus de la liste.
 - **Tri** : le bouton à droite du nom du dossier trie par date, expéditeur, objet ou taille, active ou non
   le regroupement par conversation, et filtre par catégorie.
+- **Infolettres** (menu du compte, en haut à droite) : qui vous écrit en nombre, combien de messages, quelle part vous en lisez. De
+  là, on se désabonne, on range l'expéditeur dans un dossier, on le bloque, ou on jette tous ses messages d'un coup, avec
+  « Annuler ».
+
+  ![Les infolettres](../images/fr/infolettres.jpg)
+
 - **Dossiers** : clic droit sur un dossier (ou son bouton « ⋯ ») pour créer un sous-dossier, renommer,
   supprimer, tout marquer comme lu, vider, ou l'ajouter aux **favoris** affichés en haut.
 
@@ -189,14 +205,27 @@ Ctrl + Entrée envoie le message.
 Avec un serveur IMAP, le nom qui accompagne vos messages est celui que vous indiquez dans **Réglages →
 Compte** : Harfang vous le rappelle une fois s'il manque.
 
+## Relances
+
+En écrivant, la cloche à côté de « Envoyer » demande à Harfang de vous prévenir **si personne ne répond** : dans deux jours, une
+semaine, ou à la date de votre choix. (Pour un message déjà envoyé : son menu « ⋯ ».) Si une réponse arrive, ou si vous relancez vous-même,
+rien ne se passe. Sinon, l'heure venue, un bandeau au-dessus de la boîte de réception le dit — et, pour un compte à l'écoute, une
+notification. Une réponse automatique d'absence ou un avis d'échec ne comptent pas pour des réponses.
+
+![Les relances](../images/fr/relances.jpg)
+
+**Relances**, dans le menu du compte, liste ce qui attend : **Relancer** prépare un message à ceux à qui vous aviez écrit, **Plus
+tard** remet le rappel, **Oublier** l'enlève. Ce choix tient à un mot-clé du message envoyé : il vaut sur tous vos appareils. (Pas
+chez Outlook.com ni Exchange, qui ne gardent pas les mots-clés.)
+
 ## Indésirables et expéditeurs
 
 - **Indésirable** déplace le message dans Courrier indésirable.
 - **Non indésirable**, dans ce dossier ou dans le bandeau au-dessus du message, le remet dans la boîte de
   réception.
 - **Bloquer un expéditeur** (menu « ⋯ ») : ses prochains messages iront directement aux indésirables.
-- **Approuver un expéditeur** : ses images s'affichent toujours et ses messages restent dans la boîte de
-  réception.
+- **Approuver un expéditeur** : ses images s'affichent toujours et ses messages ne vont jamais aux indésirables. Vos règles, elles,
+  s'appliquent à lui comme aux autres.
 - **Signaler un hameçonnage** : marque le message et l'écarte.
 
 Les deux listes se gèrent dans **Réglages → Indésirables**, par adresse ou par domaine (`@exemple.com`).
@@ -211,33 +240,64 @@ Les règles classent automatiquement les nouveaux messages. Elles se trouvent da
   exactement ». Vous pouvez en combiner plusieurs.
 - **Actions**, cumulables : déplacer, catégoriser, marquer comme lu, ajouter un indicateur, supprimer.
 - **Ordre** : les règles s'appliquent de haut en bas ; les flèches changent l'ordre, l'interrupteur
-  désactive une règle sans la supprimer.
+  désactive une règle sans la supprimer. Si deux règles rangent le même message, la dernière l'emporte.
 
 ![La liste des règles](../images/fr/regles.jpg)
 
 Depuis un message, « ⋯ → Créer une règle… » ouvre l'éditeur avec l'expéditeur déjà rempli. Les règles
-s'appliquent aux messages qui arrivent ; elles ne reclassent pas ceux déjà reçus. Renommer un dossier met à jour
-celles qui y rangent des messages ; le supprimer le signale.
+s'appliquent aux messages qui arrivent. Le bouton ▷ d'une règle l'applique aussi aux **messages déjà reçus** : Harfang cherche,
+dit combien elle en toucherait, et ne fait rien sans votre accord ; « Annuler » les remet où ils étaient. Renommer un dossier met à jour
+les règles qui y rangent des messages ; le supprimer le signale.
 
-## Contacts et agenda
+Si votre serveur de courriel n'a pas de règles (Gmail, iCloud, Outlook…), **Harfang les applique lui-même**, comme les expéditeurs
+bloqués et approuvés : en tout temps si le compte est à l'écoute (voir [Plusieurs comptes](#plusieurs-comptes-de-courriel)), sinon
+pendant que Harfang est ouvert. Il ne touche qu'à ce qui arrive après la création d'une règle ; un message que vous remettez
+vous-même en place y reste.
 
-Les boutons sous « Nouveau message » passent du courriel aux contacts et à l'agenda, si votre serveur les
-offre.
+## Réponse d'absence
+
+Dans **Réglages → Compte** : un objet, un texte, et les dates s'il y en a. Tant qu'elle répond, un bandeau au-dessus de la boîte de
+réception le rappelle, et permet de l'arrêter.
+
+Quand le serveur de courriel n'en offre pas, Harfang répond lui-même, si le compte est à l'écoute ou pendant qu'il est ouvert : au
+plus une fois par semaine à chaque personne, jamais à une liste ni à un robot, et seulement à qui vous écrit directement.
+
+## Contacts
+
+Les boutons sous « Nouveau message » passent du courriel aux contacts et à l'agenda.
 
 ![Les contacts](../images/fr/contacts.jpg)
 
-**Contacts** : créer, modifier, supprimer, écrire à un contact, le chercher (sans ses accents s'il le faut, par
-son numéro ou son entreprise), et importer un carnet existant au format vCard (`.vcf`). Les fiches déjà présentes
-ne sont pas répétées : un import interrompu se reprend. Une fiche peut avoir autant de courriels et de téléphones qu'il faut. La modifier ne change que
-ce que vous touchez : étiquettes, photo, adresses et autres détails venus d'ailleurs sont gardés.
+Créer, modifier, supprimer, écrire à un contact, le chercher (sans ses accents s'il le faut, par son numéro ou son entreprise),
+importer un carnet au format vCard (`.vcf`) et l'exporter. Les fiches déjà présentes ne sont pas répétées : un import interrompu se
+reprend. Une fiche peut avoir autant de courriels et de téléphones qu'il faut ; l'adresse postale, l'anniversaire, le titre et le
+site d'une fiche venue d'ailleurs s'affichent. La modifier ne change que ce que vous touchez : étiquettes, photo et autres détails
+sont gardés.
 
-![L'agenda](../images/fr/agenda.jpg)
+Si votre serveur de courriel n'offre pas de carnet (Gmail, Outlook…), **Harfang en tient un**, commun à ceux de vos comptes qui n'en
+ont pas.
 
-**Agenda** : vue par mois ou par semaine. Un clic sur un jour crée un événement ; un clic sur un événement
-le modifie, sans toucher à ses invités. Changer son début déplace aussi sa fin : sa durée est gardée. Son **rappel** se choisit
-au même endroit ; Harfang prévient à l'heure dite (voir [Notifications](#notifications)). Un
-jour chargé montre ses premiers événements ; « +3 autres » les montre tous. Les événements récurrents s'affichent mais se modifient
-dans votre application d'agenda.
+## Agenda
+
+![L'agenda, une semaine](../images/fr/agenda.jpg)
+
+- **Mois, semaine ou journée** : la semaine et la journée se lisent heure par heure, les journées entières en haut. Un clic sur une
+  case propose un événement à cette heure ; sur le numéro d'un jour, montre ce jour. Au téléphone, le mois et la semaine sont en
+  liste. Le bouton d'options choisit les **calendriers affichés** et le jour où **commence la semaine**.
+- **Un événement** : un clic l'ouvre. Changer son début déplace aussi sa fin : sa durée est gardée. Son **rappel** se choisit au même
+  endroit ; Harfang prévient à l'heure dite (voir [Notifications](#notifications)).
+- **Répéter** : chaque jour, certains jours de la semaine, toutes les deux semaines, chaque mois (le 12, ou le deuxième mardi), chaque
+  année ; sans fin, jusqu'à une date, ou un nombre de fois. Un événement qui se répète s'ouvre en fiche : on modifie **cette date** ou
+  **toute la série** ; on supprime une date, celle-ci **et les suivantes**, ou tout. Une répétition plus savante, faite ailleurs, est
+  gardée telle quelle.
+
+  ![Un événement, ses répétitions et ses invités](../images/fr/evenement.jpg)
+
+- **Invités** : ajoutez des adresses, et Harfang envoie l'invitation en enregistrant. Leurs réponses se notent dans l'événement, quand
+  vous ouvrez leur message. Si vous changez l'heure ou le lieu, si vous retirez quelqu'un ou si vous supprimez l'événement, Harfang
+  propose de prévenir. Un événement organisé par quelqu'un d'autre se lit, sans se modifier.
+- **Rejoindre** : si l'événement, son lieu ou sa description contient le lien d'une réunion en ligne (Teams, Zoom, Meet, Webex,
+  Jitsi…), un bouton y mène, comme dans le rappel.
 
 ## Plusieurs comptes de courriel
 
@@ -313,6 +373,9 @@ redémarre, Harfang attend et s'ouvre dès que possible.
 **L'installer comme une application** : sur iPhone, dans Safari, bouton Partager → *Sur l'écran d'accueil*.
 Sur Android, menu du navigateur → *Installer l'application*.
 
+**Partager vers Harfang** (Android, une fois installé) : une photo, un fichier, un lien ou un texte partagé depuis une autre
+application ouvre un nouveau message qui le contient.
+
 ## Notifications
 
 Dans **Réglages → Notifications**, activez « Notifications de nouveaux courriels ». Vous êtes alors averti même
@@ -340,6 +403,8 @@ Ce que vous choisissez peut se lire sur l'écran verrouillé. Avec les comptes l
 n'est pas envoyé à l'appareil.
 
 - **Un clic ouvre le message** lui-même, dans son compte.
+- **Des boutons**, sur Android et sur ordinateur : **Archiver** et **Marquer comme lu**, sans ouvrir Harfang ; **Rejoindre**, sur le
+  rappel d'une réunion en ligne. (Les systèmes d'Apple n'en montrent pas.)
 - **Un message, une notification.** S'il en arrive plus de cinq à la fois, les derniers sont montrés, et une ligne dit combien
   il y en a d'autres. Celle d'un message lu s'en va, ici ou à la prochaine arrivée.
 - **Nombre de non lus sur l'icône** : sur l'icône de Harfang, une fois installé. Il se désactive au même endroit.
@@ -368,11 +433,11 @@ affichées.
 | Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol |
 | | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes, texte cité, expéditeurs sans avertissement |
-| Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, signature, modèles |
+| Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles |
 | | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
 | | Catégories | Nom de chaque couleur (pas chez Outlook.com ni Exchange, qui ne gardent ni étiquettes, ni épingles, ni reports) |
 | | Indésirables | Expéditeurs bloqués et approuvés |
-| | Règles | Classement automatique |
+| | Règles | Classement automatique, aussi sur ce qui est déjà reçu |
 | | Compte | Espace utilisé, réponse automatique d'absence ; avec un serveur IMAP, votre nom affiché et votre adresse d'envoi |
 | Harfang | Comptes de courriel | Avec les comptes locaux : vos comptes de courriel, leur titre, leur couleur et leur ordre |
 | | Profil et sécurité | Votre nom, votre mot de passe Harfang, la validation en deux étapes, la déconnexion de vos autres appareils |
@@ -391,6 +456,9 @@ qu'il faut joindre à un signalement de problème : version, mode, type de compt
 d'adresse ni de nom.
 
 ![La section À propos](../images/fr/a-propos.jpg)
+
+**Adresses des autres sites** (Réglages → Rédaction, là où le navigateur le permet) : cliquer une adresse de courriel ailleurs sur le
+Web ouvre alors un nouveau message dans Harfang.
 
 Vos signatures, modèles, favoris, catégories et préférences de lecture vous suivent d'un appareil à
 l'autre : ce que vous changez sur l'un s'ajoute à ce que vous avez changé sur l'autre. La largeur des volets, le

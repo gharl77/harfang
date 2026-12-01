@@ -22,9 +22,12 @@ database.
   folders — on one message, many, or a whole folder, with undo
 - **Writing**: reply, reply all, forward, formatting, images in the text, attachments, automatic drafts,
   signatures, templates, undo send; read a message while writing another
-- **Rules**: automatic filing with several conditions and actions; blocked and safe senders ¹
+- **Rules**: automatic filing with several conditions and actions, also of what is already there; blocked and safe senders;
+  out-of-office reply — by the server or, if it offers none, by Harfang
+- **Following up**: a reminder if nobody replies, snoozing, a newsletters page to get rid of them
 - **Search**: current folder or everywhere, with operators (`from:` `to:` `subject:` `before:` `after:`)
-- **Contacts and calendar**: the server's address book, month and week views, reminders ¹
+- **Contacts**: the server's address book or, if it has none, one kept by Harfang; a person's card with one click
+- **Calendar**: month, week and day hour by hour, repetitions, guests, online meetings, reminders ¹
 - **Live**: new mail appears without reloading; notifications even when the app is closed, showing as much of the
   message as you choose, when you choose, from whom you choose ¹
 - **Unreliable network**: nothing you write is lost offline, and everything picks up by itself
@@ -34,8 +37,8 @@ database.
   with its own title and colored badge — and an administrator who manages the people; a backup every night
 - Bilingual interface (English / French), light and dark styles, keyboard shortcuts
 
-¹ When the mail server offers it — Stalwart offers all of it. With an IMAP server, Harfang reads, files,
-searches and sends; see [what each mode offers](docs/en/administration.md#mail-servers).
+¹ When the mail server offers it — Stalwart offers all of it — or, for an IMAP server, when its calendar (CalDAV) is given; see
+[what each mode offers](docs/en/administration.md#mail-servers).
 
 ## Quick start
 

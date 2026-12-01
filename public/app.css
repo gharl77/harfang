@@ -504,8 +504,12 @@ span.cal-time-all { border-left: 0; font-size: 11px; color: var(--muted); text-a
 .cal-time-col.is-today { background-color: color-mix(in oklab, var(--accent) 6%, transparent); }
 .cal-ev.is-block { position: absolute; top: calc(var(--t) * var(--hour) + 1px); left: calc(var(--x) * 100% + 2px); width: calc(var(--w) * 100% - 4px); height: max(20px, calc(var(--d) * var(--hour) - 2px)); flex-direction: column; align-items: flex-start; gap: 0; min-height: 0; padding: 2px 5px; background: color-mix(in oklab, var(--c) 24%, var(--surface)); z-index: 1; }
 .cal-ev.is-block > span { max-width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+/* Sa place dit déjà l'heure : le titre d'abord. */
+.cal-ev.is-block > time { order: 1; }
+.cal-ev.is-block > span:not(.ico, .sr) { font-weight: 600; }
 .cal-ev.is-block.is-short { flex-direction: row; align-items: center; gap: 5px; padding-block: 0; }
-.cal-ev.is-block.is-short > span { white-space: nowrap; }
+.cal-ev.is-block.is-short > span:not(.ico, .sr) { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+.cal-ev.is-block.is-short > time { flex: 0 10000 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
 .cal-ev.is-block:hover, .cal-ev.is-block:focus-visible { z-index: 2; }
 .cal-ev > .ico { flex: none; margin-inline-start: auto; color: var(--muted); align-self: center; }
 .cal-ev.is-block > .ico { position: absolute; inset-inline-end: 3px; bottom: 2px; }

@@ -141,6 +141,8 @@ Everything is set through environment variables.
 | `PORT` | Listening port inside the container. | `8080` |
 | `DATA_DIR` | Data folder inside the container. | `/data` |
 | `BACKUP` | `off` to make no backup at night (see [Data and backup](#data-and-backup)). | — |
+| `ADDRESS_BOOK` | `off` so that Harfang does not keep an address book itself when the mail server offers none. | — |
+| `RULES` | `off` so that Harfang does not apply rules, blocked and safe senders and the out-of-office reply itself when the mail server offers none. | — |
 
 Then **one** of the two groups below, depending on your mail server — or **neither**, to let each person
 sign in to Harfang and attach several mail accounts (see
@@ -164,7 +166,7 @@ sign in to Harfang and attach several mail accounts (see
 | `SMTP_SECURITY` | `tls`, `starttls` or `none`. | `tls` on port 465, otherwise `starttls` |
 | `SMTP_AUTH` | `login` to sign in to the sending server with the person's own credentials, `none` for a local relay that asks for none. | `login` |
 | `SIEVE_HOST`, `SIEVE_PORT`, `SIEVE_SECURITY` | Rules service (ManageSieve). Defaults: the IMAP server, port `4190`, `starttls`. The password is only sent over an encrypted connection: a service that offers none is refused, except with `SIEVE_SECURITY=none`. `SIEVE_HOST=off` never offers rules. | 
-| `CARDDAV_URL`, `CALDAV_URL` | Addresses of the contacts and calendar service of the same provider, signed in with the same credentials. Without them, the Contacts and Calendar modules are hidden. | —
+| `CARDDAV_URL`, `CALDAV_URL` | Addresses of the contacts and calendar service of the same provider, signed in with the same credentials. Without the first one, Harfang keeps the address book itself (see `ADDRESS_BOOK`); without the second one, the calendar is hidden. | —
 | `MAIL_INDEX_LIMIT` | Upper limit, in messages, of the in-memory index of one account. Beyond it, the folders visited longest ago are forgotten and read again when needed. | `600000`
 | `MAIL_DOMAIN` | Domain added to build the sending address when people sign in with a bare user name (`alex` → `alex@example.com`). | — |
 
@@ -185,9 +187,11 @@ Personal settings (theme, signature, rules, etc.) are made in the application, b
 | Writing, drafts, attachments, sending | yes | yes |
 | New mail live while a page is open | yes | yes (inbox) |
 | Notifications when Harfang is closed | if the server offers Web Push (Stalwart does) | no |
-| Rules, blocked and safe senders | if the server offers Sieve | if the server offers ManageSieve (Dovecot, Cyrus, mailcow… — not Gmail or iCloud) |
-| Contacts and calendar | if the server offers them | if a CardDAV / CalDAV address is given (iCloud, mailcow, Nextcloud, Radicale… — not Gmail) |
-| Out-of-office reply | if the server offers it | no |
+| Rules, blocked and safe senders | by the server, if it offers Sieve; otherwise by Harfang | by the server, if it offers ManageSieve (Dovecot, Cyrus, mailcow…); otherwise by Harfang (Gmail, iCloud…) |
+| Contacts | the server's, if it offers any; otherwise an address book kept by Harfang | those of a CardDAV address (iCloud, mailcow, Nextcloud, Radicale…); otherwise an address book kept by Harfang (Gmail…) |
+| Calendar | if the server offers one | if a CalDAV address is given (iCloud, mailcow, Nextcloud, Radicale… — not Gmail) |
+| Out-of-office reply | by the server, if it offers one; otherwise by Harfang | by the server, if it offers ManageSieve; otherwise by Harfang |
+| Follow-ups (“if nobody replies”) | yes | if the server accepts keywords (Gmail, Dovecot… — not Outlook) |
 | Storage used | if the server reports it | if the server reports it |
 | Send later | if the server can hold a message (Stalwart can) | no |
 | Display name and sending address | from the server | set by each person in **Settings → Account** |
@@ -265,12 +269,16 @@ operation was refused.
   itself.
 - **Contacts and calendar** go through CardDAV and CalDAV; if they are slow, mail does not wait for them. An
   invitation you add is stored there as written, without its guests or its reminders. Harfang reads and writes the fields it shows
-  (name, emails, phones, organization, note; title, time, place, description) and leaves the rest of a card
-  untouched. Recurring events are displayed, each occurrence at its date, and are edited in a calendar
-  application. With local accounts, the two addresses are entered when adding the mail account, and can be
+  (name, emails, phones, organization, note; title, time, place, description, reminder, repetition, guests) and leaves the rest of a card
+  or an event untouched. Invitations go out by email, from Harfang: it asks the calendar server not to write to the guests itself.
+  With local accounts, the two addresses are entered when adding the mail account, and can be
   changed afterwards in its settings.
-- **Rules** need a ManageSieve service next to the IMAP server. Folders are named the way the server names
+- **Rules** go through a ManageSieve service next to the IMAP server, if there is one. Folders are named the way the server names
   them, whatever its folder separator.
+- **Without ManageSieve**, Harfang applies the rules itself, when a message arrives and it is open, or at all times if the account is
+  set to listen. They therefore do not hold for your other mail programs when Harfang is not running. It only touches messages that
+  arrived after the rules were created, and does not come back to them. An out-of-office reply is sent at most once a week to each person,
+  never more than forty times a day, nor to a list, a robot or anyone who does not write directly.
 - **Categories and pins** are stored as IMAP keywords. A few servers refuse custom keywords; Harfang then
   says so.
 
@@ -455,16 +463,18 @@ The `/data` volume holds:
 | `sessions-fermees.json` | The sessions closed by signing out, until they expire: a sign-in cookie copied before opens nothing any more. |
 | `prefs/` | One file per person: signatures and templates (images included), favorite folders, category names, reading preferences. |
 | `identities/` | IMAP accounts only. One file per person: display name and sending address. |
+| `carnets/` | One file per person: the address book Harfang keeps for accounts that have none, in plain text (the names, addresses and phone numbers they put in it). Readable by the container's user only. |
+| `regles/` | One file per account whose rules Harfang applies: the rules, blocked and safe senders, the out-of-office reply and whom it was sent to. In plain text; readable by the container's user only. |
 | `envois.json` | IMAP accounts only, and only while filing a message that has just gone out: where its draft is. No content, no address. |
 | `vapid.json` | Local accounts only. The key pair that identifies this Harfang to the browsers' notification services. If it is lost, devices must turn notifications on again. |
 | `harfang.db` | Local accounts only. People, their mail accounts and the encrypted mail passwords. Back up its companion files `harfang.db-wal` and `harfang.db-shm` with it. |
 | `sauvegardes/` | The backups made every night (see below). |
 
 No email is written there, and no password in a readable form. With local accounts, removing a mail account or
-deleting a person also erases their files in `prefs/` and `identities/`. To back up, copy the volume; to start over, delete it.
+deleting a person also erases their files in `prefs/`, `identities/`, `carnets/` and `regles/`. To back up, copy the volume; to start over, delete it.
 
 **Automatic backup.** Every night, after 3 am (container time), Harfang puts a consistent copy of the database and of everyone's
-settings in `/data/sauvegardes/harfang-YYYY-MM-DD`. The last seven days and four Sundays are kept. The `session.key` file is not
+settings, address books and rules in `/data/sauvegardes/harfang-YYYY-MM-DD`. The last seven days and four Sundays are kept. The `session.key` file is not
 in it: a lost copy opens no session and cannot be used to read the passwords kept for watching accounts. (To keep them after a
 failure, store `session.key` or `SESSION_SECRET` separately.) Copy that folder to another device: it would disappear with the disk.
 With local accounts, **Settings → Administration** lists them, makes one on demand, downloads them, and lets you go back to one.
@@ -474,8 +484,8 @@ With local accounts, **Settings → Administration** lists them, makes one on de
 nothing is saved. If the database is damaged or `/data` is not writable, it refuses to start and says why
 (`demarrage.impossible`): put back `harfang.db` from a backup, or make `/data` writable for the container's user.
 
-Everything else lives on the mail server: email, folders, contacts, calendar, rules (a Sieve script named
-`harfang`), out-of-office reply, notification subscriptions.
+Everything else lives on the mail server: email, folders, calendar, notification subscriptions and, when it offers them, contacts,
+rules (a Sieve script named `harfang`) and the out-of-office reply.
 
 ## Logs
 
@@ -514,6 +524,10 @@ Event names are in French. The main ones:
 | `envoi.sans-copie`, `envoi.classement` | IMAP mode: the server refused the copy of a sent message (mailbox full, for instance); the draft took its place, or could not be filed |
 | `ecoute.push` | Local accounts: a push service refused a notification for now; it is sent again later, or given up |
 | `ecoute.rappel-agenda` | Local accounts: a calendar reminder was sent to the devices |
+| `ecoute.relance` | Local accounts: a sent message got no reply, and the devices were told |
+| `regles.appliquees`, `regles.refus`, `regles.echec` | Rules applied by Harfang: to how many messages, what the server refused, or why they could not be applied |
+| `absence.reponse`, `absence.echec` | An out-of-office reply sent by Harfang, or that could not go out |
+| `carnet.illisible`, `carnet.ecriture`, `regles.illisibles`, `regles.ecriture` | A file of `carnets/` or `regles/` is damaged, or could not be written. A damaged file is never replaced: put it back from a backup |
 | `client.push-etat`, `client.sw-push` | Notification status of a device, and a notification it received |
 | `client.erreur-js` | An unexpected error reported by a browser |
 | `http` | One request (only at `debug` level, or for server errors) |
@@ -666,10 +680,13 @@ undoing, searching, switching accounts, the settings, the phone layout. A second
 (`scripts/ui-gardefous.mjs`) replays every situation that once lost data, mixed two accounts or left a feature
 without effect; a third one (`scripts/ui-contenu.mjs`) covers what people read and write: colors, texts,
 attachments, invitations, contacts; a fourth one (`scripts/ui-gestes.mjs`), malicious messages, quoting, the calendar, the
-Back button, snoozing and notifications. Set `CHROME` to the browser's path if it is not found; `UI_SLOW=6` imitates a slow machine.
+Back button, snoozing and notifications; then the network and composing (`scripts/ui-reseau.mjs`), reading (`scripts/ui-lecture.mjs`),
+the calendar, its repetitions and its guests (`scripts/ui-agenda.mjs`), and what Harfang keeps itself: address book, rules,
+out-of-office reply, follow-ups, newsletters, sharing (`scripts/ui-outils.mjs`). Set `CHROME` to the browser's path if it is not found;
+`UI_SLOW=6` imitates a slow machine. `npm test` also proofreads every file: syntax, unknown names, texts without a translation.
 
 The code is organized so that each file has one subject: `server.js` serves the pages and relays mail;
 `lib/` holds the IMAP/SMTP translation (`imap.js`, `search.js`, `threads.js`, `mime.js`, `sieve.js`, `dav.js`), local
-accounts (`local.js`, `store.js`, `oauth.js`, `watch.js`, `totp.js`, `webpush.js`), and the sent messages to file
-(`outbox.js`); `public/` holds the
+accounts (`local.js`, `store.js`, `oauth.js`, `watch.js`, `totp.js`, `webpush.js`), what Harfang keeps itself (`carnet.js`,
+`regles.js`) and the sent messages to file (`outbox.js`); `public/` holds the
 interface, one module per screen or feature.

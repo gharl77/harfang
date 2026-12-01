@@ -23,9 +23,12 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
   épingler, catégories de couleur, dossiers favoris — sur un message, plusieurs ou tout un dossier, avec « Annuler »
 - **Rédaction** : répondre, répondre à tous, transférer, mise en forme, images dans le texte, pièces
   jointes, brouillons automatiques, signatures, modèles, annulation de l'envoi ; lire un message pendant qu'on écrit
-- **Règles** : classement automatique à plusieurs conditions et actions ; expéditeurs bloqués et approuvés ¹
+- **Règles** : classement automatique à plusieurs conditions et actions, aussi sur ce qui est déjà reçu ; expéditeurs bloqués et
+  approuvés ; réponse d'absence — par le serveur ou, s'il n'en offre pas, par Harfang
+- **Suivi** : rappel si personne ne répond, report d'un message, page des infolettres pour s'en défaire
 - **Recherche** : dossier courant ou partout, avec opérateurs (`de:` `à:` `objet:` `avant:` `après:`)
-- **Contacts et agenda** : le carnet d'adresses du serveur, vues mois et semaine, rappels ¹
+- **Contacts** : le carnet d'adresses du serveur ou, s'il n'en a pas, celui que Harfang tient ; la fiche d'une personne d'un clic
+- **Agenda** : mois, semaine et journée heure par heure, répétitions, invités, réunions en ligne, rappels ¹
 - **En direct** : les nouveaux courriels arrivent sans recharger ; notifications même application fermée, qui
   montrent ce que vous voulez du message, quand vous voulez, de qui vous voulez ¹
 - **Réseau capricieux** : rien de ce que vous écrivez n'est perdu hors ligne, et tout reprend de soi-même
@@ -36,8 +39,8 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
   sauvegarde chaque nuit
 - Interface bilingue (français / anglais), styles clair et sombre, raccourcis clavier
 
-¹ Quand le serveur de courriel l'offre — Stalwart offre tout. Avec un serveur IMAP, Harfang lit, classe,
-recherche et envoie ; voir [ce qu'offre chaque mode](docs/fr/administration.md#serveurs-de-courriel).
+¹ Quand le serveur de courriel l'offre — Stalwart offre tout, ou, pour un serveur IMAP, quand on indique son agenda (CalDAV) ;
+voir [ce qu'offre chaque mode](docs/fr/administration.md#serveurs-de-courriel).
 
 ## Mise en route
 

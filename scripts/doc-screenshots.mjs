@@ -20,6 +20,9 @@ const WAIT = (ms) => `await new Promise((r) => setTimeout(r, ${ms}));`;
 const ROW = (text) => `[...document.querySelectorAll('.row')].find((r) => r.textContent.includes(${JSON.stringify(text)}))?.click(); ${WAIT(1300)}`;
 const CLOSE = `document.querySelectorAll('dialog[open]').forEach((d) => d.close()); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); ${WAIT(300)}`;
 const TAB = (key) => `document.querySelector('.set-tab[data-key="${key}"]').click(); ${WAIT(900)}`;
+// Un appel au serveur de démonstration ; et une entrée du menu du compte.
+const CALL = (calls) => `await fetch('/api/jmap', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harfang': '1' }, body: JSON.stringify({ using: [], methodCalls: ${calls} }) });`;
+const ACCOUNT = (label) => `document.querySelector('.account').click(); ${WAIT(300)} [...document.querySelectorAll('.menu-item')].find((x) => x.textContent.includes(${JSON.stringify(label)})).click(); ${WAIT(1500)}`;
 const PREFS = (lang, theme) => `localStorage.setItem('harfang.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}'), lang: ${JSON.stringify(lang)}, theme: ${JSON.stringify(theme)}, look: 'bd' }));`;
 
 // Mode comptes locaux : compte administrateur, deux comptes de courriel, barre de pastilles.
@@ -128,6 +131,10 @@ async function capture(lang, browser) {
     browser.at(`${lang} message`);
     await browser.run(ROW('Hydro'));
     await browser.shot(file('message'));
+    await browser.run(ROW(en ? 'deck plan' : 'terrasse'));
+    await browser.run(`document.querySelector('.msg-from .msg-name').click(); ${WAIT(400)}`);
+    await browser.shot(file('fiche'));
+    await browser.run(CLOSE);
     await browser.run(ROW('Invitation'));
     await browser.shot(file('invitation'));
 
@@ -153,6 +160,20 @@ async function capture(lang, browser) {
     await browser.run(`document.querySelectorAll('.toast').forEach((x) => x.remove());`);
     await browser.shot(file('lire-en-ecrivant'));
     await browser.run(`document.querySelectorAll('.dock-bar .ibtn')[2].click(); ${WAIT(1500)}`);
+
+    browser.at(`${lang} relances et infolettres`);
+    await browser.run(`const day = (n) => new Date(Date.now() - n * 864e5).toISOString(), at = (n) => Math.floor((Date.now() + n * 864e5) / 1000), mail = (subject, name, email, sent, words) => ({ mailboxIds: { 'm-sent': true }, keywords: { $seen: true, 'harfang-relance': true, ...words }, from: [{ name: 'Camille Tremblay', email: 'demo@exemple.test' }], to: [{ name, email }], subject, receivedAt: day(sent), bodyValues: { t: { value: 'Bonjour' } }, textBody: [{ partId: 't', type: 'text/plain' }] });
+      const list = (name, email, n, seen, subject) => Array.from({ length: n }, (_, i) => ({ mailboxIds: { 'm-inbox': true }, keywords: i < seen ? { $seen: true } : {}, from: [{ name, email }], to: [{ email: 'demo@exemple.test' }], subject, receivedAt: day(8 + i * 4), 'header:List-Unsubscribe:asURLs': ['https://x'], bodyValues: { t: { value: 'x' } }, textBody: [{ partId: 't', type: 'text/plain' }] }));
+      const all = [mail(${JSON.stringify(en ? 'Quote for the roof' : 'Devis pour la toiture')}, 'Olivier Roy', 'olivier@exemple.test', 6, { 'harfang-relance-due': true }), mail(${JSON.stringify(en ? 'Date of the next meeting' : 'Date de la prochaine réunion')}, 'Léa Fortin', 'lea@exemple.test', 1, { ['harfang-relance-' + at(4)]: true }), ...list(${JSON.stringify(en ? 'Northern Shop' : 'Boutique du Nord')}, 'info@boutique.test', 14, 1, ${JSON.stringify(en ? 'This week’s sale' : 'Les soldes de la semaine')}), ...list(${JSON.stringify(en ? 'Tech Letter' : 'La lettre techno')}, 'lettre@techno.test', 9, 6, ${JSON.stringify(en ? 'News of the month' : 'Les nouvelles du mois')})];
+      ${CALL("[['Email/set', { accountId: 'a1', create: Object.fromEntries(all.map((x, i) => ['n' + i, x])) }, 's']]")} document.querySelector('.top-actions .ibtn').click(); ${WAIT(1500)} (await import(document.querySelector('script[type=module]').src.replace('app.js', 'nudge.js'))).checkNudges(true); ${WAIT(1200)} document.querySelectorAll('.toast').forEach((x) => x.remove());`);
+    await browser.run(ACCOUNT(en ? 'Follow-ups' : 'Relances'));
+    await browser.shot(file('relances'));
+    await browser.run(CLOSE);
+    await browser.run(ACCOUNT(en ? 'Newsletters' : 'Infolettres'));
+    await browser.run(WAIT(1200));
+    await browser.shot(file('infolettres'));
+    await browser.run(CLOSE);
+    await browser.run(`const ids = (await (await fetch('/api/jmap', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harfang': '1' }, body: JSON.stringify({ using: [], methodCalls: [['Email/query', { accountId: 'a1', filter: { operator: 'OR', conditions: [{ from: 'boutique.test' }, { from: 'techno.test' }, { hasKeyword: 'harfang-relance' }] }, limit: 60 }, 'q']] }) })).json()).methodResponses[0][1].ids; ${CALL("[['Email/set', { accountId: 'a1', destroy: ids }, 's']]")} document.querySelector('.top-actions .ibtn').click(); ${WAIT(1200)} (await import(document.querySelector('script[type=module]').src.replace('app.js', 'nudge.js'))).checkNudges(true); ${WAIT(900)}`);
 
     browser.at(`${lang} prudence`);
     const odd = en ? 'Your account will be closed' : 'Votre compte sera fermé';
@@ -183,9 +204,14 @@ async function capture(lang, browser) {
     browser.at(`${lang} contacts et agenda`);
     await browser.run(`document.querySelectorAll('.module')[1].click(); ${WAIT(1200)} document.querySelector('.c-row')?.click(); ${WAIT(400)}`);
     await browser.shot(file('contacts'));
-    await browser.run(`document.querySelectorAll('.module')[2].click(); ${WAIT(1400)}`);
+    // Une semaine bien remplie : le dimanche d'abord, quel que soit le jour où l'on fait ces images.
+    await browser.run(`const pad = (n) => String(n).padStart(2, '0'), day = (n) => { const d = new Date(); d.setHours(12); d.setDate(d.getDate() - d.getDay() + n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }, zone = Intl.DateTimeFormat().resolvedOptions().timeZone, ev = (title, d, h, duration, o = {}) => ({ '@type': 'Event', title, start: day(d) + 'T' + h + ':00', timeZone: zone, duration, calendarIds: { cal1: true }, ...o }), guest = (name, email, participationStatus, roles = { attendee: true }) => ({ '@type': 'Participant', name, email, roles, participationStatus });
+      const list = [ev(${JSON.stringify(en ? 'Piano lesson' : 'Cours de piano')}, 1, '16:30', 'PT1H', { calendarIds: { cal2: true }, recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'weekly' }] }), ev(${JSON.stringify(en ? 'Project meeting' : 'Réunion de projet')}, 2, '09:30', 'PT1H30M', { locations: { l1: { '@type': 'Location', name: 'https://meet.jit.si/Projet' } }, recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'weekly', byDay: [{ '@type': 'NDay', day: 'tu' }, { '@type': 'NDay', day: 'th' }] }], replyTo: { imip: 'mailto:demo@exemple.test' }, participants: { o: guest('Camille Tremblay', 'demo@exemple.test', 'accepted', { owner: true, attendee: true }), a: guest('Léa Fortin', 'lea@exemple.test', 'accepted'), b: guest('Olivier Roy', 'olivier@exemple.test', 'tentative') } }), ev(${JSON.stringify(en ? 'Call with Olivier' : 'Appel avec Olivier')}, 2, '10:15', 'PT45M'), ev(${JSON.stringify(en ? 'Lunch with Maude' : 'Dîner avec Maude')}, 4, '12:00', 'PT1H30M', { calendarIds: { cal2: true } }), ev(${JSON.stringify(en ? 'Report due' : 'Remise du rapport')}, 5, '00:00', 'P1D', { showWithoutTime: true, timeZone: null })];
+      ${CALL("[['CalendarEvent/set', { accountId: 'a1', create: Object.fromEntries(list.map((x, i) => ['e' + i, x])) }, 's']]")} document.querySelectorAll('.module')[2].click(); ${WAIT(1400)} document.querySelectorAll('.cal-modes .chipbtn')[1].click(); ${WAIT(1200)}`);
     await browser.shot(file('agenda'));
-    await browser.run(`document.querySelectorAll('.cal-modes .chipbtn')[1].click(); ${WAIT(900)} document.querySelector('.cal-ev')?.click(); ${WAIT(500)} ${CLOSE} document.querySelectorAll('.module')[0].click(); ${WAIT(900)}`);
+    await browser.run(`[...document.querySelectorAll('.cal-ev')].find((x) => /${en ? 'Project meeting' : 'Réunion de projet'}/.test(x.textContent)).click(); ${WAIT(900)} [...document.querySelectorAll('dialog[open] button')].find((x) => x.textContent.includes(${JSON.stringify(en ? 'Edit the series' : 'Modifier la série')})).click(); ${WAIT(900)} const b = document.querySelector('dialog[open] .dlg-body'); b.scrollTop = 300; ${WAIT(300)}`);
+    await browser.shot(file('evenement'));
+    await browser.run(`${CLOSE} document.querySelectorAll('.cal-modes .chipbtn')[2].click(); ${WAIT(700)} document.querySelectorAll('.cal-modes .chipbtn')[0].click(); ${WAIT(900)} document.querySelectorAll('.module')[0].click(); ${WAIT(900)}`);
 
     browser.at(`${lang} style clair`);
     await browser.run(PREFS(lang, 'light'));

@@ -145,6 +145,8 @@ Tout se règle par des variables d'environnement.
 | `PORT` | Port d'écoute à l'intérieur du conteneur. | `8080` |
 | `DATA_DIR` | Dossier des données à l'intérieur du conteneur. | `/data` |
 | `BACKUP` | `off` pour ne pas faire de sauvegarde chaque nuit (voir [Données et sauvegarde](#données-et-sauvegarde)). | — |
+| `ADDRESS_BOOK` | `off` pour que Harfang ne tienne pas lui-même un carnet d'adresses quand le serveur de courriel n'en offre pas. | — |
+| `RULES` | `off` pour que Harfang n'applique pas lui-même les règles, les expéditeurs bloqués et approuvés et la réponse d'absence quand le serveur de courriel n'en offre pas. | — |
 
 Puis **un seul** des deux groupes ci-dessous, selon votre serveur de courriel — ou **aucun**, pour que
 chaque personne se connecte à Harfang et y rattache plusieurs comptes de courriel (voir
@@ -168,7 +170,7 @@ chaque personne se connecte à Harfang et y rattache plusieurs comptes de courri
 | `SMTP_SECURITY` | `tls`, `starttls` ou `none`. | `tls` sur le port 465, sinon `starttls` |
 | `SMTP_AUTH` | `login` pour se présenter au serveur d'envoi avec les identifiants de la personne, `none` pour un relais local qui n'en demande pas. | `login` |
 | `SIEVE_HOST`, `SIEVE_PORT`, `SIEVE_SECURITY` | Service de règles (ManageSieve). Par défaut : le serveur IMAP, port `4190`, `starttls`. Le mot de passe n'est envoyé que sur une connexion chiffrée : un service qui ne l'offre pas est refusé, sauf avec `SIEVE_SECURITY=none`. `SIEVE_HOST=off` ne propose jamais les règles. | 
-| `CARDDAV_URL`, `CALDAV_URL` | Adresses du service de contacts et d'agenda du même fournisseur, avec les mêmes identifiants. Sans elles, les modules Contacts et Agenda sont masqués. | —
+| `CARDDAV_URL`, `CALDAV_URL` | Adresses du service de contacts et d'agenda du même fournisseur, avec les mêmes identifiants. Sans la première, Harfang tient lui-même le carnet (voir `ADDRESS_BOOK`) ; sans la seconde, l'agenda est masqué. | —
 | `MAIL_INDEX_LIMIT` | Plafond, en messages, de l'index en mémoire d'un compte. Au-delà, les dossiers visités il y a le plus longtemps sont oubliés, puis relus au besoin. | `600000`
 | `MAIL_DOMAIN` | Domaine ajouté pour former l'adresse d'envoi quand on se connecte avec un simple nom d'utilisateur (`alex` → `alex@example.com`). | — |
 
@@ -189,9 +191,11 @@ Les réglages personnels (thème, signature, règles, etc.) se font dans l'appli
 | Rédaction, brouillons, pièces jointes, envoi | oui | oui |
 | Nouveaux courriels en direct, page ouverte | oui | oui (boîte de réception) |
 | Notifications quand Harfang est fermé | si le serveur offre Web Push (c'est le cas de Stalwart) | non |
-| Règles, expéditeurs bloqués et approuvés | si le serveur offre Sieve | si le serveur offre ManageSieve (Dovecot, Cyrus, mailcow… — pas Gmail ni iCloud) |
-| Contacts et agenda | si le serveur les offre | si une adresse CardDAV / CalDAV est indiquée (iCloud, mailcow, Nextcloud, Radicale… — pas Gmail) |
-| Réponse automatique d'absence | si le serveur l'offre | non |
+| Règles, expéditeurs bloqués et approuvés | par le serveur, s'il offre Sieve ; sinon, par Harfang | par le serveur, s'il offre ManageSieve (Dovecot, Cyrus, mailcow…) ; sinon, par Harfang (Gmail, iCloud…) |
+| Contacts | ceux du serveur, s'il en offre ; sinon, un carnet tenu par Harfang | ceux d'une adresse CardDAV (iCloud, mailcow, Nextcloud, Radicale…) ; sinon, un carnet tenu par Harfang (Gmail…) |
+| Agenda | si le serveur l'offre | si une adresse CalDAV est indiquée (iCloud, mailcow, Nextcloud, Radicale… — pas Gmail) |
+| Réponse automatique d'absence | par le serveur, s'il l'offre ; sinon, par Harfang | par le serveur, s'il offre ManageSieve ; sinon, par Harfang |
+| Relances (« si personne ne répond ») | oui | si le serveur accepte les mots-clés (Gmail, Dovecot… — pas Outlook) |
 | Espace utilisé | si le serveur l'indique | si le serveur l'indique |
 | Envoi différé | si le serveur sait retenir un message (c'est le cas de Stalwart) | non |
 | Nom affiché et adresse d'envoi | fournis par le serveur | réglés par chaque personne dans **Réglages → Compte** |
@@ -272,12 +276,16 @@ du conteneur (`LOG_LEVEL=debug`) montre quelle opération a été refusée.
   Gmail, qui le fait lui-même.
 - **Contacts et agenda** passent par CardDAV et CalDAV ; s'ils tardent, le courriel ne les attend pas. Une
   invitation ajoutée y est rangée telle qu'elle est écrite, sans ses invités ni ses rappels. Harfang lit et écrit les champs qu'il affiche (nom,
-  courriels, téléphones, entreprise, note ; titre, heure, lieu, description) et laisse intact le reste d'une
-  fiche. Les événements récurrents s'affichent, chaque occurrence à sa date, et se modifient dans une
-  application d'agenda. Avec les comptes locaux, les deux adresses se saisissent à l'ajout du compte de
+  courriels, téléphones, entreprise, note ; titre, heure, lieu, description, rappel, répétition, invités) et laisse intact le reste d'une
+  fiche ou d'un événement. Les invitations partent par courriel, de Harfang : il demande au serveur d'agenda de ne pas écrire lui-même aux invités.
+  Avec les comptes locaux, les deux adresses se saisissent à l'ajout du compte de
   courriel, et se changent ensuite dans ses réglages.
-- **Les règles** demandent un service ManageSieve à côté du serveur IMAP. Les dossiers y sont nommés comme
+- **Les règles** passent par un service ManageSieve à côté du serveur IMAP, s'il y en a un. Les dossiers y sont nommés comme
   le serveur les nomme, quel que soit son séparateur de dossiers.
+- **Sans ManageSieve**, Harfang applique les règles lui-même, quand un message arrive et qu'il est ouvert, ou en tout temps si le compte est à
+  l'écoute. Elles ne valent donc pas pour vos autres logiciels de courriel quand Harfang ne tourne pas. Il ne touche qu'aux messages
+  arrivés après leur création, et n'y revient pas. Une réponse d'absence part au plus une fois par semaine à chaque personne, jamais plus de quarante
+  fois par jour, ni à une liste, ni à un robot, ni à qui n'écrit pas directement.
 - **Catégories et épingles** sont enregistrées comme mots-clés IMAP. Quelques serveurs refusent les
   mots-clés personnalisés ; Harfang le signale alors.
 
@@ -468,17 +476,19 @@ Le volume `/data` contient :
 | `sessions-fermees.json` | Les sessions fermées par une déconnexion, jusqu'à leur échéance : un témoin de connexion copié avant n'ouvre plus rien. |
 | `prefs/` | Un fichier par personne : signatures et modèles (images comprises), dossiers favoris, noms des catégories, préférences de lecture. |
 | `identities/` | Comptes IMAP seulement. Un fichier par personne : nom affiché et adresse d'envoi. |
+| `carnets/` | Un fichier par personne : le carnet d'adresses que Harfang tient pour les comptes qui n'en ont pas, en clair (les noms, adresses et téléphones qu'elle y a mis). Lisible du seul utilisateur du conteneur. |
+| `regles/` | Un fichier par compte dont Harfang applique les règles : les règles, les expéditeurs bloqués et approuvés, la réponse d'absence et à qui elle a été envoyée. En clair ; lisible du seul utilisateur du conteneur. |
 | `envois.json` | Comptes IMAP seulement, et seulement le temps de ranger un message qui vient de partir : où est son brouillon. Aucun contenu, aucune adresse. |
 | `vapid.json` | Comptes locaux seulement. La paire de clés qui identifie ce Harfang auprès des services de notifications des navigateurs. Si elle est perdue, les appareils doivent réactiver les notifications. |
 | `harfang.db` | Comptes locaux seulement. Les personnes, leurs comptes de courriel et les mots de passe de courriel chiffrés. Sauvegardez avec elle ses fichiers compagnons `harfang.db-wal` et `harfang.db-shm`. |
 | `sauvegardes/` | Les sauvegardes faites chaque nuit (voir ci-dessous). |
 
 Aucun courriel n'y est écrit, ni aucun mot de passe sous une forme lisible. Avec les comptes locaux, retirer un
-compte de courriel ou supprimer une personne efface aussi ses fichiers de `prefs/` et `identities/`. Pour sauvegarder, copiez le volume ; pour repartir de zéro,
+compte de courriel ou supprimer une personne efface aussi ses fichiers de `prefs/`, `identities/`, `carnets/` et `regles/`. Pour sauvegarder, copiez le volume ; pour repartir de zéro,
 supprimez-le.
 
 **Sauvegarde automatique.** Chaque nuit, après 3 h (heure du conteneur), Harfang range dans `/data/sauvegardes/harfang-AAAA-MM-JJ` une
-copie cohérente de la base et des réglages de chacun. Les sept derniers jours et quatre dimanches sont gardés. La clé
+copie cohérente de la base, des réglages, des carnets et des règles de chacun. Les sept derniers jours et quatre dimanches sont gardés. La clé
 `session.key` n'y est pas : une copie égarée n'ouvre aucune session et ne permet pas de lire les mots de passe gardés pour
 l'écoute. (Pour les garder après une panne, conservez `session.key` ou `SESSION_SECRET` à part.) Copiez ce dossier sur un autre
 appareil : il disparaîtrait avec le disque. Avec les comptes locaux, **Réglages → Administration** les liste, en fait une tout de
@@ -488,8 +498,8 @@ suite, les télécharge, et permet d'y revenir. `BACKUP=off` les désactive.
 rien ne s'enregistre. Si la base est abîmée ou si `/data` n'est pas inscriptible, il refuse de démarrer, en disant pourquoi
 (`demarrage.impossible`) : remettez `harfang.db` d'une sauvegarde, ou rendez `/data` inscriptible à l'utilisateur du conteneur.
 
-Tout le reste vit sur le serveur de courriel : courriels, dossiers, contacts, agenda, règles (un script Sieve nommé
-`harfang`), réponse d'absence, abonnements aux notifications.
+Tout le reste vit sur le serveur de courriel : courriels, dossiers, agenda, abonnements aux notifications et, quand il les offre, les
+contacts, les règles (un script Sieve nommé `harfang`) et la réponse d'absence.
 
 ## Journaux
 
@@ -528,6 +538,10 @@ Les principaux événements :
 | `envoi.sans-copie`, `envoi.classement` | Mode IMAP : le serveur a refusé la copie d'un message envoyé (boîte pleine, par exemple) ; le brouillon en a tenu lieu, ou n'a pas pu être rangé |
 | `ecoute.push` | Comptes locaux : un service de notifications en a refusé une pour l'instant ; elle repart plus tard, ou est abandonnée |
 | `ecoute.rappel-agenda` | Comptes locaux : un rappel d'agenda a été envoyé aux appareils |
+| `ecoute.relance` | Comptes locaux : un message envoyé est resté sans réponse, et l'appareil en est prévenu |
+| `regles.appliquees`, `regles.refus`, `regles.echec` | Règles appliquées par Harfang : à combien de messages, ce que le serveur a refusé, ou pourquoi elles n'ont pas pu l'être |
+| `absence.reponse`, `absence.echec` | Réponse d'absence envoyée par Harfang, ou qui n'a pas pu partir |
+| `carnet.illisible`, `carnet.ecriture`, `regles.illisibles`, `regles.ecriture` | Un fichier de `carnets/` ou de `regles/` est abîmé, ou n'a pas pu être écrit. Un fichier abîmé n'est jamais remplacé : remettez-le d'une sauvegarde |
 | `client.push-etat`, `client.sw-push` | État des notifications d'un appareil, et notification qu'il a reçue |
 | `client.erreur-js` | Erreur imprévue signalée par un navigateur |
 | `http` | Un appel (au niveau `debug` seulement, ou pour les erreurs du serveur) |
@@ -685,10 +699,14 @@ annulation, recherche, changement de compte, réglages, affichage téléphone. U
 (`scripts/ui-gardefous.mjs`) rejoue chaque situation qui a déjà fait perdre des données, mêlé deux comptes ou
 laissé une fonction sans effet ; une troisième (`scripts/ui-contenu.mjs`) porte sur ce qu'on lit et ce qu'on écrit :
 couleurs, textes, pièces, invitations, contacts ; une quatrième (`scripts/ui-gestes.mjs`), sur les courriels piégés, la
-citation, l'agenda, le bouton Retour, les reports et les notifications. Indiquez le chemin du navigateur dans `CHROME` s'il n'est pas trouvé ;
-`UI_SLOW=6` imite un poste lent.
+citation, l'agenda, le bouton Retour, les reports et les notifications ; puis le réseau et la rédaction (`scripts/ui-reseau.mjs`), la
+lecture (`scripts/ui-lecture.mjs`), l'agenda, ses répétitions et ses invités (`scripts/ui-agenda.mjs`), et ce que Harfang tient
+lui-même : carnet, règles, absence, relances, infolettres, partage (`scripts/ui-outils.mjs`). Indiquez le chemin du navigateur dans
+`CHROME` s'il n'est pas trouvé ; `UI_SLOW=6` imite un poste lent. `npm test` relit aussi tous les fichiers : syntaxe, noms inconnus,
+textes sans traduction.
 
 Le code est rangé pour que chaque fichier ait un seul sujet : `server.js` sert les pages et relaie le
 courriel ; `lib/` contient la traduction IMAP/SMTP (`imap.js`, `search.js`, `threads.js`, `mime.js`, `sieve.js`,
-`dav.js`) et les comptes locaux (`local.js`, `store.js`, `oauth.js`, `watch.js`, `totp.js`, `webpush.js`), et les envois à ranger (`outbox.js`) ;
+`dav.js`), les comptes locaux (`local.js`, `store.js`, `oauth.js`, `watch.js`, `totp.js`, `webpush.js`), ce que Harfang tient lui-même
+(`carnet.js`, `regles.js`) et les envois à ranger (`outbox.js`) ;
 `public/` contient l'interface, un module par écran ou par fonction.

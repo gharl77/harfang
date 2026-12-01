@@ -7,11 +7,10 @@ message on the right.
 
 ![The inbox](../images/en/boite-de-reception.jpg)
 
-> **Depending on your mail server.** Rules, blocked and safe senders, contacts, calendar, the
-> out-of-office reply and notifications while Harfang is closed need a server that offers them (a JMAP
-> server such as Stalwart). With an IMAP server, Harfang reads, files, searches and sends, and hides the
-> rest. Whoever installed Harfang can tell you which one you have; the details are in the
-> [administration guide](administration.md#mail-servers).
+> **Depending on your mail server.** The calendar needs a server that offers one; notifications while Harfang is closed
+> need a JMAP server such as Stalwart, or local accounts. Contacts, rules, blocked and safe senders and the out-of-office
+> reply come from your server if it offers them; otherwise Harfang keeps them itself. Whoever installed Harfang can tell
+> you what you have; the details are in the [administration guide](administration.md#mail-servers).
 
 ## Contents
 
@@ -19,9 +18,12 @@ message on the right.
 - [Sorting and organizing](#sorting-and-organizing)
 - [Searching](#searching)
 - [Writing](#writing)
+- [Follow-ups](#follow-ups)
 - [Junk and senders](#junk-and-senders)
 - [Rules](#rules)
-- [Contacts and calendar](#contacts-and-calendar)
+- [Out-of-office reply](#out-of-office-reply)
+- [Contacts](#contacts)
+- [Calendar](#calendar)
 - [Several mail accounts](#several-mail-accounts)
 - [On a phone](#on-a-phone)
 - [Notifications](#notifications)
@@ -39,11 +41,19 @@ the others expand with a click on their header.
   “Show images” loads them for that message.
 - **Attachments**: a click opens a preview for images, PDFs and text; the arrow downloads the file.
   “Download all” appears when there are several.
-- **Unsubscribe**: the link appears next to the recipients when the newsletter allows it.
+- **Unsubscribe**: the link appears next to the recipients when the newsletter allows it. To see all your newsletters at once, see
+  [Sorting and organizing](#sorting-and-organizing).
+- **A person's card**: clicking a name, sender or recipient, shows their address and says whether you know them. You can write to
+  them, find their messages, add them to your contacts, approve or block them.
+
+  ![A sender's card](../images/en/fiche.jpg)
+
+- **A card you receive** (`.vcf`) is added to your contacts with one click, next to the attachment.
 - **Invitations**: a card summarizes the event, at your time. **Accept**, **Maybe** or **Decline** sends your reply to the
   organizer, whose calendar records it by itself, and puts the event in yours (or takes it out). You can change your mind. An
   invitation that expects no reply is added with one click. A repeated invitation is added with all its dates; if your calendar
-  server takes only one, Harfang says so. A guest's reply, or a cancellation, reads the same way.
+  server takes only one, Harfang says so. If it takes place online, a button lets you join it. The reply of one of your guests is
+  noted by itself in your calendar; a cancellation reads the same way.
 - **“Be careful with this message”**: Harfang warns you when a link leads somewhere other than it says, when your server could not
   authenticate the sender, or when someone bears the name of one of your correspondents with another address. The message
   itself is not altered. “Report phishing” sets it aside; “Hide” removes the warning from this message; “No more warnings for…”
@@ -92,6 +102,11 @@ An “Undo” banner appears after a move or a deletion.
 - **Filters**: All, Unread, Flagged, Attachments, above the list.
 - **Sorting**: the button to the right of the folder name sorts by date, sender, subject or size, turns
   conversation grouping on or off, and filters by category.
+- **Newsletters** (account menu, top right): who writes to you in numbers, how many messages, what share of them you read. From there
+  you can unsubscribe, file the sender in a folder, block them, or throw away all their messages at once, with “Undo”.
+
+  ![Newsletters](../images/en/infolettres.jpg)
+
 - **Folders**: right-click a folder (or its “⋯” button) to create a subfolder, rename, delete, mark all as
   read, empty, or add it to the **favorites** shown at the top.
 
@@ -180,12 +195,26 @@ Ctrl + Enter sends the message.
 With an IMAP server, the name that goes with your messages is the one you enter in **Settings → Account**:
 Harfang reminds you once if it is missing.
 
+## Follow-ups
+
+While writing, the bell next to “Send” asks Harfang to tell you **if nobody replies**: within two days, a week, or on the date you
+choose. (For a message already sent: its “⋯” menu.) If a reply arrives, or if you follow up yourself, nothing happens. Otherwise,
+when the time comes, a banner above the inbox says so — and, for an account set to listen, a notification. An out-of-office reply or
+a delivery failure does not count as a reply.
+
+![Follow-ups](../images/en/relances.jpg)
+
+**Follow-ups**, in the account menu, lists what is waiting: **Follow up** prepares a message to those you had written to, **Later**
+postpones the reminder, **Forget** removes it. The choice is a keyword on the sent message: it holds on all your devices. (Not with
+Outlook.com or Exchange, which do not keep keywords.)
+
 ## Junk and senders
 
 - **Junk** moves the message to Junk Email.
 - **Not junk**, in that folder or in the banner above the message, puts it back in the Inbox.
 - **Block a sender** (“⋯” menu): their next messages go straight to Junk.
-- **Approve a sender**: their images always show and their messages stay in the Inbox.
+- **Approve a sender**: their images always show and their messages never go to Junk. Your rules still apply to them as to anyone
+  else.
 - **Report phishing**: marks the message and sets it aside.
 
 Both lists are managed in **Settings → Junk**, by address or by domain (`@example.com`).
@@ -200,31 +229,60 @@ Rules file new messages automatically. They are in **Settings → Rules**.
   You can combine several.
 - **Actions**, which can be combined: move, categorize, mark as read, flag, delete.
 - **Order**: rules apply from top to bottom; the arrows change the order, the switch turns a rule off
-  without deleting it.
+  without deleting it. If two rules file the same message, the last one wins.
 
 ![The list of rules](../images/en/regles.jpg)
 
 From a message, “⋯ → Create a rule…” opens the editor with the sender already filled in. Rules apply to
-incoming messages; they do not refile messages already received. Renaming a folder updates the rules that file
+incoming messages. A rule's ▷ button also applies it to **messages already received**: Harfang searches, tells you how many it would
+touch, and does nothing without your consent; “Undo” puts them back. Renaming a folder updates the rules that file
 messages in it; deleting it tells you so.
 
-## Contacts and calendar
+If your mail server has no rules (Gmail, iCloud, Outlook…), **Harfang applies them itself**, as well as blocked and safe senders: at
+all times if the account is set to listen (see [Several mail accounts](#several-mail-accounts)), otherwise while Harfang is open. It
+only touches what arrives after a rule was created; a message you put back yourself stays there.
 
-The buttons under “New message” switch between mail, contacts and calendar, if your server offers them.
+## Out-of-office reply
+
+In **Settings → Account**: a subject, a text, and dates if any. As long as it answers, a banner above the inbox reminds you, and lets
+you stop it.
+
+When the mail server offers none, Harfang replies itself, if the account is set to listen or while it is open: at most once a week to
+each person, never to a list or a robot, and only to those who write to you directly.
+
+## Contacts
+
+The buttons under “New message” switch between mail, contacts and calendar.
 
 ![Contacts](../images/en/contacts.jpg)
 
-**Contacts**: create, edit, delete, write to a contact, find one (without its accents if need be, by number or by
-company), and import an existing address book in vCard format (`.vcf`). Cards already there are not repeated: an
-interrupted import can be resumed. A card can hold as many emails and phones as needed. Editing it only changes what you touch: labels,
-photo, addresses and other details coming from elsewhere are kept.
+Create, edit, delete, write to a contact, find one (without its accents if need be, by number or by company), import an address book
+in vCard format (`.vcf`) and export it. Cards already there are not repeated: an interrupted import can be resumed. A card can hold as
+many emails and phones as needed; the postal address, birthday, title and website of a card coming from elsewhere are shown. Editing
+it only changes what you touch: labels, photo and other details are kept.
 
-![The calendar](../images/en/agenda.jpg)
+If your mail server offers no address book (Gmail, Outlook…), **Harfang keeps one**, shared by those of your accounts that have none.
 
-**Calendar**: month or week view. Clicking a day creates an event; clicking an event edits it, without touching
-its guests. Its **reminder** is chosen in the same place; Harfang tells you when the time comes (see
-[Notifications](#notifications)). Changing its start also moves its end: its duration is kept. A busy day shows its first
-events; “+3 more” shows them all. Recurring events are shown but are edited in your calendar application.
+## Calendar
+
+![The calendar, one week](../images/en/agenda.jpg)
+
+- **Month, week or day**: the week and the day read hour by hour, all-day events at the top. Clicking a slot offers an event at that
+  time; clicking a day's number shows that day. On a phone, the month and the week are lists. The options button chooses the
+  **calendars shown** and the day the **week starts** on.
+- **An event**: click to open it. Changing its start also moves its end: its duration is kept. Its **reminder** is chosen in the same
+  place; Harfang tells you when the time comes (see [Notifications](#notifications)).
+- **Repeat**: every day, some days of the week, every two weeks, every month (on day 12, or the second Tuesday), every year; with no
+  end, until a date, or a number of times. A repeating event opens as a card: edit **this date** or **the whole series**; delete one
+  date, this one **and the following ones**, or everything. A more elaborate repetition, made elsewhere, is kept as it is.
+
+  ![An event, its repetition and its guests](../images/en/evenement.jpg)
+
+- **Guests**: add addresses, and Harfang sends the invitation when you save. Their replies are noted in the event when you open their
+  message. If you change the time or place, remove someone or delete the event, Harfang offers to tell them. An event organized by
+  someone else can be read, not edited.
+- **Join**: if the event, its place or its description holds the link of an online meeting (Teams, Zoom, Meet, Webex, Jitsi…), a
+  button leads to it, as in the reminder.
 
 ## Several mail accounts
 
@@ -296,6 +354,9 @@ restarts, Harfang waits and opens as soon as it can.
 **Installing it like an app**: on iPhone, in Safari, Share button → *Add to Home Screen*. On Android,
 browser menu → *Install app*.
 
+**Sharing to Harfang** (Android, once installed): a photo, a file, a link or a text shared from another application opens a new
+message that holds it.
+
 ## Notifications
 
 In **Settings → Notifications**, turn on “New email notifications”. You are then notified even when Harfang is
@@ -322,6 +383,8 @@ your eyes.
 What you choose can be read on the lock screen. With local accounts, what must not be shown is not sent to the device.
 
 - **A click opens the message** itself, in its account.
+- **Buttons**, on Android and on computers: **Archive** and **Mark as read**, without opening Harfang; **Join**, on the reminder of an
+  online meeting. (Apple's systems show none.)
 - **One message, one notification.** If more than five arrive at once, the latest are shown, and a line says how many others
   there are. The one for a message you have read goes away, here or at the next arrival.
 - **Unread count on the icon**: on Harfang's icon, once installed. It is turned off in the same place.
@@ -348,11 +411,11 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover |
 | | Reading | Reading pane, order within a conversation, mark as read, external images, quoted text, senders without warnings |
-| Mail | Composing | Font, undo send, forgotten attachment, default reply, signature, templates |
+| Mail | Composing | Font, undo send, forgotten attachment, default reply, addresses on other sites, signature, templates |
 | | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
 | | Categories | Name of each color (not with Outlook.com or Exchange, which keep neither tags, pins nor snoozes) |
 | | Junk | Blocked and safe senders |
-| | Rules | Automatic filing |
+| | Rules | Automatic filing, also of what is already there |
 | | Account | Storage used, automatic out-of-office reply; with an IMAP server, your display name and sending address |
 | Harfang | Mail accounts | With local accounts: your mail accounts, their title, color and order |
 | | Profile and security | Your name, your Harfang password, two-step verification, signing out your other devices |
@@ -370,6 +433,9 @@ The **About** section shows the installed version. Its **Copy this information**
 attach to a problem report: version, mode, account type and browser — never an address or a name.
 
 ![The About section](../images/en/a-propos.jpg)
+
+**Addresses on other sites** (Settings → Composing, where the browser allows it): clicking an email address elsewhere on the Web then
+opens a new message in Harfang.
 
 Your signatures, templates, favorites, categories and reading preferences follow you from one device to
 another: what you change on one adds to what you changed on the other. Pane widths, style and notifications stay
