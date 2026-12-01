@@ -14,6 +14,7 @@ import { tidyName } from './public/parts.js';
 import { createFeeds } from './lib/agendas.js';
 import { CONTACTS, createBook } from './lib/carnet.js';
 import { createHolds } from './lib/holds.js';
+import { exportBox } from './lib/passage.js';
 import { RULES, createRules } from './lib/regles.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -496,6 +497,16 @@ function toolsOf({ s, auth, creds, imap }) {
     accountId: s.accountId,
     call: async (methodCalls, extra = []) => (imap ? await imap.jmap(...creds, { methodCalls }) : await ask(s.apiUrl, JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail', ...extra], methodCalls }), 'application/json')).methodResponses,
     upload: async (data) => (imap ? imap.upload(...creds, data, 'message/rfc822') : ask(s.uploadUrl.replace('{accountId}', encodeURIComponent(s.accountId)), data, 'message/rfc822')),
+    // Un message entier, ou une pièce.
+    download: async (blobId) => {
+      if (imap) return imap.blob(...creds, blobId);
+      const target = s.downloadUrl.replace('{accountId}', encodeURIComponent(s.accountId)).replace('{blobId}', encodeURIComponent(blobId)).replace('{name}', 'message.eml').replace('{type}', encodeURIComponent('message/rfc822'));
+      const done = await turn(s, auth, READ, ended), r = await upstream(target, { headers: { Authorization: auth.a } }, { ms: READ_MS }).finally(done);
+      upstreamFailed(r);
+      if (!r.ok) throw new HttpError(r.status === 404 ? 404 : 502, 'Pièce introuvable');
+      return Buffer.from(await r.arrayBuffer());
+    },
+    most: s.maxSizeUpload,
   };
 }
 // Les appels qui touchent au courriel, pour un compte donné (ctx) : celui du mode à serveur fixé, ou l'un
@@ -632,6 +643,23 @@ async function handleMail(req, res, url, p, ctx) {
     upstreamFailed(r);
     res.writeHead(r.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return pipeBody(r, res);
+  }
+
+  // Un dossier entier, en un seul fichier (voir lib/passage.js). S'il s'interrompt, le navigateur le sait : le fichier est coupé.
+  if (p === '/api/export' && req.method === 'GET') {
+    const box = String(url.searchParams.get('box') || ''), name = (tidyName(url.searchParams.get('name') || '').replace(/["\\/:*?<>|]/g, '_').slice(0, 80) || 'courrier') + '.mbox', tools = toolsOf(ctx), alive = () => !res.destroyed;
+    const [kind, m] = (await tools.call([['Mailbox/get', { accountId: s.accountId, ids: [box], properties: ['name'] }, 'm']]))[0];
+    if (!box || kind === 'error' || !m.list?.length) throw new HttpError(404, 'Ce dossier n’existe plus');
+    res.writeHead(200, { 'Content-Type': 'application/mbox', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Accel-Buffering': 'no' });
+    const write = (data) => new Promise((go, no) => { if (res.destroyed) return no(new HttpError(499, 'Demande abandonnée')); if (res.write(data)) return go(); const over = () => { res.off('drain', over); res.off('close', over); go(); }; res.on('drain', over); res.on('close', over); return undefined; });
+    try {
+      const n = await exportBox(tools, box, write, alive);
+      log('info', 'export', { utilisateur: req.user, messages: n });
+      return res.end();
+    } catch (e) {
+      if (alive()) log('warn', 'export.interrompu', { utilisateur: req.user, raison: e.message });
+      return res.destroy();
+    }
   }
 
   if (p.startsWith('/api/blob/')) {

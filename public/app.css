@@ -1091,3 +1091,4 @@ select.field { appearance: none; -webkit-appearance: none; padding-inline-end: 3
 .box-checks { display: grid; gap: 8px; padding-top: 2px; }
 details.setting > summary { cursor: pointer; font-weight: 550; }
 details.setting > summary small { display: block; font-weight: 400; color: var(--muted); }
+.acct.is-drop .pastille { outline: 3px solid var(--accent); outline-offset: 3px; }

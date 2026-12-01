@@ -7,7 +7,7 @@ import { qrSvg } from './qr.js';
 
 export const COLORS = { gold: '#f0b840', coral: '#f0997b', teal: '#5dcaa5', purple: '#afa9ec', green: '#97c459', blue: '#85b7eb', pink: '#ed93b1', gray: '#b4b2a9' };
 const COLOR_NAMES = { gold: 'Or', coral: 'Corail', teal: 'Turquoise', purple: 'Violet', green: 'Vert', blue: 'Bleu', pink: 'Rose', gray: 'Gris' };
-export const L = { on: false, user: null, accounts: [], active: null, unread: new Map(), showAll: null, switch: null, allOn: false };
+export const L = { on: false, user: null, accounts: [], active: null, unread: new Map(), showAll: null, switch: null, allOn: false, drop: null, carrying: () => false };
 const OPEN = 'harfang.ouvrir';
 const KEY = 'harfang.account';
 
@@ -44,7 +44,10 @@ function accountButton(a) {
   const on = L.active?.id === a.id && !L.allOn;
   const n = L.unread.get(a.id) || 0;
   const label = n ? t('{0} — {1} non lus', a.title, n) : a.title;
+  // Un message qu'on y dépose passe dans ce compte (voir passage.js).
+  const takes = () => L.drop && L.carrying() && L.active?.id !== a.id && !a.needsPassword;
   return h('button.acct', { type: 'button', title: label, 'aria-label': label, 'aria-current': on ? 'true' : null,
+    ondragover: (e) => { if (takes()) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; e.currentTarget.classList.add('is-drop'); } }, ondragleave: (e) => e.currentTarget.classList.remove('is-drop'), ondrop: (e) => { e.currentTarget.classList.remove('is-drop'); if (takes()) { e.preventDefault(); L.drop(a); } },
     onclick: () => { if (L.active?.id === a.id) L.showAll?.(false); else switchTo(a.id); } }, pastille(a), h('span.acct-name', a.title));
 }
 // Barre verticale (grand écran) et rangée dans le tiroir des dossiers (téléphone) : même contenu.

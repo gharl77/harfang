@@ -11,6 +11,7 @@ import { todoHead, todoMenu } from './todo.js';
 import { joinButton, writable } from './event.js';
 import { inviteOf, replyIcs, replyMime } from './rsvp.js';
 import { parseMailto } from './compose.js';
+import { passOne } from './passage.js';
 import { CAP, bind, blobText, blobUrl, has, jmap, ref, setEmails } from './jmap.js';
 import { attName, bodyOf, filesOf, isBlank, mailFrame } from './mailview.js';
 import { findMoment } from './moment.js';
@@ -317,7 +318,7 @@ function msgMenu(e, anchor, card) {
     { label: flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), icon: 'flag', fn: () => setKeyword([e], '$flagged', !flagged) },
     !S.noKeywords && { label: t('À faire…'), icon: 'todo', fn: () => todoMenu(anchor, [e]) },
     '-',
-    { label: t('Déplacer vers…'), icon: 'move', fn: () => moveMenu(anchor, (id) => moveOne(e, id)) },
+    { label: t('Déplacer vers…'), icon: 'move', fn: () => moveMenu(anchor, (id) => moveOne(e, id), () => passOne(e)) },
     isJunk(e) ? role('inbox') && { label: t('Non indésirable'), icon: 'inbox', fn: () => moveOne(e, role('inbox').id) }
       : role('junk') && { label: t('Indésirable'), icon: 'junk', fn: () => moveOne(e, role('junk').id) },
     { label: t('Supprimer ce message'), icon: 'trash', danger: true, fn: () => deleteOne(e) },

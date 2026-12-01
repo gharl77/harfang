@@ -62,11 +62,16 @@ const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Typ
 
 const strip = (h) => h.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
 
+// Le message entier, tel qu'un serveur le garderait.
+function rawOf(o, text) {
+  const who = (l) => (l || []).map((a) => (a.name ? `"${a.name}" <${a.email}>` : a.email)).join(', '), ids = (l) => (l || []).filter(Boolean).map((x) => `<${x}>`).join(' ');
+  return [`From: ${who(o.from || [ME])}`, `To: ${who(o.to || [ME])}`, `Date: ${new Date(o.receivedAt || Date.now()).toUTCString()}`, `Message-ID: ${ids(o.messageId || [o.id + '@exemple.test'])}`, ...(o.inReplyTo?.some(Boolean) ? [`In-Reply-To: ${ids(o.inReplyTo)}`] : []), `Subject: ${o.subject || ''}`, 'MIME-Version: 1.0', `Content-Type: text/${o.html ? 'html' : 'plain'}; charset=utf-8`, '', o.html || text].join('\r\n');
+}
 function addEmail(o) {
   const id = o.id || nid('e');
   const text = o.text ?? (o.html ? strip(o.html) : '');
   const e = {
-    id, blobId: addBlob('message/rfc822', `Subject: ${o.subject}\r\n\r\n${text}`), threadId: o.threadId || nid('t'),
+    id, blobId: addBlob('message/rfc822', rawOf({ ...o, id }, text)), threadId: o.threadId || nid('t'),
     mailboxIds: o.mailboxIds || { 'm-inbox': true }, keywords: o.keywords || {},
     from: o.from || [ME], to: o.to || [ME], cc: o.cc || null, bcc: o.bcc || null, replyTo: o.replyTo || null,
     subject: o.subject || '', receivedAt: o.receivedAt || new Date().toISOString(), sentAt: o.receivedAt || new Date().toISOString(),
@@ -227,7 +232,7 @@ function matches(e, f) {
   if (f.notKeyword && e.keywords[f.notKeyword]) return false;
   if (f.hasAttachment != null && e.hasAttachment !== f.hasAttachment) return false;
   if (f.header) {
-    const [name, want] = [f.header[0].toLowerCase(), f.header[1]], said = { 'list-unsubscribe': e.newsletter ? ['x'] : [], 'list-id': e.listId ? [e.listId] : [], 'in-reply-to': (e.inReplyTo || []).map((x) => `<${x}>`), references: (e.references || []).map((x) => `<${x}>`) }[name];
+    const [name, want] = [f.header[0].toLowerCase(), f.header[1]], said = { 'message-id': (e.messageId || []).map((x) => `<${x}>`), 'list-unsubscribe': e.newsletter ? ['x'] : [], 'list-id': e.listId ? [e.listId] : [], 'in-reply-to': (e.inReplyTo || []).map((x) => `<${x}>`), references: (e.references || []).map((x) => `<${x}>`) }[name];
     if (!said) throw Object.assign(new Error('unsupportedFilter'), { type: 'unsupportedFilter' });
     if (!said.some((x) => !want || x.includes(want))) return false;
   }
@@ -401,7 +406,8 @@ const methods = {
       const get = (n) => (new RegExp(`^${n}: *(.*)$`, 'im').exec(head) || [])[1] || '', word = (s) => s.replace(/=\?UTF-8\?B\?([^?]*)\?=\s*/gi, (_, x) => Buffer.from(x, 'base64').toString('utf8'));
       const one = (s) => { const m = /^(?:"?(.*?)"?\s*)?<([^>]+)>$/.exec(word(s).trim()); return m ? { name: m[1] || null, email: m[2] } : { name: null, email: s.trim() }; };
       const cal = /^Content-Type: (text\/calendar[^\r\n]*)[\s\S]*?\r?\n\r?\n([\s\S]*?)\r?\n--/m.exec(raw), data = cal && Buffer.from(cal[2], 'base64');
-      const e = addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords, from: [one(get('From'))], to: [one(get('To'))], subject: word(get('Subject')), inReplyTo: [get('In-Reply-To').replace(/[<>]/g, '')], html: null, text: 'réponse',
+      const body = raw.slice(raw.search(/\r?\n\r?\n/)).trim(), kind = /^text\/(html|plain)/i.exec(get('Content-Type').trim())?.[1]?.toLowerCase(), mid = get('Message-ID').replace(/[<>\s]/g, '');
+      const e = addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords || {}, from: [one(get('From'))], to: [one(get('To'))], subject: word(get('Subject')), inReplyTo: [get('In-Reply-To').replace(/[<>]/g, '')], html: kind === 'html' ? body : null, text: kind === 'plain' ? body : 'réponse', ...(mid ? { messageId: [mid] } : {}), ...(o.receivedAt ? { receivedAt: o.receivedAt } : {}),
         attachments: data ? [{ blobId: addBlob('text/calendar', data), name: cal[1], type: 'text/calendar', size: data.length, cid: null, disposition: 'inline' }] : [] });
       created[k] = { id: e.id, blobId: e.blobId, threadId: e.threadId, size: e.size };
     }

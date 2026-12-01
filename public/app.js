@@ -19,6 +19,8 @@ import { plainCopy } from './paste.js';
 import { bootLocal, renderLogin, renderProblem, signInAgain, signOut } from './login.js';
 import { closeReader, imagesAllowed, newest, openRow, refreshOpenThread, renderReader, renderThreadHead } from './reader.js';
 import { newslettersDialog } from './newsletters.js';
+import { exportBox, importDialog } from './bulk.js';
+import { passRows, passable } from './passage.js';
 import { scheduledDialog } from './scheduled.js';
 import { checkNudges, nudgeNote, nudgeSoon, nudgeable, nudgesDialog } from './nudge.js';
 import { TODO, dueKey, dueOf, isTodo } from './afaire.js';
@@ -275,6 +277,9 @@ function folderMenu(b, anchor) {
     emptyable && { label: t('Vider le dossier'), icon: 'trash', danger: true, disabled: !b.totalEmails, fn: () => emptyBox(b) },
     { label: prefs.favs.includes(b.id) ? t('Retirer des favoris') : t('Ajouter aux favoris'), icon: 'star',
       fn: () => { prefs.favs = prefs.favs.includes(b.id) ? prefs.favs.filter((x) => x !== b.id) : [...prefs.favs, b.id]; savePrefs(); renderNav(); } },
+    '-',
+    { label: t('Exporter (.mbox)'), icon: 'upload', disabled: !b.totalEmails, fn: () => exportBox(b) },
+    { label: t('Importer des messages…'), icon: 'download', fn: () => importDialog(b) },
     '-',
     { label: t('Nouveau sous-dossier'), icon: 'folderPlus', fn: () => newFolder(b.id) },
     !b.role && { label: t('Renommer'), icon: 'compose', fn: () => renameFolder(b) },
@@ -578,7 +583,7 @@ function renderListHead() {
     ...(S.away && atInbox ? [h('p.lh-note.is-away', icon('send', 16), h('span', S.away.to ? t('Réponse automatique active jusqu’au {0}', dayLabel(S.away.to)) : t('Réponse automatique active')),
       h('button.linkbtn', { type: 'button', onclick: awayOff }, t('Désactiver')), h('button.linkbtn', { type: 'button', onclick: () => openSettings('account') }, t('Régler…')))] : []),
     ...(atInbox ? [todoNote(), nudgeNote()].filter(Boolean) : []),
-    ...(S.work ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', S.work))] : []),
+    ...(S.work ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', S.work), S.workStop && h('button.linkbtn', { type: 'button', onclick: (e) => { e.currentTarget.disabled = true; S.workStop?.(); } }, t('Arrêter')))] : []),
     ...((S.whole || (all && S.pos < S.total && !S.searching)) && !S.work ? [h('p.lh-note.is-whole', { role: 'status' }, S.whole ? h('span', t('Les {0} éléments sont sélectionnés, y compris ceux qui ne sont pas affichés.', S.wholeTotal)) : h('span', t('Les {0} éléments affichés sont sélectionnés.', S.rows.length)),
       S.whole ? h('button.linkbtn', { type: 'button', onclick: () => { S.sel.clear(); afterSelect(); } }, t('Annuler la sélection')) : h('button.linkbtn', { type: 'button', onclick: selectWhole }, t('Sélectionner les {0}', S.total)))] : []),
     ...(S.searching ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', t('Recherche en cours : {0} sur {1} dossiers', S.searching.done, S.searching.total)))]
@@ -814,9 +819,12 @@ function toggleFlag(tg = targets()) {
   if (isWhole(tg)) return wholeKeyword('$flagged', on);
   setKeyword(on ? tg.map((r) => r.email) : tg.flatMap(scope), '$flagged', on);
 }
-export function moveMenu(anchor, onPick = (id) => moveRows(targets(), id)) {
+// Des messages, vers un autre compte de la personne.
+const passTo = (rows, to = null) => passRows(rows, isWhole(rows) ? (() => { const run = bind(), acc = S.acc, filter = buildFilter(), upto = S.wholeAt; return () => wholeList(run, acc, filter, upto, 'Lecture de la liste : {0} sur {1}', (text) => working(text)); })() : null, to);
+// « pass » : ce que fait « Vers un autre compte… ».
+export function moveMenu(anchor, onPick = (id) => moveRows(targets(), id), pass = () => passTo(targets())) {
   menu(anchor, flatBoxes().filter(({ box }) => box.role !== 'drafts').map(({ box, depth }) => ({
-    label: boxName(box), icon: ROLE_ICON[box.role] || 'folder', depth, disabled: box.id === S.boxId && !S.searchAll, fn: () => onPick(box.id) })));
+    label: boxName(box), icon: ROLE_ICON[box.role] || 'folder', depth, disabled: box.id === S.boxId && !S.searchAll, fn: () => onPick(box.id) })).concat(passable() ? ['-', { label: t('Vers un autre compte…'), icon: 'users', fn: pass }] : []));
 }
 function togglePin(rows) {
   if (!rows.length) return;
@@ -846,7 +854,7 @@ export function rowMenu(anchor, tg) {
     !S.noKeywords && !S.whole && role('inbox') && { label: t('Reporter…'), icon: 'clock', fn: () => snoozeMenu(anchor, tg) },
     '-',
     S.boxId !== archiveBox()?.id && { label: t('Archiver'), icon: 'archive', fn: () => archiveRows(tg) },
-    { label: t('Déplacer vers…'), icon: 'move', fn: () => moveMenu(anchor, (id) => moveRows(tg, id)) },
+    { label: t('Déplacer vers…'), icon: 'move', fn: () => moveMenu(anchor, (id) => moveRows(tg, id), () => passTo(tg)) },
     tg.every(isJunk) ? role('inbox') && { label: t('Non indésirable'), icon: 'inbox', fn: () => notJunk(tg) }
       : role('junk') && { label: t('Indésirable'), icon: 'junk', fn: () => moveRows(tg, role('junk').id) },
     { label: t('Supprimer'), icon: 'trash', danger: true, fn: () => deleteRows(tg) },
@@ -923,7 +931,9 @@ async function wholeList(run, acc, filter, upto, what, say) {
   }
   return [...list.values()];
 }
-const work = (text) => { S.work = text; keepFocus(els.listHead, renderListHead); };
+// « stop » : de quoi l'arrêter.
+export const working = (text, stop = null) => { S.work = text; S.workStop = stop; keepFocus(els.listHead, renderListHead); };
+const work = working;
 // « change(message) » : la modification ; « undo(message) » : de quoi revenir en arrière.
 async function wholeDo({ ask, change, undo, destroy = false, done }) {
   const run = bind(), acc = S.acc, gen = S.gen, filter = buildFilter(), upto = S.wholeAt;
@@ -1562,6 +1572,9 @@ export async function start(gen = S.gen) {
     unreadTimer = setInterval(() => { if (!document.hidden && L.accounts.length > 1 && !locked()) { unreadAt = Date.now(); refreshUnread().catch(() => {}); } }, 45000);
     L.showAll = (on = true) => setView(on ? 'all' : 'mail');
     L.switch = switchAccount;
+    // Un message déposé sur la pastille d'un autre compte.
+    L.drop = (a) => { const rows = S.dragging; S.dragging = null; if (rows) passTo(rows, a); };
+    L.carrying = () => !!S.dragging;
     const pending = takePendingOpen();
     if (pending) openById(pending);
   }
@@ -1684,5 +1697,5 @@ document.addEventListener('keydown', onKey);
 plainCopy(document);
 for (const q of [mobile, low]) q.addEventListener('change', () => composer?.dockFor(mobile.matches || low.matches));
 darkMq.addEventListener('change', () => { if (S.thread && prefs.theme === 'auto') renderReader(); });
-addEventListener('beforeunload', (e) => { if (!S.leaving && (composer?.isDirty() || composer?.isSending())) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', (e) => { if (!S.leaving && (composer?.isDirty() || composer?.isSending() || S.work)) { e.preventDefault(); e.returnValue = ''; } });
 boot();
