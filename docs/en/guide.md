@@ -40,8 +40,16 @@ the others expand with a click on their header.
 - **Attachments**: a click opens a preview for images, PDFs and text; the arrow downloads the file.
   “Download all” appears when there are several.
 - **Unsubscribe**: the link appears next to the recipients when the newsletter allows it.
-- **Invitations**: a card summarizes the event, at your time, with “Add to calendar”. A repeated invitation is
-  added with all its dates; if your calendar server takes only one, Harfang says so.
+- **Invitations**: a card summarizes the event, at your time. **Accept**, **Maybe** or **Decline** sends your reply to the
+  organizer, whose calendar records it by itself, and puts the event in yours (or takes it out). You can change your mind. An
+  invitation that expects no reply is added with one click. A repeated invitation is added with all its dates; if your calendar
+  server takes only one, Harfang says so. A guest's reply, or a cancellation, reads the same way.
+- **“Be careful with this message”**: Harfang warns you when a link leads somewhere other than it says, when your server could not
+  authenticate the sender, or when someone bears the name of one of your correspondents with another address. The message
+  itself is not altered. “Report phishing” sets it aside; “Hide” removes the warning.
+
+  ![A warning above a doubtful message](../images/en/prudence.jpg)
+
 - **Links**: an email address opens Harfang's editor (in Safari and on iPhone, the device's mail app); a link to
   another part of the message leads there.
 - **Very long conversation**: beyond what your server returns at once (500 messages as a rule), its hundred most
@@ -76,6 +84,8 @@ An “Undo” banner appears after a move or a deletion.
 
 - **Multiple selection**: tick the box that replaces the avatar on hover, or use Ctrl/Cmd-click and
   Shift-click.
+- **A whole folder**: the box at the top ticks what is shown. A line then offers to “Select all 408”, including what is not shown:
+  moving, deleting, marking as read or flagging applies to everything, after confirmation, and can be undone.
 - **Filters**: All, Unread, Flagged, Attachments, above the list.
 - **Sorting**: the button to the right of the folder name sorts by date, sender, subject or size, turns
   conversation grouping on or off, and filters by category.
@@ -99,6 +109,8 @@ You can narrow it with operators, or use the advanced search button:
 | `before:` `after:` | `after:2026-11-01 before:2026-12-01` (from midnight, local time) |
 | `has:attachment` | `bill has:attachment` |
 
+The words searched for are highlighted in the list, and over the open message; nothing in it is changed.
+
 With an IMAP server, searching all the folders of a large mailbox can take a few seconds: the first results
 show at once, the list fills in folder by folder (a line under the title says how far it is), and you can open
 a message meanwhile. With Gmail, archived messages are found too.
@@ -111,8 +123,16 @@ without being loaded, and still go with what you send.
 
 ![Writing a reply](../images/en/redaction.jpg)
 
-- **Recipients**: type an address then Enter, a comma or a semicolon. Known addresses are suggested,
-  including those from your address book. Names in the “Last, First” form are recognized.
+- **Recipients**: type an address then Enter, a comma or a semicolon. People you have written to and those in your address
+  book are suggested; not those who write to you, as an impostor would take a friend's place. Names in the “Last, First” form
+  are recognized, and so is a column of addresses copied from a spreadsheet or a text. The address of someone you do not know
+  yet shows next to their name.
+- **Diverted reply**: if a sender asks for replies to go somewhere else, Harfang says so, and offers to reply to the sender instead.
+- **Reading while writing**: open another message and the editor moves to a small window, where you can keep writing. It can be
+  reduced to a bar, or put back. On a phone, the “Minimize” button (down arrow) does the same.
+
+  ![Reading a message while writing another](../images/en/lire-en-ecrivant.jpg)
+
 - **Several identities**: changing “From” also changes the signature, as long as you have not edited it. If your server
   gives an identity a reply address or a blind copy, they are followed; the blind copy shows in Bcc, where it can be
   removed.
@@ -120,11 +140,14 @@ without being loaded, and still go with what you send.
   nearly white or nearly black text: it takes the message's, to stay readable for whoever receives it. In the dark
   theme, quoted text that chooses its colors is shown on white paper; what you send keeps none of it.
 - **Attachments**: the “Attach” button, or drag files into the window. An image pasted or dropped into the
-  text, or chosen with the “Insert an image” button, stays there, at the cursor. An attachment stays valid for as long as you write. If the server loses it
+  text, or chosen with the “Insert an image” button, stays there, at the cursor. An attachment being uploaded shows its progress and can be
+  cancelled; if it is cut off, it starts again when the network is back. If the message mentions an attachment and has none, Harfang
+  asks before sending (Settings → Composing turns this off). An attachment stays valid for as long as you write. If the server loses it
   anyway, it is struck through and marked “missing”: your text is still saved, but the message does not leave
   until you have removed it or attached it again.
 - **Draft**: saved on its own while you write. Closing the editor keeps it in Drafts. Without a network, the
-  editor stays open with your text, and Harfang tries again. The bin button asks for confirmation, then puts
+  editor stays open with your text, and Harfang tries again; if the device closes Harfang meanwhile, your text is offered to you the
+  next time it opens. The bin button asks for confirmation, then puts
   the draft in Deleted Items, where it can be opened again. If your session expires while you write, Harfang
   asks for your password on the spot: once signed in again, you carry on where you were. If the message was
   sent meanwhile from another device, Harfang tells you; the sent copy stays untouched, and what you write here
@@ -139,7 +162,8 @@ without being loaded, and still go with what you send.
 - **Templates**: save a text you reuse often, then insert it with one click, images included, on all your
   devices.
 - **Undo send**: if you turn this delay on in the settings, a banner lets you take the message back for a
-  few seconds. Keep the page open until it is sent; switching accounts or signing out sends it at once.
+  few seconds. It is then sent even if you have closed Harfang; if it is refused while you are away, you are told the next time you
+  open it. Switching accounts or signing out sends it at once.
 
 Ctrl + Enter sends the message.
 
@@ -193,7 +217,8 @@ photo, addresses and other details coming from elsewhere are kept.
 ![The calendar](../images/en/agenda.jpg)
 
 **Calendar**: month or week view. Clicking a day creates an event; clicking an event edits it, without touching
-its guests or its reminders. Changing its start also moves its end: its duration is kept. A busy day shows its first
+its guests. Its **reminder** is chosen in the same place; Harfang tells you when the time comes (see
+[Notifications](#notifications)). Changing its start also moves its end: its duration is kept. A busy day shows its first
 events; “+3 more” shows them all. Recurring events are shown but are edited in your calendar application.
 
 ## Several mail accounts
@@ -259,6 +284,10 @@ action bar at the bottom.
 The phone's **Back button**, or the gesture, closes what is open, most recent first: a reply (kept in the drafts), the
 message, a search, a folder, the menu. Once everything is closed, it leaves Harfang.
 
+**Offline**: a banner says so, messages already read can be read again, and what you write is kept. What could not be done goes
+back to the way it was. Once the network is back, the list updates by itself. Opened without a network, or while its server
+restarts, Harfang waits and opens as soon as it can.
+
 **Installing it like an app**: on iPhone, in Safari, Share button → *Add to Home Screen*. On Android,
 browser menu → *Install app*.
 
@@ -291,6 +320,13 @@ What you choose can be read on the lock screen. With local accounts, what must n
 - **One message, one notification.** If more than five arrive at once, the latest are shown, and a line says how many others
   there are. The one for a message you have read goes away, here or at the next arrival.
 - **Unread count on the icon**: on Harfang's icon, once installed. It is turned off in the same place.
+- **Quiet hours**: no email notifications during these hours, on this device. Reminders still come through.
+- **From whom**: everyone, your contacts and people you have written to, or only certain addresses (or a whole domain:
+  `@example.com`).
+- **Folders announced**: usually the inbox; you can add others, or remove it. (With an IMAP server and Harfang closed, the other
+  folders are checked every three minutes.)
+- **Calendar reminders**: those the event asks for, or a delay you choose for the others. They show while Harfang is open; with
+  Harfang closed, for accounts being watched (local accounts).
 - **On iPhone and iPad**, the system adds “from” and the icon's name below the title by itself. No site can remove it;
   that name is chosen when adding Harfang to the Home Screen (“Mail”, for example).
 
@@ -307,15 +343,15 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover |
 | | Reading | Reading pane, order within a conversation, mark as read, external images, quoted text |
-| Mail | Composing | Font, undo send, default reply, signature, templates |
-| | Notifications | New email notifications on this device, what they show, unread count on the icon, and where the subscription stands |
-| | Categories | Name of each color |
+| Mail | Composing | Font, undo send, forgotten attachment, default reply, signature, templates |
+| | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
+| | Categories | Name of each color (not with Outlook.com or Exchange, which keep neither tags, pins nor snoozes) |
 | | Junk | Blocked and safe senders |
 | | Rules | Automatic filing |
 | | Account | Storage used, automatic out-of-office reply; with an IMAP server, your display name and sending address |
 | Harfang | Mail accounts | With local accounts: your mail accounts, their title, color and order |
 | | Profile and security | Your name, your Harfang password, two-step verification, signing out your other devices |
-| | Administration | Administrators only: people, invitations, allowed servers, backup, sign-in log |
+| | Administration | Administrators only: people, invitations, allowed servers, backups, sign-in log |
 | | About | The Harfang version, how it is running, the open account and what it offers, links to help |
 
 ![The signature and its formatting bar](../images/en/reglages-redaction.jpg)

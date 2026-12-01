@@ -1,6 +1,7 @@
 // Test de bout en bout : faux JMAP + Harfang, puis les parcours essentiels par HTTP.
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -181,6 +182,33 @@ try {
   const down = await call('/api/jmap', { method: 'POST', body: JSON.stringify({ using: [], methodCalls: [] }), headers: { 'Content-Type': 'application/json' } });
   assert.equal(down.status, 502);
   assert.match((await down.json()).error, /injoignable/, 'la panne du serveur de courriel est dite clairement');
+  {
+  // Une session dure trente jours après la dernière visite, et un an en tout ; la fermer ferme aussi ses anciens témoins.
+  const key = fs.readFileSync(path.join(data, 'session.key')), DAY = 86400e3;
+  const token = (o) => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key, iv), ct = Buffer.concat([c.update(JSON.stringify(o), 'utf8'), c.final()]); return Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64url'); };
+  const basic = 'Basic ' + Buffer.from('demo@exemple.test:demo').toString('base64'), sess = (o) => token({ u: 'demo@exemple.test', a: basic, r: 1, t: Date.now() - 20 * DAY, sid: 'essai-1', exp: Date.now() + 10 * DAY, ...o });
+  kids.push(spawn(process.execPath, ['scripts/mock-jmap.mjs'], { cwd: root, env, stdio: 'ignore' }));
+  for (let i = 0; i < 50; i++) { try { if ((await fetch('http://127.0.0.1:18790/')).status) break; } catch {} await new Promise((r) => setTimeout(r, 100)); }
+  const visit = async (t, headers = { 'X-Harfang': '1' }) => { const r = await fetch(base + '/api/session', { headers: { ...headers, Cookie: 'harfang=' + t } }); return { status: r.status, set: r.headers.getSetCookie().find((x) => x.startsWith('harfang=')) || '' }; };
+  const first = sess({}), again = await visit(first);
+  assert.match(again.set, /Max-Age=2592000/, 'une visite prolonge la session');
+  assert.equal((await visit(first, {})).set, '', '… mais pas le travailleur de service');
+  assert.equal((await visit(sess({ t: Date.now() - 366 * DAY }))).set, '', '… ni au-delà d’un an');
+  assert.equal((await visit(sess({ r: 0 }))).set, '', '… ni sans « Rester connecté »');
+  assert.equal((await visit(sess({ exp: Date.now() + 29.5 * DAY }))).set, '', '… au plus une fois par jour');
+  const next = again.set.split(';')[0].slice(8);
+  assert.equal((await fetch(base + '/api/logout', { method: 'POST', headers: { ...H, Cookie: 'harfang=' + next } })).status, 200);
+  assert.deepEqual([(await visit(first)).status, (await visit(next)).status], [401, 401], 'la session fermée, aucun de ses témoins n’ouvre plus rien');
+  // La page qui paraît hors ligne, et le travailleur de service qui la garde.
+  assert.match(await (await fetch(base + '/hors-ligne.html')).text(), /Hors ligne/);
+  assert.match(await (await fetch(base + '/sw')).text(), /hors-ligne/);
+  // Chaque texte de l'interface a sa version anglaise.
+  const { EN, EN_PREFIX } = await import('../public/i18n.js'), missing = [];
+  for (const f of fs.readdirSync(path.join(root, 'public')).filter((x) => x.endsWith('.js') && x !== 'i18n.js')) {
+    for (const m of fs.readFileSync(path.join(root, 'public', f), 'utf8').matchAll(/\bt\(\s*'((?:\\.|[^'\\])*)'/g)) { const x = m[1].replace(/\\'/g, "'"); if (EN[x] === undefined && !EN_PREFIX.some(([fr]) => x.startsWith(fr))) missing.push(`${f} : ${x}`); }
+  }
+  assert.deepEqual(missing, [], 'textes sans version anglaise');
+  }
   const bye = await call('/api/logout', { method: 'POST' });
   assert.equal(bye.status, 200);
   assert.equal(bye.headers.get('clear-site-data'), '"cache"', 'à la déconnexion, le navigateur oublie ce qu’il gardait');

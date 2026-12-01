@@ -161,6 +161,28 @@ try {
     ok(got2.length === 5 && got2[0].title === '3 autres nouveaux courriels (Perso)' && got2.slice(1).map((x) => x.body).join() === 'Rafale 3,Rafale 4,Rafale 5,Rafale 6', 'sept d’un coup : les quatre derniers, et combien d’autres', JSON.stringify(got2.map((x) => [x.title, x.body])));
     await choose({ detail: 'text' }); await arrive([['Très long'.normalize('NFD').replace(/[^\x20-\x7e]/g, ''), '漢字'.repeat(3000)]]);
     ok(received.length === 0 && (await told(1)).length === 1, 'un très long message tient quand même dans une notification');
+    // Quand, de qui et de quels dossiers : c'est l'appareil qui choisit.
+    const put = async (box, subject, from = 'Maude <maude@exemple.test>') => { const x = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false }); await x.connect(); await x.mailboxCreate(box).catch(() => {}); await x.append(box, `From: ${from}\r\nSubject: ${subject}\r\nMessage-ID: <${nodeCrypto.randomUUID()}@x>\r\n\r\nx\r\n`); await x.logout(); };
+    const heard = async (ms = 4000) => { await new Promise((res) => setTimeout(res, ms)); const all = received.map(opened).map((x) => x.body); received.length = 0; return all.join(); };
+    received.length = 0;
+    await choose({ rules: { zone: 'UTC', people: 'list', list: ['PAUL@x.test', '@ecole.test'] } });
+    await put('INBOX', 'De Maude'); await put('INBOX', 'De Paul', 'Paul <paul@x.test>'); await put('INBOX', 'De lecole', 'Secretariat <info@ecole.test>');
+    let what = await heard();
+    ok(what.split(',').sort().join() === 'De Paul,De lecole', 'notifications de certaines personnes seulement', what);
+    await choose({ rules: { zone: 'UTC', boxes: { [im.id]: [Buffer.from('Choisi').toString('base64url')] } } });
+    await put('Choisi', 'Avant de choisir'); await put('INBOX', 'Declenche'); await heard();
+    await put('Choisi', 'Dans le dossier choisi'); await put('INBOX', 'Dans la boite de reception');
+    what = await heard();
+    ok(what === 'Dans le dossier choisi', '… de certains dossiers seulement', what);
+    const hhmm = (ms) => new Date(Date.now() + ms).toISOString().slice(11, 16);
+    await choose({ rules: { zone: 'UTC', quiet: { from: hhmm(-3600e3), to: hhmm(3600e3) } } });
+    await put('INBOX', 'En pleine nuit');
+    what = await heard();
+    ok(what === '', '… et pas pendant les heures calmes', what);
+    await choose({ rules: { zone: 'nulle part', quiet: { from: '99:00', to: 5 }, people: 'x', list: 'x', boxes: { '../x': ['y'] } } });
+    await put('INBOX', 'Choix mal formes');
+    what = await heard();
+    ok(what === 'Choix mal formes', '… des choix mal formés ne valent rien', what);
     await choose({});
     ok((await admin('POST', '/api/push/status', { endpoint: sub.endpoint }))[1].watched === 1, 'état : un compte à l’écoute');
     received.length = 0;
@@ -193,6 +215,53 @@ try {
     const bell = received.length ? opened(received[0]) : {};
     ok(received.length === 1 && bell.title === 'Banque (Perso)' && /^Rappel\s: Payer la facture$/.test(bell.body) && bell.email, 'rappel envoyé à l’appareil, une seule fois', JSON.stringify(bell));
     await admin('PATCH', `/api/accounts/${im.id}`, { watch: false });
+  }
+  // Rappel d'agenda, poussé par Harfang quand l'application est fermée
+  {
+    const nodeCrypto = await import('node:crypto'), ua = nodeCrypto.createECDH('prime256v1'), authSecret = nodeCrypto.randomBytes(16);
+    ua.generateKeys();
+    const device = { endpoint: `http://127.0.0.1:${PUSH}/appareil-9`, keys: { p256dh: ua.getPublicKey().toString('base64url'), auth: authSecret.toString('base64url') } };
+    const read = (x) => {
+      const b = x.body, as = b.subarray(21, 21 + b[20]), ct = b.subarray(21 + b[20]), hk = (sl, ikm, info, n) => Buffer.from(nodeCrypto.hkdfSync('sha256', ikm, sl, info, n));
+      const ikm = hk(authSecret, ua.computeSecret(as), Buffer.concat([Buffer.from('WebPush: info\0'), ua.getPublicKey(), as]), 32), d = nodeCrypto.createDecipheriv('aes-128-gcm', hk(b.subarray(0, 16), ikm, Buffer.from('Content-Encoding: aes128gcm\0'), 16), hk(b.subarray(0, 16), ikm, Buffer.from('Content-Encoding: nonce\0'), 12));
+      d.setAuthTag(ct.subarray(ct.length - 16));
+      const plain = Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]);
+      return JSON.parse(plain.subarray(0, plain.length - 1).toString());
+    };
+    await admin('POST', '/api/push/subscribe', { ...device, rules: { zone: 'UTC', quiet: { from: '00:00', to: '23:59' } } });
+    await admin('PATCH', '/api/prefs', { ops: [['set', ['remind'], 'own'], ['set', ['zone'], 'America/Toronto']] });
+    const start = new Date(Date.now() + 4 * 60e3).toISOString().slice(0, 19);
+    [st, r] = await admin('POST', `/api/a/${jm.id}/jmap`, { using: [], methodCalls: [['CalendarEvent/set', { accountId: 'a1', create: { n: { '@type': 'Event', uid: 'rdv-1', title: 'Rendez-vous', calendarIds: { cal1: true }, start, timeZone: 'Etc/UTC', duration: 'PT1H', locations: { l1: { name: 'Clinique' } }, alerts: { a1: { '@type': 'Alert', action: 'display', trigger: { '@type': 'OffsetTrigger', offset: '-PT4M', relativeTo: 'start' } } } } } }, 's']] });
+    received.length = 0;
+    await admin('PATCH', `/api/accounts/${jm.id}`, { watch: true });
+    await new Promise((res) => setTimeout(res, 4000));
+    const mine = received.map((x) => { try { return read(x); } catch { return null; } }).filter(Boolean), bell = mine.find((x) => x.remind);
+    ok(bell && bell.title === 'Rendez-vous' && /Clinique$/.test(bell.body) && bell.account === jm.id && mine.filter((x) => x.remind).length === 1, 'rappel d’agenda envoyé à l’appareil, même pendant les heures calmes', JSON.stringify(mine));
+    await admin('PATCH', '/api/prefs', { ops: [['set', ['remind'], 'off']] });
+    await admin('PATCH', `/api/accounts/${jm.id}`, { watch: false });
+    await admin('POST', '/api/push/unsubscribe', { endpoint: device.endpoint });
+  }
+  // Un envoi retenu qui échoue, la page fermée : on l'apprend dès l'ouverture, quel que soit le compte où l'on est.
+  {
+    const id = 'e'.repeat(24), hold = (what, body = {}) => admin('POST', `/api/a/${jm.id}/hold/${id}${what}`, body);
+    await hold('', { seconds: 1, using: [], methodCalls: [['EmailSubmission/set', { accountId: 'a1', create: { sub: { emailId: 'perdu' } } }, 'x']] });
+    await new Promise((res) => setTimeout(res, 4600));
+    const told = async () => [(await admin('GET', '/api/session'))[1].accounts.filter((a) => a.unsent).map((a) => a.id).join(), (await admin('GET', `/api/a/${jm.id}/session`))[1].unsent?.length || 0];
+    const before = await told();
+    await hold('/seen');
+    ok(before[0] === jm.id && before[1] === 1 && (await told()).join() === ',0', 'envoi raté en l’absence de la page : le compte est signalé, jusqu’à ce qu’on l’ait lu', JSON.stringify(before));
+  }
+  // Sauvegardes quotidiennes
+  {
+    [st, r] = await admin('POST', '/api/admin/backups');
+    const name = r.list?.[0]?.name, dir = path.join(data, 'sauvegardes', String(name));
+    ok(st === 200 && /^harfang-\d{4}-\d\d-\d\d$/.test(name || '') && fs.existsSync(path.join(dir, 'harfang.db')) && fs.existsSync(path.join(dir, 'prefs')) && !fs.existsSync(path.join(dir, 'session.key')) && (fs.statSync(path.join(dir, 'harfang.db')).mode & 0o77) === 0, 'sauvegarde : la base et les réglages, sans la clé du serveur', JSON.stringify(r));
+    const raw = await admin.raw('/api/admin/backups/' + name), bytes = Buffer.from(await raw.arrayBuffer());
+    ok(raw.status === 200 && bytes.subarray(0, 15).toString() === 'SQLite format 3' && (await admin('GET', '/api/admin/backups/../../session.key'))[0] === 404, '… elle se télécharge, et rien d’autre', raw.status);
+    ok((await admin('POST', `/api/admin/backups/${name}/restore`, { password: 'faux-mot-de-passe' }))[0] === 403, '… y revenir exige son mot de passe');
+    for (let i = 1; i < 40; i++) { const d = new Date(Date.now() - i * 86400e3).toISOString().slice(0, 10); fs.mkdirSync(path.join(data, 'sauvegardes', 'harfang-' + d), { recursive: true }); }
+    [st, r] = await admin('POST', '/api/admin/backups');
+    ok(r.list.length >= 10 && r.list.length <= 11, '… les sept derniers jours et quatre dimanches sont gardés', r.list.map((x) => x.day).join());
   }
   [st, r] = await admin('PATCH', `/api/accounts/${jm.id}`, { title: 'Stalwart maison', color: 'teal' });
   ok(st === 200 && r.account.title === 'Stalwart maison' && r.account.color === 'teal', 'titre et pastille modifiés');

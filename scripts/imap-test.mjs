@@ -365,6 +365,39 @@ try {
   ok(/Une phrase coupée en deux\.\r?\n> Une citation coupée\./.test(textOf(found(/^Coulant$/))), 'texte « coulant » : lignes recollées', textOf(found(/^Coulant$/)));
   ok(found(/^Nom brut$/)?.attachments[0]?.name === 'résumé.pdf', 'nom de pièce écrit en octets bruts', JSON.stringify(found(/^Nom brut$/)?.attachments));
   ok(found(/^Courriel joint$/)?.attachments[0]?.name === 'Devis été 1 2.eml', 'un courriel joint prend le nom de son objet', JSON.stringify(found(/^Courriel joint$/)?.attachments));
+  {
+  // Un en-tête répété, tous ses exemplaires, dans l'ordre : celui du dessus vient du serveur.
+  const put3 = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false });
+  await put3.connect();
+  await put3.append('INBOX', 'Authentication-Results: mx.exemple.test;\r\n dmarc=fail (p=reject)\r\nAuthentication-Results: pirate.test; dmarc=pass\r\nFrom: B <info@banque.test>\r\nSubject: Tetes\r\nMessage-ID: <tetes@x>\r\n\r\nx\r\n');
+  await put3.logout();
+  r = await jmap([['Email/query', { filter: { operator: 'AND', conditions: [{ inMailbox: role('inbox').id }, { subject: 'Tetes' }] } }, 'q'], ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: ['subject', 'header:Authentication-Results:all', 'header:List-Unsubscribe:asURLs'] }, 'e']]);
+  const heads = r.e.list[0]?.['header:Authentication-Results:all'];
+  ok(heads?.length === 2 && /^mx\.exemple\.test; dmarc=fail/.test(heads[0]) && /^pirate/.test(heads[1]) && r.e.list[0]['header:List-Unsubscribe:asURLs'] === null, 'en-tête répété : tous ses exemplaires, dans l’ordre', JSON.stringify(r.e.list));
+  // Un message tout fait (réponse à une invitation) : déposé, rangé, envoyé tel quel.
+  const raw = ['From: Camille <demo@exemple.test>', 'To: lea@exemple.test', 'Subject: Accepte', 'Message-ID: <rsvp1@exemple.test>', 'MIME-Version: 1.0', 'Content-Type: multipart/alternative; boundary="b"', '', '--b', 'Content-Type: text/plain', '', 'oui', '--b', 'Content-Type: text/calendar; charset=utf-8; method=REPLY', '', 'BEGIN:VCALENDAR', 'METHOD:REPLY', 'END:VCALENDAR', '--b--', ''].join('\r\n');
+  const up = await (await fetch(BASE + '/api/upload', { method: 'POST', headers: { ...H(), 'Content-Type': 'message/rfc822' }, body: raw })).json();
+  r = await jmap([['Email/import', { emails: { r: { blobId: up.blobId, mailboxIds: { [role('drafts').id]: true }, keywords: { $draft: true, $seen: true } } } }, 'i']]);
+  const made = r.i.created?.r?.id, sentBox = role('sent').id;
+  r = await jmap([['EmailSubmission/set', { create: { x: { emailId: made } }, onSuccessUpdateEmail: { '#x': { mailboxIds: { [sentBox]: true }, keywords: { $seen: true } } } }, 'x']]);
+  const was = r.x;
+  r = await jmap([['Email/query', { filter: { operator: 'AND', conditions: [{ inMailbox: sentBox }, { subject: 'Accepte' }] } }, 'q'], ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: ['subject', 'attachments', 'keywords', 'blobId'] }, 'e']]);
+  const whole = r.e.list[0] && await (await fetch(`${BASE}/api/blob/${r.e.list[0].blobId}/m.eml?type=message/rfc822&dl=1`, { headers: H() })).text();
+  ok(made && was.created?.x && r.e.list.length === 1 && /method=REPLY/.test(whole || ''), 'un message tout fait se range et part tel quel', JSON.stringify([made, was, r.e.list]));
+  ok((await jmap([['Email/import', { emails: { r: { blobId: 'inconnu', mailboxIds: { [role('drafts').id]: true } } } }, 'i']])).i.notCreated?.r?.type === 'blobNotFound', '… et un dépôt inconnu est refusé');
+  // Envoi retenu par Harfang, puis fait, ou annulé.
+  const draft = async (subject) => (await jmap([['Email/set', { create: { d: { mailboxIds: { [role('drafts').id]: true }, keywords: { $draft: true, $seen: true }, from: [{ email: 'demo@exemple.test' }], to: [{ email: 'lea@exemple.test' }], subject, bodyValues: { t: { value: 'x' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's']])).s.created.d.id;
+  const holdOf = (id, what, body = {}) => fetch(`${BASE}/api/hold/${id}${what}`, { method: 'POST', headers: H(), body: JSON.stringify(body) }).then(async (x) => [x.status, await x.json()]);
+  const call = (emailId) => ({ seconds: 2, using: [], methodCalls: [['EmailSubmission/set', { create: { sub: { emailId } }, onSuccessUpdateEmail: { '#sub': { mailboxIds: { [sentBox]: true }, keywords: { $seen: true } } } }, 'x']] });
+  const there = async (subject, box) => (await jmap([['Email/query', { filter: { operator: 'AND', conditions: [{ inMailbox: box }, { subject }] } }, 'q']])).q.ids.length;
+  const A1 = 'a'.repeat(24), B1 = 'b'.repeat(24), C1 = 'c'.repeat(24);
+  await holdOf(A1, '', call(await draft('Retenu un'))); await holdOf(B1, '', call(await draft('Retenu deux')));
+  const early = await there('Retenu un', sentBox), cancel = await holdOf(B1, '/cancel'), done = await holdOf(A1, '/result');
+  ok(early === 0 && cancel[1].cancelled === true && done[1].methodResponses?.[0]?.[1]?.created?.sub && await there('Retenu un', sentBox) === 1, 'envoi retenu : il part à l’heure dite', JSON.stringify([early, cancel, done]));
+  await new Promise((res) => setTimeout(res, 2500));
+  ok(await there('Retenu deux', sentBox) === 0 && await there('Retenu deux', role('drafts').id) === 1 && (await holdOf(B1, '', call('x')))[0] === 409 && (await holdOf(A1, '/cancel'))[1].cancelled === false, '… annulé, il ne part pas ; parti, il ne s’annule plus');
+  ok((await holdOf(C1, '', { seconds: 2, methodCalls: [['Email/set', { destroy: ['x'] }, 's']] }))[0] === 400 && (await holdOf(C1, '/now'))[0] === 404, '… et rien d’autre qu’un envoi ne peut être retenu');
+  }
 } catch (e) { failed++; console.error('ERREUR', e); }
 console.log(`${passed} réussis, ${failed} échoués`);
 stop();

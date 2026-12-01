@@ -1,8 +1,10 @@
 // Volet de lecture : ouverture d'une conversation, affichage des messages, actions sur un message.
-import { CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, moveMenu, moveRows, remember, renderRows, role, rowById, setKeyword, settingsCtx, sync, targets, toggleRead, unique } from './app.js';
+import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, knownAs, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, targets, toggleRead, unique } from './app.js';
+import { authOf, oddLinks } from './alerts.js';
 import { describeRule, parseIcs } from './calendar.js';
+import { inviteOf, replyIcs, replyMime } from './rsvp.js';
 import { parseMailto } from './compose.js';
-import { CAP, bind, blobText, blobUrl, has, jmap, ref } from './jmap.js';
+import { CAP, bind, blobText, blobUrl, has, jmap, ref, setEmails, upload } from './jmap.js';
 import { attName, bodyOf, mailFrame } from './mailview.js';
 import { flowedOf, tidyName, unflow } from './parts.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
@@ -13,7 +15,8 @@ import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, keepFo
 // Les images externes de ce message peuvent-elles être chargées ? Aussi pour le citer dans une réponse.
 export const imagesAllowed = (e) => prefs.images === 'always' || S.imagesOk.has(e.id) || isSafe(e.from?.[0]?.email);
 export async function openRow(row) {
-  if (!S.started || (composer.isOpen() && !(await composer.close()))) return;
+  // Une rédaction en cours laisse lire un message ; un autre brouillon, lui, prend sa place.
+  if (!S.started || (composer.isActive() && !(await (row.email.keywords.$draft ? composer.close() : composer.aside())))) return;
   S.openId = row.id; S.sel.clear();
   const token = ++S.readToken;
   renderRows();
@@ -29,12 +32,12 @@ export async function openRow(row) {
       if (!r.e.list[0]) throw new Error('Message introuvable');
       return composer.open({ mode: 'draft', email: r.e.list[0] });
     }
-    const emails = await fetchThread(row);
+    const emails = await readThread(row);
     if (token !== S.readToken) return;
     const keep = S.thread?.row.id === row.id ? S.thread.expanded : null;
     const last = newest(emails);
     S.thread = { row, emails, key: memberKey(row), expanded: keep || new Set(emails.filter((e) => e === last || !e.keywords.$seen).map((e) => e.id)) };
-    renderReader();
+    renderReader(); renderCmd();
     const unseen = emails.filter((e) => !e.keywords.$seen);
     const mark = () => { if (token === S.readToken && unseen.length) setKeyword(unseen, '$seen', true, { quiet: true }); };
     if (prefs.markRead === 'now') mark(); else if (prefs.markRead === 'delay') setTimeout(mark, 3000);
@@ -45,6 +48,19 @@ export async function openRow(row) {
   }
 }
 export const newest = (emails) => (prefs.convOrder === 'oldest' ? emails[emails.length - 1] : emails[0]);
+// Hors ligne, ce qu'on a déjà lu depuis l'ouverture de la page se relit.
+const REREAD = 40;
+async function readThread(row) {
+  const key = `${S.acc} ${prefs.threads} ${row.id}`;
+  try {
+    const emails = await fetchThread(row);
+    S.read.delete(key);
+    // (Pas les très longs : ils prendraient trop de mémoire.)
+    if (emails.reduce((n, e) => n + Object.values(e.bodyValues || {}).reduce((m, v) => m + (v?.value?.length || 0), 0), 0) < 8e5) S.read.set(key, emails);
+    while (S.read.size > REREAD) S.read.delete(S.read.keys().next().value);
+    return emails;
+  } catch (e) { if (e.net && S.read.has(key)) return S.read.get(key); throw e; }
+}
 const LONG = 100; // conversation plus longue que ce que le serveur rend d'un coup : ses messages les plus récents
 async function fetchThread(row) {
   let only = prefs.threads === 'on' ? null : [row.id];
@@ -55,9 +71,9 @@ async function fetchThread(row) {
       ['Email/get', { accountId: S.acc, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), ...body }, 'e'],
     ]) : jmap([['Email/get', { accountId: S.acc, ids: only, ...body }, 'e']]);
   };
-  // L'en-tête de désabonnement est un plus : si le serveur le refuse, on lit le message sans lui.
+  // Ces en-têtes (désabonnement, authentification) sont un plus : si le serveur les refuse, on lit le message sans eux.
   const read = async () => {
-    try { return await run(S.headersOk ? [...FULL_PROPS, UNSUB] : FULL_PROPS); }
+    try { return await run(S.headersOk ? [...FULL_PROPS, UNSUB, AUTH] : FULL_PROPS); }
     catch (err) { if (!S.headersOk || err.auth || err.type === 'requestTooLarge') throw err; S.headersOk = false; return run(FULL_PROPS); }
   };
   let r;
@@ -78,7 +94,6 @@ async function fetchThread(row) {
   emails = unique(emails, row.email);
   await joinLines(emails);
   emails.sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1) * (prefs.convOrder === 'oldest' ? -1 : 1));
-  for (const e of emails) { remember(e.from); remember(e.to); remember(e.cc); }
   return emails;
 }
 // Un texte « coulant » (format=flowed) arrive coupé en lignes courtes : on les recolle. Il faut l'en-tête de la partie,
@@ -116,7 +131,7 @@ export function renderReader() {
   if (S.sel.size) {
     const n = S.sel.size;
     return els.reader.replaceChildren(h('div.empty',
-      icon('mail', 52), h('p.big', n > 1 ? t('{0} conversations sélectionnées', n) : t('1 conversation sélectionnée')),
+      icon('mail', 52), h('p.big', S.whole ? t('{0} éléments sélectionnés', S.total) : n > 1 ? t('{0} conversations sélectionnées', n) : t('1 conversation sélectionnée')),
       h('div.empty-actions',
         h('button.btn', { type: 'button', onclick: () => deleteRows(targets()) }, icon('trash', 16), t('Supprimer')),
         h('button.btn', { type: 'button', onclick: (e) => moveMenu(e.currentTarget) }, icon('move', 16), t('Déplacer')),
@@ -199,9 +214,14 @@ function msgCard(e) {
     card.append(h('div.banner.is-junk', icon('junk', 16), h('span', t('Ce message est dans le courrier indésirable.')),
       h('button.linkbtn', { type: 'button', onclick: () => moveOne(e, role('inbox').id) }, t('Ce n’est pas un indésirable'))));
   }
+  const odd = alertsOf(e, body);
+  if (odd.length) {
+    card.append(h('div.banner.is-warn.is-alert', { role: 'note' }, icon('shield', 18), h('div.alert-text', h('strong', t('Prudence avec ce message')), odd.map((x) => h('p', tight(x)))),
+      h('div.alert-acts', role('junk') && !isJunk(e) && h('button.linkbtn', { type: 'button', onclick: () => reportPhishing(e) }, t('Signaler un hameçonnage')), h('button.linkbtn', { type: 'button', onclick: () => { S.calm.add(e.id); redraw(); } }, t('Masquer')))));
+  }
   const ics = (e.attachments || []).find((a) => a.type === 'text/calendar' || /\.ics$/i.test(a.name || ''));
-  if (ics) card.append(inviteCard(ics));
-  card.append(mailFrame(body, { showImages, dark: isDark(), foldQuotes: prefs.quotes === 'fold', height: S.frames.get(e.id), onHeight: (px) => { if (S.frames.size > 400) S.frames.clear(); S.frames.set(e.id, px); },
+  if (ics) card.append(inviteCard(ics, e));
+  card.append(mailFrame(body, { showImages, dark: isDark(), foldQuotes: prefs.quotes === 'fold', terms: searchTerms(), height: S.frames.get(e.id), onHeight: (px) => { if (S.frames.size > 400) S.frames.clear(); S.frames.set(e.id, px); },
     onMailto: (href) => composer.open({ mode: 'new', ...parseMailto(href) }) }));
   const atts = (e.attachments || []).filter((a) => !body.used.has(a.blobId));
   if (atts.length) {
@@ -216,6 +236,20 @@ function msgCard(e) {
   }
   return card;
 }
+// En français, un guillemet ou un deux-points reste sur la ligne du mot qu'il accompagne.
+const tight = (text) => text.replace(/« /g, '«\u00a0').replace(/ ([»:;!?])/g, '\u00a0$1');
+// Ce qui mérite qu'on se méfie d'un message (voir alerts.js). Le calcul est fait une fois par message.
+const oddities = new WeakMap();
+function alertsOf(e, body) {
+  const from = e.from?.[0], mine = (email) => S.identities.some((i) => i.email?.toLowerCase() === String(email).toLowerCase());
+  if (!from?.email || S.calm.has(e.id) || e.keywords.$draft || (mine(from.email) && ['sent', 'drafts'].some((r) => e.mailboxIds[role(r)?.id]))) return [];
+  if (!oddities.has(e)) oddities.set(e, { auth: authOf(e[AUTH]), links: body.isHtml ? oddLinks(body.html, from.email) : [] });
+  const { auth, links } = oddities.get(e), usual = knownAs(from), out = [];
+  if (auth === 'fail') out.push(mine(from.email) ? t('Ce message porte votre propre adresse, mais votre serveur n’a pas pu confirmer qu’il vient de vous.') : t('Votre serveur n’a pas pu confirmer que ce message vient bien de « {0} ».', from.email.split('@').pop()));
+  if (usual) out.push(t('« {0} » vous écrit d’ordinaire depuis {1}. Cette adresse-ci est différente : {2}.', from.name, usual, from.email));
+  if (!isSafe(from.email) || auth === 'fail') for (const l of links) out.push(t('Un lien affiche « {0} », mais mène à « {1} ».', l.shown, l.real));
+  return out;
+}
 function msgMenu(e, anchor, card) {
   const unread = !e.keywords.$seen, flagged = !!e.keywords.$flagged;
   const sender = e.from?.[0]?.email;
@@ -229,7 +263,7 @@ function msgMenu(e, anchor, card) {
     { label: t('Supprimer ce message'), icon: 'trash', danger: true, fn: () => deleteOne(e) },
     role('junk') && !isJunk(e) && { label: t('Signaler un hameçonnage'), icon: 'hook', danger: true, fn: () => reportPhishing(e) },
     '-',
-    { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, [e]) },
+    !S.noKeywords && { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, [e]) },
     sender && rulesAvailable() && (isBlocked(sender) ? null : { label: t('Bloquer {0}', sender), icon: 'junk', fn: () => blockSender(e) }),
     sender && rulesAvailable() && !isSafe(sender) && { label: t('Approuver {0}', sender), icon: 'shield', fn: () => senderRule('safe', sender) },
     sender && rulesAvailable() && { label: t('Créer une règle…'), icon: 'move', fn: () => editRule(settingsCtx(), { id: newId(), name: who(e.from[0]), enabled: true, match: 'all', conds: [{ field: 'from', op: 'is', value: sender }], stop: true }, true) },
@@ -288,10 +322,14 @@ async function downloadAll(atts) {
   }
 }
 // ----- invitation de calendrier reçue par courriel -----
-function inviteCard(att) {
+// On y répond sur place : l'organisateur reçoit la réponse comme de n'importe quel agenda. Ce qu'on a répondu se garde dans un
+// mot-clé du message.
+const RSVP = 'harfang-rsvp-';
+const answered = (e) => ['accepted', 'tentative', 'declined'].find((k) => e.keywords[RSVP + k]) || '';
+function inviteCard(att, e) {
   const box = h('div.invite', icon('calendar', 20), h('span.muted', t('Lecture de l’invitation…')));
   blobText(att.blobId).then((text) => {
-    const ev = parseIcs(text);
+    const ev = parseIcs(text), inv = inviteOf(text);
     if (!ev) return box.remove();
     const day = new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const time = new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit' });
@@ -300,24 +338,96 @@ function inviteCard(att) {
     const sameDay = day.format(ev.startDate) === day.format(lastDay);
     const when = ev.allDay ? (sameDay ? day.format(ev.startDate) : `${day.format(ev.startDate)} – ${day.format(lastDay)}`)
       : `${day.format(ev.startDate)}, ${time.format(ev.startDate)} – ${sameDay ? time.format(ev.endDate) : `${day.format(ev.endDate)}, ${time.format(ev.endDate)}`}`;
-    const cancelled = ev.method === 'CANCEL';
-    const add = has(CAP.calendars) && !cancelled && h('button.btn.primary', { type: 'button', onclick: async () => {
-      add.disabled = true;
+    const cancelled = ev.method === 'CANCEL', reply = ['REPLY', 'COUNTER', 'REFRESH'].includes(ev.method);
+    const who1 = inv.attendees[0], told = { ACCEPTED: t('{0} a accepté l’invitation.', who(who1)), DECLINED: t('{0} a décliné l’invitation.', who(who1)), TENTATIVE: t('{0} viendra peut-être.', who(who1)), DELEGATED: t('{0} a confié l’invitation à quelqu’un d’autre.', who(who1)) };
+    const acts = h('div.invite-acts', { role: 'group', 'aria-label': t('Répondre à l’invitation') });
+    const paint = () => {
+      const now = answered(e), answer = (k, ic, label) => h('button.btn', { type: 'button', 'data-k': k, 'aria-pressed': String(now === k), class: now === k ? 'primary' : '', onclick: () => respond(k) }, icon(ic, 16), h('span', label));
+      const mine = S.identities.some((i) => i.email?.toLowerCase() === inv.organizer?.email), asked = ev.method === 'REQUEST' && !!inv.organizer?.email && !mine && S.session.canSubmit;
+      acts.replaceChildren(...[
+        ...(asked ? [answer('accepted', 'check', t('Accepter')), answer('tentative', 'info', t('Peut-être')), answer('declined', 'x', t('Refuser'))] : []),
+        // … ou l'ajouter sans répondre.
+        has(CAP.calendars) && !reply && !cancelled && !['accepted', 'tentative'].includes(now) && h('button.btn', { type: 'button', class: asked ? '' : 'primary', onclick: (c) => add(c.currentTarget) }, icon('plus', 16), h('span', t('Ajouter à l’agenda'))),
+        has(CAP.calendars) && cancelled && h('button.btn', { type: 'button', onclick: (c) => drop(c.currentTarget) }, icon('trash', 16), h('span', t('Retirer de l’agenda'))),
+      ].filter(Boolean));
+      note.textContent = { accepted: t('Vous avez accepté.'), tentative: t('Vous avez répondu « peut-être ».'), declined: t('Vous avez décliné.') }[now] || '';
+    };
+    const note = h('span.muted.invite-said', { role: 'status' });
+    const respond = async (k) => {
+      if (answered(e) === k) return;
+      for (const b of acts.children) b.disabled = true;
+      note.textContent = t('Envoi de la réponse…');
       try {
-        const c = await jmap([['Calendar/get', { accountId: S.acc, ids: null }, 'c']], [CAP.calendars]);
-        const cal = c.c.list.find((x) => x.isDefault) || c.c.list[0];
-        if (!cal) throw new Error('Aucun calendrier sur le serveur');
-        const whole = await addInvite(cal, ev, att, text);
-        add.replaceWith(h('span.muted', t('Ajouté à votre agenda')));
+        await sendAnswer(e, inv, text, k);
+        toast(t('Réponse envoyée à {0}', inv.organizer.name || inv.organizer.email));
+        if (has(CAP.calendars)) await (k === 'declined' ? dropInvite(inv.uid) : keepInvite(ev, att, text)).catch((err) => { if (!err.auth) toast(t('Réponse envoyée, mais l’agenda n’a pas pu être mis à jour : {0}', t(err.message)), { error: true }); });
+      } catch (err) { fail(err); }
+      paint();
+    };
+    const add = async (btn) => {
+      btn.disabled = true;
+      try {
+        const whole = await keepInvite(ev, att, text);
+        btn.replaceWith(h('span.muted', t('Ajouté à votre agenda')));
         toast(whole ? t('Événement enregistré') : t('Seule la première date a pu être ajoutée : ce serveur d’agenda ne prend pas cette répétition.'), { timeout: whole ? 6000 : 12000 });
-      } catch (err) { add.disabled = false; fail(err); }
-    } }, icon('plus', 16), h('span', t('Ajouter à l’agenda')));
+      } catch (err) { btn.disabled = false; fail(err); }
+    };
+    const drop = async (btn) => {
+      btn.disabled = true;
+      try { const gone = await dropInvite(inv.uid); btn.replaceWith(h('span.muted', gone ? t('Retiré de votre agenda') : t('Cet événement n’est pas dans votre agenda.'))); } catch (err) { btn.disabled = false; fail(err); }
+    };
+    paint();
     box.replaceChildren(icon('calendar', 22), h('div.invite-main',
-      h('strong', cancelled ? t('Annulé : {0}', ev.title) : ev.title || t('(sans titre)')), h('span', when),
+      h('strong', cancelled ? t('Annulé : {0}', ev.title) : ev.title || t('(sans titre)')), reply && h('span', (ev.method === 'COUNTER' ? t('{0} propose un autre moment.', who(who1)) : told[who1?.status]) || t('Réponse à une invitation')), h('span', when),
       ev.repeats && h('span.muted', t('Se répète : {0}', describeRule(ev.rule))),
-      ev.location && h('span.muted', ev.location), ev.organizer && h('span.muted', t('Organisé par {0}', ev.organizer.name || ev.organizer.email))), ...(add ? [add] : []));
+      ev.location && h('span.muted', ev.location), ev.organizer && !reply && h('span.muted', t('Organisé par {0}', organizerOf(ev.organizer, e))), note), acts);
   }).catch(() => box.remove());
   return box;
+}
+// L'organisateur, à qui ira la réponse : son adresse se lit, si ce n'est pas celle de l'expéditeur.
+const organizerOf = (o, e) => (!o.name ? o.email : o.email.toLowerCase() === e.from?.[0]?.email?.toLowerCase() ? o.name : `${o.name} <${o.email}>`);
+async function sendAnswer(e, inv, text, k) {
+  const run = bind(), acc = S.acc, lists = new Set([...(e.to || []), ...(e.cc || [])].map((a) => a.email?.toLowerCase())), ids = S.identities;
+  // On répond de l'adresse invitée ; à défaut, de celle qui a reçu le message.
+  const mine = ids.find((i) => inv.attendees.some((a) => a.email === i.email?.toLowerCase())) || ids.find((i) => lists.has(i.email?.toLowerCase())) || ids[0];
+  if (!mine?.id) throw new Error('Aucune identité d’envoi n’existe sur le serveur pour ce compte.');
+  const me = { name: mine.name || '', email: mine.email }, name = me.name || me.email;
+  const said = { accepted: [t('Accepté'), t('{0} a accepté l’invitation.', name)], tentative: [t('Peut-être'), t('{0} viendra peut-être.', name)], declined: [t('Refusé'), t('{0} a décliné l’invitation.', name)] }[k];
+  const raw = replyMime({ from: me, to: inv.organizer, subject: `${said[0]} : ${inv.title || e.subject || t('(sans titre)')}`, text: said[1] + '\r\n', ics: replyIcs(text, { ...me, answer: k }), inReplyTo: e.messageId || [] });
+  const up = await upload(new File([raw], 'reponse.eml', { type: 'message/rfc822' }), run.base), drafts = role('drafts') || role('sent') || role('inbox'), sent = role('sent');
+  const id = (await run([['Email/import', { accountId: acc, emails: { r: { blobId: up.blobId, mailboxIds: { [drafts.id]: true }, keywords: { $draft: true, $seen: true } } } }, 'i']])).i.created.r.id;
+  try {
+    await run([['EmailSubmission/set', { accountId: acc, create: { sub: { identityId: mine.id, emailId: id } }, ...(sent ? { onSuccessUpdateEmail: { '#sub': { mailboxIds: { [sent.id]: true }, keywords: { $seen: true } } } } : { onSuccessDestroyEmail: ['#sub'] }) }, 'x']]);
+  } catch (err) {
+    if (err.jmap?.method === 'EmailSubmission/set') run([['Email/set', { accountId: acc, destroy: [id] }, 'd']], [], { soft: ['d'] }).catch(() => {}); // refusé : il n'a pas à rester dans les brouillons
+    throw err;
+  }
+  for (const x of ['accepted', 'tentative', 'declined']) if (x === k) e.keywords[RSVP + x] = true; else delete e.keywords[RSVP + x];
+  if (!S.noKeywords) setEmails(run, acc, { update: { [e.id]: Object.fromEntries(['accepted', 'tentative', 'declined'].map((x) => ['keywords/' + RSVP + x, x === k ? true : null])) } }).catch(() => {});
+}
+// Met l'invitation dans l'agenda, si elle n'y est pas déjà.
+async function keepInvite(ev, att, text) {
+  const c = await jmap([['Calendar/get', { accountId: S.acc, ids: null }, 'c']], [CAP.calendars]), cal = c.c.list.find((x) => x.isDefault) || c.c.list[0];
+  if (!cal) throw new Error('Aucun calendrier sur le serveur');
+  if (ev.uid && (await inviteIds(ev.uid)).length) return true;
+  try { return await addInvite(cal, ev, att, text); } catch (err) { if (/existe déjà/.test(err.message)) return true; throw err; }
+}
+// L'événement de cette invitation, s'il est dans l'agenda. (CalDAV : là où Harfang l'aurait rangé.)
+async function inviteIds(uid) {
+  if (S.session.backend === 'imap') return [];
+  const r = await jmap([['CalendarEvent/query', { accountId: S.acc, filter: { uid } }, 'q'], ['CalendarEvent/get', { accountId: S.acc, '#ids': ref('q', 'CalendarEvent/query', '/ids'), properties: ['id', 'uid'] }, 'e']], [CAP.calendars]).catch(() => null);
+  return (r?.e.list || []).filter((x) => x.uid === uid).map((x) => x.id);
+}
+async function dropInvite(uid) {
+  if (!uid) return false;
+  let ids = await inviteIds(uid);
+  if (S.session.backend === 'imap') {
+    const c = await jmap([['Calendar/get', { accountId: S.acc, ids: null }, 'c']], [CAP.calendars]), b64 = (x) => btoa(String.fromCharCode(...new TextEncoder().encode(x))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), un = (x) => new TextDecoder().decode(Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0)));
+    ids = c.c.list.map((x) => b64(un(x.id).replace(/\/?$/, '/') + encodeURIComponent(uid) + '.ics'));
+  }
+  if (!ids.length) return false;
+  const r = await jmap([['CalendarEvent/set', { accountId: S.acc, destroy: ids }, 's']], [CAP.calendars], { soft: ['s'] });
+  return (r.s?.destroyed || []).length > 0;
 }
 // Range l'invitation dans l'agenda, répétitions comprises. Un serveur JMAP qui sait lire le fichier le fait mieux que nous ;
 // sinon, on lui décrit la répétition, dans l'une ou l'autre forme de la norme. Rend faux si seule la première date a été prise.

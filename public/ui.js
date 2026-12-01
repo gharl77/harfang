@@ -10,10 +10,11 @@ const DEFAULTS = {
   theme: 'dark', density: 'cozy', pane: 'right', lang: '', images: 'ask', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [],
   preview: '1', avatars: 'on', threads: 'on', sort: 'date', convOrder: 'newest', markRead: 'now', afterDelete: 'next',
   signatures: {}, font: 'system', fontSize: '11', undoSend: '0', replyAll: 'off', quick: ['archive', 'trash', 'read', 'flag'],
-  favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on', snoozeBox: '', notifDetail: USUAL, notifBadge: true,
+  favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on', snoozeBox: '', notifDetail: USUAL, notifBadge: true, attachCheck: 'on',
+  notifQuiet: false, notifFrom: '22:00', notifTo: '07:00', notifPeople: 'all', notifList: [], notifBoxes: {}, remind: 'own', zone: '',
 };
 // Ceux-ci tiennent à l'appareil, quelle que soit la personne ; le reste est à elle.
-const DEVICE = ['theme', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look', 'notifDetail', 'notifBadge'];
+const DEVICE = ['theme', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look', 'notifDetail', 'notifBadge', 'notifQuiet', 'notifFrom', 'notifTo'];
 export const prefs = (() => {
   try { return { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}') }; } catch { return structuredClone(DEFAULTS); }
 })();
@@ -42,7 +43,8 @@ export function ownPrefs(id) {
 export function forgetPerson() {
   blankPerson(['owner', 'notify']);
   store();
-  for (const k of ['harfang.contacts', 'harfang.account', 'harfang.pushUrl', 'harfang.pushAccount']) { try { localStorage.removeItem(k); } catch {} }
+  for (const k of ['harfang.contacts', 'harfang.account', 'harfang.boite', 'harfang.pushUrl', 'harfang.pushAccount']) { try { localStorage.removeItem(k); } catch {} }
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('harfang.secours.')) localStorage.removeItem(k); } catch {}
   try { sessionStorage.clear(); } catch {}
   globalThis.caches?.delete('harfang-etat').catch(() => {});
   navigator.clearAppBadge?.().catch(() => {});
@@ -50,7 +52,7 @@ export function forgetPerson() {
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
-const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox'];
+const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone'];
 // Avec plusieurs comptes de courriel, ceux-ci sont propres à chaque compte ; le reste suit la personne.
 const PER_ACCOUNT = ['signatures', 'favs', 'snoozeBox'];
 // Un lieu où des réglages sont gardés : son adresse, lesquels, ce que le serveur en a (« base »), et les retouches
@@ -114,8 +116,7 @@ function pushPrefs() {
 export async function pullPrefs() {
   const own = mine;
   try {
-    const { prefs: remote, tag } = await api(shared.path);
-    const theirs = own ? await api(own.path) : null;
+    const [{ prefs: remote, tag }, theirs] = await Promise.all([api(shared.path), own ? api(own.path) : null]);
     if (own !== mine) return; // on est passé à un autre compte entre-temps
     pulledAt = Date.now();
     shared.tag = tag;
@@ -264,6 +265,7 @@ const ICONS = {
   pin2: P('M12 21s-6-5.500-6-10a6 6 0 0 1 12 0c0 4.500-6 10-6 10z') + '<circle cx="12" cy="11" r="2"/>',
   chevLeft: P('m15 6-6 6 6 6'),
   keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/>' + P('M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10'),
+  expand: P('M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7'),
   print: P('M7 9V4h10v5') + '<rect x="4" y="9" width="16" height="8" rx="2"/>' + P('M7 15h10v5H7z'),
 };
 export function icon(name, size = 18) {

@@ -1,4 +1,5 @@
 // Accès au serveur : appels d'API, JMAP, pièces jointes.
+import { missed, reached } from './net.js';
 import { textOf, tidyMail } from './parts.js';
 
 const hooks = { unauthorized: null, other: null };
@@ -21,28 +22,56 @@ export const trace = {
   error: (...a) => console.error('[harfang]', ...a),
 };
 
-// « again » : second essai, après une reconnexion sur place. Une erreur « unsure » veut dire que la réponse s'est
-// perdue : la demande a pu être exécutée quand même.
-export async function api(path, { again = false, ...opts } = {}) {
+// Les demandes en route. Après une coupure ou une sortie de veille, celles qui datent d'avant ne recevront sans doute jamais de
+// réponse : on laisse tomber les lectures, qui sont alors refaites.
+const pending = new Set(); // { ac, at, read }
+export function dropStale(ms = 3000) { for (const x of pending) if (x.read && Date.now() - x.at > ms) x.ac.abort(); }
+// Les demandes parties avant même que l'interface soit chargée (voir boot.js) : chacune ne sert qu'une fois.
+const taken = (name) => { const p = globalThis.harfangTot?.[name]; if (p) delete globalThis.harfangTot[name]; return p || null; };
+export const early = (name) => (path, opts = {}) => {
+  const p = taken(name), given = opts.signal;
+  return p ? Promise.race([p.then((r) => r || fetch(path, opts)), new Promise((_, no) => given?.addEventListener('abort', () => no(new TypeError('Demande abandonnée'))))]) : fetch(path, opts);
+};
+const PATIENCE = 150e3; // un peu plus que ce que Harfang laisse au serveur de courriel
+
+// « again » : second essai, après une reconnexion sur place. « read » : la demande ne fait que lire ; on peut la refaire. Une
+// erreur « unsure » veut dire que la réponse s'est perdue : la demande a pu être exécutée quand même.
+// « send » : un autre moyen que « fetch » (voir « upload »).
+export async function api(path, { again = false, read = null, send = fetch, ...opts } = {}) {
   const headers = { 'X-Harfang': '1', ...(me ? { 'X-Harfang-Qui': me } : {}), ...(typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...opts.headers };
-  const started = performance.now();
-  let r;
-  try { r = await fetch(path, { ...opts, headers }); } catch (e) { trace.warn(`${opts.method || 'GET'} ${path} : réseau indisponible`, e.message); throw lost(); }
-  const data = await r.json().catch(() => undefined);
-  trace.debug(`${opts.method || 'GET'} ${path} → ${r.status} (${Math.round(performance.now() - started)} ms)`);
+  const started = performance.now(), label = `${opts.method || 'GET'} ${path}`;
+  const mine = { ac: new AbortController(), at: Date.now(), read: read ?? !opts.method };
+  const late = send.own ? 0 : setTimeout(() => mine.ac.abort(), PATIENCE); // un dépôt a sa propre surveillance
+  opts.signal?.addEventListener('abort', () => mine.ac.abort());
+  pending.add(mine);
+  let r, data;
+  try {
+    r = await send(path, { ...opts, headers, signal: mine.ac.signal });
+    data = await r.json().catch((e) => { if (mine.ac.signal.aborted) throw e; return undefined; });
+  } catch (e) {
+    if (opts.signal?.aborted) throw Object.assign(new Error('Annulé'), { aborted: true });
+    trace.warn(`${label} : réseau indisponible`, e.message);
+    // Une lecture abandonnée après une coupure : elle repart, une fois.
+    if (mine.read && mine.ac.signal.aborted && !again && Date.now() - mine.at < PATIENCE - 1000) { clearTimeout(late); pending.delete(mine); return api(path, { ...opts, again, read: false, send }); }
+    missed();
+    throw lost();
+  } finally { clearTimeout(late); pending.delete(mine); }
+  trace.debug(`${label} → ${r.status} (${Math.round(performance.now() - started)} ms)`);
+  // Une erreur sans explication vient d'un intermédiaire : Harfang, lui, dit toujours pourquoi.
+  if ([502, 503, 504].includes(r.status) && data === undefined) missed(); else reached();
   if (r.status === 401) {
     // La personne peut se reconnecter sans quitter la page : l'appel repart alors, comme si de rien n'était.
-    if (!again && await hooks.unauthorized?.(path)) return api(path, { ...opts, again: true });
+    if (!again && await hooks.unauthorized?.(path)) return api(path, { ...opts, send, read, again: true });
     const e = new Error(data?.error || 'Session expirée');
     e.auth = true; e.data = data;
     throw e;
   }
   if (r.status === 412) { hooks.other?.(); throw Object.assign(new Error(data?.error || 'Session expirée'), { auth: true }); }
-  if (!r.ok) { trace.warn(`${opts.method || 'GET'} ${path} → ${r.status}`, data?.error || ''); throw Object.assign(new Error(data?.error || data?.detail || 'Erreur ' + r.status), { status: r.status, unsure: r.status >= 500 }); }
-  if (data === undefined) { trace.warn(`${opts.method || 'GET'} ${path} : réponse incomplète`); throw lost(); }
+  if (!r.ok) { trace.warn(`${label} → ${r.status}`, data?.error || ''); throw Object.assign(new Error(data?.error || data?.detail || 'Erreur ' + r.status), { status: r.status, unsure: r.status >= 500 }); }
+  if (data === undefined) { trace.warn(`${label} : réponse incomplète`); throw lost(); }
   return data;
 }
-const lost = () => Object.assign(new Error('Connexion au serveur impossible'), { unsure: true });
+const lost = () => Object.assign(new Error('Connexion au serveur impossible'), { unsure: true, net: true });
 
 // Note envoyée au journal du serveur (état technique seulement, jamais de contenu de courriel).
 export const diag = (event, detail = '', level = 'info') => {
@@ -60,29 +89,37 @@ let serverCaps = new Set();
 export const setCaps = (list) => { serverCaps = new Set(list || []); };
 export const has = (cap) => serverCaps.has(cap);
 // Les refus les plus courants, quand le serveur n'en donne que le code.
-const REASONS = { notFound: 'Cet élément n’existe plus sur le serveur', forbidden: 'Opération refusée par le serveur', overQuota: 'L’espace de stockage est plein', tooLarge: 'Trop volumineux pour le serveur', rateLimit: 'Trop de demandes : réessayez dans un instant', requestTooLarge: 'Trop d’éléments à la fois pour le serveur' };
+const REASONS = { notFound: 'Cet élément n’existe plus sur le serveur', forbidden: 'Opération refusée par le serveur', overQuota: 'L’espace de stockage est plein', tooLarge: 'Trop volumineux pour le serveur', rateLimit: 'Trop de demandes : réessayez dans un instant', requestTooLarge: 'Trop d’éléments à la fois pour le serveur',
+  invalidProperties: 'Le serveur n’accepte pas cette modification', invalidPatch: 'Le serveur n’accepte pas cette modification', singleton: 'Le serveur n’accepte pas cette modification', stateMismatch: 'Cet élément a été modifié ailleurs entre-temps : rechargez et recommencez', willDestroy: 'Cet élément n’existe plus sur le serveur',
+  mailboxHasChild: 'Ce dossier en contient d’autres : déplacez-les ou supprimez-les d’abord', mailboxHasEmail: 'Ce dossier contient des messages', tooManyKeywords: 'Ce message a déjà trop d’étiquettes', tooManyMailboxes: 'Ce message est déjà dans trop de dossiers', blobNotFound: 'Une pièce jointe n’existe plus sur le serveur : retirez-la, ou joignez-la de nouveau.',
+  forbiddenFrom: 'Le serveur ne vous permet pas d’envoyer de cette adresse', forbiddenMailFrom: 'Le serveur ne vous permet pas d’envoyer de cette adresse', forbiddenToSend: 'Le serveur ne vous permet pas d’envoyer de message', invalidRecipients: 'Le serveur d’envoi refuse une adresse', noRecipients: 'Aucun destinataire', tooManyRecipients: 'Trop de destinataires pour le serveur', invalidEmail: 'Le serveur refuse ce message', invalidScript: 'Le serveur refuse cette règle',
+  unknownMethod: 'Ce serveur ne sait pas faire cela', invalidArguments: 'Ce serveur ne sait pas faire cela', unsupportedFilter: 'Ce serveur ne sait pas chercher ainsi', unsupportedSort: 'Ce serveur ne sait pas trier ainsi', accountReadOnly: 'Ce compte est en lecture seule', accountNotFound: 'Ce compte n’existe plus sur le serveur', serverFail: 'Le serveur de courriel n’a pas pu répondre', serverUnavailable: 'Le serveur de courriel ne répond pas', serverPartialFail: 'Le serveur de courriel n’a fait qu’une partie du travail' };
+// Ce qu'un refus veut dire pour la personne : les mots du serveur s'il en donne, sinon les nôtres. La méthode et les propriétés en
+// cause ne lui apprendraient rien : elles vont à la console.
+const reasonOf = (x) => { const said = String(x.description || '').trim(); return said && said !== x.type && !/^[\w/:#.-]+$/.test(said) ? said : REASONS[x.type] || said || 'Opération refusée par le serveur'; };
 // Renvoie les réponses indexées par identifiant d'appel ; lève une erreur au premier échec.
 // « extra » : capacités supplémentaires à déclarer pour cet appel (carnet, agenda, règles…).
 // « base » : le compte visé (par défaut, celui qui est ouvert). « soft » : identifiants d'appel dont l'échec
 // n'empêche pas le reste (supprimer un ancien brouillon déjà disparu, par exemple). « keep » : l'appel doit
 // aboutir même si la page se ferme aussitôt ; les navigateurs ne le permettent qu'à un message assez court.
+const envelope = (calls, extra, caps) => ({ using: [P + 'core', P + 'mail', ...(caps.size === 0 || caps.has(P + 'submission') ? [P + 'submission'] : []), ...extra], methodCalls: calls });
+const READING = /\/(get|query|changes|queryChanges)$/;
 export async function jmap(calls, extra = [], { base = mailBase, caps = serverCaps, soft = [], keep = false } = {}) {
-  const using = [P + 'core', P + 'mail', ...(caps.size === 0 || caps.has(P + 'submission') ? [P + 'submission'] : []), ...extra];
   trace.debug('JMAP →', calls.map((c) => c[0]).join(', '));
-  const body = JSON.stringify({ using, methodCalls: calls });
-  const out = await api(base + '/jmap', { method: 'POST', body, ...(keep && body.length < 20000 ? { keepalive: true } : {}) });
+  const body = JSON.stringify(envelope(calls, extra, caps));
+  return answers(await api(base + '/jmap', { method: 'POST', body, read: calls.every(([name]) => READING.test(name)), ...(keep && body.length < 20000 ? { keepalive: true } : {}) }), soft);
+}
+function answers(out, soft = []) {
   if (!Array.isArray(out?.methodResponses)) throw lost();
   const map = {};
   for (const [name, args, id] of out.methodResponses) {
     if (name === 'Email/get') args.list?.forEach(tidyMail);
     if (soft.includes(id)) { if (name !== 'error' && !(id in map)) map[id] = args; continue; }
-    if (name === 'error') { trace.warn('JMAP : erreur', args.type, args.description || ''); throw Object.assign(new Error(args.description || REASONS[args.type] || args.type || 'Erreur JMAP'), { type: args.type || 'serverFail', unsure: args.type === 'serverPartialFail' || args.type === 'serverUnavailable' }); }
+    if (name === 'error') { trace.warn(`JMAP : ${id} en erreur`, args.type, args.description || ''); throw Object.assign(new Error(reasonOf(args)), { type: args.type || 'serverFail', unsure: args.type === 'serverPartialFail' || args.type === 'serverUnavailable' }); }
     for (const k of ['notCreated', 'notUpdated', 'notDestroyed']) {
       const bad = args[k] && Object.values(args[k])[0];
       if (!bad) continue;
-      // Le serveur nomme souvent la propriété fautive : on la montre, avec la méthode concernée.
-      const props = Array.isArray(bad.properties) && bad.properties.length ? ` (${bad.properties.join(', ')})` : '';
-      const err = new Error(!bad.description && REASONS[bad.type] ? REASONS[bad.type] : `${bad.description || bad.type || 'Opération refusée'}${props} — ${name}`);
+      const err = new Error(reasonOf(bad));
       err.jmap = { method: name, type: bad.type, properties: bad.properties || [], notFound: bad.notFound || [], done: map };
       trace.warn(`JMAP : ${name} refusé`, bad.type, bad.description || '', bad.properties || '');
       throw err;
@@ -96,7 +133,33 @@ export const ref = (resultOf, name, path) => ({ resultOf, name, path });
 // enregistrer un brouillon) vise jusqu'au bout le compte où elle a commencé, même si on en change entre-temps.
 export function bind() {
   const base = mailBase, caps = serverCaps;
-  return Object.assign((calls, extra, opts) => jmap(calls, extra, { base, caps, ...opts }), { base });
+  return Object.assign((calls, extra, opts) => jmap(calls, extra, { base, caps, ...opts }), { base, hold: (calls, seconds) => holdCall(base, envelope(calls, [], caps), seconds) });
+}
+// Un envoi que Harfang garde quelques secondes avant de le faire, le temps de pouvoir l'annuler : il partira même si la page se
+// ferme entre-temps. Rend de quoi l'annuler, le faire partir tout de suite, ou en attendre le résultat.
+async function holdCall(base, request, seconds) {
+  const id = [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join(''), at = `${base}/hold/${id}`;
+  const ask = (what) => api(at + what, { method: 'POST', body: '{}' });
+  try { await api(at, { method: 'POST', body: JSON.stringify({ seconds, ...request }) }); } catch (e) {
+    // La réponse s'est perdue : l'envoi est peut-être retenu. On le retire ; s'il ne l'était pas, rien n'est parti.
+    if (e.unsure && !e.auth) { const r = await ask('/cancel').catch(() => null); if (!r) throw Object.assign(e, { held: true }); }
+    throw e;
+  }
+  // Une réponse arrivée est une réponse lue : Harfang n'aura pas à la redire.
+  const told = async (what) => { let lost = false; try { return await ask(what); } catch (e) { lost = !!e.net || e.status === 404; throw e; } finally { if (!lost) ask('/seen').catch(() => {}); } };
+  return {
+    cancel: async () => (await ask('/cancel')).cancelled,
+    now: async () => { try { return answers(await told('/now')); } catch (e) { throw e.status === 404 ? Object.assign(e, { unsure: true }) : e; } },
+    result: async () => {
+      for (let n = 0; ; n++) {
+        try { return answers(await told('/result')); } catch (e) {
+          if (e.status === 404) e.unsure = true; // Harfang a redémarré entre-temps
+          if (!e.net || n > 20) throw e;
+          await new Promise((r) => setTimeout(r, Math.min(15e3, 1500 * (n + 1)))); // le réseau reviendra
+        }
+      }
+    },
+  };
 }
 // Modifie ou supprime autant de messages qu'il faut, par lots : bien des serveurs refusent plus de 500
 // messages par demande.
@@ -136,12 +199,34 @@ export function blobOf(src) {
     return blobId ? { blobId, name, type: u.searchParams.get('type') || 'image/png', base: u.pathname.slice(0, u.pathname.indexOf('/blob/')) } : null;
   } catch { return null; }
 }
+// Déposer un fichier : on veut savoir où il en est, et pouvoir y renoncer, ce que « fetch » ne sait pas faire. S'il n'avance plus
+// du tout pendant une minute, il est abandonné.
+const STUCK = 60e3;
+const post = (onProgress) => Object.assign((path, { method, body, headers, signal }) => new Promise((resolve, reject) => {
+  const x = new XMLHttpRequest();
+  let still = 0;
+  const alive = (ms) => { clearTimeout(still); still = setTimeout(() => x.abort(), ms); };
+  x.open(method, path);
+  for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v);
+  x.upload.onprogress = (e) => { alive(STUCK); onProgress?.(e.loaded, e.total); };
+  x.upload.onload = () => { alive(PATIENCE); onProgress?.(1, 1); };
+  x.onload = () => { clearTimeout(still); resolve({ status: x.status, ok: x.status >= 200 && x.status < 300, json: async () => JSON.parse(x.responseText) }); };
+  x.onerror = x.onabort = () => { clearTimeout(still); reject(new TypeError('Envoi interrompu')); };
+  signal.addEventListener('abort', () => x.abort());
+  alive(STUCK);
+  x.send(body);
+}), { own: true });
 // Deux dépôts à la fois : un navigateur n'ouvre que quelques connexions, et le reste de la page en a besoin.
 let uploads = 0;
 const queued = [];
-export async function upload(file, base = mailBase) {
-  if (uploads >= 2) await new Promise((go) => queued.push(go)); else uploads++;
-  try { return await api(base + '/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } }); } finally {
+export async function upload(file, base = mailBase, { onProgress = null, signal = null } = {}) {
+  if (uploads >= 2) {
+    await new Promise((go, no) => {
+      queued.push(go);
+      signal?.addEventListener('abort', () => { const i = queued.indexOf(go); if (i >= 0) { queued.splice(i, 1); no(Object.assign(new Error('Annulé'), { aborted: true })); } });
+    });
+  } else uploads++;
+  try { return await api(base + '/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' }, send: post(onProgress), ...(signal ? { signal } : {}) }); } finally {
     const next = queued.shift();
     if (next) next(); else uploads--;
   }

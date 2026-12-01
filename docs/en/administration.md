@@ -134,12 +134,13 @@ Everything is set through environment variables.
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `TZ` | Container time zone, for the time shown in logs. | `Etc/UTC` |
+| `TZ` | Container time zone, for the time shown in logs and the time of the backup. | `Etc/UTC` |
 | `LOG_LEVEL` | Log detail: `error`, `warn`, `info` or `debug`. See [Logs](#logs). | `info` |
 | `SESSION_SECRET` | Secret phrase used to encrypt sessions. Without it, a random key is created in `/data/session.key`. | — |
 | `MAIL_TLS_INSECURE` | `1` to accept a self-signed certificate on the mail server. Only for a trusted local network. (`JMAP_TLS_INSECURE` is still accepted.) | — |
 | `PORT` | Listening port inside the container. | `8080` |
 | `DATA_DIR` | Data folder inside the container. | `/data` |
+| `BACKUP` | `off` to make no backup at night (see [Data and backup](#data-and-backup)). | — |
 
 Then **one** of the two groups below, depending on your mail server — or **neither**, to let each person
 sign in to Harfang and attach several mail accounts (see
@@ -420,7 +421,7 @@ Open Harfang's address and sign in with the address and password of your mail ac
 If two-factor authentication is enabled on the account, use an **app password** created on the mail
 server (or an API token, for the providers that issue them).
 
-“Stay signed in on this device” keeps the session for 30 days; otherwise it ends with the browser, or after
+“Stay signed in on this device” keeps the session for 30 days after the last visit (one year in all); otherwise it ends with the browser, or after
 one day. If it expires while someone is writing, the password is asked for on the spot and nothing is lost;
 otherwise the sign-in screen comes back.
 
@@ -457,9 +458,21 @@ The `/data` volume holds:
 | `envois.json` | IMAP accounts only, and only while filing a message that has just gone out: where its draft is. No content, no address. |
 | `vapid.json` | Local accounts only. The key pair that identifies this Harfang to the browsers' notification services. If it is lost, devices must turn notifications on again. |
 | `harfang.db` | Local accounts only. People, their mail accounts and the encrypted mail passwords. Back up its companion files `harfang.db-wal` and `harfang.db-shm` with it. |
+| `sauvegardes/` | The backups made every night (see below). |
 
 No email is written there, and no password in a readable form. With local accounts, removing a mail account or
 deleting a person also erases their files in `prefs/` and `identities/`. To back up, copy the volume; to start over, delete it.
+
+**Automatic backup.** Every night, after 3 am (container time), Harfang puts a consistent copy of the database and of everyone's
+settings in `/data/sauvegardes/harfang-YYYY-MM-DD`. The last seven days and four Sundays are kept. The `session.key` file is not
+in it: a lost copy opens no session and cannot be used to read the passwords kept for watching accounts. (To keep them after a
+failure, store `session.key` or `SESSION_SECRET` separately.) Copy that folder to another device: it would disappear with the disk.
+With local accounts, **Settings → Administration** lists them, makes one on demand, downloads them, and lets you go back to one.
+`BACKUP=off` turns them off.
+
+**Full disk, damaged database.** Harfang says so in the interface and in its logs. With a full disk you can still sign in and read;
+nothing is saved. If the database is damaged or `/data` is not writable, it refuses to start and says why
+(`demarrage.impossible`): put back `harfang.db` from a backup, or make `/data` writable for the container's user.
 
 Everything else lives on the mail server: email, folders, contacts, calendar, rules (a Sieve script named
 `harfang`), out-of-office reply, notification subscriptions.

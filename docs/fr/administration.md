@@ -138,12 +138,13 @@ Tout se règle par des variables d'environnement.
 
 | Variable | Rôle | Valeur par défaut |
 |---|---|---|
-| `TZ` | Fuseau horaire du conteneur, pour l'heure des journaux. | `Etc/UTC` |
+| `TZ` | Fuseau horaire du conteneur, pour l'heure des journaux et celle de la sauvegarde. | `Etc/UTC` |
 | `LOG_LEVEL` | Détail du journal : `error`, `warn`, `info` ou `debug`. Voir [Journaux](#journaux). | `info` |
 | `SESSION_SECRET` | Phrase secrète qui sert à chiffrer les sessions. Si elle est absente, une clé aléatoire est créée dans `/data/session.key`. | — |
 | `MAIL_TLS_INSECURE` | `1` pour accepter un certificat auto-signé sur le serveur de courriel. À réserver à un réseau local de confiance. (`JMAP_TLS_INSECURE` reste accepté.) | — |
 | `PORT` | Port d'écoute à l'intérieur du conteneur. | `8080` |
 | `DATA_DIR` | Dossier des données à l'intérieur du conteneur. | `/data` |
+| `BACKUP` | `off` pour ne pas faire de sauvegarde chaque nuit (voir [Données et sauvegarde](#données-et-sauvegarde)). | — |
 
 Puis **un seul** des deux groupes ci-dessous, selon votre serveur de courriel — ou **aucun**, pour que
 chaque personne se connecte à Harfang et y rattache plusieurs comptes de courriel (voir
@@ -433,7 +434,7 @@ Ouvrez l'adresse de Harfang et connectez-vous avec l'adresse et le mot de passe 
 Si la double authentification est activée sur le compte, utilisez un **mot de passe d'application** créé
 sur le serveur de courriel (ou un jeton d'API, chez les fournisseurs qui en délivrent).
 
-« Rester connecté sur cet appareil » garde la session 30 jours ; sinon elle se termine avec le navigateur,
+« Rester connecté sur cet appareil » garde la session 30 jours après la dernière visite (un an en tout) ; sinon elle se termine avec le navigateur,
 ou au bout d'une journée. Si elle expire pendant une rédaction, le mot de passe est redemandé sur place, sans
 rien perdre ; sinon, l'écran de connexion revient.
 
@@ -470,10 +471,22 @@ Le volume `/data` contient :
 | `envois.json` | Comptes IMAP seulement, et seulement le temps de ranger un message qui vient de partir : où est son brouillon. Aucun contenu, aucune adresse. |
 | `vapid.json` | Comptes locaux seulement. La paire de clés qui identifie ce Harfang auprès des services de notifications des navigateurs. Si elle est perdue, les appareils doivent réactiver les notifications. |
 | `harfang.db` | Comptes locaux seulement. Les personnes, leurs comptes de courriel et les mots de passe de courriel chiffrés. Sauvegardez avec elle ses fichiers compagnons `harfang.db-wal` et `harfang.db-shm`. |
+| `sauvegardes/` | Les sauvegardes faites chaque nuit (voir ci-dessous). |
 
 Aucun courriel n'y est écrit, ni aucun mot de passe sous une forme lisible. Avec les comptes locaux, retirer un
 compte de courriel ou supprimer une personne efface aussi ses fichiers de `prefs/` et `identities/`. Pour sauvegarder, copiez le volume ; pour repartir de zéro,
 supprimez-le.
+
+**Sauvegarde automatique.** Chaque nuit, après 3 h (heure du conteneur), Harfang range dans `/data/sauvegardes/harfang-AAAA-MM-JJ` une
+copie cohérente de la base et des réglages de chacun. Les sept derniers jours et quatre dimanches sont gardés. La clé
+`session.key` n'y est pas : une copie égarée n'ouvre aucune session et ne permet pas de lire les mots de passe gardés pour
+l'écoute. (Pour les garder après une panne, conservez `session.key` ou `SESSION_SECRET` à part.) Copiez ce dossier sur un autre
+appareil : il disparaîtrait avec le disque. Avec les comptes locaux, **Réglages → Administration** les liste, en fait une tout de
+suite, les télécharge, et permet d'y revenir. `BACKUP=off` les désactive.
+
+**Disque plein, base abîmée.** Harfang le dit dans l'interface et dans ses journaux. Disque plein, on peut encore se connecter et lire ;
+rien ne s'enregistre. Si la base est abîmée ou si `/data` n'est pas inscriptible, il refuse de démarrer, en disant pourquoi
+(`demarrage.impossible`) : remettez `harfang.db` d'une sauvegarde, ou rendez `/data` inscriptible à l'utilisateur du conteneur.
 
 Tout le reste vit sur le serveur de courriel : courriels, dossiers, contacts, agenda, règles (un script Sieve nommé
 `harfang`), réponse d'absence, abonnements aux notifications.

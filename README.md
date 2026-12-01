@@ -16,21 +16,22 @@ database.
 
 **Full documentation:** [user guide](docs/en/guide.md) · [administration guide](docs/en/administration.md)
 
-- **Reading**: grouped conversations, external images blocked by default, attachment preview, calendar
-  invitations, one-click unsubscribe
+- **Reading**: grouped conversations, external images blocked by default, attachment preview, replies to
+  invitations, one-click unsubscribe, a warning before a misleading link or a doubtful sender
 - **Organizing**: delete, archive, move (menu or drag and drop), junk, flag, pin, color categories, favorite
-  folders — on one message or many, with undo
+  folders — on one message, many, or a whole folder, with undo
 - **Writing**: reply, reply all, forward, formatting, images in the text, attachments, automatic drafts,
-  signatures, templates, undo send
+  signatures, templates, undo send; read a message while writing another
 - **Rules**: automatic filing with several conditions and actions; blocked and safe senders ¹
 - **Search**: current folder or everywhere, with operators (`from:` `to:` `subject:` `before:` `after:`)
-- **Contacts and calendar**: the server's address book, month and week views ¹
+- **Contacts and calendar**: the server's address book, month and week views, reminders ¹
 - **Live**: new mail appears without reloading; notifications even when the app is closed, showing as much of the
-  message as you choose ¹
+  message as you choose, when you choose, from whom you choose ¹
+- **Unreliable network**: nothing you write is lost offline, and everything picks up by itself
 - **On a phone**: full-screen layout, gestures, installable on the Home Screen
 - Settings that follow you from one device to another
 - **Several accounts**: optional local sign-in, with as many mail accounts per person as you like — each
-  with its own title and colored badge — and an administrator who manages the people
+  with its own title and colored badge — and an administrator who manages the people; a backup every night
 - Bilingual interface (English / French), light and dark styles, keyboard shortcuts
 
 ¹ When the mail server offers it — Stalwart offers all of it. With an IMAP server, Harfang reads, files,

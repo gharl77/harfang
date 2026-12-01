@@ -1,0 +1,92 @@
+// Le flux en direct : le serveur y signale ce qui change. Un seul par compte et par navigateur, quel que soit le nombre d'onglets :
+// sans HTTP/2, un navigateur n'ouvre que six connexions par site, et six onglets les prendraient toutes. Ce fichier est à la fois
+// un module de la page et le travailleur partagé (« SharedWorker ») que tous les onglets interrogent.
+const DEAD = 50e3, CHECK = 10e3; // le serveur bat toutes les vingt secondes : au-delà, le flux n'est plus bon
+
+// Un flux, et de quoi le reprendre. « say » reçoit « state » (quelque chose a changé) ou « back » (repris après une coupure :
+// on ne sait pas ce qui s'est passé entre-temps).
+export class Stream {
+  constructor(path, say) {
+    this.path = path; this.say = say; this.es = null; this.at = Date.now(); this.was = false;
+    this.open();
+    this.timer = setInterval(() => this.check(), CHECK);
+  }
+  open() {
+    clearTimeout(this.later);
+    this.es?.close();
+    const es = this.es = new EventSource(this.path), alive = () => { this.at = Date.now(); };
+    this.at = Date.now();
+    es.onopen = () => { alive(); if (this.was) this.say('back'); this.was = true; };
+    es.addEventListener('harfang', alive);
+    es.addEventListener('ping', alive);
+    es.addEventListener('state', () => { alive(); this.say('state'); });
+    // Le navigateur reprend de lui-même, sauf si le serveur a refusé (session expirée, compte en panne).
+    es.onerror = () => { if (this.es === es && es.readyState === EventSource.CLOSED) this.later = setTimeout(() => { if (this.es === es) this.open(); }, 30e3); };
+  }
+  check(now = false) {
+    if (!this.es || (this.es.readyState === EventSource.CLOSED && !now)) return;
+    if (now || Date.now() - this.at > DEAD) this.open();
+  }
+  close() { clearInterval(this.timer); clearTimeout(this.later); this.es?.close(); this.es = null; }
+}
+
+// ----- dans la page -----
+// Rend { check, close }. Sans travailleur partagé (Chrome pour Android), la page tient son propre flux ; sur une adresse http,
+// elle le rend quand on ne la regarde plus.
+export function follow(path, say) {
+  let port = null, own = null, over = false, heard = false;
+  const direct = () => { if (!over && !own) { own = new Stream(path, say); own.was = heard; } };
+  const hide = () => {
+    if (over || port) return;
+    if (document.hidden && !isSecureContext) { own?.close(); own = null; heard = true; } else if (!document.hidden) direct();
+  };
+  const join = () => {
+    const worker = new SharedWorker(import.meta.url, { type: 'module', name: 'harfang-direct' });
+    port = worker.port;
+    // Le travailleur n'a pas pu démarrer : on s'en passe.
+    worker.onerror = () => { port = null; direct(); };
+    port.onmessage = ({ data }) => { if (!over && data?.say) say(data.say); };
+    port.start();
+    port.postMessage({ path });
+  };
+  const bye = () => port?.postMessage({ path: '' });
+  const again = (e) => { if (e.persisted && !over) { port?.postMessage({ path }); say('back'); } };
+  try { if (globalThis.SharedWorker) join(); else direct(); } catch { port = null; direct(); }
+  addEventListener('pagehide', bye);
+  addEventListener('pageshow', again);
+  document.addEventListener('visibilitychange', hide);
+  return {
+    // L'appareil sort de veille, ou le réseau a changé : le flux d'avant ne vaut sans doute plus rien.
+    check(now = false) { if (port) port.postMessage({ check: path, now }); else own?.check(now); },
+    close() {
+      over = true;
+      bye(); port?.close(); own?.close();
+      removeEventListener('pagehide', bye); removeEventListener('pageshow', again); document.removeEventListener('visibilitychange', hide);
+    },
+  };
+}
+
+// ----- dans le travailleur partagé -----
+if (typeof SharedWorkerGlobalScope !== 'undefined' && self instanceof SharedWorkerGlobalScope) {
+  const streams = new Map(); // adresse → { stream, ports }
+  const leave = (port) => {
+    for (const [path, s] of streams) if (s.ports.delete(port) && !s.ports.size) { s.stream.close(); streams.delete(path); }
+  };
+  const enter = (port, path) => {
+    let s = streams.get(path);
+    if (!s) {
+      s = { ports: new Set() };
+      streams.set(path, s);
+      s.stream = new Stream(path, (say) => { for (const p of s.ports) p.postMessage({ say }); });
+    } else if (s.stream.es?.readyState === EventSource.CLOSED) s.stream.open(); // on s'est reconnecté
+    s.ports.add(port);
+  };
+  self.onconnect = (e) => {
+    const port = e.ports[0];
+    port.onmessage = ({ data }) => {
+      if (typeof data?.path === 'string') { leave(port); if (data.path) enter(port, data.path); }
+      else if (data?.check) streams.get(data.check)?.stream.check(!!data.now);
+    };
+    port.start();
+  };
+}

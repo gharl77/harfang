@@ -12,7 +12,15 @@ import { fileURLToPath } from 'node:url';
 import { fauxImap } from './dev/faux-imap.mjs';
 import { decodeTransfer, rawNames } from '../lib/mime.js';
 import { sieveSession } from '../lib/sieve.js';
-import { excerpt, fromHtml, notice } from '../public/notice.js';
+import { alarmsOf, alarmText, startOf } from '../public/alarms.js';
+import { authOf } from '../public/alerts.js';
+import { pieces } from '../public/find.js';
+import { inviteOf } from '../public/rsvp.js';
+import { boxWanted, excerpt, fromHtml, fromWanted, notice, quietNow } from '../public/notice.js';
+import { icsToJs, jsToIcs } from '../lib/dav.js';
+import { createPusher } from '../lib/webpush.js';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { tidyMail } from '../public/parts.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -76,6 +84,21 @@ async function fauxSmtp() {
   return state;
 }
 
+// Un passage vers un autre port, qu'on peut faire taire : les connexions déjà là restent ouvertes, mais plus rien n'y passe ;
+// celles qu'on ouvre ensuite vont bien. C'est ce que fait un pare-feu, ou un routeur redémarré.
+function passage(to, port) {
+  const pipes = new Set(), state = { mute: false, opened: 0 };
+  net.createServer((a) => {
+    const b = net.connect(to, '127.0.0.1'), p = { mute: state.mute };
+    state.opened++;
+    pipes.add(p);
+    a.on('data', (d) => { if (!p.mute) b.write(d); }); b.on('data', (d) => { if (!p.mute) a.write(d); });
+    const end = () => { if (!p.mute) { a.destroy(); b.destroy(); } pipes.delete(p); };
+    for (const s of [a, b]) { s.on('close', end); s.on('error', () => {}); }
+  }).listen(port, '127.0.0.1');
+  return Object.assign(state, { hush(on) { state.mute = on; if (on) for (const p of pipes) p.mute = true; } });
+}
+
 try {
   // ===================================================================================================
   // Courriels piégés : aucune lecture de texte ne s'emballe
@@ -93,6 +116,7 @@ try {
     ok(ms < 400, `… un en-tête fabriqué (${label}) se lit vite`, ms + ' ms');
   }
   ok(await took(() => { for (const s of ['<', '<!--', '<style ', '&#', ' ']) fromHtml(s.repeat(2e5)); excerpt(' '.repeat(1e6), 600); }) < 400, '… le début d’un message, pour une notification, aussi');
+  ok(await took(() => { icsToJs('BEGIN:VEVENT\r\nDTSTART:20261210T000000Z\r\n' + 'BEGIN:VALARM\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\n'.repeat(20000) + 'END:VEVENT', 'i', 'c'); for (const s of ['(', '()', ';', 'dmarc=']) authOf([s.repeat(2e5)]); inviteOf('BEGIN:VEVENT\r\n'.repeat(5e4)); pieces('a'.repeat(2e5), ['aa', 'aaa']); }) < 900, '… un agenda, une invitation, un en-tête d’authentification ou un texte fabriqués aussi');
   const turn = String.fromCharCode(0x202e), odd = tidyMail({ subject: 'Votre ' + turn + 'erutcaf', from: [{ name: 'Banque ' + turn + 'x', email: 'a@b.c' }], to: [{ name: null, email: 'd@e.f' }] });
   ok(odd.subject === 'Votre erutcaf' && odd.from[0].name === 'Banque x' && odd.to[0].name === null, 'un caractère qui retourne le texte est retiré de l’objet et des noms', odd);
 
@@ -106,6 +130,44 @@ try {
   ok(said({ account: '', detail: 'subject' }) === 'Léa Fortin | Souper' && /^Rappel\s: Souper$/.test(notice({ ...mail, reminder: true }).body) && notice({ others: 4, account: 'Travail' }).title === '4 autres nouveaux courriels (Travail)', '… un seul compte, un rappel, plusieurs arrivées');
   const wide = notice({ ...mail, from: { name: 'Association des copropriétaires du boulevard de la Rive-Nord', email: 'a@b.c' }, detail: 'subject' }), fake = notice({ ...mail, from: { name: 'support@banque.test', email: 'pirate@x.test' } });
   ok(wide.title.endsWith('… (Travail)') && wide.title.length < 60 && fake.title === 'pirate@x.test (Travail)' && !/harfang/i.test(JSON.stringify([wide, fake, said({}), said({ detail: 'none' })])), '… un long nom laisse voir le compte, une fausse adresse montre la vraie, et Harfang n’est jamais nommé', [wide, fake]);
+
+  {
+  // Quand, de qui, de quels dossiers
+  const calm = { zone: 'America/Toronto', quiet: { from: '22:00', to: '07:00' } }, at = (h, m = 0) => Date.UTC(2026, 0, 15, h + 5, m); // à Toronto, l'hiver
+  ok(quietNow(calm, at(23)) && quietNow(calm, at(6, 59)) && !quietNow(calm, at(7)) && !quietNow(calm, at(21, 59)) && !quietNow({ ...calm, quiet: { from: '12:00', to: '12:00' } }, at(12)) && quietNow({ ...calm, quiet: { from: '12:00', to: '13:30' } }, at(13, 29)) && !quietNow(null) && !quietNow({ quiet: { from: 'x', to: '07:00' } }), 'heures calmes : par-dessus minuit ou non, dans le fuseau de l’appareil');
+  ok(fromWanted(null, null) && fromWanted({ people: 'all' }, { email: 'x@y' }) && fromWanted({ people: 'list', list: ['a@x.test', '@y.test'] }, { email: 'A@X.test' }) && fromWanted({ people: 'list', list: ['@y.test'] }, { email: 'b@y.test' }) && !fromWanted({ people: 'known', list: ['a@x.test'] }, { email: 'b@x.test' }) && !fromWanted({ people: 'list', list: [] }, null), 'seulement certaines personnes : une adresse, ou tout un domaine');
+  ok(boxWanted(null, '', 'i', 'i') && !boxWanted(null, '', 'p', 'i') && boxWanted({ boxes: { a: ['p'] } }, 'a', 'p', 'i') && !boxWanted({ boxes: { a: ['p'] } }, 'a', 'i', 'i') && boxWanted({ boxes: { a: ['p'] } }, 'b', 'i', 'i'), 'seulement certains dossiers, compte par compte');
+
+  // Rappels d'agenda
+  const ev = { uid: 'u', title: 'Dentiste', start: '2026-12-10T09:30:00', timeZone: 'America/Toronto', duration: 'PT1H', locations: { l: { name: 'Clinique' } } }, T = Date.UTC(2026, 11, 10, 14, 30);
+  const bell = (offset, more) => ({ ...ev, alerts: { a: { trigger: { offset, ...more } } } }), when = (e, u, z, d) => alarmsOf(e, u, z, d).map((x) => (x - T) / 60e3).join();
+  ok(startOf(ev) === T && when(ev) === '' && when(ev, '10') === '-10' && when(ev, 'off') === '' && when(bell('-PT15M'), '10') === '-15' && when(bell('-PT15M'), 'off') === '' && when(bell('PT5M', { relativeTo: 'end' })) === '65' && when({ ...ev, useDefaultAlerts: true }, 'own', 'x', { d: { trigger: { offset: '-P1D' } } }) === '-1440' && when({ ...ev, alerts: { a: { trigger: { when: '2026-12-10T13:00:00Z' } } } }) === '-90', 'rappels : celui de l’événement, celui du calendrier, ou celui qu’on veut d’ordinaire');
+  ok(startOf({ start: '2026-12-10T00:00:00', showWithoutTime: true }, 'America/Toronto') === Date.UTC(2026, 11, 10, 5) && alarmsOf({ start: '2026-12-10T00:00:00', showWithoutTime: true }, '10', 'America/Toronto').length === 0 && alarmsOf({ start: '2026-12-10T00:00:00', showWithoutTime: true, alerts: { a: { trigger: { offset: 'PT9H' } } } }, 'own', 'America/Toronto')[0] === Date.UTC(2026, 11, 10, 14), '… une journée entière, dans le fuseau de la personne');
+  ok(JSON.stringify(alarmText(ev, { zone: 'America/Toronto', now: T - 600e3 })) === JSON.stringify({ title: 'Dentiste', body: '09 h 30 — Clinique' }) && /^Demain, 09 h 30 — Clinique$/.test(alarmText(ev, { zone: 'America/Toronto', now: T - 86400e3 }).body) && /^Tomorrow, /.test(alarmText(ev, { lang: 'en', zone: 'America/Toronto', now: T - 86400e3 }).body), '… et ce qu’ils disent', alarmText(ev, { zone: 'America/Toronto', now: T - 86400e3 }));
+  const ics = (more) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:u1', 'DTSTAMP:20261201T000000Z', 'DTSTART:20261210T143000Z', 'DTEND:20261210T153000Z', 'SUMMARY:Dentiste', ...more, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+  const alarm = (trigger, action = 'DISPLAY') => ['BEGIN:VALARM', 'ACTION:' + action, 'TRIGGER' + trigger, 'DESCRIPTION:x', 'END:VALARM'], read = (t) => icsToJs(t, 'i', 'c')[0];
+  const two = read(ics([...alarm(':-PT15M'), ...alarm(';VALUE=DATE-TIME:20261210T120000Z'), ...alarm(':-P1D', 'EMAIL')]));
+  ok(two.alerts.a1.trigger.offset === '-PT15M' && two.alerts.a2.trigger.when === '2026-12-10T12:00:00.000Z' && Object.keys(two.alerts).length === 2 && !read(ics([])).alerts, 'rappels d’un agenda CalDAV, lus');
+  const src = ics([...alarm(':-PT15M'), ...alarm(':-P1D', 'EMAIL')]), same = jsToIcs({ ...read(src), title: 'Dentiste 2' }, src).text, other = jsToIcs({ ...read(src), alerts: { a1: { trigger: { offset: '-PT30M', relativeTo: 'start' } } } }, src).text, none = jsToIcs({ ...read(src), alerts: undefined }, src).text;
+  ok(/TRIGGER:-PT15M/.test(same) && /ACTION:EMAIL/.test(same) && /TRIGGER:-PT30M/.test(other) && !/-PT15M/.test(other) && /ACTION:EMAIL/.test(other) && !/ACTION:DISPLAY/.test(none) && /ACTION:EMAIL/.test(none) && /TRIGGER:-PT30M/.test(jsToIcs({ ...read(ics([])), alerts: { a1: { trigger: { offset: '-PT30M' } } } }, ics([])).text), '… et écrits, sans toucher à ce qui n’est pas à nous', [same, other]);
+
+  // Notification refusée pour l'instant par le service du navigateur : elle repart
+  const asked0 = [], answers = [503, 429, 201];
+  const pushServer = http.createServer((q, r) => { q.resume(); q.on('end', () => { asked0.push(Date.now()); r.writeHead(answers.shift() ?? 201); r.end('essai'); }); });
+  await new Promise((res) => pushServer.listen(0, '127.0.0.1', res));
+  const ua = crypto.createECDH('prime256v1'); ua.generateKeys();
+  const device = { endpoint: `http://127.0.0.1:${pushServer.address().port}/x`, p256dh: ua.getPublicKey().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') }, pusher = createPusher({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-push-')), contact: 'https://exemple.test' }), notes = [];
+  let out = await pusher.send(device, { title: 'x' }, { after: [80, 80, 80], note: (l, w) => notes.push(l + ' ' + w) });
+  await sleep(600);
+  ok(out === 'late' && asked0.length === 3 && notes.some((x) => /refusée pour l’instant : 503/.test(x)) && notes.some((x) => /^info envoyée/.test(x)), 'notification refusée passagèrement : nouvel essai, noté au journal', [out, asked0.length, notes]);
+  answers.push(500); asked0.length = 0;
+  out = await pusher.send(device, { title: 'x' }, { after: [80], still: () => false });
+  await sleep(250);
+  ok(out === 'late' && asked0.length === 1, '… sauf si le message a été lu entre-temps', [out, asked0.length]);
+  answers.push(400); notes.length = 0;
+  ok(await pusher.send(device, { title: 'x' }, { note: (l, w) => notes.push(l + ' ' + w) }) === 'fail' && /^warn 400 essai/.test(notes[0]), '… et un vrai refus est noté', notes);
+  pushServer.close();
+  }
 
   // ===================================================================================================
   // Règles (ManageSieve) : le mot de passe ne part que chiffré
@@ -211,7 +273,31 @@ try {
   await h.jmap(['Mailbox/get', { properties: ['role', 'unreadEmails'] }, 'm']);
   await sleep(400);
   ok(none === 0 && imap.log.filter((x) => x.cmd === 'STATUS').every((x) => /INBOX/.test(x.text)), 'demander les dossiers sans leurs nombres n’en compte aucun ; les non-lus, la seule boîte de réception', imap.log.filter((x) => x.cmd === 'STATUS').map((x) => x.text));
-  h.kid.kill(); imap.close();
+  h.kid.kill();
+
+  // ----- la connexion gardée se perd sans que personne le dise -----
+  const way0 = passage(imap.port, 18911), lost = launch(18910, { ...env, IMAP_PORT: '18911' });
+  await login(lost);
+  const list = () => lost.jmap(['Email/query', { filter: { inMailbox: box('inbox') }, limit: 5 }, 'q']);
+  await list(); await sleep(1500);
+  way0.hush(true); way0.hush(false);
+  let spent = await took(async () => { r = await list(); });
+  ok(r.q?.ids?.length === 5 && spent < 23e3, 'connexion IMAP perdue en silence, en pleine activité : la demande aboutit quand même, sur une neuve', [r, spent]);
+  await sleep(21e3);
+  way0.hush(true); way0.hush(false);
+  spent = await took(async () => { r = await list(); });
+  ok(r.q?.ids?.length === 5 && spent < 9e3, '… ou pendant une pause : on s’en aperçoit tout de suite', [r, spent]);
+  lost.kid.kill();
+
+  // ----- un serveur qui ne garde que les marques d'origine (Outlook) -----
+  const plainImap = await fauxImap({ boxes: BOXES });
+  plainImap.bare = true; plainImap.add('INBOX', { subject: 'x', text: 'x' });
+  const ol = launch(18913, { ...env, IMAP_PORT: String(plainImap.port) });
+  await login(ol);
+  const bare = (await ol.jmap(['Mailbox/get', {}, 'm'])).m.noKeywords, full = launch(18914, { ...env, IMAP_PORT: String(imap.port) });
+  await login(full);
+  ok(bare === true && (await full.jmap(['Mailbox/get', {}, 'm'])).m.noKeywords === undefined, 'serveur sans mots-clés : l’interface le sait, et n’offre ni épingles, ni catégories, ni reports', bare);
+  ol.kid.kill(); full.kid.kill(); plainImap.close(); imap.close();
 
   // ----- un serveur qui range tout sous la boîte de réception (cPanel, Courier) -----
   const under = await fauxImap({ ns: 'INBOX.', delim: '.', boxes: [['INBOX'], ['INBOX.Sent', '\\Sent'], ['INBOX.Drafts', '\\Drafts'], ['INBOX.Trash', '\\Trash'], ['INBOX.Projets'], ['INBOX.Projets.Chalet']] });
@@ -251,6 +337,34 @@ try {
   ok(retried.ok && over === 2, 'refusée parce qu’il y en a trop : elle est refaite', [retried.status, over]);
 
   // ===================================================================================================
+  // Un serveur JMAP qui se tait (réseau coupé sans le dire), puis revient ; des dépôts laissés en plan
+  // ===================================================================================================
+  const way = passage(18903, 18909);
+  const q = launch(18908, { JMAP_URL: 'http://127.0.0.1:18909' });
+  await login(q);
+  const ask = (signal, method = 'Mailbox/get') => fetch(q.base + '/api/jmap', { method: 'POST', signal, headers: { 'X-Harfang': '1', 'Content-Type': 'application/json', Cookie: [...q.jar].map(([k, v]) => `${k}=${v}`).join('; ') }, body: JSON.stringify({ using: [], methodCalls: [[method, { accountId: 'a1', ...(method === 'Email/set' ? { update: {} } : {}) }, 'm']] }) });
+  const silence = async (method) => {
+    way.hush(true);
+    const page = new AbortController();
+    for (let i = 0; i < 4; i++) ask(page.signal, method).catch(() => {});
+    await sleep(600); way.hush(false);
+    return page;
+  };
+  let page = await silence('Mailbox/get');
+  page.abort(); await sleep(200);
+  let wait = await took(async () => { r = await ask(); });
+  ok(r.ok && wait < 1500, 'le serveur de courriel se tait, puis revient : la page rechargée est servie aussitôt', wait + ' ms');
+  page = await silence('Email/set');
+  wait = await took(async () => { r = await ask(); });
+  ok(r.ok && wait < 12e3, '… et sans recharger, les demandes restées sans réponse ne bloquent pas longtemps les autres', wait + ' ms');
+  page.abort();
+  const stall = () => new Promise((resolve) => { const s = net.connect(18908, '127.0.0.1', () => { s.write(`POST /api/upload HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Harfang: 1\r\nCookie: ${[...q.jar].map(([k, v]) => `${k}=${v}`).join('; ')}\r\nContent-Type: image/jpeg\r\nContent-Length: 500000\r\n\r\n` + 'x'.repeat(1000)); setTimeout(resolve, 200); }); s.on('error', () => {}); kids.push({ kill: () => s.destroy() }); return s; });
+  await stall(); await stall();
+  wait = await took(async () => { r = await q.call('/api/upload', { body: 'une pièce', headers: { 'Content-Type': 'text/plain' } }); });
+  ok(r.status === 201 && wait < 12e3, 'deux dépôts de pièces restés en plan n’empêchent pas les suivants', [r.status, wait]);
+  q.kid.kill();
+
+  // ===================================================================================================
   // Essais de mot de passe d'un inconnu
   // ===================================================================================================
   const loc = launch(18906, {});
@@ -265,7 +379,31 @@ try {
     ok(code === 429 && mine && (await login(g, user, pass)).status === 200, `${where} : huit essais ratés d’un inconnu n’empêchent pas d’entrer de son propre appareil`, [code, mine]);
     ok(await stranger(pass, '203.0.113.99') === 429 && (await g.call('/api/session', { method: 'GET', cookie: false, headers: { Cookie: 'harfang=' + g.jar.get(mine) } })).status === 401, '… et le témoin de l’appareil n’ouvre rien d’autre');
   }
-  j.kid.kill(); loc.kid.kill();
+  j.kid.kill();
+
+  // ===================================================================================================
+  // Disque plein, base abîmée, dossier fermé
+  // ===================================================================================================
+  const db = new DatabaseSync(path.join(loc.data, 'harfang.db'));
+  for (const [name, on] of [['a', 'UPDATE OF seen ON users'], ['b', 'INSERT ON logins'], ['c', 'INSERT ON accounts'], ['d', 'UPDATE OF display ON users']]) db.exec(`CREATE TRIGGER plein_${name} BEFORE ${on} BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`);
+  const entered = await login(loc, 'camille', 'un-bon-mot-de-passe'), renamed = await loc.call('/api/me', { method: 'PATCH', body: { display: 'Autre' } });
+  ok(entered.status === 200 && (await loc.call('/api/session', { method: 'GET' })).status === 200, 'disque plein : on entre quand même', entered.status);
+  ok(renamed.status === 507 && /disque du serveur Harfang est plein/.test((await renamed.json()).error), '… et ce qui ne peut pas s’enregistrer le dit', renamed.status);
+  db.close(); loc.kid.kill();
+  const fails = async (prepare) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-mal-'));
+    prepare(dir);
+    const kid = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, PORT: '18912', DATA_DIR: dir, JMAP_URL: '', IMAP_HOST: '', SESSION_SECRET: 'x', LOG_LEVEL: 'error' }, stdio: ['ignore', 'ignore', 'pipe'] });
+    kids.push(kid);
+    let text = '';
+    kid.stderr.on('data', (d) => { text += d; });
+    const code = await Promise.race([new Promise((res) => kid.once('exit', res)), sleep(6000).then(() => 'rien')]);
+    kid.kill(); try { fs.chmodSync(dir, 0o700); } catch {}
+    return { code, text };
+  };
+  const broken = await fails((dir) => fs.writeFileSync(path.join(dir, 'harfang.db'), 'SQLite format 3\0' + 'n’importe quoi '.repeat(800))), shut = await fails((dir) => fs.chmodSync(dir, 0o500));
+  ok(broken.code === 1 && /demarrage\.impossible/.test(broken.text) && /abîmée/.test(broken.text) && /sauvegardes/.test(broken.text) && !/\n\s+at /.test(broken.text), 'base abîmée : Harfang le dit en une ligne, et quoi faire', broken);
+  ok(process.getuid?.() === 0 || (shut.code === 1 && /pas inscriptible/.test(shut.text) && !/\n\s+at /.test(shut.text)), 'dossier de données fermé : de même', shut);
 } catch (e) { failed++; console.error('ERREUR', e); }
 console.log(`${passed} réussis, ${failed} échoués`);
 kids.forEach((k) => k.kill('SIGKILL'));

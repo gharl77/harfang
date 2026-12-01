@@ -38,6 +38,24 @@ export function notice({ from = null, subject = '', text = '', account = '', rem
   const about = cut(tidyName(subject), 160) || w.empty, start = ROOM[detail] ? excerpt(text, ROOM[detail], detail === 'start') : '';
   return { title, body: [reminder ? w.about(about) : about, start].filter(Boolean).join('\n') };
 }
+// Ce que la personne veut qu'on lui annonce, sur cet appareil : pas pendant ses heures calmes, seulement certaines personnes,
+// seulement certains dossiers (d'ordinaire, la boîte de réception). « r » : { zone, quiet : { from, to }, people, list, boxes }.
+const minutes = (v) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || '')); return m ? (+m[1] * 60 + +m[2]) % 1440 : -1; };
+export function quietNow(r, now = Date.now()) {
+  const from = minutes(r?.quiet?.from), to = minutes(r?.quiet?.to);
+  if (from < 0 || to < 0 || from === to) return false;
+  let here;
+  try { here = minutes(new Intl.DateTimeFormat('en-GB', { timeZone: r.zone || undefined, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now)); } catch { return false; }
+  return from < to ? here >= from && here < to : here >= from || here < to;
+}
+export const fromWanted = (r, from) => {
+  if (r?.people !== 'known' && r?.people !== 'list') return true;
+  const email = String(from?.email || '').toLowerCase();
+  return !!email && (r.list || []).some((x) => (x.startsWith('@') ? email.endsWith(x) : x === email));
+};
+// Les dossiers d'un compte qu'on veut voir annoncés ; aucun choix : la boîte de réception.
+export const boxesWanted = (r, account = '') => { const list = r?.boxes?.[account]; return Array.isArray(list) ? list : null; };
+export const boxWanted = (r, account, box, inbox) => { const list = boxesWanted(r, account); return list ? list.includes(box) : box === inbox; };
 // Le texte d'un message qui n'est qu'en HTML, pour en lire le début. Chaque recherche va d'un bout à l'autre une seule fois.
 const SIGNS = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", eacute: 'é', egrave: 'è', agrave: 'à', ccedil: 'ç', ecirc: 'ê', rsquo: '’', lsquo: '‘', hellip: '…', mdash: '—', ndash: '–', laquo: '«', raquo: '»' };
 export function fromHtml(html) {

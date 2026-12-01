@@ -27,7 +27,7 @@ const MORE = HELP + `
   const BERLIN = ['BEGIN:VTIMEZONE', 'TZID:Berlin et environs', 'BEGIN:STANDARD', 'DTSTART:16010101T030000', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10', 'END:STANDARD', 'BEGIN:DAYLIGHT', 'DTSTART:16010101T020000', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3', 'END:DAYLIGHT', 'END:VTIMEZONE'].join('\\n');
   const invite = async (subject, text) => receive(subject, { ...textMail('Invitation jointe'), attachments: [{ blobId: await upload('text/calendar', text), name: 'invitation.ics', type: 'text/calendar' }] });
   const card = () => until(() => /Réunion/.test($('.invite')?.textContent || '') && $('.invite'));
-  const accept = async () => { clearToasts(); $('.invite .btn.primary').click(); await until(() => toasts()); await wait(200); };
+  const accept = async () => { clearToasts(); byText('.invite .btn', 'Ajouter à l’agenda').click(); await until(() => toasts()); await wait(200); };
   const agenda = async () => (await jm([['CalendarEvent/get', { accountId: 'a1', ids: null }, 'e']]))[0][1].list;
   const clear = async () => jm([['CalendarEvent/set', { accountId: 'a1', destroy: (await agenda()).filter((e) => e.title === 'Réunion').map((e) => e.id) }, 's']]);
 `;

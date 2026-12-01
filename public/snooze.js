@@ -25,6 +25,7 @@ async function snoozeRows(rows, date) {
   if (!rows.length) return;
   if (!(date > Date.now())) return toast(t('Choisissez un moment à venir.'), { error: true });
   const run = bind(), acc = S.acc, gen = S.gen;
+  let restore = null;
   try {
     let box = snoozeBox();
     if (!box) {
@@ -36,11 +37,11 @@ async function snoozeRows(rows, date) {
     }
     const kw = SNOOZE + Math.floor(date.getTime() / 1000);
     const emails = rows.flatMap(scope);
-    dropRows(rows);
+    restore = dropRows(rows);
     await setEmails(run, acc, { update: Object.fromEntries(emails.map((m) => [m.id, { mailboxIds: { [box.id]: true }, ...unsnoozed(m), ['keywords/' + kw]: true }])) });
     refreshBoxes();
     toast(t('Reporté : de retour {0}', fullDate(date.toISOString())));
-  } catch (e) { fail(e); if (gen === S.gen) sync(); }
+  } catch (e) { fail(e); if (gen === S.gen) { restore?.(); sync(); } }
 }
 export function snoozeMenu(anchor, rows) {
   const at = (d, hh) => { const x = new Date(); x.setDate(x.getDate() + d); x.setHours(hh, 0, 0, 0); return x; };

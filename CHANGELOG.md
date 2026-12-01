@@ -2,6 +2,108 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+Rien ne bloque plus quand un serveur se tait, rien de ce qu'on écrit n'est perdu hors ligne, réponses aux invitations, lecture
+pendant la rédaction, avertissements, notifications choisies, rappels d'agenda, sauvegarde chaque nuit.
+
+**Réseau et serveurs**
+
+- **Correction d'un défaut de la 2026.11.9** (serveurs JMAP) : trois demandes restées sans réponse bloquaient tout pendant cinq minutes, même le serveur revenu et la page rechargée ; deux pièces jointes restées en plan bloquaient les suivantes. La page rechargée est maintenant servie aussitôt, et une demande muette ne retient plus les autres.
+- **Connexion IMAP perdue en silence** : jusqu'à cinq minutes d'attente. Harfang s'en aperçoit en quelques secondes et recommence sur une connexion neuve.
+- **Retour du réseau ou sortie de veille** : le courrier reçu entre-temps paraît de lui-même ; il pouvait tarder cinq minutes. Un bandeau dit quand le lien est coupé. Un classement qui n'a pas pu se faire n'a plus l'air fait, et un message déjà lu se relit hors ligne.
+- **Plusieurs onglets en `http`** : le sixième bloquait tout. Un seul flux en direct sert maintenant tous les onglets.
+- **Ouverture** : deux fois plus rapide (0,7 s au lieu de 1,5 s en 4G simulée). Hors ligne, ou pendant que le serveur redémarre, une page d'attente remplace l'erreur du navigateur et ouvre Harfang dès que possible.
+- **Disque plein** (comptes locaux) : plus personne ne pouvait se connecter. On entre, et ce qui ne peut pas s'enregistrer le dit. Une base abîmée ou un dossier fermé se dit en une ligne au démarrage.
+- **« Rester connecté »** dure trente jours après la dernière visite (un an en tout) ; se déconnecter ferme aussi les anciens témoins de la session.
+
+**Écrire**
+
+- **Annuler l'envoi** : le message part à la fin du délai même si vous fermez Harfang ; il restait dans les brouillons, sans un mot. S'il est refusé en votre absence, vous l'apprenez à l'ouverture suivante.
+- **Écrit hors ligne** : si l'appareil ferme Harfang, votre texte vous est proposé à l'ouverture suivante. Il était perdu.
+- **Lire un message pendant qu'on en écrit un autre** : la rédaction se range en petite fenêtre (une barre, au téléphone), où l'on continue d'écrire.
+- **Pièces jointes** : elles montrent leur progression, s'annulent, et repartent après une coupure. Fermer sans attendre demande confirmation.
+- **Pièce jointe oubliée** : un message qui en parle sans en avoir demande avant de partir (réglage dans Rédaction).
+- **Coller une colonne d'adresses**, un tableau nom-adresse, des adresses séparées par des espaces : toutes reconnues. « mailto: » n'y reste plus.
+
+**Sécurité**
+
+- **Imposteurs** : l'adresse d'un faux message, même indésirable, prenait la première place des suggestions pour ce nom. Seules les personnes à qui vous avez écrit et vos contacts sont maintenant suggérées ; le carnet appris est refait à partir de vos messages envoyés.
+- **Réponse détournée** : si la réponse irait ailleurs que chez l'expéditeur, Harfang le dit et propose de répondre à celui-ci. L'adresse d'un inconnu se lit dans la rédaction.
+- **« Prudence avec ce message »** : lien qui mène ailleurs qu'il ne le dit, expéditeur que votre serveur n'a pas pu authentifier, proche qui écrit d'une autre adresse. Le message n'est pas modifié.
+
+**Invitations et agenda**
+
+- **Accepter, Peut-être, Refuser** une invitation, de n'importe quel serveur ; l'agenda suit. Les réponses reçues et les annulations se lisent comme telles.
+- **Rappels** : chaque événement a le sien, qu'on choisit. Ils paraissent pendant que Harfang est ouvert ; fermé, pour les comptes à l'écoute.
+
+**Notifications**
+
+- **Heures calmes**, **personnes** et **dossiers** choisis, sur chaque appareil.
+- Refusée passagèrement par Apple, Google ou Mozilla, une notification repart, et le journal le dit ; elle était perdue.
+
+**Lire et trier**
+
+- **Tout sélectionner** porte, si on le veut, sur tout le dossier, et non plus sur les cinquante messages affichés.
+- **Mots cherchés** surlignés dans la liste et par-dessus le message.
+- **Demi-écran** : entre 861 et 1 100 pixels, des boutons de la rédaction sortaient de l'écran et la lecture n'avait plus de place. Les dossiers s'ouvrent maintenant par-dessus.
+- **Lecteur d'écran** : chaque ligne dit si elle est lue, de qui et de quoi ; les cases disent ce qu'elles cochent. En contrastes forcés, le filtre choisi se voit.
+- Les refus du serveur se disent en clair. Chez Outlook.com et Exchange, qui n'en gardent pas, épingles, catégories et reports ne sont plus proposés. « Répondre », dans la barre, restait grisé sur un message déjà lu.
+
+**Administration**
+
+- **Sauvegarde chaque nuit** dans `/data/sauvegardes` (sept jours et quatre dimanches), avec de quoi y revenir (comptes locaux). `BACKUP=off` la désactive.
+
+Nothing blocks any more when a server goes silent, nothing you write is lost offline, replies to invitations, reading while writing,
+warnings, notifications of your choice, calendar reminders, a backup every night.
+
+**Network and servers**
+
+- **Fixes a defect of 2026.11.9** (JMAP servers): three unanswered requests blocked everything for five minutes, even once the server was back and the page reloaded; two stalled attachments blocked the next ones. A reloaded page is now served at once, and a silent request no longer holds the others.
+- **IMAP connection lost silently**: up to five minutes of waiting. Harfang notices within seconds and starts again on a new connection.
+- **Network back, or wake from sleep**: mail received meanwhile shows up by itself; it could take five minutes. A banner says when the link is down. An action that could not be done no longer looks done, and a message already read can be read again offline.
+- **Several tabs over `http`**: the sixth one blocked everything. A single live stream now serves every tab.
+- **Opening**: twice as fast (0.7 s instead of 1.5 s on simulated 4G). Offline, or while the server restarts, a waiting page replaces the browser's error and opens Harfang as soon as possible.
+- **Full disk** (local accounts): nobody could sign in. You can, and what cannot be saved says so. A damaged database or a closed folder is reported in one line at start-up.
+- **“Stay signed in”** lasts thirty days after the last visit (one year in all); signing out also closes the session's older tokens.
+
+**Writing**
+
+- **Undo send**: the message goes out at the end of the delay even if you close Harfang; it used to stay in the drafts without a word. If it is refused while you are away, you are told the next time you open it.
+- **Written offline**: if the device closes Harfang, your text is offered to you the next time. It used to be lost.
+- **Reading a message while writing another**: the editor moves to a small window (a bar, on a phone), where you can keep writing.
+- **Attachments**: they show their progress, can be cancelled, and start again after a cut. Closing without waiting asks first.
+- **Forgotten attachment**: a message that mentions one without having any asks before leaving (setting under Composing).
+- **Pasting a column of addresses**, a name-and-address table, addresses separated by spaces: all recognized. “mailto:” no longer remains.
+
+**Security**
+
+- **Impostors**: the address of a fake message, even junk, took first place among the suggestions for that name. Only people you have written to and your contacts are now suggested; the learned address book is rebuilt from your sent messages.
+- **Diverted reply**: if the reply would go somewhere else, Harfang says so and offers to reply to the sender. The address of someone you do not know is shown while writing.
+- **“Be careful with this message”**: a link that leads somewhere other than it says, a sender your server could not authenticate, a correspondent writing from another address. The message itself is not altered.
+
+**Invitations and calendar**
+
+- **Accept, Maybe, Decline** an invitation, with any server; the calendar follows. Replies received and cancellations read as such.
+- **Reminders**: each event has its own, which you choose. They show while Harfang is open; when closed, for accounts being watched.
+
+**Notifications**
+
+- **Quiet hours**, **people** and **folders** of your choice, on each device.
+- Briefly refused by Apple, Google or Mozilla, a notification is sent again, and the log says so; it used to be lost.
+
+**Reading and filing**
+
+- **Select all** applies, if you want, to the whole folder, no longer to the fifty messages shown.
+- **Words searched for** are highlighted in the list and over the message.
+- **Half screen**: between 861 and 1,100 pixels, some editor buttons were off screen and reading had no room left. Folders now open on top.
+- **Screen reader**: each row says whether it is read, from whom and about what; check boxes say what they tick. With forced colors, the chosen filter shows.
+- Server refusals are said in plain words. With Outlook.com and Exchange, which keep none, pins, categories and snoozes are no longer offered. “Reply”, in the bar, stayed greyed out on a message already read.
+
+**Administration**
+
+- **A backup every night** in `/data/sauvegardes` (seven days and four Sundays), with a way back (local accounts). `BACKUP=off` turns it off.
+
 ## 2026.11.9 — 30 novembre 2026
 
 Notifications refaites (expéditeur et compte, contenu au choix), courriels piégés et mouchards arrêtés, réponses et

@@ -19,7 +19,9 @@ const MORE = HELP + `
   const net = window.__net ||= { real: window.fetch.bind(window) };
   const lose = (re, times = 1) => { let n = times; window.fetch = async (u, o) => { const r = await net.real(u, o); if (n > 0 && re.test(o?.body || '')) { n--; throw new TypeError('Failed to fetch'); } return r; }; };
   const block = (re, times = 1) => { let n = times; window.fetch = (u, o) => { if (n > 0 && re.test(o?.body || '')) { n--; return Promise.reject(new TypeError('Failed to fetch')); } return net.real(u, o); }; };
-  const heal = () => { window.fetch = net.real; };
+  const heal = () => { window.fetch = net.real; slowUpload(0); };
+  // Les dépôts passent par XMLHttpRequest.
+  const slowUpload = (ms) => { const X = XMLHttpRequest.prototype; net.send ||= X.send; X.send = ms ? function (b) { setTimeout(() => net.send.call(this, b), ms); } : net.send; };
   const to = async (v) => { const i = $('.comp-fields .recips input'); i.focus(); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(150); };
   const more = async (text) => { $('.comp-status').textContent = ''; $('.comp-editor').focus(); getSelection().selectAllChildren($('.comp-editor')); getSelection().collapseToEnd(); document.execCommand('insertText', false, text); };
   const drop = (name, text) => { const d = new DataTransfer(); d.items.add(new File([text], name, { type: 'text/plain' })); $('.composer').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); return until(() => byText('.comp-atts .att:not(.is-pending)', name)); };
@@ -118,7 +120,7 @@ try {
     $('.compose-btn').click(); await until(() => $('.comp-editor')); const i = $('.comp-fields .recips input');
     const enter = async (v) => { i.focus(); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(120); };
     await enter('Tremblay, Marie <marie@exemple.test>'); await enter('"Côté, Zoé" <zoe@exemple.test>, seul@exemple.test;'); i.blur(); await wait(150);
-    const out = { chips: $$('.comp-fields .chip').map((c) => c.textContent.trim() + ' ' + c.title), left: i.value, bad: i.classList.contains('is-bad') };
+    const out = { chips: $$('.comp-fields .chip').map((c) => c.firstChild.textContent.trim() + ' ' + c.title), left: i.value, bad: i.classList.contains('is-bad') };
     const m = await module('compose.js'); out.parse = ['Jean, paul@x.test', 'Tremblay, Marie, ing. <m@x.test>; "Côté; Zoé" <z@x.test>', 'Marie <m@x.test>, seul@x.test', 'Tremblay, Marie'].map((s) => { const p = m.parseAddrs(s); return p.ok.map((a) => a.name + '<' + a.email + '>').join('+') + '!' + p.bad.join('+'); });
     out.mailto = m.parseMailto('mailto:a@x.test,b@x.test?subject=Bonjour%20%C3%A0&cc=c@x.test&body=Ligne%201%0ALigne%202');
     $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); return out;`);
@@ -296,12 +298,12 @@ try {
     const x = await stored('m-drafts', 'Garde ailleurs images'), out = { parts: x.parts.map((p) => p.disposition).join(), site: /src="https:\\/\\/exemple\\.test\\/site/.test(x.html), broken: /file:|blob:/.test(x.html) }; await shut(); return out;`);
   ok(r?.parts === 'inline' && r.site && !r.broken, 'images collées d’un autre logiciel : reprises si on peut les lire, sinon retirées et dites', r);
   r = await step('image et envoi rapide', `
-    const ui = await module('ui.js'); await write('Garde rapide', 'Voici : '); await to('ami@exemple.test;'); const slowUp = window.fetch; window.fetch = async (u, o) => { if (/api.upload/.test(u)) await wait(1500); return net.real(u, o); };
+    const ui = await module('ui.js'); await write('Garde rapide', 'Voici : '); await to('ami@exemple.test;'); const slowUp = window.fetch; slowUpload(1500);
     $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: bring(await picture(60, 60)), bubbles: true, cancelable: true })); const at = !!$('.comp-editor img'); send(); await until(() => /Message envoyé/.test(toasts()), 15000); heal(); await wait(600);
     const x = await stored('m-sent', 'Garde rapide'); return { at, parts: x.parts.map((p) => p.disposition).join(), cid: /src="cid:/.test(x.html) };`);
   ok(r?.at && r.parts === 'inline' && r.cid, 'image collée puis envoi aussitôt : elle paraît tout de suite, et le message l’attend', r);
   r = await step('image lente à déposer', `
-    await write('Garde lente', 'Voici : '); window.fetch = async (u, o) => { if (/api.upload/.test(u)) await wait(9000); return net.real(u, o); };
+    await write('Garde lente', 'Voici : '); slowUpload(9000);
     $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: bring(await picture(60, 60)), bubbles: true, cancelable: true })); await more('texte à garder.'); const t0 = Date.now(); await saved(); const before = await stored('m-drafts', 'Garde lente'), ms = Date.now() - t0;
     for (let i = 0; i < 80 && !(await stored('m-drafts', 'Garde lente'))?.parts.length; i++) await wait(200); await wait(500); heal(); const after = await stored('m-drafts', 'Garde lente'); await shut();
     return { ms, text: /texte à garder/.test(before?.html), early: before?.parts.length, broken: /blob:/.test(before?.html), n: after?.n, parts: after?.parts.map((p) => p.disposition).join() };`);

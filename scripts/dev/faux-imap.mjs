@@ -149,7 +149,7 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
           if (!b || state.refuse.has(args[0])) { box = null; return send(`${tag} NO [NOPERM] dossier refusé\r\n`); }
           box = b; readOnly = name === 'EXAMINE'; told = b.rows.length;
           state.log.at(-1).box = b.name;
-          send(`* ${b.rows.length} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen \\Flagged \\Answered \\Draft \\Deleted)\r\n* OK [PERMANENTFLAGS (\\Seen \\Flagged \\Answered \\Draft \\Deleted \\*)] ok\r\n* OK [UIDVALIDITY ${b.uv}] ok\r\n* OK [UIDNEXT ${b.next}] ok\r\n`);
+          send(`* ${b.rows.length} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen \\Flagged \\Answered \\Draft \\Deleted)\r\n* OK [PERMANENTFLAGS (\\Seen \\Flagged \\Answered \\Draft \\Deleted${state.bare ? '' : ' \\*'})] ok\r\n* OK [UIDVALIDITY ${b.uv}] ok\r\n* OK [UIDNEXT ${b.next}] ok\r\n`);
           return okd(readOnly ? '[READ-ONLY] ' : '[READ-WRITE] ');
         }
         case 'CLOSE': case 'UNSELECT': box = null; return okd();

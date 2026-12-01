@@ -1,6 +1,6 @@
 // Mode comptes locaux : la personne se connecte à Harfang, puis passe d'un compte de courriel à l'autre.
 // Barre de comptes (pastilles), ajout et réglage d'un compte, profil, administration.
-import { h, t, icon, toast, confirmDialog, copyText, fullDate, shortDate, who, undoLabel, prefs, keepFocus, dayToUtc, fmtSize } from './ui.js';
+import { h, t, icon, toast, confirmDialog, copyText, fullDate, shortDate, who, undoLabel, prefs, keepFocus, dayToUtc, fmtSize, locale } from './ui.js';
 import { api, jmap, ref, setEmails } from './jmap.js';
 import { currentEndpoint } from './push.js';
 import { qrSvg } from './qr.js';
@@ -22,6 +22,7 @@ export function setLocal(sess) {
   let want = null;
   try { want = localStorage.getItem(KEY); } catch {}
   L.active = L.accounts.find((a) => a.id === want) || L.accounts[0] || null;
+  if (L.active && want !== L.active.id) { try { localStorage.setItem(KEY, L.active.id); } catch {} } // ouvert d'avance la prochaine fois (voir boot.js)
   return L.active;
 }
 // L'application fournit « L.switch » une fois démarrée ; avant (écrans d'accueil), on recharge simplement.
@@ -522,6 +523,7 @@ function adminSection() {
     h('div.setting.col', h('span.setting-label', t('Sauvegarde'), h('small', t('Une copie de la base de Harfang : personnes, comptes de courriel et réglages de sécurité. Les mots de passe y restent chiffrés. « Restaurer » remplace la base actuelle par celle d’un fichier.'))),
       h('div.btn-row', h('a.btn', { href: '/api/admin/backup', download: '' }, icon('download', 16), t('Télécharger la sauvegarde')),
         h('button.btn', { type: 'button', onclick: restoreDialog }, t('Restaurer une sauvegarde…')))),
+    backupList(),
     loginLog(),
   ];
 }
@@ -551,6 +553,33 @@ function restoreDialog() {
   ], t('Restaurer'), async () => {
     const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(pass.value))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     await api('/api/admin/restore', { method: 'POST', body: file.files[0], headers: { 'Content-Type': 'application/octet-stream', 'X-Harfang-Password': b64 } });
+    location.reload();
+  });
+}
+// Les sauvegardes que Harfang fait de lui-même, chaque nuit.
+function backupList() {
+  const box = h('div.acct-list', h('p.muted', t('Chargement…')));
+  const day = (d) => new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(d + 'T12:00:00'));
+  const paint = ({ list, off, error }) => box.replaceChildren(...[
+    off && h('p.muted', t('La sauvegarde automatique est désactivée (BACKUP=off).')),
+    error && h('p.form-error', t('La dernière sauvegarde a échoué : {0}', error)),
+    ...list.map((x) => h('div.acct-row', h('span.acct-row-text', h('b', day(x.day)), h('small', fmtSize(x.size))),
+      h('a.btn', { href: '/api/admin/backups/' + x.name, download: '', 'aria-label': t('Télécharger la sauvegarde du {0}', day(x.day)) }, icon('download', 16)),
+      h('button.btn', { type: 'button', onclick: () => restoreKept(x, day(x.day)) }, t('Y revenir…')))),
+    !list.length && h('p.muted', t('Aucune pour l’instant : la première se fera cette nuit.')),
+  ].filter(Boolean));
+  const ask = (method = 'GET') => api('/api/admin/backups', { method }).then(paint);
+  ask().catch((e) => box.replaceChildren(h('p.form-error', t(e.message))));
+  const now = h('button.btn', { type: 'button', onclick: async () => { now.disabled = true; try { await ask('POST'); toast(t('Sauvegarde faite')); } catch (e) { fail(e); } now.disabled = false; } }, icon('plus', 16), t('Sauvegarder maintenant'));
+  return h('div.setting.col', h('span.setting-label', t('Sauvegardes automatiques'), h('small', t('Chaque nuit, dans le dossier de données (« sauvegardes ») : la base et les réglages de chacun. Les sept derniers jours et quatre dimanches sont gardés. Copiez ce dossier sur un autre appareil pour survivre à une panne de disque.'))), box, h('div', now));
+}
+function restoreKept(x, label) {
+  const pass = h('input.field', { type: 'password', autocomplete: 'current-password', required: true });
+  modal(t('Revenir à cette sauvegarde'), [
+    h('p', t('La base actuelle sera remplacée par celle du {0}. Tout le monde devra se reconnecter. L’ancienne base est gardée dans le volume, sous le nom harfang.db.avant-restauration.', label)),
+    h('label.stack', h('span', t('Votre mot de passe Harfang')), pass),
+  ], t('Y revenir'), async () => {
+    await api(`/api/admin/backups/${x.name}/restore`, { method: 'POST', body: JSON.stringify({ password: pass.value }) });
     location.reload();
   });
 }

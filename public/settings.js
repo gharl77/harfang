@@ -82,10 +82,27 @@ export function openSettings(ctx) {
         apple && h('p.muted.notice-apple', t('Sous le titre, l’iPhone et l’iPad ajoutent d’eux-mêmes « from » et le nom de l’icône : aucun site ne peut l’enlever. Ce nom se choisit en ajoutant Harfang à l’écran d’accueil.')),
         'setAppBadge' in navigator && field(t('Nombre de non lus sur l’icône'), h('input.switch', { type: 'checkbox', role: 'switch', checked: prefs.notifBadge, onchange: (e) => { prefs.notifBadge = e.target.checked; savePrefs(); ctx.badgeNow?.(); changed(); } }),
           t('Sur l’icône de Harfang, une fois installé (écran d’accueil, Dock, barre des tâches).')));
+      // Quand, de qui, de quels dossiers : sur cet appareil.
+      const quietRow = h('div.quiet-hours', { hidden: !prefs.notifQuiet }, ...[['notifFrom', t('De')], ['notifTo', t('à')]].map(([key, label]) => h('label.inline', h('span', label), h('input.field', { type: 'time', value: prefs[key], required: true, onchange: (e) => { if (!e.target.value) return; prefs[key] = e.target.value; savePrefs(); changed(); } }))));
+      const listBox = h('textarea.field', { rows: 4, hidden: prefs.notifPeople !== 'list', spellcheck: 'false', autocapitalize: 'none', 'aria-label': t('Adresses'), placeholder: t('une adresse ou @domaine.com par ligne'), onchange: (e) => { prefs.notifList = [...new Set(e.target.value.split(/[\s,;]+/).map((x) => x.trim().toLowerCase().replace(/^mailto:/, '')).filter((x) => /^[^\s@]*@[^\s@]+\.[^\s@]+$/.test(x)))].slice(0, 200); e.target.value = prefs.notifList.join('\n'); savePrefs(); changed(); } }, prefs.notifList.join('\n'));
+      const acc = ctx.accountId || '', inboxId = ctx.flatBoxes().find(({ box }) => box.role === 'inbox')?.box.id, chosen = () => prefs.notifBoxes[acc] || [inboxId];
+      const boxRows = ctx.flatBoxes().filter(({ box }) => !['drafts', 'sent', 'trash', 'junk'].includes(box.role)).map(({ box, depth }) => h('label.inline', { style: `padding-inline-start:${depth * 16}px` }, h('input.check', { type: 'checkbox', checked: chosen().includes(box.id), onchange: (e) => {
+        const next = e.target.checked ? [...chosen(), box.id] : chosen().filter((x) => x !== box.id);
+        prefs.notifBoxes = { ...prefs.notifBoxes, [acc]: next }; if (next.length === 1 && next[0] === inboxId) delete prefs.notifBoxes[acc];
+        savePrefs(); changed();
+      } }), h('span', ctx.boxName(box))));
+      more.append(
+        field(t('Heures calmes'), h('input.switch', { type: 'checkbox', role: 'switch', checked: prefs.notifQuiet, onchange: (e) => { prefs.notifQuiet = e.target.checked; quietRow.hidden = !prefs.notifQuiet; savePrefs(); changed(); } }), t('Aucune notification de courriel pendant ces heures. Les rappels d’agenda, eux, arrivent.')),
+        quietRow,
+        field(t('De qui'), select('notifPeople', [['all', t('Tout le monde')], ['known', t('Mes contacts et les personnes à qui j’ai écrit')], ['list', t('Seulement ces adresses')]], () => { listBox.hidden = prefs.notifPeople !== 'list'; changed(); })),
+        listBox,
+        h('details.setting.col', h('summary', t('Dossiers annoncés'), h('small', t('D’ordinaire, la seule boîte de réception.'))), h('div.checks.box-checks', boxRows)));
       return [
         field(t('Notifications de nouveaux courriels'), notify, t('Même quand Harfang est fermé, si l’appareil le permet. Sur iPhone, ajoutez d’abord Harfang à l’écran d’accueil.')),
         more,
         pushLine,
+        ctx.calendars && field(t('Rappels d’agenda'), select('remind', [['off', t('Jamais')], ['own', t('Ceux que l’événement demande')], ['0', t('À l’heure, si l’événement n’en demande pas')], ['5', t('5 minutes avant, si l’événement n’en demande pas')], ['10', t('10 minutes avant, si l’événement n’en demande pas')], ['15', t('15 minutes avant, si l’événement n’en demande pas')], ['30', t('30 minutes avant, si l’événement n’en demande pas')], ['60', t('1 heure avant, si l’événement n’en demande pas')]], () => ctx.alarms?.()),
+          ctx.extraSections ? t('Harfang ouvert, ou fermé pour les comptes à l’écoute.') : t('Pendant que Harfang est ouvert.')),
         ...(ctx.notifExtra?.() || []),
       ];
     }],
@@ -125,7 +142,8 @@ export function openSettings(ctx) {
         field(t('Police'), select('font', [['system', t('Système')], ['arial', 'Arial'], ['georgia', 'Georgia'], ['verdana', 'Verdana'], ['times', 'Times New Roman'], ['courier', 'Courier New']])),
         field(t('Taille du texte'), select('fontSize', [['10', '10 pt'], ['11', '11 pt'], ['12', '12 pt'], ['14', '14 pt']])),
         field(t('Annuler l’envoi'), select('undoSend', [['0', t('Désactivé')], ['5', t('5 secondes')], ['10', t('10 secondes')], ['20', t('20 secondes')], ['30', t('30 secondes')]]),
-          t('Délai pendant lequel vous pouvez rattraper un message. Gardez la page ouverte jusqu’à l’envoi.')),
+          t('Délai pendant lequel vous pouvez rattraper un message. Il part ensuite même si vous fermez Harfang.')),
+        field(t('Pièce jointe oubliée'), select('attachCheck', [['on', t('Demander avant d’envoyer')], ['off', t('Ne pas vérifier')]]), t('Quand le message parle d’une pièce jointe et qu’il n’en a pas.')),
         field(t('Réponse par défaut'), select('replyAll', [['off', t('Répondre')], ['on', t('Répondre à tous')]]), t('S’applique à la touche R.')),
         ...sigs,
         h('div.setting.col', h('span.setting-label', t('Modèles de réponses')), tplList),
@@ -289,6 +307,7 @@ export function openSettings(ctx) {
   Object.assign(sections, ctx.extraSections || {});
   // Sans service de règles sur le serveur, ces deux sections n'auraient rien à montrer.
   if (!rulesAvailable()) { delete sections.junk; delete sections.rules; }
+  if (ctx.noKeywords) delete sections.cats;
   // Regroupées par sujet, pour s'y retrouver quand la liste s'allonge.
   const GROUPS = [
     [t('Affichage'), ['look', 'list', 'read']],

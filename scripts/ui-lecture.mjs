@@ -1,0 +1,149 @@
+// Lire, chercher, trier : avertissements, réponses aux invitations, mots surlignés, sélection de tout un dossier, lecteur d'écran,
+// textes clairs, rappels d'agenda. Suite de scripts/ui-reseau.mjs.
+// Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
+import { pilot, HELP, PREFS, sleep } from './dev/pilote.mjs';
+
+const { browser, start, up, tmp, ok, step: raw, crash, finish } = await pilot(9346);
+const MORE = HELP + `
+  const jm = (calls) => api('/api/jmap', { using: [], methodCalls: calls }).then((r) => r.methodResponses);
+  const module = (name) => import(document.querySelector('script[type=module]').src.replace('app.js', name));
+  const make = async (o, box = 'm-inbox', keywords = {}) => (await jm([['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { [box]: true }, keywords, from: [{ name: 'Collègue', email: 'c@x.test' }], to: [{ email: 'demo@exemple.test' }], ...o } } }, 's']]))[0][1].created.n.id;
+  const html = (h) => ({ bodyValues: { h: { value: h } }, htmlBody: [{ partId: 'h', type: 'text/html' }] });
+  const text = (t) => ({ bodyValues: { t: { value: t } }, textBody: [{ partId: 't', type: 'text/plain' }] });
+  const refresh = () => $('.top-actions .ibtn').click();
+  const show = async (subject) => { (await until(() => row(subject), 9000)).click(); await until(() => ($('.rd-head h2')?.textContent || '').includes(subject) && $('.msg-actions .ibtn')); await wait(400); };
+  const receive = async (subject, o) => { await make({ subject, ...o }); refresh(); await show(subject); };
+  const alert1 = () => ($('.banner.is-alert')?.textContent || '').replace(/\u00a0/g, ' ');
+  const search = async (q) => { const i = $('.search input'); i.value = q; i.form.requestSubmit(); await wait(700); await until(() => $('.rows')?.getAttribute('aria-busy') === 'false'); };
+  const option = async (key, value) => { const ui = await module('ui.js'); ui.prefs[key] = value; ui.savePrefs(); };
+  const folder = (re) => $$('.folder').find((f) => re.test(f.querySelector('.folder-name').textContent));
+  const open = async (re) => { folder(re).click(); await until(() => re.test($('.lh-top h1').textContent) && $('.rows').getAttribute('aria-busy') === 'false' && (rows() > 0 || $('.rows .empty'))); await wait(200); };
+  const ics = async (data, type = 'text/calendar') => (await fetch('/api/upload', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': type }, body: data }).then((r) => r.json())).blobId;
+  const invite = async (subject, lines, o = {}) => { const blobId = await ics(['BEGIN:VCALENDAR', 'VERSION:2.0', ...lines, 'END:VCALENDAR', ''].join('\\r\\n')); await receive(subject, { ...text('Invitation'), attachments: [{ blobId, name: 'invite.ics', type: 'text/calendar', size: 300, disposition: 'attachment' }], ...o }); await until(() => $('.invite-main')); await wait(300); };
+`;
+const step = (label, body) => raw(label, body, MORE);
+const J = JSON.stringify;
+
+try {
+  start('scripts/mock-jmap.mjs', { MOCK_PORT: '18898', MOCK_LANG: 'fr', MOCK_CONTROL: '1', MOCK_MANY: '1' });
+  start('server.js', { PORT: '18897', JMAP_URL: 'http://127.0.0.1:18898', IMAP_HOST: '', DATA_DIR: tmp('harfang-lecture-'), LOG_LEVEL: 'off' });
+  await up(18898); await up(18897);
+  const A = 'http://127.0.0.1:18897';
+  await browser.send('Emulation.setTimezoneOverride', { timezoneId: 'America/Toronto' });
+  await browser.viewport(1360, 860); await browser.open(A + '/', 900);
+  await browser.run(PREFS + `await fetch('/api/login', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'demo@exemple.test', password: 'demo', remember: true }) });`);
+  await browser.open(A + '/', 2500);
+  let r;
+  await step('début', `await until(() => rows() > 3);`);
+
+  // =====================================================================================================
+  // Avertissements
+  // =====================================================================================================
+  const { authOf, houseOf, oddLinks } = await import('../public/alerts.js');
+  ok(houseOf('courriel.banque.qc.ca') === 'banque.qc.ca' && houseOf('a.b.exemple.com') === 'exemple.com' && houseOf('x.co.uk') === 'x.co.uk' && houseOf('203.0.113.9') === '203.0.113.9', 'domaine d’une maison');
+  const AR = (x) => authOf([` mx.exemple.test; ${x}`, ' ailleurs.test; dmarc=pass']);
+  ok(AR('dmarc=pass (p=none) header.from=x.test') === 'pass' && AR('spf=pass; dkim=none (no signature; none); dmarc=fail (p=reject dis=none) header.from=x.test') === 'fail' && AR('spf=softfail; dkim=fail') === 'fail' && AR('spf=fail; dkim=pass') === '' && AR('arc=pass; dmarc=fail') === '' && AR('spf=pass smtp.mailfrom=x') === '' && authOf([]) === '' && authOf(null) === '' && authOf(['spf=fail (sender IP is 1.2.3.4) smtp.mailfrom=x.test; dkim=none (message not signed) header.d=none;dmarc=fail action=none header.from=x.test;compauth=fail reason=000']) === 'fail', 'authentification : ce que le serveur en dit, et rien de plus');
+  ok(authOf([' mx.exemple.test; none', ' mx.exemple.test; dmarc=fail', ' pirate.test; dmarc=pass']) === 'fail', '… seules les notes du serveur qui a reçu le message comptent');
+  r = await step('alertes', `
+    await receive('Votre compte', html('<p>Bonjour</p><a href="https://connexion.pirate.test/banque">https://www.banque.test/compte</a> <a href="https://www.banque.test@pirate.test/">ici</a> <a href="https://exemple.test/x">lisez ceci</a> <a href="https://c.exemple.test/r">www.exemple.test</a>')); const a = alert1();
+    await wait(200); const b = $$('.banner.is-alert .linkbtn').map((x) => x.textContent); $$('.banner.is-alert .linkbtn').pop().click(); await wait(400); const cache = !!$('.banner.is-alert');
+    await receive('Infolettre', { from: [{ name: 'Boutique', email: 'nouvelles@boutique.test' }], ...html('<a href="https://clic.compteur.test/1">www.boutique.test</a> <a href="https://u1.ct.sendgrid.net/ls">www.partenaire.test</a> <a href="https://x.test/facture.pdf">facture.pdf</a> <a href="mailto:a@b.test">a@b.test</a>') }); const c = alert1();
+    await receive('De Maude, vraiment ?', { from: [{ name: 'Maude Gagnon', email: 'maude.gagnon@pirate.test' }], ...text('Bonjour') }); const d = alert1();
+    await receive('Maude ordinaire', { from: [{ name: 'Maude Gagnon', email: 'maude@exemple.test' }], ...text('Bonjour') }); const e = alert1();
+    return { a, b, cache, c, d, e };`);
+  ok(/« www\.banque\.test », mais mène à « connexion\.pirate\.test »/.test(r?.a || '') && /mène à « pirate\.test »/.test(r.a) && !/exemple\.test/.test(r.a), 'un lien qui mène ailleurs qu’il ne le dit : on le dit', r?.a);
+  ok(r?.b.some((x) => /hameçonnage/.test(x)) && !r.cache, '… avec de quoi le signaler, ou masquer l’avertissement', r);
+  ok(r?.c === '', '… mais pas pour une infolettre ordinaire', r?.c);
+  ok(/Maude Gagnon » vous écrit d’ordinaire depuis maude@exemple\.test/.test(r?.d || '') && r.e === '', 'un proche qui écrit d’une autre adresse : on le dit', [r?.d, r?.e]);
+  r = await step('authentification', `await make({ subject: 'Non authentifié', from: [{ name: 'Banque', email: 'info@banque.test' }], ...text('Bonjour'), 'header:Authentication-Results': 'mx.exemple.test; spf=fail; dmarc=fail (p=reject)' }); await make({ subject: 'Authentifié', from: [{ name: 'Banque', email: 'info@banque.test' }], ...text('Bonjour'), 'header:Authentication-Results': 'mx.exemple.test; dmarc=pass' }); refresh(); await show('Non authentifié'); const a = alert1(); await show('Authentifié'); return [a, alert1()];`);
+  ok(/n’a pas pu confirmer que ce message vient bien de « banque\.test »/.test(r?.[0] || '') && r[1] === '', 'expéditeur non authentifié : on le dit ; authentifié : rien', r);
+
+  // =====================================================================================================
+  // Invitations
+  // =====================================================================================================
+  const EV = (method, more = []) => ['METHOD:' + method, 'BEGIN:VTIMEZONE', 'TZID:Est', 'BEGIN:STANDARD', 'DTSTART:19701101T020000', 'TZOFFSETFROM:-0400', 'TZOFFSETTO:-0500', 'END:STANDARD', 'END:VTIMEZONE', 'BEGIN:VEVENT', 'UID:atelier-7@x.test', 'SEQUENCE:2', 'SUMMARY:Atelier d’été\\, 2e partie', 'DTSTART;TZID=Est:20261210T140000', 'DTEND;TZID=Est:20261210T150000', 'LOCATION:Salle B', 'ORGANIZER;CN="Léa Fortin":mailto:lea@exemple.test', 'ATTENDEE;CN=Camille;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:demo@exemple.test', 'ATTENDEE;PARTSTAT=ACCEPTED:mailto:autre@x.test', 'BEGIN:VALARM', 'TRIGGER:-PT15M', 'ACTION:DISPLAY', 'END:VALARM', ...more, 'END:VEVENT'];
+  r = await step('invitation', `clearToasts(); await invite('Invitation à répondre', ${J(EV('REQUEST'))}, { messageId: ['inv7@x.test'], from: [{ name: 'Léa Fortin', email: 'lea@exemple.test' }] }); const boutons = $$('.invite-acts .btn').map((b) => b.textContent);
+    $('.invite-acts [data-k=accepted]').click(); await until(() => /Réponse envoyée/.test(toasts()), 9000); await wait(900); const dit = $('.invite-said').textContent, presse = $('.invite-acts [data-k=accepted]').getAttribute('aria-pressed');
+    const sent = (await jm([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-sent', subject: 'Accepté' } }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['subject', 'to', 'from', 'attachments', 'inReplyTo'] }, 'e']]))[1][1].list[0];
+    const cal = await fetch('/api/blob/' + sent.attachments[0].blobId + '/r.ics?type=text/plain').then((x) => x.text());
+    const ev = (await jm([['CalendarEvent/query', { accountId: 'a1', filter: {} }, 'q'], ['CalendarEvent/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'CalendarEvent/query', path: '/ids' } }, 'e']]))[1][1].list.filter((x) => /Atelier/.test(x.title)).length;
+    const drafts = (await jm([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-drafts', subject: 'Accepté' } }, 'q']]))[0][1].ids.length;
+    return { boutons, dit, presse, objet: sent.subject, a: sent.to[0].email, type: sent.attachments[0].name, refs: sent.inReplyTo, cal, ev, drafts };`);
+  ok(r?.boutons.join() === 'Accepter,Peut-être,Refuser,Ajouter à l’agenda' && /Vous avez accepté/.test(r.dit) && r.presse === 'true', 'une invitation : accepter, peut-être, refuser', r);
+  ok(/^Accepté : Atelier d’été, 2e partie$/.test(r?.objet || '') && r.a === 'lea@exemple.test' && /method=REPLY/.test(r.type) && r.refs?.[0] === 'inv7@x.test' && r.drafts === 0, '… la réponse part à l’organisateur, comme réponse d’agenda', r);
+  const cal = (r?.cal || '').replace(/\r\n[ \t]/g, '');
+  ok(/METHOD:REPLY/.test(cal) && /UID:atelier-7@x\.test/.test(cal) && /SEQUENCE:2/.test(cal) && /ATTENDEE;CN="[^"]*";PARTSTAT=ACCEPTED:mailto:demo@exemple\.test/.test(cal) && !/autre@x\.test/.test(cal) && /ORGANIZER;CN="Léa Fortin":mailto:lea@exemple\.test/.test(cal) && /TZID:Est/.test(cal) && !/VALARM/.test(cal) && /DTSTAMP:\d{8}T\d{6}Z/.test(cal), '… avec ce que la norme demande, et rien d’autre', cal);
+  ok(r?.ev === 1, '… et l’événement entre dans l’agenda', r?.ev);
+  r = await step('changer d’avis', `clearToasts(); $('.invite-acts [data-k=declined]').click(); await until(() => /Réponse envoyée/.test(toasts()), 9000); await wait(900); const ev = (await jm([['CalendarEvent/query', { accountId: 'a1', filter: {} }, 'q'], ['CalendarEvent/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'CalendarEvent/query', path: '/ids' } }, 'e']]))[1][1].list.filter((x) => /Atelier/.test(x.title)).length; await show('Maude ordinaire'); await show('Invitation à répondre'); await until(() => $('.invite-said')?.textContent); return { ev, dit: $('.invite-said').textContent };`);
+  const { inviteOf } = await import('../public/rsvp.js');
+  ok(['a@x.test, b@y.test', 'a@x.test> , <b@y.test', 'a@x', 'a b@x.test', ''].every((x) => inviteOf(`BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:1\r\nORGANIZER:mailto:${x}\r\nEND:VEVENT\r\nEND:VCALENDAR`).organizer === null), '… une invitation fabriquée ne fait pas écrire à plusieurs');
+  ok(r?.ev === 0 && /décliné/.test(r.dit || ''), '… changer d’avis le retire ; la réponse donnée se retrouve en rouvrant', r);
+  r = await step('réponses reçues', `await invite('Accepté : Atelier', ${J(['METHOD:REPLY', 'BEGIN:VEVENT', 'UID:y@x.test', 'SUMMARY:Atelier', 'DTSTART:20261210T140000Z', 'DTEND:20261210T150000Z', 'ORGANIZER:mailto:demo@exemple.test', 'ATTENDEE;CN=Olivier Roy;PARTSTAT=DECLINED:mailto:olivier@exemple.test', 'END:VEVENT'])}); const a = [$('.invite-main').textContent, $$('.invite-acts .btn').length];
+    await invite('Annulé : Atelier', ${J(EV('CANCEL'))}); return { a, b: [$('.invite-main strong').textContent, $$('.invite-acts .btn').map((x) => x.textContent).join()] };`);
+  ok(/Olivier Roy a décliné/.test(r?.a[0] || '') && r.a[1] === 0 && /^Annulé/.test(r.b[0]) && /Retirer de l’agenda/.test(r.b[1]), 'réponse reçue, annulation : lues comme telles', r);
+
+  // =====================================================================================================
+  // Mots cherchés
+  // =====================================================================================================
+  const { pieces, termsOf } = await import('../public/find.js');
+  const hit = (t, q) => pieces(t, termsOf([q])).map(([x, h]) => (h ? `[${x}]` : x)).join('');
+  ok(hit('Réunion à l’ÉTÉ, œuvre', 'ete oeuvre') === 'Réunion à l’[ÉTÉ], [œuvre]' && hit('un "deux mots" ici', '"deux mots"') === 'un "[deux mots]" ici' && hit('abc', 'z') === 'abc' && hit('aaa', 'aa') === '[aa]a', 'mots retrouvés sans égard aux accents ni aux majuscules', [hit('Réunion à l’ÉTÉ, œuvre', 'ete oeuvre'), hit('aaa', 'aa')]);
+  r = await step('surlignage', `await make({ subject: 'Rendez-vous d’été', ...html('<p>Voici le calendrier d’<b>ÉTÉ</b> de la coopérative.</p>') }); refresh(); await until(() => row('Rendez-vous d’été')); await search('été'); const marks = $$('.rows mark').map((m) => m.textContent); await show('Rendez-vous d’été'); await wait(400); const w = $('.reader iframe.mailframe').contentWindow, doc = w.document; const out = { marks, n: w.CSS.highlights.get('harfang-cherche')?.size || 0, corps: doc.body.innerHTML }; await search(''); await until(() => rows() > 5); out.reste = w.CSS.highlights.get('harfang-cherche')?.size || 0; await show('Rendez-vous d’été'); out.sans = $('.reader iframe.mailframe').contentWindow.CSS.highlights.get('harfang-cherche')?.size || 0; out.marks2 = $$('.rows mark').length; return out;`);
+  ok(r?.marks.some((x) => x === 'été') && r.n >= 1 && r.corps.includes('d’<b>ÉTÉ</b> de la coopérative') && !/<mark/.test(r.corps), 'mots cherchés : surlignés dans la liste et dans le message, dont rien n’est changé', r);
+  ok(r?.sans === 0 && r.reste === 0 && r.marks2 === 0, '… la recherche finie, plus rien n’est surligné', r);
+
+  // =====================================================================================================
+  // Tout un dossier
+  // =====================================================================================================
+  r = await step('tout sélectionner', `await open(/Projets/); for (let i = 0; i < 70; i += 10) await jm([['Email/set', { accountId: 'a1', create: Object.fromEntries(Array.from({ length: 10 }, (_, k) => ['n' + k, { mailboxIds: { 'm-proj': true }, keywords: {}, from: [{ name: 'Série', email: 's@x.test' }], to: [], subject: 'Série ' + (i + k), ...text('x') }])) }, 's']]); refresh(); await until(() => Number($('.lh-count')?.textContent) >= 70); const total = Number($('.lh-count').textContent); $('.lh-top .check').click(); await wait(300); const dit = $('.lh-note.is-whole')?.textContent, n = $$('.row.is-checked').length; $('.lh-note.is-whole .linkbtn').click(); await wait(300); const dit2 = $('.lh-note.is-whole')?.textContent, panneau = $('.reader .big')?.textContent, epingler = $('.cmd[data-k=pin]')?.disabled;
+    $('.cmd[data-k=archive]').click(); const d = await until(() => dlg(), 4000), titre = d?.textContent; d.querySelector('.btn.primary').click(); await until(() => /déplacés vers/.test(toasts()), 15000); await wait(800); const reste = folder(/Projets/), vide = !!$('.rows .empty'), avis = toasts();
+    const archive = (await jm([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-archive', subject: 'Série' } }, 'q']]))[0][1].total; $$('.toast').find((x) => /déplacés/.test(x.textContent)).querySelector('.linkbtn').click(); await until(() => Number($('.lh-count')?.textContent) >= total, 15000); const revenus = (await jm([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-proj', subject: 'Série' } }, 'q']]))[0][1].total; return { total, dit, n, dit2, panneau, epingler, titre, vide, avis, archive, revenus };`);
+  ok(r?.n < r?.total && /Sélectionner les 7/.test(r.dit || '') && /y compris ceux qui ne sont pas affichés/.test(r.dit2 || '') && r.panneau?.startsWith(String(r.total)) && r.epingler, '« Tout sélectionner » : d’abord ce qui est affiché, puis tout le dossier, si on le veut', r);
+  ok(new RegExp(`Déplacer ${r?.total} éléments`).test(r?.titre || '') && r.vide && r.archive === 70 && r.revenus === 70, '… l’action porte sur tous, après confirmation, et s’annule', r);
+  r = await step('tout marquer, supprimer', `clearToasts(); $('.lh-top .check').click(); await wait(250); $('.lh-note.is-whole .linkbtn').click(); await wait(250); $('.cmd[data-f="cmd:read"]').click(); (await until(() => dlg(), 4000)).querySelector('.btn.primary').click(); await until(() => /messages modifiés/.test(toasts()), 15000); const nonLus = (await jm([['Email/query', { accountId: 'a1', filter: { operator: 'AND', conditions: [{ inMailbox: 'm-proj' }, { notKeyword: '$seen' }] } }, 'q']]))[0][1].total; await wait(600); $('.lh-top .check').click(); await wait(250); $$('.rows .row-check')[0].click(); await wait(250); return { nonLus, entier: !!$('.lh-note.is-whole'), n: $$('.row.is-checked').length };`);
+  ok(r?.nonLus === 0 && !r.entier && r.n > 10, '… et toucher une ligne revient à la sélection affichée', r);
+  await step('fin sélection', `$('.reader .empty-actions .btn:last-child')?.click(); await open(/réception/); clearToasts();`);
+
+  // =====================================================================================================
+  // Lecteur d'écran, textes clairs
+  // =====================================================================================================
+  await browser.send('Accessibility.enable');
+  r = await step('noms', `await make({ subject: 'Un nom clair', ...text('x') }); refresh(); await until(() => row('Un nom clair')); const e = row('Un nom clair'), lu = $('.rows .row:not(.is-unread)'); return { nom: e.getAttribute('aria-label'), lu: lu.getAttribute('aria-label'), case1: e.querySelector('.row-check').getAttribute('aria-label'), badges: $$('.nav .badge').map((b) => b.getAttribute('aria-label')) };`);
+  ok(/^Non lu, Collègue, Un nom clair, /.test(r?.nom || '') && !/^Non lu/.test(r.lu || '') && /« Un nom clair », de Collègue/.test(r.case1 || '') && !r.badges.some((b) => /^1 .*s$/.test(b)), 'lecteur d’écran : chaque ligne dit si elle est lue, de qui et de quoi ; chaque case, ce qu’elle coche', r);
+  const { nodes } = await browser.send('Accessibility.getFullAXTree');
+  const items = nodes.filter((n) => n.role?.value === 'listitem' && !n.ignored).map((n) => n.name?.value || '');
+  ok(items.length > 5 && items.every((x) => x.length > 8), '… et le navigateur le lui transmet', items.slice(0, 2));
+  r = await step('textes clairs', `const real = window.fetch; window.fetch = async (u, o) => (/Email.set/.test(o?.body || '') ? new Response(JSON.stringify({ methodResponses: [['Email/set', { accountId: 'a1', notUpdated: { x: { type: 'invalidProperties', properties: ['keywords/x'] } } }, 'u0']] }), { status: 200, headers: { 'Content-Type': 'application/json' } }) : real(u, o)); clearToasts(); const e = row('Un nom clair'); e.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })); (await item('Ajouter un indicateur')).click(); await until(() => toasts()); const a = toasts(); window.fetch = real; clearToasts(); return a;`);
+  ok(/n’accepte pas cette modification/.test(r || '') && !/Email|\/set|keywords/.test(r), 'un refus du serveur se dit en clair, sans nom de méthode', r);
+
+  // =====================================================================================================
+  // Rappels d'agenda
+  // =====================================================================================================
+  r = await step('rappel', `const start = new Date(Date.now() + 4 * 60e3), p = (n) => String(n).padStart(2, '0'), local = start.getFullYear() + '-' + p(start.getMonth() + 1) + '-' + p(start.getDate()) + 'T' + p(start.getHours()) + ':' + p(start.getMinutes()) + ':00'; await jm([['CalendarEvent/set', { accountId: 'a1', create: { n: { '@type': 'Event', uid: 'rappel-1', title: 'Dentiste de rappel', calendarIds: { cal1: true }, start: local, timeZone: 'America/Toronto', duration: 'PT1H', alerts: { a: { trigger: { offset: '-PT4M', relativeTo: 'start' } } } } } }, 's']]);`);
+  await browser.open(A + '/', 2500);
+  r = await step('rappel paru', `await until(() => rows() > 3); const b = await until(() => $$('.toast').find((x) => /Dentiste de rappel/.test(x.textContent)), 60000); const dit = b?.textContent; b?.querySelector('.linkbtn').click(); await until(() => $('.cal-grid')); return { dit, agenda: !!$('.cal-grid') };`);
+  ok(/^Rappel : Dentiste de rappel — \d\d h \d\d/.test(r?.dit || '') && r.agenda, 'un événement qui approche : un mot le rappelle, et mène à l’agenda', r);
+  r = await step('choisir un rappel', `await until(() => byText('.cal-ev', 'Dentiste de rappel')); byText('.cal-ev', 'Dentiste de rappel').click(); const d = await until(() => dlg(), 4000); const s = d.querySelector('select[aria-label="Rappel"]'), avant = [s.value, [...s.options].length]; s.value = '-PT30M'; d.querySelector('form').requestSubmit(); await until(() => !dlg()); await wait(600); const get = async () => (await jm([['CalendarEvent/query', { accountId: 'a1', filter: { uid: 'rappel-1' } }, 'q'], ['CalendarEvent/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'CalendarEvent/query', path: '/ids' } }, 'e']]))[1][1].list[0]; const a = (await get()).alerts; byText('.cal-ev', 'Dentiste de rappel').click(); const e = await until(() => dlg(), 4000), t2 = e.querySelector('select[aria-label="Rappel"]'), apres = t2.value; e.querySelector('input[type=checkbox]').click(); await wait(100); const entier = [...t2.options].map((o) => o.value).join(); await closeAll(); return { avant, a, apres, entier };`);
+  ok(r?.avant[0] === 'keep' && r.a.a1?.trigger.offset === '-PT30M' && r.apres === '-PT30M' && /PT9H/.test(r.entier) && !/PT5M/.test(r.entier), 'un événement a son rappel, qu’on choisit ; un rappel particulier est gardé tant qu’on n’y touche pas', r);
+  await step('fin agenda', `$$('.module')[0].click(); await until(() => rows() > 3);`);
+
+  // =====================================================================================================
+  // Réglages des notifications, sauvegardes
+  // =====================================================================================================
+  await browser.send('Browser.grantPermissions', { permissions: ['notifications'], origin: A });
+  await step('voulues', `await option('notify', true);`);
+  await browser.open(A + '/', 2500);
+  r = await step('réglages', `await until(() => rows() > 3); $$('.top-actions .ibtn')[1].click(); await until(() => dlg()); byText('.set-tab', 'Notifications').click(); await wait(400); const sw = $$('.set-pane .setting').find((x) => /Heures calmes/.test(x.textContent)).querySelector('input'); sw.click(); await wait(150); const heures = $$('.quiet-hours input').map((x) => [x.value, x.offsetHeight > 0]); const people = $$('.set-pane .setting').find((x) => /^De qui/.test(x.textContent)).querySelector('select'); people.value = 'list'; people.dispatchEvent(new Event('change')); await wait(150); const area = $('.set-pane textarea[aria-label="Adresses"]'), vis = area.offsetHeight > 0; area.value = 'Paul@X.test, mailto:a@y.test\\n@ecole.test\\nn’importe'; area.dispatchEvent(new Event('change')); const texte = area.value; $('details.setting').open = true; const boxes = $$('.box-checks label').map((x) => [x.textContent.trim(), x.querySelector('input').checked]); $$('.box-checks label').find((x) => /Projets/.test(x.textContent)).querySelector('input').click(); await wait(500); const garde = await (await (await caches.open('harfang-etat')).match('/reglages')).json(); await closeAll(); return { heures, vis, texte, boxes, garde };`);
+  ok(r?.heures.join() === '22:00,true,07:00,true' && r.vis && r.texte === 'paul@x.test\na@y.test\n@ecole.test' && r.boxes.find((x) => /réception/.test(x[0]))?.[1] === true && !r.boxes.some((x) => /indésirable|supprimés/i.test(x[0])), 'notifications : heures calmes, personnes et dossiers se choisissent', r);
+  ok(r?.garde.rules.quiet.from === '22:00' && r.garde.rules.zone === 'America/Toronto' && r.garde.rules.people === 'list' && r.garde.rules.list.length === 3 && r.garde.rules.boxes[''].length === 2, '… et le travailleur de service le sait', r?.garde);
+
+  start('server.js', { PORT: '18899', JMAP_URL: '', IMAP_HOST: '', DATA_DIR: tmp('harfang-sauve-'), LOG_LEVEL: 'off' });
+  await up(18899);
+  const B = 'http://127.0.0.1:18899';
+  await browser.open(B + '/', 1200);
+  await browser.run(PREFS + `const api = (p, body) => fetch(p, { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); await api('/api/setup', { username: 'camille', display: 'Camille', password: 'essais-interface-1', remember: true }); await api('/api/accounts', { kind: 'jmap', title: 'Maison', color: 'coral', username: 'demo@exemple.test', password: 'demo', url: 'http://127.0.0.1:18898' });`);
+  await browser.open(B + '/', 3000);
+  r = await step('sauvegardes', `await until(() => rows() > 3); $$('.top-actions .ibtn')[1].click(); await until(() => dlg()); byText('.set-tab', 'Administration').click(); await until(() => byText('.setting', 'Sauvegardes automatiques')); await wait(400); const bloc = byText('.setting.col', 'Sauvegardes automatiques'); const avant = bloc.textContent; $$('button', bloc).find((b) => /maintenant/.test(b.textContent)).click(); await until(() => bloc.querySelector('.acct-row'), 6000); const rang = bloc.querySelector('.acct-row').textContent, lien = bloc.querySelector('.acct-row a').getAttribute('href'); byText('button', 'Y revenir…', bloc).click(); await wait(400); const d = dlg(), champ = d.querySelector('input[type=password]'); champ.value = 'mauvais-mot-de-passe'; d.querySelector('form').requestSubmit(); await until(() => /incorrect/.test(d.textContent + toasts()), 8000); const refus = d.textContent + toasts(); await closeAll(); return { avant, rang, lien, refus };`);
+  ok(/cette nuit/.test(r?.avant || '') && /20\d\d/.test(r.rang || '') && /^\/api\/admin\/backups\/harfang-/.test(r.lien || '') && /incorrect/.test(r.refus || ''), 'administration : sauvegardes automatiques, une tout de suite, et y revenir demande le mot de passe', r);
+} catch (e) { crash(e); }
+await finish();

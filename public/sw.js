@@ -1,7 +1,35 @@
-// Harfang — travailleur de service : reçoit les notifications, même quand l'application est fermée. Il ne met rien en cache.
+// Harfang — travailleur de service : reçoit les notifications, même quand l'application est fermée. Il ne garde qu'une page, celle qui
+// paraît hors ligne ; jamais de courriel.
 // Le serveur place devant lui « parts.js » et « notice.js » (voir « /sw » dans server.js) : il dit donc les choses comme eux.
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+const AWAY = 'harfang-hors-ligne', PAGE = '/hors-ligne.html';
+self.addEventListener('install', (e) => {
+  self.skipWaiting();
+  e.waitUntil(caches.open(AWAY).then((c) => c.addAll([PAGE, '/harfang-180.png'])).catch(() => {}));
+});
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  await self.clients.claim();
+  // (Safari s'en passe : on n'a pas pu l'y essayer.)
+  const early = self.registration.navigationPreload;
+  if (early) await (MUST ? early.disable() : early.enable()).catch(() => {});
+})()));
+// Ouvrir Harfang hors ligne, ou pendant qu'il redémarre : une page qui le dit et réessaie d'elle-même, au lieu de l'erreur du
+// navigateur. Rien d'autre ne passe par ici.
+self.addEventListener('fetch', (event) => {
+  const at = new URL(event.request.url), app = !at.pathname.startsWith('/api/');
+  if (event.request.mode !== 'navigate' || at.origin !== self.location.origin) return;
+  event.respondWith((async () => {
+    const ask = (async () => {
+      try { const r = await event.preloadResponse; if (r) return r; } catch { /* on demande soi-même */ }
+      return fetch(event.request).catch(() => null);
+    })();
+    // Un réseau à moitié mort ne répond jamais ; la page d'attente, elle, réessaie. Une pièce jointe, ou le retour d'une connexion
+    // Google, peut prendre son temps : ce que le serveur en dit, quoi que ce soit.
+    const r = await (app ? Promise.race([ask, new Promise((ok) => setTimeout(ok, 20e3, null))]) : ask);
+    if (r && (!app || ![502, 503, 504].includes(r.status))) return r;
+    const page = await caches.open(AWAY).then((c) => c.match(PAGE)).catch(() => null);
+    return page || r || (await ask) || Response.error();
+  })());
+});
 
 // En mode comptes locaux, l'adresse du travailleur porte le compte de courriel qui prévient cet appareil.
 const ACCOUNT = new URL(self.location.href).searchParams.get('a');
@@ -19,7 +47,7 @@ const noted = async (key) => { try { const r = await (await caches.open(KEEP)).m
 const note = async (key, value) => { try { await (await caches.open(KEEP)).put(key, new Response(JSON.stringify(value))); } catch {} };
 async function settings() {
   const s = (await noted('/reglages')) || {};
-  return { lang: s.lang || ((self.navigator.language || 'fr').toLowerCase().startsWith('fr') ? 'fr' : 'en'), detail: detailOf(s.detail), badge: s.badge !== false };
+  return { lang: s.lang || ((self.navigator.language || 'fr').toLowerCase().startsWith('fr') ? 'fr' : 'en'), detail: detailOf(s.detail), badge: s.badge !== false, rules: s.rules || null };
 }
 
 const LOOK = { icon: '/harfang-180.png', badge: '/badge-96.png', dir: 'auto' };
@@ -27,10 +55,10 @@ const LOOK = { icon: '/harfang-180.png', badge: '/badge-96.png', dir: 'auto' };
 // l'abonnement. Ailleurs, on se tait quand la page est sous les yeux : elle montre elle-même ce qui arrive.
 const UA = self.navigator.userAgent, MUST = /iPhone|iPad|iPod/.test(UA) || (/AppleWebKit/.test(UA) && !/Chrome|Chromium|Android/.test(UA));
 const inFront = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((c) => c.visibilityState === 'visible' && c.focused);
-async function show({ title, body = '' }, { account = '', email = '', tag, at, lang } = {}) {
+async function show({ title, body = '' }, { account = '', email = '', tag, at, lang, remind = '' } = {}) {
   const page = !MUST && await inFront();
-  if (page) return page.postMessage({ arrivee: { title, body, compte: account, message: email } });
-  return self.registration.showNotification(title, { ...LOOK, body, tag: tag || 'harfang-courriel', data: { account, email }, ...(lang ? { lang } : {}), ...(at ? { timestamp: at } : {}) });
+  if (page) return page.postMessage({ arrivee: { title, body, compte: account, message: email, rappel: remind } });
+  return self.registration.showNotification(title, { ...LOOK, body, tag: tag || 'harfang-courriel', data: { account, email, remind }, ...(remind ? { requireInteraction: true } : {}), ...(lang ? { lang } : {}), ...(at ? { timestamp: at } : {}) });
 }
 // Rien de nouveau à dire : une notification muette, refermée aussitôt (voir plus haut).
 async function hush(set) {
@@ -55,7 +83,10 @@ async function arrivals(set) {
   const boxes = s && await call([['Mailbox/get', { accountId: s.accountId, properties: ['role', 'unreadEmails'] }, 'm']]);
   const inbox = boxes?.methodResponses?.[0]?.[1]?.list?.find((b) => b.role === 'inbox');
   if (!inbox) return null;
-  const filter = { inMailbox: inbox.id, notKeyword: '$seen' }, sort = [{ property: 'receivedAt', isAscending: false }], whole = set.detail === 'text';
+  // La boîte de réception, ou les dossiers choisis sur cet appareil.
+  const chosen = boxesWanted(set.rules, '') || [inbox.id], where = chosen.length === 1 ? { inMailbox: chosen[0] } : { operator: 'OR', conditions: chosen.map((id) => ({ inMailbox: id })) };
+  if (!chosen.length) return [];
+  const filter = { operator: 'AND', conditions: [where, { notKeyword: '$seen' }] }, sort = [{ property: 'receivedAt', isAscending: false }], whole = set.detail === 'text';
   const r = await call([
     ['Email/query', { accountId: s.accountId, filter, sort, limit: 40 }, 'all'],
     ['Email/query', { accountId: s.accountId, filter, sort, limit: 8 }, 'q'],
@@ -70,7 +101,7 @@ async function arrivals(set) {
   await note('/annonces', { since, ids: [...new Set([...list.map((e) => e.id), ...(memo?.ids || [])])].slice(0, 100) });
   await count(inbox.unreadEmails, set.badge);
   await prune('', (got('all')?.ids || []).map(brief));
-  return news.reverse(); // du plus ancien au plus récent
+  return news.filter((e) => fromWanted(set.rules, e.from?.[0])).reverse(); // du plus ancien au plus récent
 }
 async function onPush(event) {
   let data = null;
@@ -93,7 +124,7 @@ async function onPush(event) {
   }
   const news = await arrivals(set).catch(() => null);
   if (!news) { await show({ title: words(set.lang).mail }, { lang: set.lang }); return; }
-  if (!news.length) { await hush(set); return; }
+  if (!news.length || quietNow(set.rules)) { await hush(set); return; }
   for (const e of news.slice(-5)) {
     const text = set.detail === 'text' ? (e.textBody || []).map((p) => { const v = e.bodyValues?.[p.partId]?.value || ''; return p.type === 'text/html' ? fromHtml(v) : v; }).join('\n') || e.preview : e.preview;
     await show(notice({ from: e.from?.[0], subject: e.subject, text, detail: set.detail, lang: set.lang }), { email: e.id, tag: tagOf('', e.id), at: Date.parse(e.receivedAt) || 0, lang: set.lang });
@@ -106,17 +137,17 @@ self.addEventListener('pushsubscriptionchange', (event) => event.waitUntil((asyn
   const set = (await noted('/reglages')) || {}, options = event.oldSubscription && event.oldSubscription.options;
   if (!set.local || !(event.newSubscription || options)) return;
   const j = (event.newSubscription || await self.registration.pushManager.subscribe(options)).toJSON();
-  await fetch('/api/push/subscribe', { method: 'POST', credentials: 'same-origin', headers: OURS, body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, detail: set.detail, lang: set.lang }) });
+  await fetch('/api/push/subscribe', { method: 'POST', credentials: 'same-origin', headers: OURS, body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, detail: set.detail, lang: set.lang, rules: set.rules }) });
 })().catch(() => {})));
 // Un clic ouvre le message lui-même, dans le compte qui l'a reçu.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const { account = '', email = '' } = event.notification.data || {};
+  const { account = '', email = '', remind = '' } = event.notification.data || {};
   event.waitUntil((async () => {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const page = list.find((c) => c.focused) || list.find((c) => c.visibilityState === 'visible') || list[0];
-    if (page && 'focus' in page) { page.postMessage({ compte: account, message: email }); return page.focus(); }
-    const q = new URLSearchParams({ ...(account ? { compte: account } : {}), ...(email ? { message: email } : {}) }).toString();
+    if (page && 'focus' in page) { page.postMessage({ compte: account, message: email, agenda: !!remind }); return page.focus(); }
+    const q = new URLSearchParams({ ...(account ? { compte: account } : {}), ...(email ? { message: email } : {}), ...(remind ? { vue: 'agenda' } : {}) }).toString();
     return self.clients.openWindow('/' + (q ? '?' + q : ''));
   })());
 });

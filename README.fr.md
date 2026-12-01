@@ -18,20 +18,22 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
 [guide d'administration](docs/fr/administration.md)
 
 - **Lecture** : conversations regroupées, images externes bloquées par défaut, aperçu des pièces jointes,
-  invitations de calendrier, désabonnement en un clic
+  réponse aux invitations, désabonnement en un clic, avertissement devant un lien trompeur ou un expéditeur douteux
 - **Organisation** : supprimer, archiver, déplacer (menu ou glisser-déposer), indésirable, indicateur,
-  épingler, catégories de couleur, dossiers favoris — sur un message ou plusieurs, avec « Annuler »
+  épingler, catégories de couleur, dossiers favoris — sur un message, plusieurs ou tout un dossier, avec « Annuler »
 - **Rédaction** : répondre, répondre à tous, transférer, mise en forme, images dans le texte, pièces
-  jointes, brouillons automatiques, signatures, modèles, annulation de l'envoi
+  jointes, brouillons automatiques, signatures, modèles, annulation de l'envoi ; lire un message pendant qu'on écrit
 - **Règles** : classement automatique à plusieurs conditions et actions ; expéditeurs bloqués et approuvés ¹
 - **Recherche** : dossier courant ou partout, avec opérateurs (`de:` `à:` `objet:` `avant:` `après:`)
-- **Contacts et agenda** : le carnet d'adresses du serveur, vues mois et semaine ¹
+- **Contacts et agenda** : le carnet d'adresses du serveur, vues mois et semaine, rappels ¹
 - **En direct** : les nouveaux courriels arrivent sans recharger ; notifications même application fermée, qui
-  montrent ce que vous voulez du message ¹
+  montrent ce que vous voulez du message, quand vous voulez, de qui vous voulez ¹
+- **Réseau capricieux** : rien de ce que vous écrivez n'est perdu hors ligne, et tout reprend de soi-même
 - **Sur téléphone** : affichage plein écran, gestes, installation sur l'écran d'accueil
 - Des réglages qui vous suivent d'un appareil à l'autre
 - **Plusieurs comptes** : connexion locale facultative, avec autant de comptes de courriel par personne
-  qu'on veut — chacun avec son titre et sa pastille de couleur — et un administrateur qui gère les personnes
+  qu'on veut — chacun avec son titre et sa pastille de couleur — et un administrateur qui gère les personnes ;
+  sauvegarde chaque nuit
 - Interface bilingue (français / anglais), styles clair et sombre, raccourcis clavier
 
 ¹ Quand le serveur de courriel l'offre — Stalwart offre tout. Avec un serveur IMAP, Harfang lit, classe,

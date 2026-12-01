@@ -31,8 +31,15 @@ let viaHarfang = false;
 export const setPushLocal = (on) => { viaHarfang = !!on; };
 // Ce que cet appareil accepte de montrer. Le travailleur de service, qui n'a pas accès aux réglages, le lit d'ici ; avec des
 // comptes locaux, Harfang le sait aussi, et n'envoie pas ce qui ne sera pas montré.
+// … et quand, de qui et de quels dossiers (voir notice.js).
+let knownPeople = () => [];
+export const setKnownPeople = (fn) => { knownPeople = fn; };
+export function rules() {
+  const people = prefs.notifPeople;
+  return { zone: Intl.DateTimeFormat().resolvedOptions().timeZone, quiet: prefs.notifQuiet ? { from: prefs.notifFrom, to: prefs.notifTo } : null, people, list: people === 'known' ? knownPeople() : people === 'list' ? prefs.notifList : [], boxes: prefs.notifBoxes };
+}
 export async function noteChoices() {
-  try { await (await caches.open('harfang-etat')).put('/reglages', new Response(JSON.stringify({ detail: prefs.notifDetail, lang: lang(), badge: prefs.notifBadge, local: viaHarfang }))); } catch { /* pas de cache ici : les valeurs d'usage */ }
+  try { await (await caches.open('harfang-etat')).put('/reglages', new Response(JSON.stringify({ detail: prefs.notifDetail, lang: lang(), badge: prefs.notifBadge, local: viaHarfang, rules: rules() }))); } catch { /* pas de cache ici : les valeurs d'usage */ }
 }
 export async function applyChoices(vapidKey) {
   await noteChoices();
@@ -49,7 +56,7 @@ async function enableLocal(vapidKey) {
   if (sub && !sameKey(sub, vapidKey)) { await sub.unsubscribe(); sub = null; }
   sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(vapidKey) });
   const j = sub.toJSON();
-  await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, detail: prefs.notifDetail, lang: lang() }) });
+  await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, detail: prefs.notifDetail, lang: lang(), rules: rules() }) });
   diag('push-abonnement', `harfang, service ${new URL(j.endpoint).host}`);
   return 'created';
 }
@@ -120,8 +127,8 @@ export async function testNotification(account) {
 }
 // Une arrivée, montrée par la page elle-même (notifications en arrière-plan absentes). Un téléphone n'accepte que celles du
 // travailleur de service ; un ordinateur, les deux.
-export async function showHere({ title, body }, email, open) {
-  const options = { ...LOOK, body, tag: 'harfang-page-' + email, lang: lang(), data: { account: '', email } };
+export async function showHere({ title, body }, email, open, remind = false) {
+  const options = { ...LOOK, body, tag: 'harfang-page-' + email, lang: lang(), data: { account: '', email: remind ? '' : email, remind: remind ? email : '' }, ...(remind ? { requireInteraction: true } : {}) };
   const reg = await navigator.serviceWorker?.getRegistration('/').catch(() => null);
   if (reg?.active) return reg.showNotification(title, options);
   try { const n = new Notification(title, options); n.onclick = () => { window.focus(); n.close(); open?.(); }; } catch { /* téléphone sans travailleur de service */ }

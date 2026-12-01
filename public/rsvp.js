@@ -1,0 +1,71 @@
+// Répondre à une invitation : le fichier de réponse (iTIP, « METHOD:REPLY ») et le courriel qui le porte. L'organisateur le reçoit
+// comme de n'importe quel agenda, qui note alors la réponse de lui-même.
+import { icsLine, icsParam, icsText, unfold } from './ical.js';
+
+export const ANSWERS = { accepted: 'ACCEPTED', tentative: 'TENTATIVE', declined: 'DECLINED' };
+const addrOf = (p) => String(p?.value || '').trim().replace(/^mailto:/i, '').toLowerCase();
+const fold = (line) => {
+  const out = [], enc = new TextEncoder();
+  let cur = '', size = 0;
+  for (const ch of line) {
+    const n = enc.encode(ch).length;
+    if (size + n > 73) { out.push(cur); cur = ' '; size = 1; }
+    cur += ch; size += n;
+  }
+  return [...out, cur].join('\r\n');
+};
+// Ce qu'il faut savoir d'une invitation pour y répondre, ou pour lire la réponse de quelqu'un.
+export function inviteOf(text) {
+  const zones = [], event = [], out = { method: '', uid: '', organizer: null, attendees: [], zones, event };
+  let block = '', depth = 0, done = false;
+  for (const line of unfold(text)) {
+    const p = icsLine(line), v = p?.value.trim().toUpperCase();
+    if (!p) continue;
+    if (p.key === 'METHOD' && !block) out.method = v;
+    if (p.key === 'BEGIN' && !block && (v === 'VTIMEZONE' || (v === 'VEVENT' && !done))) { block = v; depth = 1; if (v === 'VTIMEZONE') zones.push(line); continue; }
+    if (!block) continue;
+    if (p.key === 'BEGIN') depth++;
+    if (p.key === 'END') depth--;
+    if (block === 'VTIMEZONE') zones.push(line);
+    if (!depth) { if (block === 'VEVENT') done = true; block = ''; continue; }
+    if (block !== 'VEVENT' || depth > 1 || p.key === 'END') continue;
+    event.push({ ...p, line });
+    if (p.key === 'UID') out.uid = p.value.trim();
+    // Une seule adresse, et bien formée : une invitation fabriquée y glisserait d'autres destinataires.
+    if (p.key === 'ORGANIZER' && /^[^\s@<>(),;:"\\]+@[^\s@<>(),;:"\\]+\.[^\s@<>(),;:"\\]+$/.test(addrOf(p))) out.organizer = { email: addrOf(p), name: icsParam(p.params, 'CN') };
+    if (p.key === 'ATTENDEE') out.attendees.push({ email: addrOf(p), name: icsParam(p.params, 'CN'), status: icsParam(p.params, 'PARTSTAT').toUpperCase() });
+  }
+  out.title = icsText(event.find((x) => x.key === 'SUMMARY')?.value);
+  return out;
+}
+const KEEP = ['UID', 'SEQUENCE', 'RECURRENCE-ID', 'DTSTART', 'DTEND', 'DURATION', 'SUMMARY', 'LOCATION', 'ORGANIZER'];
+export function replyIcs(text, { email, name = '', answer, now = new Date() }) {
+  const inv = inviteOf(text), mine = inv.attendees.find((a) => a.email === email.toLowerCase()), cn = (name || mine?.name || '').replace(/["\r\n]/g, '');
+  const lines = ['BEGIN:VCALENDAR', 'PRODID:-//Harfang//FR', 'VERSION:2.0', 'METHOD:REPLY', ...inv.zones, 'BEGIN:VEVENT',
+    ...inv.event.filter((x) => KEEP.includes(x.key)).map((x) => x.line), 'DTSTAMP:' + now.toISOString().replace(/[-:]|\.\d+/g, ''),
+    `ATTENDEE${cn ? `;CN="${cn}"` : ''};PARTSTAT=${ANSWERS[answer]}:mailto:${email}`, 'END:VEVENT', 'END:VCALENDAR'];
+  return lines.map(fold).join('\r\n') + '\r\n';
+}
+// ----- le courriel -----
+const bytes = (s) => new TextEncoder().encode(s);
+const b64 = (s) => { let bin = ''; for (const b of bytes(s)) bin += String.fromCharCode(b); return btoa(bin); };
+const lines76 = (s) => b64(s).replace(/(.{76})/g, '$1\r\n');
+// Un en-tête qui n'est pas en ASCII s'écrit en morceaux encodés (RFC 2047), sans couper une lettre en deux.
+function word(text) {
+  if (/^[\x20-\x7e]*$/.test(text)) return text;
+  const out = [];
+  let cur = '';
+  for (const ch of text) { if (bytes(cur + ch).length > 42) { out.push(cur); cur = ''; } cur += ch; }
+  return [...out, cur].map((x) => `=?UTF-8?B?${b64(x)}?=`).join('\r\n ');
+}
+const person = (a) => (a.name ? (/^[\x20-\x7e]*$/.test(a.name) ? `"${a.name.replace(/["\\\r\n]/g, '')}"` : word(a.name.replace(/[\r\n]/g, ' '))) + ` <${a.email}>` : a.email);
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], two = (n) => String(n).padStart(2, '0');
+const dateLine = (d) => `${DAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())} +0000`;
+export function replyMime({ from, to, subject, text, ics, inReplyTo = [], now = new Date() }) {
+  const mark = [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join(''), cut = 'harfang-' + mark, house = from.email.split('@').pop().replace(/[^\w.-]/g, '') || 'harfang.invalid';
+  const refs = inReplyTo.filter((x) => /^[^\s<>]+$/.test(x)).map((x) => `<${x}>`).join(' ');
+  return [`From: ${person(from)}`, `To: ${person(to)}`, `Subject: ${word(subject.replace(/[\r\n]+/g, ' '))}`, `Date: ${dateLine(now)}`, `Message-ID: <${mark}@${house}>`,
+    ...(refs ? [`In-Reply-To: ${refs}`, `References: ${refs}`] : []), 'MIME-Version: 1.0', `Content-Type: multipart/alternative; boundary="${cut}"`, '',
+    `--${cut}`, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', lines76(text), '',
+    `--${cut}`, 'Content-Type: text/calendar; charset=utf-8; method=REPLY', 'Content-Transfer-Encoding: base64', '', lines76(ics), '', `--${cut}--`, ''].join('\r\n');
+}

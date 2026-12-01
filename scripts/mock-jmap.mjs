@@ -68,9 +68,9 @@ function addEmail(o) {
     mailboxIds: o.mailboxIds || { 'm-inbox': true }, keywords: o.keywords || {},
     from: o.from || [ME], to: o.to || [ME], cc: o.cc || null, bcc: o.bcc || null, replyTo: o.replyTo || null,
     subject: o.subject || '', receivedAt: o.receivedAt || new Date().toISOString(), sentAt: o.receivedAt || new Date().toISOString(),
-    messageId: [id + '@exemple.test'], inReplyTo: o.inReplyTo || null, references: o.references || null,
+    messageId: o.messageId || [id + '@exemple.test'], inReplyTo: o.inReplyTo || null, references: o.references || null,
     html: o.html || null, text, flowed: o.flowed || '', attachments: o.attachments || [],
-    hasAttachment: (o.attachments || []).some((a) => a.disposition !== 'inline'), newsletter: !!o.newsletter,
+    hasAttachment: (o.attachments || []).some((a) => a.disposition !== 'inline'), newsletter: !!o.newsletter, ...(o.auth ? { auth: o.auth } : {}),
     size: 1200 + text.length + (o.html || '').length, preview: text.slice(0, 200),
   };
   emails.set(id, e);
@@ -205,6 +205,7 @@ function emailOut(e, props, partProps = []) {
     htmlBody: [e.html ? { partId: 'h', type: 'text/html' } : plain] };
   delete full.html; delete full.text; delete full.flowed;
   delete full.newsletter;
+  if (e.auth) { full['header:Authentication-Results:all'] = [' ' + e.auth]; delete full.auth; }
   if (e.newsletter) full['header:List-Unsubscribe:asURLs'] = ['https://exemple.test/desabonnement', 'mailto:stop@exemple.test?subject=unsubscribe'];
   if (!props) return full;
   const out = { id: e.id };
@@ -258,7 +259,7 @@ function createEmail(o) {
   const bv = o.bodyValues || {};
   const val = (parts) => (parts || []).map((p) => bv[p.partId]?.value || '').join('');
   return addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords, from: o.from, to: o.to || [], cc: o.cc, bcc: o.bcc, replyTo: o.replyTo, subject: o.subject,
-    inReplyTo: o.inReplyTo, references: o.references, html: val(o.htmlBody) || null, text: val(o.textBody) || undefined, flowed: o.flowed,
+    messageId: o.messageId, auth: o['header:Authentication-Results'], inReplyTo: o.inReplyTo, references: o.references, html: val(o.htmlBody) || null, text: val(o.textBody) || undefined, flowed: o.flowed,
     threadId: o.inReplyTo ? [...emails.values()].find((e) => o.inReplyTo.includes(e.messageId[0]))?.threadId : undefined,
     attachments: (o.attachments || []).map((a) => { const b = blobs.get(a.blobId); return { cid: null, disposition: 'attachment', size: b.data.length, ...a, blobId: addBlob(b.type, b.data) }; }) });
 }
@@ -354,7 +355,7 @@ const methods = {
     const end = (e) => new Date(new Date(e.start).getTime() + durMs(e.duration)).toISOString();
     const f = a.filter || {};
     return { accountId: ACC, queryState: '1', position: 0,
-      ids: [...events.values()].filter((e) => (!f.before || new Date(e.start).toISOString() < f.before) && (!f.after || end(e) > f.after)).map((e) => e.id) };
+      ids: [...events.values()].filter((e) => (!f.uid || e.uid === f.uid) && (!f.before || new Date(e.start).toISOString() < f.before) && (!f.after || end(e) > f.after)).map((e) => e.id) };
   },
   'CalendarEvent/get': (a) => ({ accountId: ACC, state: '1', notFound: [], list: (a.ids || [...events.keys()]).map((id) => events.get(id)).filter(Boolean) }),
   'CalendarEvent/set': (a) => {
@@ -364,10 +365,28 @@ const methods = {
     for (const id of a.destroy || []) { events.delete(id); destroyed.push(id); }
     return { accountId: ACC, created, updated, destroyed };
   },
+  // Un message tout fait, déposé en entier : on n'en lit que ce qu'il faut.
+  'Email/import': (a) => {
+    const created = {}, notCreated = {};
+    for (const [k, o] of Object.entries(a.emails || {})) {
+      const b = blobs.get(o.blobId);
+      if (!b) { notCreated[k] = { type: 'blobNotFound', notFound: [o.blobId] }; continue; }
+      const raw = b.data.toString('utf8'), head = raw.split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, ' ');
+      const get = (n) => (new RegExp(`^${n}: *(.*)$`, 'im').exec(head) || [])[1] || '', word = (s) => s.replace(/=\?UTF-8\?B\?([^?]*)\?=\s*/gi, (_, x) => Buffer.from(x, 'base64').toString('utf8'));
+      const one = (s) => { const m = /^(?:"?(.*?)"?\s*)?<([^>]+)>$/.exec(word(s).trim()); return m ? { name: m[1] || null, email: m[2] } : { name: null, email: s.trim() }; };
+      const cal = /^Content-Type: (text\/calendar[^\r\n]*)[\s\S]*?\r?\n\r?\n([\s\S]*?)\r?\n--/m.exec(raw), data = cal && Buffer.from(cal[2], 'base64');
+      const e = addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords, from: [one(get('From'))], to: [one(get('To'))], subject: word(get('Subject')), inReplyTo: [get('In-Reply-To').replace(/[<>]/g, '')], html: null, text: 'réponse',
+        attachments: data ? [{ blobId: addBlob('text/calendar', data), name: cal[1], type: 'text/calendar', size: data.length, cid: null, disposition: 'inline' }] : [] });
+      created[k] = { id: e.id, blobId: e.blobId, threadId: e.threadId, size: e.size };
+    }
+    bump();
+    return { accountId: ACC, created, ...(Object.keys(notCreated).length ? { notCreated } : {}) };
+  },
   'EmailSubmission/set': (a, ctx) => {
-    const created = {};
+    const created = {}, notCreated = {};
     for (const [k, o] of Object.entries(a.create || {})) {
       const emailId = o.emailId.startsWith('#') ? ctx.created[o.emailId.slice(1)] : o.emailId;
+      if (!emails.has(emailId)) { notCreated[k] = { type: 'invalidProperties', properties: ['emailId'], description: 'Message introuvable' }; continue; }
       created[k] = { id: nid('s'), emailId };
       // Envoi différé : gardé « en attente » jusqu'à l'heure demandée, annulable d'ici là.
       const hold = o.envelope?.mailFrom?.parameters?.HOLDUNTIL;
@@ -379,7 +398,7 @@ const methods = {
     const updated = {};
     for (const [id, p] of Object.entries(a.update || {})) { const s = submissions.get(id); if (s && p.undoStatus === 'canceled') { s.undoStatus = 'canceled'; updated[id] = null; } }
     bump();
-    return { accountId: ACC, created, updated };
+    return { accountId: ACC, created, updated, ...(Object.keys(notCreated).length ? { notCreated } : {}) };
   },
   'EmailSubmission/query': (a) => ({ accountId: ACC, ids: [...submissions.values()].filter((s) => !a.filter?.undoStatus || s.undoStatus === a.filter.undoStatus).map((s) => s.id) }),
   'EmailSubmission/get': (a) => ({ accountId: ACC, list: (a.ids || [...submissions.keys()]).map((id) => submissions.get(id)).filter(Boolean), notFound: [] }),

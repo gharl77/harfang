@@ -6,6 +6,7 @@ import { h, t, escapeHtml } from './ui.js';
 import { blobOf, blobUrl, mailPath } from './jmap.js';
 import { partName, unnamed } from './parts.js';
 import { plainCopy } from './paste.js';
+import { highlightIn } from './find.js';
 
 const linked = (text) => escapeHtml(text).replace(/\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g, (u) => `<a href="${u}">${u}</a>`)
   .replace(/(^|[\s(<;])([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g, (_, pre, m) => `${pre}<a href="mailto:${m}">${m}</a>`);
@@ -93,7 +94,7 @@ const inert = (html) => {
   return doc.body.innerHTML;
 };
 
-export function mailFrame(body, { showImages = false, dark = false, onMailto, foldQuotes = false, height = 0, onHeight } = {}) {
+export function mailFrame(body, { showImages = false, dark = false, onMailto, foldQuotes = false, height = 0, onHeight, terms = [] } = {}) {
   // Du serveur Harfang, seules les pièces ; jamais une autre de ses adresses, qu'un courriel ferait demander.
   const img = `${location.origin}${mailPath('/blob/')} data:${showImages ? ' https: http:' : ''}`;
   const plainDark = !body.isHtml && dark;
@@ -103,7 +104,7 @@ export function mailFrame(body, { showImages = false, dark = false, onMailto, fo
 body{margin:0;padding:${body.isHtml && dark ? '16px' : '2px'};font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:${plainDark ? '#e8eaf0' : '#1b1e25'};background:${body.isHtml ? '#fff' : 'transparent'};overflow-wrap:anywhere}
 img{max-width:100%;height:auto}table{max-width:100%}a{color:${plainDark ? '#9aa7ff' : '#3b4bd0'}}
 blockquote{margin:.6em 0 .6em .2em;padding-left:1em;border-left:3px solid #c5c9d6;color:#555b68}
-pre{white-space:pre-wrap}.plain{white-space:pre-wrap}
+pre{white-space:pre-wrap}.plain{white-space:pre-wrap}${terms.length ? '::highlight(harfang-cherche){background-color:#ffe27a;color:#1b1e25}@media print{::highlight(harfang-cherche){background-color:transparent}}' : ''}
 .harfang-impression{display:none}@media print{body{zoom:1!important}.harfang-impression{display:block!important;margin:0 0 18px;padding:0 0 12px;border-bottom:1px solid #999;color:#000;font:13px/1.5 system-ui,sans-serif}.harfang-impression h1{margin:0 0 6px;font-size:19px}.harfang-impression p{margin:0}}`;
   const srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${img}; font-src data:"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer"><base target="_blank"><style>${css}</style></head><body>${body.isHtml ? inert(body.html) : body.html}</body></html>`;
   const f = h('iframe.mailframe', { sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-modals', title: t('Contenu du message'), class: body.isHtml && dark ? 'on-paper' : '' });
@@ -181,6 +182,8 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}
       }
       doc.head.append(Object.assign(doc.createElement('style'), { textContent: rules.join('') }));
     }
+    // Les mots qu'on a cherchés sont surlignés par-dessus : rien ne change dans le message.
+    try { highlightIn(doc, f.contentWindow, terms); } catch { /* sans surlignage */ }
     measure();
     const watch = new ResizeObserver(fit);
     watch.observe(page); watch.observe(doc.body);

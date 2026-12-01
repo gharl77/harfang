@@ -2,6 +2,7 @@
 // (JMAP pour les calendriers, format JSCalendar). Les événements récurrents sont affichés, pas modifiés.
 import { h, icon, ibtn, t, toast, dialog, confirmDialog, locale } from './ui.js';
 import { jmap, ref, CAP } from './jmap.js';
+import { readAlarms } from './reminders.js';
 import { tidyLine } from './parts.js';
 import { durationMs, icsParam, icsStamp, icsText, readInvite, ruleOf, utcToWall, wallToUtc, zoneOf } from './ical.js';
 
@@ -70,6 +71,16 @@ export function describeRule(rule) {
   return every + days + (rule.count ? ', ' + t('{0} fois', rule.count) : rule.until ? ', ' + t('jusqu’au {0}', long.format(zoned(rule.until, null))) : '');
 }
 
+// Le rappel d'un événement, quand il n'en a qu'un, d'un des moments proposés. « keep » : autre chose, qu'on laisse tel quel.
+const TIMED = ['PT0S', '-PT5M', '-PT10M', '-PT15M', '-PT30M', '-PT1H', '-PT2H', '-P1D'], WHOLE = ['PT9H', '-PT6H', '-PT15H'];
+const alertOf = (e, allDay) => {
+  const list = Object.values(e?.alerts || {});
+  if (!list.length) return '';
+  const tr = list.length === 1 && list[0].trigger, ms = (x) => durationMs(x.replace(/^[+-]/, '')) * (x.startsWith('-') ? -1 : 1);
+  return (tr?.offset && tr.relativeTo !== 'end' && (allDay ? WHOLE : TIMED).find((x) => ms(x) === ms(tr.offset))) || 'keep';
+};
+const alertNames = () => ({ PT0S: t('À l’heure dite'), '-PT5M': t('5 minutes avant'), '-PT10M': t('10 minutes avant'), '-PT15M': t('15 minutes avant'), '-PT30M': t('30 minutes avant'), '-PT1H': t('1 heure avant'), '-PT2H': t('2 heures avant'), '-P1D': t('1 jour avant'),
+  PT9H: t('Le jour même, à 9 h'), '-PT6H': t('La veille, à 18 h'), '-PT15H': t('La veille, à 9 h'), keep: t('Personnalisé (inchangé)'), '': t('Aucun') });
 export async function mountCalendar(host, ctx) {
   const st = { month: new Date(new Date().getFullYear(), new Date().getMonth(), 1), week: addDays(new Date(new Date().setHours(0, 0, 0, 0)), -new Date().getDay()), mode: 'month', cals: [], events: [] };
   const title = h('h1');
@@ -169,6 +180,10 @@ export async function mountCalendar(host, ctx) {
       was = wall(d1, t1); check();
     } });
     t1.hidden = t2.hidden = allDay.checked;
+    // Le rappel : selon que l'événement a une heure ou non, on ne propose pas les mêmes moments.
+    const bell = h('select.field', { disabled: recurring, 'aria-label': t('Rappel') }), had = alertOf(e, !!x?.allDay), bells = (want) => { const all = alertNames(), keys = ['', ...(had === 'keep' ? ['keep'] : []), ...(allDay.checked ? WHOLE : TIMED)]; bell.replaceChildren(...keys.map((k) => h('option', { value: k, selected: k === want }, all[k]))); };
+    bells(had);
+    allDay.addEventListener('change', () => bells(bell.value === 'keep' ? 'keep' : ''));
     const desc = h('textarea.field', { rows: 3, disabled: recurring }, e?.description || '');
     const cal = h('select.field', { disabled: recurring }, st.cals.map((c) => h('option', { value: c.id, selected: e ? !!e.calendarIds?.[c.id] : !!c.isDefault }, c.name)));
     const when = () => JSON.stringify([allDay.checked, d1.value, d2.value, ...(allDay.checked ? [] : [t1.value, t2.value])]), asOpened = when();
@@ -198,7 +213,7 @@ export async function mountCalendar(host, ctx) {
       onOpen: (d) => { dlg = d; if (!recurring) name.focus(); },
       body: h('div.form-grid', recurring && h('p.banner', icon('info', 16), t('Événement récurrent : il s’affiche ici, mais se modifie dans votre application d’agenda.')),
         h('label.stack', h('span', t('Titre')), name), h('label.inline', allDay, h('span', t('Toute la journée'))),
-        row(t('Début'), d1, t1), row(t('Fin'), d2, t2), h('label.stack', h('span', t('Lieu')), place),
+        row(t('Début'), d1, t1), row(t('Fin'), d2, t2), h('label.stack', h('span', t('Rappel')), bell), h('label.stack', h('span', t('Lieu')), place),
         st.cals.length > 1 && h('label.stack', h('span', t('Calendrier')), cal), h('label.stack', h('span', t('Description')), desc), del) });
     if (!ok || recurring || !name.value.trim() || !d1.value) return;
     const full = allDay.checked;
@@ -213,7 +228,9 @@ export async function mountCalendar(host, ctx) {
       duration: full ? `P${Math.round((end - start) / 86400e3)}D` : durationIso(end - start), description: desc.value.trim(),
       locations: Object.keys(locations).length ? locations : null,
       calendarIds: { [cal.value || st.cals[0]?.id]: true },
+      ...(bell.value === had ? {} : { alerts: bell.value ? { a1: { '@type': 'Alert', action: 'display', trigger: { '@type': 'OffsetTrigger', offset: bell.value, relativeTo: 'start' } } } : null, useDefaultAlerts: false }),
     };
+    if (!e && !bell.value) { delete props.alerts; delete props.useDefaultAlerts; }
     // Un événement existant ne reçoit que ce qui a changé : son fuseau, ses lieux, ses autres détails sont gardés.
     if (e) {
       if (when() === asOpened) for (const k of ['start', 'timeZone', 'showWithoutTime', 'duration']) delete props[k];
@@ -224,9 +241,18 @@ export async function mountCalendar(host, ctx) {
       if (!Object.keys(props).length) return;
     }
     try {
-      await jmap([['CalendarEvent/set', { accountId: ctx.accountId(), ...(e ? { update: { [e.id]: props } } : { create: { n: { '@type': 'Event', ...props } } }) }, 's']], [CAP.calendars]);
+      const put = (what) => jmap([['CalendarEvent/set', { accountId: ctx.accountId(), ...(e ? { update: { [e.id]: what } } : { create: { n: { '@type': 'Event', ...what } } }) }, 's']], [CAP.calendars]);
+      try { await put(props); } catch (err) {
+        // Tous les serveurs ne gardent pas les rappels : l'événement, lui, est enregistré quand même.
+        if (!('alerts' in props) || err.auth || err.net || !(err.jmap || err.type)) throw err;
+        const { alerts, useDefaultAlerts, ...rest } = props;
+        if (Object.keys(rest).length) await put(rest);
+        toast(t('Événement enregistré, sans son rappel : ce serveur d’agenda ne les garde pas.'), { timeout: 10000 });
+        load();
+        return;
+      }
       toast(t('Événement enregistré'));
-      load();
+      load(); readAlarms();
     } catch (err) { ctx.fail(err); }
   }
   await load();

@@ -1,12 +1,16 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
 import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, lang, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
-import { allCards, api, jmap, bind, setEmails, ref, blobUrl, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
+import { allCards, api, early, jmap, bind, setEmails, ref, blobUrl, dropStale, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
+import { onNet, onWake } from './net.js';
+import { follow } from './live.js';
+import { dropRescue, findRescue } from './rescue.js';
 import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, takePendingOpen, repaintBars, accountDialog, COLORS } from './local.js';
-import { alignRules, followFolders, initRules } from './rules.js';
+import { alignRules, followFolders, initRules, isSafe } from './rules.js';
 import { openSettings as openSettingsDialog } from './settings.js';
 import { mountContacts } from './contacts.js';
-import { pushSupported, enablePush, disablePush, reportPush, setBadge, showHere, shownNotices } from './push.js';
-import { notice } from './notice.js';
+import { pushSupported, enablePush, disablePush, reportPush, rules, setBadge, setKnownPeople, showHere, shownNotices } from './push.js';
+import { ZONE, readAlarms, reminded, watchReminders } from './reminders.js';
+import { boxWanted, fromWanted, notice, quietNow } from './notice.js';
 import { mountCalendar } from './calendar.js';
 import { attachPull, attachSwipe } from './gestures.js';
 import { plainCopy } from './paste.js';
@@ -15,7 +19,9 @@ import { closeReader, imagesAllowed, newest, openRow, refreshOpenThread, renderR
 import { scheduledDialog } from './scheduled.js';
 import { snoozeBox, snoozeMenu, snoozedUntil, unsnoozed, wakeSnoozed } from './snooze.js';
 import { backCheck, followBack } from './back.js';
-import { createComposer } from './compose.js';
+import { createComposer, sameHouse } from './compose.js';
+import { highlightIn, pieces, termsOf } from './find.js';
+import { plain } from './vcard.js';
 
 export const app = document.getElementById('app');
 export const LOGO = new URL('./logo.svg', import.meta.url).href; // le harfang, pour les grandes tailles
@@ -36,44 +42,76 @@ export const CATS = [['red', 'Rouge', '#d8453f'], ['orange', 'Orange', '#d9822b'
 export const catKw = (key) => 'harfang-cat-' + key;
 export const catName = (key) => prefs.catNames[key] || t(CATS.find((c) => c[0] === key)?.[1] || key);
 export const catColor = (key) => CATS.find((c) => c[0] === key)?.[2] || '#888';
-export const UNSUB = 'header:List-Unsubscribe:asURLs';
+export const UNSUB = 'header:List-Unsubscribe:asURLs', AUTH = 'header:Authentication-Results:all';
 export const S = {
   pos: 0, cat: null, view: 'mail', headersOk: true,
   session: null, acc: '', identities: [], boxes: new Map(), boxId: null,
   filter: 'all', search: '', searchAll: false,
-  rows: [], total: 0, loading: false, sel: new Set(), openId: null, anchor: null, thread: null,
+  rows: [], total: 0, loading: false, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null,
   searching: null, skipped: 0, // recherche qui se poursuit côté serveur (IMAP), et dossiers qu'elle n'a pas pu lire
   listToken: 0, readToken: 0, imagesOk: new Set(), dragging: null, started: false,
   gen: 0, // change à chaque ouverture de compte : une réponse qui arrive trop tard est reconnue et ignorée
   frames: new Map(), // hauteur connue de chaque message affiché
+  calm: new Set(),   // messages dont on a masqué l'avertissement
+  read: new Map(),   // conversations déjà lues depuis l'ouverture de la page (voir reader.js)
 };
 export const els = {};
 export let composer;
 const mobile = matchMedia('(max-width: 860px)');
+const narrow = matchMedia('(max-width: 1100px)'); // les dossiers s'ouvrent par-dessus le reste
 const canHover = matchMedia('(hover: hover)');
 const onePane = () => mobile.matches || prefs.pane === 'off';
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
 export const isDark = () => prefs.theme === 'dark' || (prefs.theme === 'auto' && darkMq.matches);
 export const fail = (e) => { trace.warn('action impossible :', e?.message || e); if (!e?.auth) toast(t(e?.message || 'Erreur'), { error: true }); };
 
-// ---------- carnet d'adresses appris au fil des messages ----------
+// ---------- carnet d'adresses appris ----------
+// Les personnes à qui on a écrit, et celles du carnet du serveur. Surtout pas celles qui écrivent : il suffirait d'un message, même
+// indésirable, signé du nom d'un proche, pour que l'adresse d'un imposteur se glisse en tête des suggestions.
 // Il est à la personne connectée : une autre, sur le même navigateur, ne reçoit pas ses correspondants en suggestions.
-let contacts = new Map();
-const saveContacts = debounce(() => { if (!S.leaving) try { localStorage.setItem('harfang.contacts', JSON.stringify({ owner: prefs.owner, list: [...contacts].slice(-600) })); } catch {} }, 1500);
-function loadContacts(other) {
+let contacts = new Map(), byName = null, learned = {};
+const saveContacts = debounce(() => { if (!S.leaving) try { localStorage.setItem('harfang.contacts', JSON.stringify({ owner: prefs.owner, v: 2, learned, list: [...contacts].slice(-600) })); } catch {} }, 1500);
+function loadContacts() {
   let kept = null;
   try { kept = JSON.parse(localStorage.getItem('harfang.contacts') || 'null'); } catch {}
-  // Ancien format : une simple liste, sans nom de propriétaire.
-  const list = Array.isArray(kept) ? (other ? [] : kept) : kept?.owner === prefs.owner ? kept.list : [];
+  // Les anciens carnets (« v » absent) contenaient aussi les expéditeurs : ils ne sont pas repris.
+  const good = kept?.owner === prefs.owner && kept.v === 2, list = good ? kept.list : [];
+  learned = (good && kept.learned) || {};
   try { contacts = new Map(list); } catch { contacts = new Map(); }
+  byName = null;
   if (!list.length) { try { localStorage.removeItem('harfang.contacts'); } catch {} }
 }
 export function remember(list) {
   for (const a of list || []) {
     if (!a?.email) continue;
     const k = a.email.toLowerCase();
-    if (!contacts.has(k) || (a.name && !contacts.get(k))) { contacts.set(k, a.name || ''); saveContacts(); }
+    if (!contacts.has(k) || (a.name && !contacts.get(k))) { contacts.set(k, a.name || ''); byName = null; saveContacts(); }
   }
+}
+// Un appareil neuf ne sait rien : les destinataires des derniers messages envoyés servent de départ ; on y revient chaque jour.
+async function learnSent() {
+  const sent = role('sent'), gen = S.gen, acc = S.acc;
+  if (!sent || Date.now() - (learned[acc] || 0) < 86400e3) return;
+  const r = await bind()([['Email/query', { accountId: S.acc, filter: { inMailbox: sent.id }, sort: SORTS.date, limit: 200 }, 'q'],
+    ['Email/get', { accountId: S.acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['to', 'cc'] }, 'e']]);
+  if (gen !== S.gen) return;
+  learned[acc] = Date.now();
+  const before = new Map(contacts);
+  contacts = new Map();
+  for (const e of r.e.list.reverse()) remember([...(e.to || []), ...(e.cc || [])].slice(0, 30));
+  for (const [k, v] of before) { const name = contacts.get(k) || v; contacts.delete(k); contacts.set(k, name); } // ceux qu'on avait déjà restent les plus proches
+  byName = null;
+  saveContacts();
+}
+// Connaît-on cette adresse ? Une des nôtres, une fiche, ou quelqu'un à qui on a déjà écrit.
+export const knownAddr = (email) => { const k = String(email || '').toLowerCase(); return contacts.has(k) || S.identities.some((i) => i.email?.toLowerCase() === k) || isSafe(k); };
+// Quelqu'un que l'on connaît sous ce nom, mais à une autre adresse. Un nom d'un seul mot est trop courant pour en dire quoi que ce soit.
+export function knownAs(a) {
+  const plainName = (x) => plain(x).replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), name = plainName(a?.name || '');
+  if (!name.includes(' ') || !a.email || knownAddr(a.email)) return '';
+  if (!byName) { byName = new Map(); for (const [email, n] of contacts) { const k = n && plainName(n); if (k) byName.set(k, [...(byName.get(k) || []), email]); } }
+  const usual = byName.get(name) || [];
+  return usual.some((x) => sameHouse(x, a.email)) ? '' : usual[0] || '';
 }
 
 // ---------- dossiers ----------
@@ -94,12 +132,13 @@ function flatBoxes() {
   walk(null, 0);
   return out;
 }
-export async function loadBoxes() {
+export async function loadBoxes(ready = null) {
   const gen = S.gen;
-  const r = await jmap([['Mailbox/get', { accountId: S.acc }, 'm']]);
+  const r = ready || await jmap([['Mailbox/get', { accountId: S.acc }, 'm']]);
   if (gen !== S.gen) return;
   const known = S.boxes.get(S.boxId);
   S.boxes = new Map(r.m.list.map((b) => [b.id, b]));
+  S.noKeywords = !!r.m.noKeywords; // ni épingles, ni catégories, ni reports (voir lib/imap.js)
   const gone = S.started && known && !S.boxes.has(S.boxId);
   if (!S.boxes.has(S.boxId)) S.boxId = (role('inbox') || r.m.list[0])?.id || null;
   renderNav();
@@ -166,7 +205,7 @@ function folderEl(b, depth, hasKids, closed) {
   },
   hasKids ? h('button.twisty', { type: 'button', tabIndex: -1, 'aria-label': closed ? t('Développer') : t('Réduire'), onclick: toggle }, icon(closed ? 'chevRight' : 'chevDown', 14)) : h('span.twisty'),
   icon(ROLE_ICON[b.role] || 'folder'), h('span.folder-name', boxName(b)),
-  count ? h('span.badge', { 'aria-label': b.role === 'drafts' ? t('{0} brouillons', count) : t('{0} non lus', count) }, String(count)) : null,
+  count ? h('span.badge', { 'aria-label': b.role === 'drafts' ? (count > 1 ? t('{0} brouillons', count) : t('1 brouillon')) : count > 1 ? t('{0} non lus', count) : t('1 non lu') }, String(count)) : null,
   ibtn('more', t('Actions du dossier « {0} »', boxName(b)), (e) => { e.stopPropagation(); folderMenu(b, e.currentTarget); }, { class: 'folder-more', tabIndex: -1 }));
   return el;
 }
@@ -255,7 +294,7 @@ async function emptyBox(b) {
 }
 function selectBox(id) {
   S.boxId = id; S.search = ''; S.searchAll = false; S.filter = 'all'; S.cat = null;
-  if (S.view !== 'mail') setView('mail'); S.sel.clear(); S.openId = null; S.thread = null; S.anchor = null;
+  if (S.view !== 'mail') setView('mail'); S.sel.clear(); S.whole = false; S.openId = null; S.thread = null; S.anchor = null;
   els.search.value = '';
   document.body.classList.remove('nav-open');
   renderNav(); setTitle(); renderReader();
@@ -348,7 +387,6 @@ async function queryRows(filter, position, limit) {
     const ms = unique(members.get(email.threadId) || [], email);
     const self = ms.find((m) => m.id === email.id);
     if (self) { email.keywords = self.keywords; email.mailboxIds = self.mailboxIds; }
-    remember(email.from);
     return { id: email.id, email, members: ms.length ? ms : [email] };
   });
   return { rows, total: r.q.total, n: r.q.ids.length, searching: r.q.searching || null, skipped: r.q.skipped || 0 };
@@ -366,7 +404,7 @@ async function queryMany(filter, want) {
   }
   return out;
 }
-async function loadList({ append = false, silent = false } = {}) {
+async function loadList({ append = false, silent = false, ready = null } = {}) {
   if (!S.boxId) return;
   const token = ++S.listToken;
   if (!silent) {
@@ -379,10 +417,10 @@ async function loadList({ append = false, silent = false } = {}) {
   try {
     // Les messages épinglés restent en tête, comme dans Outlook (seulement quand on trie par date).
     // (Pas dans une recherche sur un serveur IMAP, qui devrait refaire tout le travail pour elles.)
-    const wantPins = !append && prefs.sort === 'date' && !(S.search && S.session.backend === 'imap');
+    const wantPins = !append && !S.noKeywords && prefs.sort === 'date' && !(S.search && S.session.backend === 'imap');
     // De même, dans la boîte de réception, ceux qui reviennent d'un report.
     const wantBack = wantPins && !S.search && S.boxes.get(S.boxId)?.role === 'inbox' && !!snoozeBox();
-    const [main, pins, backs] = await Promise.all([append ? queryRows(buildFilter(), position, limit) : queryMany(buildFilter(), limit), wantPins ? queryRows(buildFilter(PIN), 0, 30) : null, wantBack ? queryRows(buildFilter(BACK), 0, 30) : null]);
+    const [main, pins, backs] = ready || await Promise.all([append ? queryRows(buildFilter(), position, limit) : queryMany(buildFilter(), limit), wantPins ? queryRows(buildFilter(PIN), 0, 30) : null, wantBack ? queryRows(buildFilter(BACK), 0, 30) : null]);
     if (token !== S.listToken) return;
     if (append) {
       const have = new Set(S.rows.map((x) => x.id));
@@ -415,11 +453,26 @@ async function loadList({ append = false, silent = false } = {}) {
       if (S.searching) setTimeout(() => { if (token === S.listToken && S.started) loadList({ silent: true }); }, 350);
       const have = new Set(S.rows.map((x) => x.id));
       for (const id of [...S.sel]) if (!have.has(id)) S.sel.delete(id);
+      if (S.whole && S.sel.size !== S.rows.length) { if (S.sel.size) S.sel = new Set(S.rows.map((x) => x.id)); else S.whole = false; }
       renderRows();
       if (silent && S.sel.size === 0 && !composer.isOpen()) refreshOpenThread();
       requestAnimationFrame(maybeMore);
     }
   }
+}
+// La première page de la boîte de réception, avant même de connaître les dossiers (voir « start »).
+const INBOX_KEY = 'harfang.boite';
+const inboxSeen = () => { try { const x = JSON.parse(localStorage.getItem(INBOX_KEY) || '{}'); return x.owner === prefs.owner && x[S.acc] || ''; } catch { return ''; } };
+function noteInbox(id) {
+  if (!id || inboxSeen() === id) return;
+  let x = {};
+  try { x = JSON.parse(localStorage.getItem(INBOX_KEY) || '{}'); } catch {}
+  if (x.owner !== prefs.owner) x = { owner: prefs.owner };
+  try { localStorage.setItem(INBOX_KEY, JSON.stringify({ ...x, [S.acc]: id })); } catch {}
+}
+function firstPage(id) {
+  const only = (kw) => ({ operator: 'AND', conditions: [{ inMailbox: id }, { hasKeyword: kw }] }), dated = prefs.sort === 'date';
+  return Promise.all([queryMany({ inMailbox: id }, PAGE), dated ? queryRows(only(PIN), 0, 30) : null, dated && prefs.snoozeBox ? queryRows(only(BACK), 0, 30) : null]);
 }
 // Ceux qui reviennent d'un report, le plus récent d'abord. Lus, et de retour depuis quelques jours : ils reprennent leur place.
 const backSince = (row) => Math.max(0, ...scope(row).map((m) => (m.keywords[BACK] ? snoozedUntil(m) : 0)));
@@ -452,7 +505,7 @@ const outgoing = () => ['sent', 'drafts'].includes(S.boxes.get(S.boxId)?.role) &
 function renderListHead() {
   const title = S.search ? t('Résultats pour « {0} »', S.search) : boxName(S.boxes.get(S.boxId));
   const all = S.rows.length > 0 && S.sel.size === S.rows.length;
-  const chip = (key, label) => h('button.chipbtn', { type: 'button', 'data-f': 'chip:' + key, 'aria-pressed': String(S.filter === key), onclick: () => { S.filter = key; S.sel.clear(); loadList(); } }, label);
+  const chip = (key, label) => h('button.chipbtn', { type: 'button', 'data-f': 'chip:' + key, 'aria-pressed': String(S.filter === key), onclick: () => { S.filter = key; S.sel.clear(); S.whole = false; loadList(); } }, label);
   els.listHead.replaceChildren(
     h('div.lh-top',
       h('input.check', { type: 'checkbox', checked: all, indeterminate: S.sel.size > 0 && !all, 'aria-label': t('Tout sélectionner'), title: t('Tout sélectionner'),
@@ -460,6 +513,9 @@ function renderListHead() {
       h('h1', { id: 'liste', tabIndex: -1 }, title),
       S.total > 0 && h('span.lh-count', String(S.total)),
       ibtn('sort', t('Trier et filtrer'), (e) => sortMenu(e.currentTarget), { class: 'lh-sort' })),
+    ...(S.work ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', S.work))] : []),
+    ...(all && S.pos < S.total && !S.work ? [h('p.lh-note.is-whole', { role: 'status' }, S.whole ? h('span', t('Les {0} éléments sont sélectionnés, y compris ceux qui ne sont pas affichés.', S.total)) : h('span', t('Les {0} éléments affichés sont sélectionnés.', S.rows.length)),
+      S.whole ? h('button.linkbtn', { type: 'button', onclick: () => { S.sel.clear(); afterSelect(); } }, t('Annuler la sélection')) : h('button.linkbtn', { type: 'button', onclick: () => { S.whole = true; renderRows(); renderReader(); } }, t('Sélectionner les {0}', S.total)))] : []),
     ...(S.searching ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', t('Recherche en cours : {0} sur {1} dossiers', S.searching.done, S.searching.total)))]
       : S.skipped ? [h('p.lh-note', t('Dossiers qui n’ont pas pu être fouillés : {0}', S.skipped))] : []),
     h('div.chips', { role: 'group', 'aria-label': t('Filtrer') },
@@ -478,9 +534,8 @@ function sortMenu(anchor) {
     { label: t('Taille'), checked: prefs.sort === 'size', fn: pick('size') },
     '-',
     { label: t('Regrouper par conversation'), checked: prefs.threads === 'on', fn: () => { prefs.threads = prefs.threads === 'on' ? 'off' : 'on'; savePrefs(); closeReader(); loadList(); } },
-    '-',
-    { label: t('Filtrer par catégorie'), disabled: true },
-    ...CATS.map(([key]) => ({ label: catName(key), checked: S.cat === key, fn: () => { S.cat = S.cat === key ? null : key; loadList(); } })),
+    ...(S.noKeywords ? [] : ['-', { label: t('Filtrer par catégorie'), disabled: true },
+      ...CATS.map(([key]) => ({ label: catName(key), checked: S.cat === key, fn: () => { S.cat = S.cat === key ? null : key; loadList(); } }))]),
   ]);
 }
 // Une ligne inchangée garde son élément : sur une longue liste, tout refaire à chaque geste se sent. Ce qui dépend d'autre
@@ -494,6 +549,9 @@ function kept(id, key, make) {
   made.set(id, now);
   return now;
 }
+// Les mots qu'on cherche, là où ils paraissent.
+export const searchTerms = () => { if (!S.search || S.view !== 'mail') return []; const q = parseSearch(S.search); return termsOf([q.text, q.from, q.to, q.subject]); };
+const marked = (text) => { const list = searchTerms(); return list.length ? pieces(text, list).map(([x, hit]) => (hit ? h('mark', x) : x)) : text; };
 const names = (o) => Object.keys(o).sort();
 function lineOf(row) {
   const e = row.email, first = !S.openId && row === S.rows[0], open = S.openId === row.id && !S.sel.size;
@@ -532,7 +590,7 @@ function sizeRows() {
   els.rows.style.setProperty('--row-h', few[few.length >> 1] + 'px');
 }
 export function renderRows() {
-  const kids = [], live = new Set(), common = JSON.stringify([lang(), prefs.quick, prefs.catNames, prefs.avatars, outgoing(), role('junk')?.id, canHover.matches, new Date().toDateString()]);
+  const kids = [], live = new Set(), common = JSON.stringify([lang(), S.search, S.noKeywords, prefs.quick, prefs.catNames, prefs.avatars, outgoing(), role('junk')?.id, canHover.matches, new Date().toDateString()]);
   if (common !== madeFor) { made.clear(); madeFor = common; }
   let group = null;
   for (const row of S.rows) {
@@ -570,8 +628,11 @@ function rowEl(box) {
     pin: () => quick('pin', pinned ? t('Désépingler') : t('Épingler'), () => togglePin([now()])),
     junk: () => (isJunk(row) ? quick('inbox', t('Non indésirable'), () => notJunk([now()])) : quick('junk', t('Indésirable'), () => role('junk') && moveRows([now()], role('junk').id))),
   };
+  // Ce qu'un lecteur d'écran en dit, dans l'ordre où on le lirait.
+  const said = [unread && t('Non lu'), draft && t('Brouillon'), name, e.subject || t('(sans objet)'), fullDate(e.receivedAt), row.members.length > 1 && t('{0} messages dans la conversation', row.members.length), e.hasAttachment && t('Pièce jointe'),
+    flagged && t('Avec indicateur'), pinned && t('Épinglé'), e.keywords.$answered && t('Vous avez répondu'), ...cats.map(([key]) => catName(key))].filter(Boolean).join(', ');
   const el = h('div.row', {
-    role: 'listitem', tabIndex: open || (!S.openId && row === S.rows[0]) ? 0 : -1, 'aria-current': open ? 'true' : null, 'data-id': row.id, draggable: canHover.matches,
+    role: 'listitem', 'aria-label': said, tabIndex: open || (!S.openId && row === S.rows[0]) ? 0 : -1, 'aria-current': open ? 'true' : null, 'data-id': row.id, draggable: canHover.matches,
     class: [unread && 'is-unread', checked && 'is-checked', open && 'is-open', pinned && 'is-pinned'].filter(Boolean).join(' '),
     onclick: (ev) => { if (el.dataset.held) { delete el.dataset.held; return; } onRowClick(ev, now()); },
     onkeydown: (ev) => { if (ev.target === el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.key === ' ' ? toggleSel(now()) : openRow(now()); } },
@@ -586,10 +647,10 @@ function rowEl(box) {
   },
   h('div.row-lead',
     avatar(person[0]),
-    h('input.check.row-check', { type: 'checkbox', checked, tabIndex: -1, 'aria-label': t('Sélectionner'), onclick: (ev) => ev.stopPropagation(), onchange: () => toggleSel(now()) })),
+    h('input.check.row-check', { type: 'checkbox', checked, tabIndex: -1, 'aria-label': t('Sélectionner « {0} », de {1}', e.subject || t('(sans objet)'), name), onclick: (ev) => ev.stopPropagation(), onchange: () => toggleSel(now()) })),
   h('div.row-main',
     h('div.row-l1',
-      h('span.row-from', draft && h('span.draft-tag', t('Brouillon')), name),
+      h('span.row-from', draft && h('span.draft-tag', t('Brouillon')), marked(name)),
       row.members.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', row.members.length) }, String(row.members.length)),
       h('span.row-icons',
         e.keywords.$answered && h('span', { title: t('Vous avez répondu') }, icon('reply', 14)),
@@ -597,10 +658,10 @@ function rowEl(box) {
         pinned && h('span.pinned', { title: t('Épinglé') }, icon('pin', 14)),
         flagged && h('span.flagged', { title: t('Avec indicateur') }, icon('flag', 14))),
       h('time.row-date', { datetime: e.receivedAt, title: fullDate(e.receivedAt) }, shortDate(e.receivedAt))),
-    h('div.row-subj', h('span', e.subject || t('(sans objet)')), cats.map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
+    h('div.row-subj', h('span', marked(e.subject || t('(sans objet)'))), cats.map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
       snoozedUntil(e) > 0 && !e.keywords[BACK] && h('span.cat.snooze', { title: t('Reviendra dans la boîte de réception') }, icon('clock', 12), new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(snoozedUntil(e))))),
-    h('div.row-prev', e.preview || ' ')),
-  h('div.row-actions', prefs.quick.filter((k) => QUICK[k]).map((k) => QUICK[k]())));
+    h('div.row-prev', marked(e.preview || ' '))),
+  h('div.row-actions', prefs.quick.filter((k) => QUICK[k] && !(k === 'pin' && S.noKeywords)).map((k) => QUICK[k]())));
   attachSwipe(el, now);
   return el;
 }
@@ -621,7 +682,7 @@ function toggleSel(row) {
   S.anchor = row.id;
   afterSelect();
 }
-export function afterSelect() { renderRows(); renderReader(); }
+export function afterSelect() { S.whole = false; renderRows(); renderReader(); }
 function step(delta) {
   if (!S.rows.length) return;
   const i = S.rows.findIndex((r) => r.id === S.openId);
@@ -639,7 +700,7 @@ function step(delta) {
 function cmdBtn(ic, label, fn, { disabled = false, hint = '', title = label, pressed = null, id = ic } = {}) {
   return h('button.cmd', { type: 'button', disabled, 'data-k': ic, 'data-f': 'cmd:' + id, title: hint ? `${title} (${hint})` : title, 'aria-label': title, 'aria-pressed': pressed == null ? null : String(pressed), onclick: fn }, icon(ic), h('span', label));
 }
-function renderCmd() {
+export function renderCmd() {
   const tg = targets();
   document.body.classList.toggle('has-sel', S.sel.size > 0);
   document.body.classList.toggle('composing', !!composer?.isOpen());
@@ -647,7 +708,7 @@ function renderCmd() {
   const single = !S.sel.size && !!S.thread && !composer?.isOpen();
   const unread = tg.some(rowUnread), flagged = tg.length > 0 && tg.every(rowFlagged);
   const inJunk = tg.length ? tg.every(isJunk) : S.boxes.get(S.boxId)?.role === 'junk';
-  els.cmd.replaceChildren(
+  els.cmd.replaceChildren(...[
     cmdBtn('trash', t('Supprimer'), () => deleteRows(targets()), { disabled: none, hint: t('Suppr') }),
     cmdBtn('archive', t('Archiver'), () => archiveRows(targets()), { disabled: none || (S.boxId && S.boxId === archiveBox()?.id), hint: 'E' }),
     cmdBtn('move', t('Déplacer'), (e) => moveMenu(e.currentTarget), { disabled: none, hint: 'V' }),
@@ -656,16 +717,17 @@ function renderCmd() {
     h('span.cmd-sep'),
     cmdBtn(unread ? 'mailOpen' : 'mail', unread ? t('Lu') : t('Non lu'), () => toggleRead(), { disabled: none, hint: 'U', id: 'read', title: unread ? t('Marquer comme lu') : t('Marquer comme non lu') }),
     cmdBtn('flag', t('Indicateur'), () => toggleFlag(), { disabled: none, hint: 'S', pressed: flagged, title: flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur') }),
-    cmdBtn('pin', t('Épingler'), () => togglePin(targets()), { disabled: none, pressed: tg.length > 0 && tg.every(rowPinned), title: tg.length && tg.every(rowPinned) ? t('Désépingler') : t('Épingler') }),
-    cmdBtn('tag', t('Catégoriser'), (e) => catMenu(e.currentTarget, targets().flatMap(scope)), { disabled: none }),
+    !S.noKeywords && cmdBtn('pin', t('Épingler'), () => togglePin(targets()), { disabled: none || S.whole, pressed: tg.length > 0 && tg.every(rowPinned), title: tg.length && tg.every(rowPinned) ? t('Désépingler') : t('Épingler') }),
+    !S.noKeywords && cmdBtn('tag', t('Catégoriser'), (e) => catMenu(e.currentTarget, targets().flatMap(scope)), { disabled: none || S.whole }),
     h('span.cmd-sep'),
     cmdBtn('reply', t('Répondre'), () => compose('reply'), { disabled: !single, hint: 'R' }),
     cmdBtn('replyAll', t('Répondre à tous'), () => compose('replyAll'), { disabled: !single, hint: 'A' }),
-    cmdBtn('forward', t('Transférer'), () => compose('forward'), { disabled: !single, hint: 'F' }));
+    cmdBtn('forward', t('Transférer'), () => compose('forward'), { disabled: !single, hint: 'F' })].filter(Boolean));
 }
-export function toggleRead(tg = targets()) { const unread = tg.some(rowUnread); setKeyword(tg.flatMap(scope), '$seen', unread); }
+export function toggleRead(tg = targets()) { const unread = tg.some(rowUnread); if (isWhole(tg)) return wholeKeyword('$seen', unread); setKeyword(tg.flatMap(scope), '$seen', unread); }
 function toggleFlag(tg = targets()) {
   const on = !(tg.length && tg.every(rowFlagged));
+  if (isWhole(tg)) return wholeKeyword('$flagged', on);
   setKeyword(on ? tg.map((r) => r.email) : tg.flatMap(scope), '$flagged', on);
 }
 export function moveMenu(anchor, onPick = (id) => moveRows(targets(), id)) {
@@ -694,9 +756,9 @@ export function rowMenu(anchor, tg) {
     tg.length === 1 && '-',
     { label: unread ? t('Marquer comme lu') : t('Marquer comme non lu'), icon: unread ? 'mailOpen' : 'mail', fn: () => toggleRead(tg) },
     { label: flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), icon: 'flag', fn: () => toggleFlag(tg) },
-    { label: tg.every(rowPinned) ? t('Désépingler') : t('Épingler'), icon: 'pin', fn: () => togglePin(tg) },
-    { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, tg.flatMap(scope)) },
-    role('inbox') && { label: t('Reporter…'), icon: 'clock', fn: () => snoozeMenu(anchor, tg) },
+    !S.noKeywords && !S.whole && { label: tg.every(rowPinned) ? t('Désépingler') : t('Épingler'), icon: 'pin', fn: () => togglePin(tg) },
+    !S.noKeywords && !S.whole && { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, tg.flatMap(scope)) },
+    !S.noKeywords && !S.whole && role('inbox') && { label: t('Reporter…'), icon: 'clock', fn: () => snoozeMenu(anchor, tg) },
     '-',
     S.boxId !== archiveBox()?.id && { label: t('Archiver'), icon: 'archive', fn: () => archiveRows(tg) },
     { label: t('Déplacer vers…'), icon: 'move', fn: () => moveMenu(anchor, (id) => moveRows(tg, id)) },
@@ -716,7 +778,7 @@ function localKeyword(ids, kw, on) {
 export async function setKeyword(emails, kw, on, { quiet = false } = {}) {
   const ids = [...new Set(emails.map((e) => e.id))];
   if (!ids.length || !S.started) return;
-  const run = bind(), acc = S.acc, gen = S.gen;
+  const run = bind(), acc = S.acc, gen = S.gen, changed = [...new Set(emails.filter((e) => !!e.keywords[kw] !== on).map((e) => e.id))];
   localKeyword(ids, kw, on);
   renderRows();
   // Seul l'en-tête de la conversation dépend des drapeaux : les messages ne bougent pas.
@@ -725,10 +787,20 @@ export async function setKeyword(emails, kw, on, { quiet = false } = {}) {
   try {
     await setEmails(run, acc, { update: Object.fromEntries(ids.map((id) => [id, { [`keywords/${kw}`]: on ? true : null }])) });
     refreshBoxes();
-  } catch (e) { fail(e); if (gen === S.gen) sync(); }
+  } catch (e) {
+    fail(e);
+    if (gen !== S.gen) return;
+    // Pas faite, ou on ne sait pas : on montre l'état d'avant ; le serveur dira le vrai dès qu'il répondra.
+    localKeyword(changed, kw, !on);
+    renderRows();
+    if (S.thread && !composer.isOpen() && !S.sel.size) renderThreadHead();
+    sync();
+  }
 }
+const listKey = () => JSON.stringify([S.gen, S.boxId, S.search, S.searchAll, S.filter, S.cat, prefs.sort, prefs.threads]);
+// Retire des lignes de la liste. Rend de quoi les y remettre, à leur place, si l'action échoue.
 export function dropRows(rows) {
-  const ids = new Set(rows.map((r) => r.id));
+  const ids = new Set(rows.map((r) => r.id)), order = S.rows, key = listKey();
   const wasOpen = ids.has(S.openId);
   const idx = S.rows.findIndex((r) => r.id === S.openId);
   S.rows = S.rows.filter((r) => !ids.has(r.id));
@@ -743,8 +815,63 @@ export function dropRows(rows) {
     if (next && !composer.isOpen()) openRow(next); else renderReader();
   } else { renderRows(); renderReader(); }
   requestAnimationFrame(maybeMore);
+  return () => {
+    if (key !== listKey()) return;
+    const now = new Map(S.rows.map((r) => [r.id, r])), known = new Set(order.map((r) => r.id)), back = rows.filter((r) => !now.has(r.id));
+    if (!back.length) return;
+    S.rows = [...S.rows.filter((r) => !known.has(r.id)), ...order.filter((r) => now.has(r.id) || ids.has(r.id)).map((r) => now.get(r.id) || r)];
+    S.pos += back.length; S.total += back.length;
+    renderRows();
+  };
 }
+// ----- tout ce que montre la liste, affiché ou non -----
+const isWhole = (rows) => S.whole && rows.length > 1 && rows.length === S.sel.size;
+// Les messages visés, avec leurs dossiers (pour « Annuler »), lus par pages.
+async function wholeList(run, acc, filter, what, say) {
+  const list = new Map();
+  for (let position = 0; position < 200000;) {
+    const r = await run([['Email/query', { accountId: acc, filter, sort: SORTS.date, position, limit: 250, calculateTotal: true }, 'q'], ['Email/get', { accountId: acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['mailboxIds', 'keywords'] }, 'e']]);
+    for (const e of r.e.list) list.set(e.id, e);
+    if (!r.q.ids.length) break;
+    position += r.q.ids.length;
+    say(t(what, list.size, r.q.total ?? list.size));
+  }
+  return [...list.values()];
+}
+const work = (text) => { S.work = text; keepFocus(els.listHead, renderListHead); };
+// « change(message) » : la modification ; « undo(message) » : de quoi revenir en arrière.
+async function wholeDo({ ask, change, undo, destroy = false, done }) {
+  const run = bind(), acc = S.acc, gen = S.gen, filter = buildFilter();
+  if (S.work || !(await confirmDialog(...ask)) || gen !== S.gen) return;
+  let list = [], n = 0;
+  const here = (text) => { if (gen === S.gen) work(text); };
+  try {
+    list = await wholeList(run, acc, filter, 'Lecture de la liste : {0} sur {1}', here);
+    for (let i = 0; i < list.length; i += 500) {
+      const lot = list.slice(i, i + 500);
+      await setEmails(run, acc, destroy ? { destroy: lot.map((m) => m.id) } : { update: Object.fromEntries(lot.map((m) => [m.id, change(m)])) });
+      n += lot.length;
+      here(t('{0} sur {1} traités', n, list.length));
+    }
+  } catch (e) { fail(e); }
+  if (gen === S.gen) { S.work = ''; S.sel.clear(); S.whole = false; S.openId = null; S.thread = null; renderReader(); loadList(); refreshBoxes(); }
+  if (!n) return;
+  toast(done(n), { timeout: 12000, ...(undo ? { action: { label: undoLabel(), fn: async () => {
+    const back = list.slice(0, n);
+    try { for (let i = 0; i < back.length; i += 500) await setEmails(run, acc, { update: Object.fromEntries(back.slice(i, i + 500).map((m) => [m.id, undo(m)])) }); } catch (e) { fail(e); }
+    if (gen === S.gen) sync();
+  } } } : {}) });
+}
+function wholeMove(destId) {
+  const name = boxName(S.boxes.get(destId)), marks = (m) => ({ ...junkPatch(m, destId), ...(m.keywords[BACK] ? unsnoozed(m) : {}) });
+  return wholeDo({ ask: [t('Déplacer {0} éléments vers « {1} » ?', S.total, name), t('Cela comprend ceux qui ne sont pas affichés.'), t('Déplacer'), false],
+    change: (m) => ({ mailboxIds: { [destId]: true }, ...marks(m) }), undo: (m) => ({ mailboxIds: { ...m.mailboxIds }, ...Object.fromEntries(Object.keys(marks(m)).map((k) => [k, m.keywords[k.slice(9)] ? true : null])) }),
+    done: (n) => t('{0} messages déplacés vers « {1} »', n, name) });
+}
+const wholeKeyword = (kw, on) => wholeDo({ ask: [kw === '$seen' ? (on ? t('Marquer {0} éléments comme lus ?', S.total) : t('Marquer {0} éléments comme non lus ?', S.total)) : on ? t('Ajouter un indicateur à {0} éléments ?', S.total) : t('Retirer l’indicateur de {0} éléments ?', S.total), t('Cela comprend ceux qui ne sont pas affichés.'), t('Continuer'), false],
+  change: () => ({ ['keywords/' + kw]: on ? true : null }), undo: (m) => ({ ['keywords/' + kw]: m.keywords[kw] ? true : null }), done: (n) => t('{0} messages modifiés', n) });
 export async function moveRows(rows, destId) {
+  if (isWhole(rows)) return wholeMove(destId);
   rows = rows.filter((r) => !r.email.mailboxIds[destId] || Object.keys(r.email.mailboxIds).length > 1);
   if (!rows.length || !destId || !S.started) return;
   // Tout, « Annuler » compris, s'adresse au compte où l'action a commencé.
@@ -755,7 +882,7 @@ export async function moveRows(rows, destId) {
     go[m.id] = { mailboxIds: { [destId]: true }, ...marks };
     back[m.id] = { mailboxIds: { ...m.mailboxIds }, ...Object.fromEntries(Object.keys(marks).map((k) => [k, m.keywords[k.slice(9)] ? true : null])) };
   }
-  dropRows(rows);
+  const restore = dropRows(rows);
   try {
     await setEmails(run, acc, { update: go });
     refreshBoxes();
@@ -763,7 +890,7 @@ export async function moveRows(rows, destId) {
       try { await setEmails(run, acc, { update: back }); } catch (e) { fail(e); }
       if (gen === S.gen) sync();
     } } });
-  } catch (e) { fail(e); if (gen === S.gen) sync(); }
+  } catch (e) { fail(e); if (gen === S.gen) { restore(); sync(); } }
 }
 // Classer ou déclasser comme indésirable : en plus du déplacement, on pose les mots-clés
 // standard ($junk / $notjunk) dont le filtre antipourriel du serveur se sert pour apprendre.
@@ -795,10 +922,11 @@ export async function deleteRows(rows) {
   const trash = role('trash');
   const emails = rows.flatMap(scope);
   if (trash && !emails.every((m) => m.mailboxIds[trash.id])) return moveRows(rows, trash.id);
+  if (isWhole(rows)) return wholeDo({ ask: [t('Supprimer définitivement {0} éléments ?', S.total), t('Cette action est irréversible, et comprend ceux qui ne sont pas affichés.'), t('Supprimer')], destroy: true, done: (n2) => t('{0} messages supprimés', n2) });
   const n = rows.length;
   if (!(await confirmDialog(n > 1 ? t('Supprimer définitivement {0} conversations ?', n) : t('Supprimer définitivement ?'), t('Cette action est irréversible.'), t('Supprimer')))) return;
-  dropRows(rows);
-  try { await setEmails(run, acc, { destroy: emails.map((m) => m.id) }); refreshBoxes(); } catch (e) { fail(e); if (gen === S.gen) sync(); }
+  const restore = dropRows(rows);
+  try { await setEmails(run, acc, { destroy: emails.map((m) => m.id) }); refreshBoxes(); } catch (e) { fail(e); if (gen === S.gen) { restore(); sync(); } }
 }
 
 export function compose(mode, email) {
@@ -821,11 +949,12 @@ export async function sync() {
     await Promise.all([loadBoxes(), loadList({ silent: true })]);
     if (gen === S.gen) { wakeSnoozed(); tidyNotices(); }
     const inbox = gen === S.gen && role('inbox');
-    if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted') {
+    const r = rules(), here = L.on ? L.active?.id || '' : '';
+    if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted' && !quietNow(r) && boxWanted(r, here, inbox.id, inbox.id)) {
       const said = { account: accountName(), detail: prefs.notifDetail, lang: lang() };
-      const news = S.boxId === inbox.id && !S.search ? S.rows.filter((r) => !had.has(r.id) && !r.back && rowUnread(r)).slice(0, 3).reverse() : [];
-      for (const { email: e } of news) showHere(notice({ ...said, from: e.from?.[0], subject: e.subject, text: e.preview }), e.id, () => openById(e.id));
-      if (!news.length) showHere(notice({ ...said, detail: 'none' }), 'arrivee');
+      const news = S.boxId === inbox.id && !S.search ? S.rows.filter((x) => !had.has(x.id) && !x.back && rowUnread(x)).slice(0, 3).reverse() : [];
+      for (const { email: e } of news.filter((x) => fromWanted(r, x.email.from?.[0]))) showHere(notice({ ...said, from: e.from?.[0], subject: e.subject, text: e.preview }), e.id, () => openById(e.id));
+      if (!news.length && r.people === 'all') showHere(notice({ ...said, detail: 'none' }), 'arrivee');
     }
   } catch {}
   syncing = false;
@@ -854,16 +983,18 @@ function badgeNow() {
 }
 // Une notification cliquée : le message lui-même, dans le compte qui l'a reçu.
 let clicked = null; // … avant que la page soit prête
-async function openNotified({ compte = '', message = '' }) {
-  if (!S.started) { clicked = { compte, message }; return; }
-  if (L.on && compte && compte !== L.active?.id) { if (L.accounts.some((a) => a.id === compte)) await switchAccount(compte, () => message && openById(message)); return; }
+async function openNotified({ compte = '', message = '', agenda = false }) {
+  if (!S.started) { clicked = { compte, message, agenda }; return; }
+  if (L.on && compte && compte !== L.active?.id) { if (L.accounts.some((a) => a.id === compte)) await switchAccount(compte, () => (agenda ? setView('calendar') : message && openById(message))); return; }
   document.querySelectorAll('dialog[open]').forEach((d) => { if (!d.classList.contains('relogin')) d.close(); });
+  if (agenda) { if (has(CAP.calendars)) setView('calendar'); return; }
   if (S.view !== 'mail') await setView('mail');
   if (message) openById(message);
 }
 // Une arrivée pendant qu'on a Harfang sous les yeux : la liste la montre, si c'est elle qu'on regarde ; sinon, un mot.
-function arrived({ title, body, compte = '', message = '' }) {
+function arrived({ title, body, compte = '', message = '', rappel = '' }) {
   if (!S.started) return;
+  if (rappel) { if (!reminded(rappel)) toast(`${t('Rappel')} : ${title} — ${body}`, { timeout: 15 * 60e3, action: { label: t('Agenda'), fn: () => openNotified({ compte, agenda: true }) } }); return; }
   const here = !L.on || !compte || compte === L.active?.id, inbox = S.boxes.get(S.boxId)?.role === 'inbox' && !S.search && S.view === 'mail' && !composer.isOpen();
   if (here) syncSoon();
   if (L.on) refreshUnread().then(badgeNow, () => {});
@@ -871,7 +1002,7 @@ function arrived({ title, body, compte = '', message = '' }) {
 }
 navigator.serviceWorker?.addEventListener('message', (e) => {
   if (e.data?.arrivee) arrived(e.data.arrivee);
-  else if (e.data?.compte != null || e.data?.message) openNotified(e.data);
+  else if (e.data?.compte != null || e.data?.message || e.data?.agenda) openNotified(e.data);
 });
 // Une mise à jour du serveur doit atteindre les pages déjà ouvertes : on compare la version servie
 // à celle qui tourne ici, et on recharge dès que cela ne dérange pas.
@@ -880,23 +1011,16 @@ async function checkUpdate() {
   try {
     const about = await fetch('/api/about', { cache: 'no-store' }).then((r) => r.json());
     if (!about.build || about.build === S.session.build) return;
-    const busy = composer?.isOpen() || composer?.isWaiting() || document.querySelector('dialog[open], .menu');
+    const busy = composer?.isActive() || composer?.isWaiting() || document.querySelector('dialog[open], .menu');
     if (!busy) return location.reload();
     if (!updateSeen) { updateSeen = true; toast(t('Une nouvelle version de Harfang est prête.'), { timeout: 600000, action: { label: t('Recharger'), fn: () => location.reload() } }); }
   } catch {}
 }
-let liveEs = null, liveWired = false, liveTimer = 0;
+let live = null, liveWired = false, liveTimer = 0;
 function connectEvents() {
-  let es;
-  liveEs?.close();
-  const open = () => {
-    if (!S.session.push || !S.started) return;
-    es = liveEs = new EventSource(mailPath('/events'));
-    es.onopen = () => trace.debug('flux en direct : connecté');
-    es.addEventListener('state', () => { trace.debug('flux en direct : changement signalé'); syncSoon(); });
-    es.onerror = () => { trace.debug('flux en direct : coupé, nouvelle tentative'); if (es.readyState === EventSource.CLOSED) setTimeout(() => { if (liveEs === es) open(); }, 30000); };
-  };
-  open();
+  live?.close();
+  // Repris après une coupure (« back »), le flux ne dit pas ce qui s'est passé entre-temps : on va voir.
+  live = S.session.push && S.started ? follow(`${mailPath('/events')}?p=${prefs.owner || ''}`, (what) => { trace.debug('flux en direct :', what); syncSoon(); }) : null;
   clearInterval(liveTimer);
   liveTimer = setInterval(() => { if (!document.hidden) { sync(); checkUpdate(); refreshPrefs(); } }, S.session.push ? 5 * 60e3 : 60e3);
   // Les écouteurs de la page ne sont posés qu'une fois, même si on change de compte de courriel.
@@ -904,6 +1028,19 @@ function connectEvents() {
   liveWired = true;
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSoon(); checkUpdate(); refreshPrefs(); } });
   addEventListener('focus', checkUpdate);
+  // Le réseau a changé, l'appareil sort de veille : les demandes d'avant sont sans doute perdues, et le flux avec elles.
+  onWake((why) => { dropStale(); live?.check(why !== 'retour'); if (S.started) { syncSoon(); refreshPrefs(); } });
+}
+// Le lien avec Harfang est coupé : un bandeau le dit. Une coupure d'un instant (page rechargée, réseau qui change) ne se voit pas.
+let netTimer = 0;
+onNet((down) => {
+  clearTimeout(netTimer);
+  if (!down) { paintNet(false); if (S.started) { live?.check(true); syncSoon(); } return; }
+  netTimer = setTimeout(() => paintNet(true), 1200);
+});
+function paintNet(down) {
+  document.body.classList.toggle('net-down', down);
+  if (els.net) els.net.replaceChildren(...(down ? [h('span.spin'), h('span', navigator.onLine === false ? t('Hors ligne : ce que vous voyez date d’avant la coupure.') : t('Harfang ne répond pas. Nouvel essai en cours…'))] : []));
 }
 
 // ---------- paramètres, aide, compte ----------
@@ -922,15 +1059,15 @@ let opened = null; // dernier compte ouvert pour de bon : c'est là qu'on revien
 export async function switchAccount(id, then) {
   const acc = L.accounts.find((a) => a.id === id);
   if (!acc) return false;
-  if (composer?.isOpen() && !(await composer.close())) return false;
+  if (composer?.isActive() && !(await composer.close())) return false;
   await composer?.flush();
   const gen = ++S.gen;
   try { localStorage.setItem('harfang.account', id); } catch {}
-  liveEs?.close();
+  live?.close(); live = null;
   L.active = acc; L.allOn = false;
   setAccount(id); scopePrefs(mailPath('/prefs'));
   Object.assign(S, { pos: 0, cat: null, view: 'mail', headersOk: true, identities: [], boxes: new Map(), boxId: null, filter: 'all', search: '', searchAll: false,
-    rows: [], total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map() });
+    rows: [], total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map() });
   S.listToken++; S.readToken++;
   if (els.nav) renderOpening(acc);
   try {
@@ -998,7 +1135,7 @@ function fromAccounts(c) {
         await composer.adoptImages();
       });
       // Compte en panne : on est revenu au premier, et le message se rouvre là où il en était.
-      if (!done && S.started && !composer.isOpen()) composer.open({ mode: 'new', ...kept, atts, draftId: old.draftId }).then(() => composer.adoptImages());
+      if (!done && S.started && !composer.isActive()) composer.open({ mode: 'new', ...kept, atts, draftId: old.draftId }).then(() => composer.adoptImages());
     } }, L.accounts.filter((a) => !a.needsPassword).map((a) => h('option', { value: a.id, selected: a.id === L.active.id }, `${a.title} — ${a.email || a.username}`))));
 }
 // Ouvre un message désigné par son identifiant, qu'il soit ou non dans la liste affichée.
@@ -1017,7 +1154,7 @@ async function openById(id) {
 export function settingsCtx(section) {
   return {
     section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null, person: L.on ? L.user.display || L.user.name : '',
-    account: accountName(), badgeNow, pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
+    account: accountName(), accountId: L.on ? L.active?.id || '' : '', noKeywords: S.noKeywords, calendars: has(CAP.calendars), alarms: readAlarms, badgeNow, pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
     reload: () => { closeReader(); loadList(); },
   };
@@ -1030,7 +1167,7 @@ function moduleButtons() {
 }
 async function setView(view) {
   if (view === S.view || !S.started) return;
-  if (composer.isOpen() && !(await composer.close())) return;
+  if (composer.isActive() && !(await composer.close())) return;
   S.view = view;
   document.body.classList.remove('nav-open');
   applyLayout(); renderNav();
@@ -1065,7 +1202,7 @@ function showShortcuts() {
   dialog({ title: t('Raccourcis clavier'), ok: t('Fermer'), cancel: null, body: h('dl.keys', rows.map(([k, l]) => [h('dt', h('kbd', k)), h('dd', l)])) });
 }
 async function logout() {
-  if (composer.isOpen() && !(await composer.close())) return;
+  if (composer.isActive() && !(await composer.close())) return;
   // Ce que le délai d'annulation retenait encore part avant de fermer la session ; en cas d'échec, on reste pour le dire.
   if (!(await composer.flush())) return;
   await signOut();
@@ -1084,7 +1221,7 @@ function onKey(e) {
   const tg = targets();
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   // Pendant une rédaction, aucune touche n'agit sur les messages : le curseur est peut-être juste sorti du texte.
-  if (composer.isOpen() && !S.sel.size && !['/', '?', 'Escape'].includes(key)) return;
+  if ((composer.isOpen() && !S.sel.size || composer.holds(document.activeElement)) && !['/', '?', 'Escape'].includes(key)) return;
   const map = {
     j: () => step(1), k: () => step(-1),
     ArrowDown: () => inList && step(1), ArrowUp: () => inList && step(-1),
@@ -1104,7 +1241,9 @@ function onKey(e) {
 function runSearch(q) {
   S.search = q.trim(); if (!S.search) S.searchAll = false;
   els.search.value = S.search;
-  S.sel.clear(); S.filter = 'all';
+  S.sel.clear(); S.whole = false; S.filter = 'all';
+  // Le message ouvert ne garde pas les mots de la recherche d'avant.
+  for (const f of els.reader.querySelectorAll('.mailframe')) highlightIn(null, f.contentWindow, []);
   els.rows.scrollTop = 0;
   renderNav(); loadList();
   backCheck();
@@ -1119,7 +1258,7 @@ function layersOpen() {
   on(onePane() && S.view === 'mail' && (S.thread || (S.openId && !composer.isOpen())) && !S.sel.size, closeReader);
   on(phone && S.sel.size, () => { S.sel.clear(); afterSelect(); });
   on(composer.isOpen(), () => composer.close());
-  on(phone && document.body.classList.contains('nav-open'), () => document.body.classList.remove('nav-open'));
+  on(narrow.matches && document.body.classList.contains('nav-open'), () => document.body.classList.remove('nav-open'));
   return list;
 }
 
@@ -1134,6 +1273,7 @@ function buildShell() {
   els.rows = h('div.rows', { role: 'list', 'aria-label': t('Messages') });
   els.more = h('div.more', { 'aria-hidden': 'true' }, h('span.spin'));
   els.reader = h('section.reader', { 'aria-label': t('Volet de lecture') });
+  els.compose = h('section.compose-host', { 'aria-label': t('Rédaction') });
   els.alt = h('main.alt');
   els.rows.addEventListener('scroll', () => maybeMore(), { passive: true });
   els.pull = h('div.pull', { 'aria-hidden': 'true' }, h('span.spin'));
@@ -1167,7 +1307,7 @@ function buildShell() {
   app.replaceChildren(
     h('header.top',
       ibtn('menu', t('Afficher ou masquer les dossiers'), () => {
-        if (mobile.matches) document.body.classList.toggle('nav-open');
+        if (narrow.matches) document.body.classList.toggle('nav-open');
         else { prefs.navOpen = !prefs.navOpen; savePrefs(); applyLayout(); }
       }),
       h('a.brand', { href: '/', 'aria-label': 'Harfang' }, h('img', { src: ICON, alt: '', width: '28', height: '28' }), h('span', 'Harfang')),
@@ -1177,12 +1317,13 @@ function buildShell() {
         ibtn('refresh', t('Actualiser'), () => { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); }),
         ibtn('settings', t('Paramètres'), () => openSettings()),
         account)),
+    els.net = h('div.netbar', { role: 'status' }),
     h('div.body', { class: L.on ? 'has-rail' : '' },
       L.on && accountBar('rail'),
       els.nav,
       h('div.scrim', { onclick: () => document.body.classList.remove('nav-open') }),
       h('main.main', els.cmd,
-        h('div.panes', h('section.list', { 'aria-label': t('Liste des messages') }, els.listHead, els.pull, els.rows), split, els.reader)),
+        h('div.panes', h('section.list', { 'aria-label': t('Liste des messages') }, els.listHead, els.pull, els.rows), split, els.reader, els.compose)),
       els.alt,
       h('button.fab', { type: 'button', 'aria-label': t('Nouveau message'), onclick: () => compose('new') }, icon('compose', 22))));
   app.removeAttribute('aria-busy');
@@ -1195,22 +1336,36 @@ export async function start(gen = S.gen) {
   setWho(L.on ? L.user.id : S.session.username);
   setCaps(S.session.caps);
   initRules({ accountId: () => S.acc, boxes: () => S.boxes, catKeyword: catKw });
-  const me = { id: null, name: '', email: S.session.username };
-  let mine = [me];
-  try {
-    const r = await jmap([['Identity/get', { accountId: S.acc }, 'i']]);
-    if (r.i.list.length) mine = r.i.list;
-  } catch { /* sans identité annoncée, l'adresse de connexion suffit */ }
+  // Réglages et adresses apprises de cette personne. Si une autre était connectée avant, sur ce navigateur, rien ne lui
+  // en reste, notifications comprises.
+  const other = ownPrefs(L.on ? L.user.id : S.session.accountId);
+  if (other || !contacts.size) loadContacts();
+  if (other) disablePush().catch(() => {});
+  // Tout ce qu'il faut pour commencer est demandé ensemble : identités et dossiers, réglages, et la première page de la boîte de
+  // réception, si l'on sait déjà laquelle c'est.
+  const guess = other ? '' : inboxSeen(), how = prefs.sort + prefs.threads, head = guess ? firstPage(guess).catch(() => null) : null;
+  const pulled = pullPrefs(), both = jmap([['Identity/get', { accountId: S.acc }, 'i'], ['Mailbox/get', { accountId: S.acc }, 'm']], [], { soft: ['i'] });
+  both.catch(() => {});
+  let first;
+  try { first = await both; } catch (e) { if (e.auth || e.net || gen !== S.gen) throw e; first = null; } // un serveur qui n'a pas d'identités
   if (gen !== S.gen) return false;
-  S.identities = mine;
+  S.identities = first?.i?.list?.length ? first.i.list : [{ id: null, name: '', email: S.session.username }]; // sans identité annoncée, l'adresse de connexion suffit
   composer ||= createComposer({
     fromAccounts,
-    get host() { return els.reader; },
+    get host() { return els.compose; },
     accountId: () => S.acc, identities: () => S.identities, role, maxUpload: () => S.session.maxSizeUpload, maxDelay: () => S.session.maxDelayedSend || 0,
     contacts: () => [...contacts].reverse().map(([email, name]) => ({ name, email })),
-    remember, imagesAllowed,
+    remember, imagesAllowed, known: knownAddr, phone: () => mobile.matches,
     opened: () => { document.body.classList.add('reading'); renderCmd(); },
-    closed: () => { if (rowById(S.openId)?.email.keywords.$draft) S.openId = null; els.reader.replaceChildren(); renderRows(); renderReader(); },
+    // Rangée, elle rend le volet ; reprise en grand, elle le reprend.
+    docked: (to) => { if (to) { renderRows(); renderReader(); } else { document.body.classList.add('reading'); renderCmd(); } backCheck(); },
+    closed: (docked) => {
+      els.compose.replaceChildren();
+      if (rowById(S.openId)?.email.keywords.$draft) S.openId = null;
+      renderRows();
+      // Rangée, elle ne cachait rien : le message qu'on lit reste comme il est.
+      if (!docked || !S.thread) renderReader();
+    },
     sent: () => sync(),
     // Sans identité d'envoi, le serveur refuse la soumission : on relit la liste, puis on en crée une au besoin.
     ensureIdentity: async () => {
@@ -1224,17 +1379,9 @@ export async function start(gen = S.gen) {
         return id || null;
       } catch { return null; }
     },
-    reopenDraft: async (id) => {
-      const r = await jmap([['Email/get', { accountId: S.acc, ids: [id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']]);
-      if (r.e.list[0]) composer.open({ mode: 'draft', email: r.e.list[0] });
-    },
+    reopenDraft: openDraft,
   });
-  // Réglages et adresses apprises de cette personne. Si une autre était connectée avant, sur ce navigateur, rien ne lui
-  // en reste, notifications comprises.
-  const other = ownPrefs(L.on ? L.user.id : S.session.accountId);
-  if (other || !contacts.size) loadContacts(other);
-  if (other) disablePush().catch(() => {});
-  await pullPrefs();
+  await pulled;
   if (gen !== S.gen) return false;
   let order = prefs.sort + prefs.threads;
   onPrefs(() => {
@@ -1249,22 +1396,29 @@ export async function start(gen = S.gen) {
   sizedFor = '';
   S.started = true;
   followBack(layersOpen);
-  await loadBoxes();
+  await loadBoxes(first);
   if (gen !== S.gen) return false;
   opened = L.active?.id || null;
   renderReader();
-  await loadList();
+  const inbox = role('inbox')?.id;
+  noteInbox(inbox);
+  // Elle vaut si c'est bien elle, et si rien de ce qui l'ordonne n'a changé entre-temps.
+  const page = guess && guess === inbox && S.boxId === inbox && how === prefs.sort + prefs.threads ? await head : null;
+  await loadList({ ready: page });
   if (gen !== S.gen) return false;
+  if (page && !prefs.snoozeBox && snoozeBox()) loadList({ silent: true });
   connectEvents();
   wakeSnoozed(); // ceux dont l'heure est passée pendant que Harfang était fermé
   // Les adresses du carnet du serveur servent de suggestions dès la rédaction.
   if (has(CAP.contacts)) allCards(bind(), S.acc, ['name', 'emails'])
     .then((list) => remember(list.flatMap((c) => Object.values(c.emails || {}).map((e) => ({ name: c.name?.full || (c.name?.components || []).map((x) => x.value).join(' '), email: e.address })))))
     .catch(() => {});
+  setTimeout(() => { if (gen === S.gen) learnSent().catch(() => {}); }, 4000);
+  setKnownPeople(() => [...contacts.keys()].slice(-600));
+  // Le travailleur de service : pour les notifications, et pour la page qui paraît hors ligne.
+  if (isSecureContext) navigator.serviceWorker?.register('/sw', { scope: '/' }).catch(() => {});
   // Si les notifications sont voulues et autorisées, on s'assure que l'abonnement existe et reste valable.
-  // Avec plusieurs comptes, un seul prévient l'appareil quand Harfang est fermé : celui où on l'a demandé.
-  const pushHere = true;
-  if (prefs.notify && pushHere && globalThis.Notification?.permission === 'granted' && pushSupported(S.session.vapidKey)) {
+  if (prefs.notify && globalThis.Notification?.permission === 'granted' && pushSupported(S.session.vapidKey)) {
     enablePush(S.session.vapidKey).then(() => { if (!prefs.pushOn) { prefs.pushOn = true; savePrefs(); } })
       .catch((e) => { diag('push-erreur', e.message); if (prefs.pushOn) { prefs.pushOn = false; savePrefs(); } })
       .finally(() => setTimeout(() => reportPush(S.session.vapidKey, prefs.notify), 4000));
@@ -1280,12 +1434,46 @@ export async function start(gen = S.gen) {
     if (pending) openById(pending);
   }
   if (clicked) { const c = clicked; clicked = null; openNotified(c); }
+  // Le fuseau de la personne : le serveur en a besoin pour ses rappels d'agenda.
+  if (prefs.zone !== ZONE) { prefs.zone = ZONE; savePrefs(); }
+  watchReminders({ accountId: () => S.acc, open: () => setView('calendar'), elsewhere: () => L.on && prefs.pushOn && !!L.active?.watch,
+    notify: (text, key) => { if (prefs.notify && globalThis.Notification?.permission === 'granted') showHere(text, 'rappel-' + key, () => setView('calendar'), true); } });
+  for (const u of S.session.unsent || []) tellUnsent(u);
+  if (L.active) L.active.unsent = false;
+  // Dans un autre compte, on l'apprend aussi ; l'ouvrir en dit plus.
+  for (const a of L.on ? L.accounts : []) if (a.unsent) { a.unsent = false; toast(t('« {0} » : un message n’est pas parti.', a.title), { error: true, timeout: 15 * 60e3, action: { label: t('Ouvrir'), fn: () => switchAccount(a.id) } }); }
+  offerRescue().catch(() => {});
   // Un serveur IMAP ne connaît pas le nom de la personne : on l'invite une fois à l'indiquer.
   if (S.session.backend === 'imap' && S.identities[0]?.id && (!S.identities[0].name || !S.identities[0].email.includes('@')) && !prefs.nameAsked) {
     prefs.nameAsked = true; savePrefs();
     toast(t('Indiquez votre nom pour qu’il accompagne vos messages.'), { timeout: 12000, action: { label: t('Paramètres'), fn: () => openSettings('account') } });
   }
   return true;
+}
+// Un envoi que Harfang a fait en l'absence de la page, et qui a échoué.
+function tellUnsent({ id, emailId, why }) {
+  api(mailPath(`/hold/${id}/seen`), { method: 'POST', body: '{}' }).catch(() => {});
+  const partial = /^Le serveur d’envoi a refusé ces adresses/.test(why);
+  toast(partial ? t(why) : `${t('Un message n’est pas parti : {0}', t(why))} ${t('Le message est resté dans les brouillons.')}`, { error: true, timeout: 15 * 60e3, ...(emailId && !partial ? { action: { label: t('Ouvrir'), fn: () => openDraft(emailId) } } : {}) });
+}
+async function openDraft(id) {
+  const r = await jmap([['Email/get', { accountId: S.acc, ids: [id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']]).catch(fail);
+  if (r?.e.list[0]) composer.open({ mode: 'draft', email: r.e.list[0] });
+  else if (r) toast(t('Ce message n’est plus là : il a été supprimé ou déplacé.'));
+}
+// Un texte que le serveur n'avait pas pu enregistrer avant que la page se ferme.
+async function offerRescue() {
+  const gen = S.gen;
+  for (const d of await findRescue(mailPath(''))) {
+    if (gen !== S.gen || composer.isActive()) return;
+    let drop = false;
+    const when = fullDate(new Date(d.at).toISOString()), about = h('p.rescue', h('strong', d.subject || t('(sans objet)')), h('span.muted', new DOMParser().parseFromString(d.html || '', 'text/html').body.textContent.replace(/\s+/g, ' ').trim().slice(0, 160)));
+    const ok = await dialog({ title: t('Reprendre votre message ?'), ok: t('Reprendre'), cancel: t('Plus tard'), body: h('div.stackgap', h('p', t('Ce texte, écrit le {0}, n’a pas pu être enregistré avant que Harfang se ferme.', when)), about,
+      (d.missing?.length || d.cut) > 0 && h('p.muted', d.missing?.length ? t('À joindre de nouveau : {0}', d.missing.join(', ')) : t('Le message cité, trop long, n’a pas été gardé.')),
+      h('button.linkbtn', { type: 'button', onclick: (e) => { drop = true; e.currentTarget.closest('dialog').close(); } }, t('Abandonner ce texte'))) });
+    if (drop) { dropRescue(d.id, true); continue; }
+    if (ok && S.started && gen === S.gen) { if (S.view !== 'mail') await setView('mail'); composer.open({ mode: 'new', rescue: d }); return; }
+  }
 }
 // Les non-lus des autres comptes : au plus une fois par minute, et quand le compte ouvert change de compte.
 let unreadAt = 0, unreadTimer = 0;
@@ -1296,17 +1484,22 @@ function refreshUnreadSoon(n) {
   unreadAt = Date.now();
   refreshUnread(n).catch(() => {});
 }
+// Ouvert par un rappel d'agenda.
+function askedView() { const q = new URLSearchParams(location.search); if (q.get('vue') !== 'agenda') return; clicked = { compte: q.get('compte') || '', agenda: true }; if (!q.get('compte')) history.replaceState(null, '', '/'); }
 async function boot() {
   applyPrefs();
   // Une panne (Harfang ou le serveur de courriel ne répond pas) n'est pas une déconnexion : on le dit et on réessaie.
   let about;
-  try { about = await fetch('/api/about').then((r) => r.json()); } catch { return renderProblem(t('Connexion au serveur impossible'), boot); }
-  if (about.mode === 'local') return bootLocal(about);
+  // Un réseau à moitié mort ne répond jamais : au bout d'un moment, on le dit, et on réessaie.
+  const ac = new AbortController(), late = setTimeout(() => ac.abort(), 25e3);
+  try { about = await early('about')('/api/about', { signal: ac.signal }).then((r) => r.json()).finally(() => clearTimeout(late)); } catch { return renderProblem(t('Connexion au serveur impossible'), boot); }
+  if (about.mode === 'local') { askedView(); return bootLocal(about); }
   // Ouvert par une notification : le message à montrer.
+  askedView();
   const asked = new URLSearchParams(location.search).get('message');
   if (asked) { clicked = { message: asked }; history.replaceState(null, '', '/'); }
   try {
-    S.session = await api('/api/session');
+    S.session = await api('/api/session', { send: early('session') });
     await start();
   } catch (e) {
     if (e.auth || !about.configured) return renderLogin(about);
@@ -1318,7 +1511,7 @@ async function boot() {
 // ouverte : on se reconnecte sur place, sans rien perdre, et l'appel refusé repart (voir « api »).
 onUnauthorized((path) => {
   if (!S.started || path === '/api/login') return false;
-  if (composer?.isOpen() || composer?.isWaiting() || document.querySelector('dialog[open]')) return signInAgain(() => { connectEvents(); syncSoon(); });
+  if (composer?.isActive() || composer?.isWaiting() || document.querySelector('dialog[open]')) return signInAgain(() => { connectEvents(); syncSoon(); });
   location.reload();
   return false;
 });
@@ -1339,6 +1532,7 @@ addEventListener('error', (e) => { if (/ResizeObserver loop/.test(e.message || '
 addEventListener('unhandledrejection', (e) => { const m = e.reason?.message || String(e.reason); if (e.reason?.auth) return; trace.error('promesse rejetée :', m); if (S.started) diag('erreur-js', 'promesse : ' + m, 'error'); });
 document.addEventListener('keydown', onKey);
 plainCopy(document);
+mobile.addEventListener('change', () => composer?.dockFor(mobile.matches));
 darkMq.addEventListener('change', () => { if (S.thread && prefs.theme === 'auto') renderReader(); });
-addEventListener('beforeunload', (e) => { if (!S.leaving && (composer?.isDirty() || composer?.isWaiting())) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', (e) => { if (!S.leaving && (composer?.isDirty() || composer?.isSending())) { e.preventDefault(); e.returnValue = ''; } });
 boot();

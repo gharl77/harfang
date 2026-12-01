@@ -147,6 +147,20 @@ async function capture(lang, browser) {
     await browser.shot(file('redaction'));
     await browser.run(`document.querySelector('.comp-bar .btn.primary').click(); ${WAIT(2200)}`);
 
+    browser.at(`${lang} lire en écrivant`);
+    await browser.run(`document.querySelector('.compose-btn').click(); ${WAIT(700)} const i = document.querySelector('[data-row=to] input'); i.focus(); i.value = 'Maude Gagnon <maude@exemple.test>;'; i.dispatchEvent(new Event('input', { bubbles: true })); const s = document.querySelector('.comp-subject'); s.value = ${JSON.stringify(en ? 'November bill' : 'Facture de novembre')}; s.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.comp-editor').focus(); document.execCommand('insertText', false, ${JSON.stringify(en ? 'Hi Maude, the bill has arrived: ' : 'Salut Maude, la facture est arrivée : ')}); ${WAIT(400)}`);
+    await browser.run(ROW('Hydro'));
+    await browser.run(`document.querySelectorAll('.toast').forEach((x) => x.remove());`);
+    await browser.shot(file('lire-en-ecrivant'));
+    await browser.run(`document.querySelectorAll('.dock-bar .ibtn')[2].click(); ${WAIT(1500)}`);
+
+    browser.at(`${lang} prudence`);
+    const odd = en ? 'Your account will be closed' : 'Votre compte sera fermé';
+    await browser.run(`const set = (args) => fetch('/api/jmap', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harfang': '1' }, body: JSON.stringify({ using: [], methodCalls: [['Email/set', { accountId: 'a1', ...args }, 's']] }) }).then((r) => r.json()).then((r) => r.methodResponses[0][1]); window.__odd = (await set({ create: { n: { mailboxIds: { 'm-inbox': true }, keywords: { $seen: true }, from: [{ name: 'Maude Gagnon', email: 'maude.gagnon@ailleurs.example' }], to: [{ email: 'demo@exemple.test' }], subject: ${JSON.stringify(odd)}, bodyValues: { h: { value: ${JSON.stringify(en ? '<p>Hello,</p><p>Your account will be closed tonight. Confirm your password here: <a href="https://connexion.ailleurs.example/">https://www.banque.example/account</a></p>' : '<p>Bonjour,</p><p>Votre compte sera fermé ce soir. Confirmez votre mot de passe ici : <a href="https://connexion.ailleurs.example/">https://www.banque.example/compte</a></p>')} } }, htmlBody: [{ partId: 'h', type: 'text/html' }] } } })).created.n.id; document.querySelector('.top-actions .ibtn').click(); ${WAIT(1500)}`);
+    await browser.run(ROW(odd));
+    await browser.shot(file('prudence'));
+    await browser.run(`await fetch('/api/jmap', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harfang': '1' }, body: JSON.stringify({ using: [], methodCalls: [['Email/set', { accountId: 'a1', destroy: [window.__odd] }, 's']] }) }); document.querySelector('.top-actions .ibtn').click(); ${WAIT(1200)}`);
+
     browser.at(`${lang} réglages`);
     await browser.run(`document.querySelector('.top-actions .ibtn:nth-child(2)').click(); ${WAIT(600)}`);
     await browser.shot(file('reglages'));
