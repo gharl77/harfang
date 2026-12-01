@@ -16,6 +16,7 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
 // navigateur. Rien d'autre ne passe par ici.
 self.addEventListener('fetch', (event) => {
   const at = new URL(event.request.url), app = !at.pathname.startsWith('/api/');
+  if (at.origin === self.location.origin && at.pathname === '/partage' && event.request.method === 'POST') { event.respondWith(received(event.request)); return; }
   if (event.request.mode !== 'navigate' || at.origin !== self.location.origin) return;
   event.respondWith((async () => {
     const ask = (async () => {
@@ -30,6 +31,19 @@ self.addEventListener('fetch', (event) => {
     return page || r || (await ask) || Response.error();
   })());
 });
+
+// Partagé depuis une autre application (Android) : le travailleur le garde, le temps que la page s'ouvre et en fasse un message.
+const SHARED = 'harfang-partage';
+async function received(request) {
+  try {
+    const f = await request.formData(), files = f.getAll('fichiers').filter((x) => x && x.name != null && x.size != null).slice(0, 30), c = await caches.open(SHARED);
+    for (const k of await c.keys()) await c.delete(k);
+    await Promise.all(files.map((x, i) => c.put('/partage/' + i, new Response(x, { headers: { 'Content-Type': x.type || 'application/octet-stream' } }))));
+    const text = (k) => String(f.get(k) || '').slice(0, 200000);
+    await c.put('/partage/quoi', new Response(JSON.stringify({ at: Date.now(), title: text('titre'), text: text('texte'), url: text('adresse'), files: files.map((x) => ({ name: x.name, type: x.type })) })));
+    return Response.redirect('/?partage=1', 303);
+  } catch { return Response.redirect('/?partage=0', 303); }
+}
 
 // En mode comptes locaux, l'adresse du travailleur porte le compte de courriel qui prévient cet appareil.
 const ACCOUNT = new URL(self.location.href).searchParams.get('a');
@@ -55,10 +69,11 @@ const LOOK = { icon: '/harfang-180.png', badge: '/badge-96.png', dir: 'auto' };
 // l'abonnement. Ailleurs, on se tait quand la page est sous les yeux : elle montre elle-même ce qui arrive.
 const UA = self.navigator.userAgent, MUST = /iPhone|iPad|iPod/.test(UA) || (/AppleWebKit/.test(UA) && !/Chrome|Chromium|Android/.test(UA));
 const inFront = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((c) => c.visibilityState === 'visible' && c.focused);
-async function show({ title, body = '' }, { account = '', email = '', tag, at, lang, remind = '' } = {}) {
+async function show({ title, body = '' }, { account = '', email = '', tag, at, lang, remind = '', acts = 0, join = '' } = {}) {
   const page = !MUST && await inFront();
-  if (page) return page.postMessage({ arrivee: { title, body, compte: account, message: email, rappel: remind } });
-  return self.registration.showNotification(title, { ...LOOK, body, tag: tag || 'harfang-courriel', data: { account, email, remind }, ...(remind ? { requireInteraction: true } : {}), ...(lang ? { lang } : {}), ...(at ? { timestamp: at } : {}) });
+  if (page) return page.postMessage({ arrivee: { title, body, compte: account, message: email, rappel: remind, reunion: join } });
+  const list = buttons({ mail: !!(acts && email), join, lang, room: self.Notification?.maxActions || 0 });
+  return self.registration.showNotification(title, { ...LOOK, body, tag: tag || 'harfang-courriel', data: { account, email, remind, join }, ...(list.length ? { actions: list } : {}), ...(remind ? { requireInteraction: true } : {}), ...(lang ? { lang } : {}), ...(at ? { timestamp: at } : {}) });
 }
 // Rien de nouveau à dire : une notification muette, refermée aussitôt (voir plus haut).
 async function hush(set) {
@@ -127,7 +142,7 @@ async function onPush(event) {
   if (!news.length || quietNow(set.rules)) { await hush(set); return; }
   for (const e of news.slice(-5)) {
     const text = set.detail === 'text' ? (e.textBody || []).map((p) => { const v = e.bodyValues?.[p.partId]?.value || ''; return p.type === 'text/html' ? fromHtml(v) : v; }).join('\n') || e.preview : e.preview;
-    await show(notice({ from: e.from?.[0], subject: e.subject, text, detail: set.detail, lang: set.lang }), { email: e.id, tag: tagOf('', e.id), at: Date.parse(e.receivedAt) || 0, lang: set.lang });
+    await show(notice({ from: e.from?.[0], subject: e.subject, text, detail: set.detail, lang: set.lang }), { email: e.id, tag: tagOf('', e.id), at: Date.parse(e.receivedAt) || 0, lang: set.lang, acts: 1 });
   }
 }
 self.addEventListener('push', (event) => event.waitUntil(onPush(event)));
@@ -139,11 +154,33 @@ self.addEventListener('pushsubscriptionchange', (event) => event.waitUntil((asyn
   const j = (event.newSubscription || await self.registration.pushManager.subscribe(options)).toJSON();
   await fetch('/api/push/subscribe', { method: 'POST', credentials: 'same-origin', headers: OURS, body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, detail: set.detail, lang: set.lang, rules: set.rules }) });
 })().catch(() => {})));
+// Un bouton de la notification : c'est fait sans ouvrir Harfang.
+async function act(what, account, email) {
+  const base = account ? `/api/a/${encodeURIComponent(account)}` : MAIL;
+  const read = async (r) => { if (!r.ok) throw new Error('statut ' + r.status); return r.json(); };
+  const s = await read(await fetch(base + '/session', { credentials: 'same-origin' }));
+  const ask = async (calls) => read(await fetch(base + '/jmap', { method: 'POST', credentials: 'same-origin', headers: OURS, body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'], methodCalls: calls }) }));
+  const patch = { 'keywords/$seen': true }, inbox = [['Mailbox/get', { accountId: s.accountId, properties: ['role', 'name', 'parentId', 'unreadEmails'] }, 'm']];
+  if (what === 'archive') {
+    const boxes = (await ask(inbox)).methodResponses[0][1].list, box = boxes.find((b) => b.role === 'archive') || boxes.find((b) => b.role === 'all') || boxes.find((b) => !b.role && /^archives?$/i.test(b.name));
+    if (!box) throw new Error('aucune archive');
+    patch.mailboxIds = { [box.id]: true };
+  }
+  const r = (await ask([['Email/set', { accountId: s.accountId, update: { [email]: patch } }, 's'], ...inbox])).methodResponses;
+  if (!r[0][1].updated || !(email in r[0][1].updated)) throw new Error('refus');
+  // Un seul compte : l'icône dit ce qu'il reste. (Avec plusieurs, la prochaine notification le dira.)
+  if (!account) await count(r[1]?.[1]?.list?.find((b) => b.role === 'inbox')?.unreadEmails, (await settings()).badge);
+}
 // Un clic ouvre le message lui-même, dans le compte qui l'a reçu.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const { account = '', email = '', remind = '' } = event.notification.data || {};
+  const { account = '', email = '', remind = '', join = '' } = event.notification.data || {};
+  if (event.action === 'join' && /^https:/.test(join)) { event.waitUntil(self.clients.openWindow(join)); return; }
   event.waitUntil((async () => {
+    if ((event.action === 'archive' || event.action === 'read') && email) {
+      // Si ça n'aboutit pas (session fermée, réseau absent), le message s'ouvre : rien n'est perdu.
+      try { await act(event.action, account, email); return undefined; } catch (e) { diag('sw-bouton', e.message); }
+    }
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const page = list.find((c) => c.focused) || list.find((c) => c.visibilityState === 'visible') || list[0];
     if (page && 'focus' in page) { page.postMessage({ compte: account, message: email, agenda: !!remind }); return page.focus(); }

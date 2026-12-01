@@ -55,7 +55,7 @@ function tick() {
     const before = mark(key), said1 = alarmText(e, { lang: lang(), zone: ZONE });
     // Sous les yeux : un mot dans la page. Sinon, une notification, sauf si le serveur s'en charge.
     if (!document.hidden) tellAlarm(said1, key, () => ctx.open(), meetingOf(e));
-    else if (!before && !ctx.elsewhere()) ctx.notify(said1, key);
+    else if (!before && !ctx.elsewhere()) ctx.notify(said1, key, meetingOf(e));
   }
 }
 // « c » : { accountId(), open(), elsewhere() : le serveur prévient-il déjà cet appareil, notify(texte, clé) }

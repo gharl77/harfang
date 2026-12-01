@@ -4,6 +4,11 @@
   "short_name": "Harfang",
   "start_url": "/",
   "display": "standalone",
+  "protocol_handlers": [{ "protocol": "mailto", "url": "/?mailto=%s" }],
+  "share_target": {
+    "action": "/partage", "method": "POST", "enctype": "multipart/form-data",
+    "params": { "title": "titre", "text": "texte", "url": "adresse", "files": [{ "name": "fichiers", "accept": ["image/*", "video/*", "audio/*", "text/*", "application/*"] }] }
+  },
   "background_color": "#1b2340",
   "theme_color": "#6f86b3",
   "icons": [

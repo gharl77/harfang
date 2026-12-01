@@ -1,5 +1,5 @@
 // Test de bout en bout : faux JMAP + Harfang, puis les parcours essentiels par HTTP.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import os from 'node:os';
@@ -17,7 +17,11 @@ let cookie = '';
 const call = (p, opts = {}) => fetch(base + p, { ...opts, headers: { ...H, Cookie: cookie, ...opts.headers } });
 const jmap = async (calls) => (await (await call('/api/jmap', { method: 'POST', body: JSON.stringify({ using: [], methodCalls: calls }) })).json()).methodResponses;
 
+// Les fichiers se lisent, et aucun n'emploie un nom que rien ne déclare. (3 : cette version de Node n'a pas l'analyseur.)
+const names = spawnSync(process.execPath, ['--expose-internals', 'scripts/dev/noms.cjs'], { cwd: root, encoding: 'utf8' });
+
 try {
+  assert.ok(names.status === 0 || names.status === 3, 'relecture des fichiers :\n' + names.stderr);
   for (let i = 0; i < 50; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch {} await new Promise((r) => setTimeout(r, 100)); }
   const home = await fetch(base + '/');
   assert.match(home.headers.get('content-security-policy'), /script-src 'self'/);

@@ -47,6 +47,7 @@ export function forgetPerson() {
   try { for (const k of Object.keys(localStorage)) if (k.startsWith('harfang.secours.')) localStorage.removeItem(k); } catch {}
   try { sessionStorage.clear(); } catch {}
   globalThis.caches?.delete('harfang-etat').catch(() => {});
+  globalThis.caches?.delete('harfang-partage').catch(() => {});
   navigator.clearAppBadge?.().catch(() => {});
 }
 

@@ -1,5 +1,5 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
-import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, lang, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
+import { h, icon, ibtn, t, toast, menu, dialog, escapeHtml, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, lang, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
 import { allCards, api, early, jmap, bind, setEmails, ref, blobUrl, dropStale, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
 import { onNet, onWake } from './net.js';
 import { follow } from './live.js';
@@ -24,7 +24,7 @@ import { checkNudges, nudgeNote, nudgeSoon, nudgeable, nudgesDialog } from './nu
 import { nudgeAt, nudgeDue } from './relance.js';
 import { snoozeBox, snoozeMenu, snoozedUntil, unsnoozed, wakeSnoozed } from './snooze.js';
 import { backCheck, followBack } from './back.js';
-import { createComposer, sameHouse } from './compose.js';
+import { createComposer, parseMailto, sameHouse } from './compose.js';
 import { highlightIn, pieces, termsOf } from './find.js';
 import { plain } from './vcard.js';
 
@@ -1010,7 +1010,7 @@ export async function sync() {
     if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted' && !quietNow(r) && boxWanted(r, here, inbox.id, inbox.id)) {
       const said = { account: accountName(), detail: prefs.notifDetail, lang: lang() };
       const news = S.boxId === inbox.id && !S.search ? S.rows.filter((x) => !had.has(x.id) && !x.back && rowUnread(x)).slice(0, 3).reverse() : [];
-      for (const { email: e } of news.filter((x) => fromWanted(r, x.email.from?.[0]))) showHere(notice({ ...said, from: e.from?.[0], subject: e.subject, text: e.preview }), e.id, () => openById(e.id));
+      for (const { email: e } of news.filter((x) => fromWanted(r, x.email.from?.[0]))) showHere(notice({ ...said, from: e.from?.[0], subject: e.subject, text: e.preview }), e.id, () => openById(e.id), { account: here, mail: true });
       if (!news.length && r.people === 'all') showHere(notice({ ...said, detail: 'none' }), 'arrivee');
     }
   } catch {}
@@ -1060,8 +1060,9 @@ function badgeNow() {
 }
 // Une notification cliquée : le message lui-même, dans le compte qui l'a reçu.
 let clicked = null; // … avant que la page soit prête
-async function openNotified({ compte = '', message = '', agenda = false }) {
-  if (!S.started) { clicked = { compte, message, agenda }; return; }
+async function openNotified({ compte = '', message = '', agenda = false, ecrire = null }) {
+  if (!S.started) { clicked = { compte, message, agenda, ecrire }; return; }
+  if (ecrire) { if (S.view !== 'mail') await setView('mail'); composer.open({ mode: 'new', ...ecrire }); return; }
   if (L.on && compte && compte !== L.active?.id) { if (L.accounts.some((a) => a.id === compte)) await switchAccount(compte, () => (agenda ? setView('calendar') : message && openById(message))); return; }
   document.querySelectorAll('dialog[open]').forEach((d) => { if (!d.classList.contains('relogin')) d.close(); });
   if (agenda) { if (has(CAP.calendars)) setView('calendar'); return; }
@@ -1069,9 +1070,9 @@ async function openNotified({ compte = '', message = '', agenda = false }) {
   if (message) openById(message);
 }
 // Une arrivée pendant qu'on a Harfang sous les yeux : la liste la montre, si c'est elle qu'on regarde ; sinon, un mot.
-function arrived({ title, body, compte = '', message = '', rappel = '' }) {
+function arrived({ title, body, compte = '', message = '', rappel = '', reunion = '' }) {
   if (!S.started) return;
-  if (rappel) { if (!reminded(rappel)) tellAlarm({ title, body }, rappel, () => openNotified({ compte, agenda: true })); return; }
+  if (rappel) { if (!reminded(rappel)) tellAlarm({ title, body }, rappel, () => openNotified({ compte, agenda: true }), reunion ? { url: reunion } : null); return; }
   const here = !L.on || !compte || compte === L.active?.id, inbox = S.boxes.get(S.boxId)?.role === 'inbox' && !S.search && S.view === 'mail' && !composer.isOpen();
   if (here) syncSoon();
   if (L.on) refreshUnread().then(badgeNow, () => {});
@@ -1521,10 +1522,11 @@ export async function start(gen = S.gen) {
     if (pending) openById(pending);
   }
   if (clicked) { const c = clicked; clicked = null; openNotified(c); }
+  if (S.lostShare) { S.lostShare = false; toast(t('Le partage n’a pas pu être reçu. Réessayez.'), { error: true }); }
   // Le fuseau de la personne : le serveur en a besoin pour ses rappels d'agenda.
   if (prefs.zone !== ZONE) { prefs.zone = ZONE; savePrefs(); }
   watchReminders({ accountId: () => S.acc, open: () => setView('calendar'), elsewhere: () => L.on && prefs.pushOn && !!L.active?.watch,
-    notify: (text, key) => { if (prefs.notify && globalThis.Notification?.permission === 'granted') showHere(text, 'rappel-' + key, () => setView('calendar'), true); } });
+    notify: (text, key, join) => { if (prefs.notify && globalThis.Notification?.permission === 'granted') showHere(text, 'rappel-' + key, () => setView('calendar'), { remind: true, join: join?.url || '' }); } });
   for (const u of S.session.unsent || []) tellUnsent(u);
   if (L.active) L.active.unsent = false;
   // Dans un autre compte, on l'apprend aussi ; l'ouvrir en dit plus.
@@ -1572,8 +1574,30 @@ function refreshUnreadSoon(n) {
   unreadAt = Date.now();
   refreshUnread(n).catch(() => {});
 }
-// Ouvert par un rappel d'agenda.
-function askedView() { const q = new URLSearchParams(location.search); if (q.get('vue') !== 'agenda') return; clicked = { compte: q.get('compte') || '', agenda: true }; if (!q.get('compte')) history.replaceState(null, '', '/'); }
+// Ouvert par une adresse d'un autre site (« mailto: »), par un partage (Android) ou par un rappel d'agenda.
+function askedView() {
+  const q = new URLSearchParams(location.search), mail = q.get('mailto'), share = q.get('partage');
+  if (mail != null || share != null) {
+    history.replaceState(null, '', '/');
+    if (mail != null) clicked = { ecrire: parseMailto(mail) };
+    else if (share === '1') fromShare().then((ecrire) => { if (ecrire) openNotified({ ecrire }); });
+    else S.lostShare = true;
+    return;
+  }
+  if (q.get('vue') !== 'agenda') return;
+  clicked = { compte: q.get('compte') || '', agenda: true };
+  if (!q.get('compte')) history.replaceState(null, '', '/');
+}
+// Ce que le travailleur de service a gardé d'un partage (voir sw.js) : lu une fois, puis effacé.
+async function fromShare() {
+  try {
+    const c = await caches.open('harfang-partage'), what = await (await c.match('/partage/quoi'))?.json();
+    if (!what || Date.now() - what.at > 3600e3) return null;
+    const atts = (await Promise.all(what.files.map(async (f, i) => { const blob = await (await c.match('/partage/' + i))?.blob(); return blob ? new File([blob], f.name || 'fichier', { type: f.type || blob.type }) : null; }))).filter(Boolean);
+    const text = [what.text, what.url && !what.text.includes(what.url) ? what.url : ''].filter(Boolean).join('\n');
+    return { subject: what.title.replace(/[\r\n]+/g, ' ').slice(0, 300), body: text ? `<div>${escapeHtml(text).replace(/\r?\n/g, '<br>')}</div>` : '', atts: atts.map((file) => ({ name: file.name, type: file.type, size: file.size, file })) };
+  } catch { return null; } finally { globalThis.caches?.delete('harfang-partage').catch(() => {}); }
+}
 async function boot() {
   applyPrefs();
   // Une panne (Harfang ou le serveur de courriel ne répond pas) n'est pas une déconnexion : on le dit et on réessaie.

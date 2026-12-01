@@ -8,8 +8,8 @@ export const DETAILS = ['text', 'start', 'subject', 'sender', 'none'];
 export const USUAL = 'subject';
 const ROOM = { text: 600, start: 140 }; // caractères du message
 const WORDS = {
-  fr: { mail: 'Nouveau courriel', many: (n) => `${n} autres nouveaux courriels`, empty: '(sans objet)', reminder: 'Rappel', about: (s) => `Rappel\u00a0: ${s}`, unanswered: 'Sans réponse', silent: (s) => `Sans réponse\u00a0: ${s}`, quiet: 'Courrier à jour', ready: 'Les notifications sont activées sur cet appareil.' },
-  en: { mail: 'New email', many: (n) => `${n} more new emails`, empty: '(no subject)', reminder: 'Reminder', about: (s) => `Reminder: ${s}`, unanswered: 'No reply', silent: (s) => `No reply: ${s}`, quiet: 'Mail up to date', ready: 'Notifications are turned on for this device.' },
+  fr: { mail: 'Nouveau courriel', many: (n) => `${n} autres nouveaux courriels`, empty: '(sans objet)', reminder: 'Rappel', about: (s) => `Rappel\u00a0: ${s}`, archive: 'Archiver', read: 'Marquer comme lu', join: 'Rejoindre', unanswered: 'Sans réponse', silent: (s) => `Sans réponse\u00a0: ${s}`, quiet: 'Courrier à jour', ready: 'Les notifications sont activées sur cet appareil.' },
+  en: { mail: 'New email', many: (n) => `${n} more new emails`, empty: '(no subject)', reminder: 'Reminder', about: (s) => `Reminder: ${s}`, archive: 'Archive', read: 'Mark as read', join: 'Join', unanswered: 'No reply', silent: (s) => `No reply: ${s}`, quiet: 'Mail up to date', ready: 'Notifications are turned on for this device.' },
 };
 export const words = (lang) => WORDS[lang] || WORDS.fr;
 export const detailOf = (v) => (DETAILS.includes(v) ? v : USUAL);
@@ -39,6 +39,12 @@ export function notice({ from = null, subject = '', text = '', account = '', rem
   if (detail === 'sender') return { title, body: kind };
   const about = cut(tidyName(subject), 160) || w.empty, start = ROOM[detail] ? excerpt(text, ROOM[detail], detail === 'start') : '';
   return { title, body: [nudge ? w.silent(about) : reminder ? w.about(about) : about, start].filter(Boolean).join('\n') };
+}
+// Les boutons d'une notification : pour un courriel, l'archiver ou le marquer comme lu ; pour une réunion en ligne, la rejoindre. Bien
+// des systèmes n'en montrent pas (iPhone, Safari).
+export function buttons({ mail = false, join = '', lang = 'fr', room = 0 }) {
+  const w = words(lang), list = join ? ['join'] : mail ? ['archive', 'read'] : [];
+  return room > 0 ? list.slice(0, room).map((action) => ({ action, title: w[action] })) : [];
 }
 // Ce que la personne veut qu'on lui annonce, sur cet appareil : pas pendant ses heures calmes, seulement certaines personnes,
 // seulement certains dossiers (d'ordinaire, la boîte de réception). « r » : { zone, quiet : { from, to }, people, list, boxes }.

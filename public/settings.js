@@ -148,6 +148,8 @@ export function openSettings(ctx) {
           t('Délai pendant lequel vous pouvez rattraper un message. Il part ensuite même si vous fermez Harfang.')),
         field(t('Pièce jointe oubliée'), select('attachCheck', [['on', t('Demander avant d’envoyer')], ['off', t('Ne pas vérifier')]]), t('Quand le message parle d’une pièce jointe et qu’il n’en a pas.')),
         field(t('Réponse par défaut'), select('replyAll', [['off', t('Répondre')], ['on', t('Répondre à tous')]]), t('S’applique à la touche R.')),
+        // Les liens « mailto: » des autres sites : le navigateur demande lui-même son accord.
+        isSecureContext && navigator.registerProtocolHandler && field(t('Adresses des autres sites'), h('button.btn', { type: 'button', onclick: () => { try { navigator.registerProtocolHandler('mailto', location.origin + '/?mailto=%s'); toast(t('Votre navigateur vous demande maintenant son accord. S’il ne demande rien, c’est déjà fait, ou refusé dans ses réglages.'), { timeout: 9000 }); } catch (e) { fail(e); } } }, t('Les ouvrir avec Harfang')), t('Cliquer une adresse de courriel, ailleurs sur le Web, ouvrira un nouveau message ici.')),
         ...sigs,
         h('div.setting.col', h('span.setting-label', t('Modèles de réponses')), tplList),
       ];

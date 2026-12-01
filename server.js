@@ -801,6 +801,8 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'Service-Worker-Allowed': '/' });
       return res.end(worker());
     }
+    // Un partage (Android) arrivé avant que le travailleur de service soit en place : il n'est pas gardé ; la page le dit.
+    if (url.pathname === '/partage') { req.resume(); res.writeHead(303, { Location: req.method === 'POST' ? '/?partage=0' : '/' }); return res.end(); }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Méthode refusée');
     return serveStatic(req, res, url);
   } catch (e) {

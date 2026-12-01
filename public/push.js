@@ -1,7 +1,7 @@
 // Notifications poussées : l'appareil s'abonne auprès de son navigateur, puis confie cet
 // abonnement au serveur de courriel (JMAP PushSubscription), qui prévient à chaque livraison.
 import { jmap, diag, api } from './jmap.js';
-import { notice } from './notice.js';
+import { buttons, notice } from './notice.js';
 import { lang, prefs, t } from './ui.js';
 
 const DEVICE = 'harfang.appareil';
@@ -127,10 +127,12 @@ export async function testNotification(account) {
 }
 // Une arrivée, montrée par la page elle-même (notifications en arrière-plan absentes). Un téléphone n'accepte que celles du
 // travailleur de service ; un ordinateur, les deux.
-export async function showHere({ title, body }, email, open, remind = false) {
-  const options = { ...LOOK, body, tag: 'harfang-page-' + email, lang: lang(), data: { account: '', email: remind ? '' : email, remind: remind ? email : '' }, ...(remind ? { requireInteraction: true } : {}) };
+// « account » : le compte ouvert, avec des comptes locaux ; « mail » : un courriel, qu'on peut archiver de là ; « join » : une réunion.
+export async function showHere({ title, body }, email, open, { remind = false, account: from = '', mail = false, join = '' } = {}) {
+  const options = { ...LOOK, body, tag: 'harfang-page-' + email, lang: lang(), data: { account: from, email: remind ? '' : email, remind: remind ? email : '', join }, ...(remind ? { requireInteraction: true } : {}) };
+  const actions = buttons({ mail, join, lang: lang(), room: globalThis.Notification?.maxActions || 0 });
   const reg = await navigator.serviceWorker?.getRegistration('/').catch(() => null);
-  if (reg?.active) return reg.showNotification(title, options);
+  if (reg?.active) return reg.showNotification(title, { ...options, ...(actions.length ? { actions } : {}) });
   try { const n = new Notification(title, options); n.onclick = () => { window.focus(); n.close(); open?.(); }; } catch { /* téléphone sans travailleur de service */ }
   return undefined;
 }
