@@ -233,6 +233,26 @@ try {
     [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Email/query', { filter: { operator: 'AND', conditions: [{ inMailbox: sentId }, { subject: 'nouvelle' }] } }, 'q'], ['Email/get', { '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['keywords', 'subject'] }, 'e']] });
     const left = Object.fromEntries(r.methodResponses[1][1].list.map((e) => [e.subject, Object.keys(e.keywords).filter((k) => /relance/.test(k)).sort().join()]));
     ok(nags.length === 1 && nags[0].title === 'Lea Fortin (Perso)' && /^Sans réponse\s: Devis sans nouvelle$/.test(nags[0].body) && !nags[0].acts && left['Devis sans nouvelle'] === 'harfang-relance,harfang-relance-due' && left['Devis avec nouvelle'] === '', 'un message resté sans réponse est annoncé, l’heure venue ; celui qui en a une, non', JSON.stringify([nags, left]));
+    // Règles tenues par Harfang : un compte à l'écoute les applique avant d'annoncer quoi que ce soit.
+    [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Mailbox/get', {}, 'm']] });
+    const boxes = r.methodResponses[0][1].list, at = (role) => boxes.find((b) => b.role === role)?.id, projects = boxes.find((b) => b.name === 'Projets')?.id;
+    [st, r] = await admin('PUT', `/api/a/${im.id}/rules`, { rev: 0, rules: { blocked: ['pub@exemple.test'], safe: [], rules: [{ id: 'r1', name: 'Devis', enabled: true, match: 'all', conds: [{ field: 'subject', op: 'contains', value: 'devis du jour' }], move: projects, read: true, stop: true }] } });
+    ok(st === 200 && r.rev === 1 && projects, 'règles gardées par Harfang pour un serveur qui n’en a pas', JSON.stringify([st, r]));
+    ok((await admin('PUT', `/api/a/${im.id}/rules`, { rev: 0, rules: { blocked: [], safe: [], rules: [] } }))[0] === 409, '… sans écraser ce qu’un autre appareil vient d’y changer');
+    const c4 = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false });
+    received.length = 0;
+    await admin('PATCH', `/api/accounts/${im.id}`, { watch: true });
+    await new Promise((res) => setTimeout(res, 3500));
+    received.length = 0;
+    await c4.connect();
+    const send4 = (name, subject) => c4.append('INBOX', `From: ${name} <${name.toLowerCase()}@exemple.test>\r\nTo: demo@exemple.test\r\nSubject: ${subject}\r\nMessage-ID: <regle-${name}@exemple.test>\r\n\r\nBonjour\r\n`);
+    await send4('Entreprise', 'Devis du jour'); await send4('Pub', 'Solde'); await send4('Ami', 'Un mot');
+    await c4.logout();
+    for (let i = 0; i < 80 && !received.some((x) => /^Ami/.test(opened(x).title || '')); i++) await new Promise((res) => setTimeout(res, 150));
+    await new Promise((res) => setTimeout(res, 1500));
+    [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Devis du jour', 'Solde', 'Un mot'].map((x) => x)].flatMap((l) => l.flatMap((x, i) => [['Email/query', { filter: { operator: 'AND', conditions: [{ inMailbox: [projects, at('junk'), at('inbox')][i] }, { subject: x }] } }, 'q' + i]])) });
+    ok(received.map((x) => opened(x).title).join() === 'Ami (Perso)' && r.methodResponses.map((x) => x[1].ids.length).join() === '1,1,1', 'un compte à l’écoute classe ce qui arrive, écarte un expéditeur bloqué, et n’annonce que le reste', JSON.stringify([received.map((x) => opened(x).title), r.methodResponses.map((x) => x[1].ids)]));
+    await admin('PUT', `/api/a/${im.id}/rules`, { rev: 1, rules: { blocked: [], safe: [], rules: [] } });
     await admin('PATCH', `/api/accounts/${im.id}`, { watch: false });
   }
   // Rappel d'agenda, poussé par Harfang quand l'application est fermée

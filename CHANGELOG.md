@@ -4,52 +4,116 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 
 ## À venir · Unreleased
 
-Moins de fausses alertes, un courrier qui continue d'arriver, des rappels bien à l'avance, une rédaction qui vous suit partout, et
+Ce que votre serveur de courriel n'offre pas, Harfang le tient lui-même : carnet d'adresses, règles, réponse d'absence. Un agenda
+complet, des relances, une page pour se défaire des infolettres. Et moins de fausses alertes, un courrier qui continue d'arriver,
 Safari remis à niveau.
+
+**Avec Gmail, iCloud, Outlook et les autres**
+
+- **Carnet d'adresses** : un compte dont le serveur n'en a pas en reçoit un, tenu par Harfang et commun à vos comptes. Il s'importe et s'exporte (`.vcf`). `ADDRESS_BOOK=off` s'en passe.
+- **Règles, expéditeurs bloqués et approuvés** : Harfang les applique lui-même quand le serveur n'en a pas, en tout temps pour un compte à l'écoute. Il ne touche qu'à ce qui arrive ensuite, et n'annonce pas ce qu'il range. `RULES=off` s'en passe.
+- **Réponse d'absence** : partout, et prudente (une fois par semaine à chacun, jamais à une liste ni à un robot). Tant qu'elle répond, un bandeau le rappelle et permet de l'arrêter.
+
+**Agenda**
+
+- **Semaine et journée heure par heure**, événements qui se chevauchent côte à côte, trait de l'heure, création d'un clic dans une case. Calendriers qu'on cache, semaine qui commence le jour qu'on veut.
+- **Répétitions** : chaque jour, certains jours, toutes les deux semaines, chaque mois (le 12, le deuxième mardi), chaque année, jusqu'à une date ou un nombre de fois. On modifie une date ou toute la série ; on supprime une date, les suivantes, ou tout. En JMAP comme en CalDAV.
+- **Invités** : l'invitation part de Harfang, les réponses reçues se notent dans l'événement, un changement ou une annulation se fait savoir.
+- **Réunions en ligne** (Teams, Zoom, Meet, Webex, Jitsi…) : « Rejoindre », dans l'événement, l'invitation et le rappel.
+- **Invitations reçues** : une mise à jour change l'agenda (il gardait l'ancienne heure) ; une seule date déplacée ou annulée ne touche qu'elle (toute la série était retirée) ; l'agenda dit ce qu'il a déjà.
+- **CalDAV** : changer un événement de calendrier le déplace vraiment ; un calendrier en lecture seule le dit, au lieu d'accuser le mot de passe.
+
+**Suivre**
+
+- **« Me rappeler si personne ne répond »** : la cloche à côté d'« Envoyer ». L'heure venue, un bandeau (et une notification, pour un compte à l'écoute) ; **Relances**, dans le menu du compte, liste ce qui attend.
+- **Infolettres**, dans le menu du compte : qui en envoie, combien, quelle part vous lisez ; s'en désabonner, les ranger, les bloquer, tout jeter.
+- **Une règle s'applique aussi aux messages déjà reçus** : Harfang cherche, dit combien, et attend votre accord. « Annuler » les remet.
+- **La fiche d'une personne**, d'un clic sur son nom : lui écrire, chercher ses messages, l'ajouter aux contacts, l'approuver, la bloquer. Une carte reçue (`.vcf`) s'ajoute de même.
+
+**Venir à Harfang**
+
+- **Notifications** : « Archiver » et « Marquer comme lu » sans l'ouvrir (Android, ordinateur), « Rejoindre » sur le rappel d'une réunion.
+- **Adresses des autres sites** (`mailto:`) et **partage d'Android** : un nouveau message, déjà rempli.
 
 **Lire**
 
 - **« Prudence avec ce message »** ne paraît plus pour un nom propre (« Jean D. Tremblay »), un fichier (`package.json`), une redirection connue, une liste de diffusion, un petit domaine qui n'en demande pas tant (`p=none`) ni le nom d'un service. « Masquer » vaut pour de bon ; **« Ne plus avertir pour… »** vaut pour l'expéditeur.
 - **Messages chiffrés, signés, sans texte** : ils s'affichaient vides, sans un mot. Harfang dit ce qu'il en est, et où est le contenu. Les textes d'un autre genre (Markdown…) se lisent. Signatures et versions AMP ne passent plus pour des pièces jointes. Un son ou une vidéo placés dans le texte paraissent enfin.
 - **Safari et iPhone** : une adresse touchée dans un message ouvre la rédaction de Harfang, et les raccourcis répondent après un clic dans un message. Poser un indicateur ne fait plus bouger la lecture au bas d'un message.
+- **« Toutes les boîtes »** : on peut remonter plus loin ; pièces jointes et indicateurs y paraissent.
 - **Tout un dossier** : un message arrivé après la sélection n'en fait plus partie. Il était classé, ou supprimé, avec les autres.
 
 **Écrire**
 
-- **Lire en écrivant** : passer aux contacts, à l'agenda ou à « Toutes les boîtes » refermait la rédaction rangée ; elle y suit. En changeant de compte, Harfang dit où le message attend, et propose de le reprendre.
+- **Lire en écrivant** : passer aux contacts, à l'agenda ou à « Toutes les boîtes » refermait la rédaction rangée ; elle y suit. En changeant de compte, Harfang dit où le message attend, et propose de le reprendre. Rouvrir son brouillon reprend celle qui est rangée, au lieu d'en faire une seconde.
 - **Écran peu haut** (grand téléphone couché) : la petite fenêtre n'avait plus de place pour le texte ; la rédaction se range en barre. Une longue adresse ne sort plus de son étiquette.
 - **Suggestions** : elles ne venaient que des 200 derniers messages envoyés. Harfang remonte maintenant à 2 000, et « vos contacts », pour les notifications, n'est plus limité à 600 personnes.
 - **« Pièce jointe oubliée ? »** n'est plus demandé quand on parle de celle de quelqu'un d'autre (« Merci pour la pièce jointe »).
 
-**Courrier, agenda**
+**Corrections**
 
+- **Avis devant les fenêtres** : pendant qu'une fenêtre était ouverte, les avis paraissaient derrière, flous, sans pouvoir se cliquer. Une fiche, une règle ou un événement qui ne s'enregistre pas (réseau coupé, saisie incomplète) garde ce qu'on y a écrit.
+- **Règles** : une condition sur l'expéditeur reconnaît aussi son nom affiché ; quand deux règles rangent le même message, la dernière l'emporte, au lieu d'en faire deux copies ; une règle qui ne fait que marquer laisse agir les suivantes ; un expéditeur approuvé n'échappe plus aux règles.
 - **Courrier en direct** : quand l'appareil arrêtait le travailleur qui le porte, plus rien n'arrivait dans une page restée ouverte. Elle s'en aperçoit, et se reconnecte.
-- **Rappels d'agenda** demandés plus de deux jours d'avance : ils ne sonnaient jamais. Un rappel fermé ne revient plus à chaque rechargement.
+- **Rappels d'agenda** demandés plus de deux jours d'avance : ils ne sonnaient jamais. Un rappel fermé ne revient plus à chaque rechargement. Un événement annulé est barré, et ne sonne plus.
 - **Invitations iCloud** : l'adresse de l'organisateur perdait ses majuscules, et la réponse ne lui parvenait pas.
-- **Essais** : 293 parcours d'interface (38, plus 102 garde-fous, 30 sur le contenu, 37 sur les gestes, 46 sur le réseau et la rédaction, 40 sur la lecture), 102 essais des comptes locaux, 94 d'IMAP, CardDAV et CalDAV, 51 de la recherche, 70 de la tenue.
+- **Report** : « Annuler » remet le message tel qu'il était. Sur téléphone, Retour referme une fiche de contact ; l'agenda ouvert par un rappel pendant une lecture garde son menu.
+- **Essais** : 341 parcours d'interface (38, plus 102 garde-fous, 30 sur le contenu, 37 sur les gestes, 46 sur le réseau et la rédaction, 40 sur la lecture, 30 sur l'agenda, 18 sur ce que Harfang tient lui-même), 106 essais des comptes locaux, 100 d'IMAP, CardDAV et CalDAV, 51 de la recherche, 93 de la tenue. L'essai de base relit aussi tous les fichiers.
 
-Fewer false alarms, mail that keeps coming, reminders well ahead, an editor that follows you everywhere, and Safari brought up to par.
+What your mail server does not offer, Harfang keeps itself: address book, rules, out-of-office reply. A complete calendar, follow-ups,
+a page to get rid of newsletters. And fewer false alarms, mail that keeps coming, Safari brought up to par.
+
+**With Gmail, iCloud, Outlook and others**
+
+- **Address book**: an account whose server has none gets one, kept by Harfang and shared by your accounts. It can be imported and exported (`.vcf`). `ADDRESS_BOOK=off` does without.
+- **Rules, blocked and safe senders**: Harfang applies them itself when the server has none, at all times for an account set to listen. It only touches what arrives afterwards, and does not announce what it files. `RULES=off` does without.
+- **Out-of-office reply**: everywhere, and careful (once a week to each person, never to a list or a robot). As long as it answers, a banner reminds you and lets you stop it.
+
+**Calendar**
+
+- **Week and day, hour by hour**, overlapping events side by side, a line for the current time, creation with one click in a slot. Calendars you can hide, a week that starts on the day you want.
+- **Repetitions**: every day, some days, every two weeks, every month (day 12, the second Tuesday), every year, until a date or a number of times. Edit one date or the whole series; delete one date, the following ones, or everything. In JMAP as in CalDAV.
+- **Guests**: the invitation goes out from Harfang, the replies you receive are noted in the event, a change or a cancellation is told.
+- **Online meetings** (Teams, Zoom, Meet, Webex, Jitsi…): “Join”, in the event, the invitation and the reminder.
+- **Received invitations**: an update changes the calendar (it kept the old time); a single date moved or cancelled touches only that date (the whole series was removed); the calendar says what it already has.
+- **CalDAV**: changing an event's calendar really moves it; a read-only calendar says so, instead of blaming the password.
+
+**Following up**
+
+- **“Remind me if nobody replies”**: the bell next to “Send”. When the time comes, a banner (and a notification, for an account set to listen); **Follow-ups**, in the account menu, lists what is waiting.
+- **Newsletters**, in the account menu: who sends them, how many, what share you read; unsubscribe, file, block, throw everything away.
+- **A rule also applies to messages already received**: Harfang searches, says how many, and waits for your consent. “Undo” puts them back.
+- **A person's card**, with one click on their name: write to them, find their messages, add them to your contacts, approve or block them. A card you receive (`.vcf`) is added the same way.
+
+**Getting to Harfang**
+
+- **Notifications**: “Archive” and “Mark as read” without opening it (Android, computers), “Join” on a meeting's reminder.
+- **Addresses on other sites** (`mailto:`) and **Android sharing**: a new message, already filled in.
 
 **Reading**
 
 - **“Be careful with this message”** no longer shows for a person's name (“Jean D. Tremblay”), a file (`package.json`), a known redirection, a mailing list, a small domain that does not ask for it (`p=none`) or the name of a service. “Hide” is for good; **“No more warnings for…”** applies to the sender.
 - **Encrypted, signed or empty messages**: they showed up blank, without a word. Harfang says what they are, and where the content is. Text of another kind (Markdown…) can be read. Signatures and AMP versions no longer pass for attachments. A sound or a video placed in the text finally shows.
 - **Safari and iPhone**: an address tapped in a message opens Harfang's editor, and shortcuts answer after a click inside a message. Flagging no longer moves the reading position at the bottom of a message.
+- **“All inboxes”**: you can go further back; attachments and flags show there.
 - **A whole folder**: a message that arrives after the selection is no longer part of it. It used to be moved, or deleted, with the others.
 
 **Writing**
 
-- **Reading while writing**: going to the contacts, the calendar or “All inboxes” used to close the small editor; it now follows. When you switch accounts, Harfang says where the message is waiting, and offers to resume it.
+- **Reading while writing**: going to the contacts, the calendar or “All inboxes” used to close the small editor; it now follows. When you switch accounts, Harfang says where the message is waiting, and offers to resume it. Reopening its draft resumes the one set aside, instead of making a second one.
 - **Low screens** (a large phone on its side): the small window had no room left for the text; the editor becomes a bar. A long address no longer leaves its label.
 - **Suggestions** only came from the last 200 sent messages. Harfang now goes back 2,000, and “your contacts”, for notifications, is no longer limited to 600 people.
 - **“Forgotten attachment?”** is no longer asked when you mention someone else's (“Thanks for the attachment”).
 
-**Mail, calendar**
+**Fixes**
 
+- **Notices in front of windows**: while a window was open, notices showed behind it, blurred and out of reach. A card, a rule or an event that cannot be saved (network down, incomplete input) keeps what you wrote in it.
+- **Rules**: a condition on the sender also recognizes the displayed name; when two rules file the same message, the last one wins, instead of making two copies; a rule that only marks lets the next ones act; a safe sender no longer escapes the rules.
 - **Live mail**: when the device stopped the worker that carries it, nothing arrived any more in a page left open. The page notices, and reconnects.
-- **Calendar reminders** asked for more than two days ahead never rang. A reminder you close no longer comes back at every reload.
+- **Calendar reminders** asked for more than two days ahead never rang. A reminder you close no longer comes back at every reload. A cancelled event is struck out, and no longer rings.
 - **iCloud invitations**: the organizer's address lost its capitals, and the reply did not reach them.
-- **Tests**: 293 interface flows (38, plus 102 safeguards, 30 on content, 37 on gestures, 46 on network and composing, 40 on reading), 102 local accounts tests, 94 IMAP, CardDAV and CalDAV tests, 51 search tests, 70 resilience tests.
+- **Snoozing**: “Undo” puts the message back as it was. On a phone, Back closes a contact's card; the calendar opened by a reminder while reading keeps its menu.
+- **Tests**: 341 interface flows (38, plus 102 safeguards, 30 on content, 37 on gestures, 46 on network and composing, 40 on reading, 30 on the calendar, 18 on what Harfang keeps itself), 106 local accounts tests, 100 IMAP, CardDAV and CalDAV tests, 51 search tests, 93 resilience tests. The basic test also proofreads every file.
 
 ## 2026.12.1 — 1er décembre 2026
 

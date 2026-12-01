@@ -17,13 +17,15 @@ const mid = (e) => e?.messageId?.[0] || '';
 // Une réponse, ou une relance qu'on a déjà écrite soi-même : un message de la conversation, plus récent, qu'aucune machine n'a écrit.
 export function isAnswer(m, e, mine) {
   if (m.id === e.id || m.keywords?.$draft || (mid(m) && mid(m) === mid(e))) return false;
+  // Ce à quoi l'on répondait, même une minute plus tôt, n'est pas une réponse.
+  if (mid(m) && [...(e.references || []), ...(e.inReplyTo || [])].includes(mid(m))) return false;
   const auto = String(m['header:Auto-Submitted:asText'] || '').trim().toLowerCase();
   if ((auto && auto !== 'no') || /^(?:mailer-daemon|postmaster)@/i.test(m.from?.[0]?.email || '')) return false;
   const own = mine.has((m.from?.[0]?.email || '').toLowerCase());
   return own ? time(m) > time(e) + 60e3 : (Date.parse(m.receivedAt || '') || time(m)) > time(e) - 120e3;
 }
 const ref = (resultOf, name, path) => ({ resultOf, name, path });
-const LIST = ['id', 'threadId', 'keywords', 'subject', 'from', 'to', 'cc', 'receivedAt', 'sentAt', 'messageId', 'mailboxIds'], ANSWER = ['id', 'threadId', 'from', 'receivedAt', 'sentAt', 'keywords', 'messageId', 'header:Auto-Submitted:asText'];
+const LIST = ['id', 'threadId', 'keywords', 'subject', 'from', 'to', 'cc', 'receivedAt', 'sentAt', 'messageId', 'inReplyTo', 'references', 'mailboxIds'], ANSWER = ['id', 'threadId', 'from', 'receivedAt', 'sentAt', 'keywords', 'messageId', 'header:Auto-Submitted:asText'];
 // Passe en revue ce qui attend une réponse. « call » : un appel JMAP qui rend ses réponses par étiquette ; « places » : les dossiers où
 // chercher une réponse hors de la conversation (serveurs IMAP) ; « all » : regarder aussi ce dont l'heure n'est pas venue.
 // Rend { due, waiting, fresh } : l'heure est passée, elle ne l'est pas encore, elle vient de l'être.

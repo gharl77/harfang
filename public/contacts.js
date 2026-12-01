@@ -103,35 +103,40 @@ export async function editCard(ctx, c, { book, fill = null } = {}) {
   const hadOrg = vals(src.organizations)[0]?.name || '', hadNote = vals(src.notes)[0]?.note || '', org = f('text', hadOrg), note = h('textarea.field', { rows: 3 }, hadNote);
   full.required = !split;
   const row = (label, el) => h('label.stack', h('span', label), el);
-  const ok = await dialog({ title: c ? t('Modifier le contact') : t('Nouveau contact'), ok: t('Enregistrer'), onOpen: () => (split ? given : full).focus(),
+  // Rien ne se perd si la fiche ne s'enregistre pas : la fenêtre reste ouverte.
+  let saved = null;
+  const save = async () => {
+    const g = given.value.trim(), s = surname.value.trim(), o = org.value.trim(), props = { emails: emails.value(), phones: phones.value() };
+    if (!c || o !== hadOrg) props.organizations = one(src.organizations, 'o', 'name', o);
+    if (!c || note.value.trim() !== hadNote.trim()) props.notes = one(src.notes, 'n', 'note', note.value.trim());
+    if (split && (!c || g !== part('given') || s !== part('surname'))) {
+      const next = parts.filter((x) => x.kind !== 'given' && x.kind !== 'surname');
+      if (g) next.push({ ...parts.find((x) => x.kind === 'given'), kind: 'given', value: g });
+      if (s) next.push({ ...parts.find((x) => x.kind === 'surname'), kind: 'surname', value: s });
+      next.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+      const said = next.filter((x) => ORDER.includes(x.kind)).map((x) => x.value).join(' ') || o || vals(props.emails)[0]?.address || '';
+      if (!said) { toast(t('Indiquez au moins un nom, une entreprise ou une adresse.'), { error: true }); given.focus(); return false; }
+      props.name = { ...src.name, full: said, ...(next.length ? { components: next } : {}) };
+      if (!next.length) delete props.name.components;
+    } else if (!split && full.value.trim() && (!c || full.value.trim() !== nameOf(c))) props.name = { ...src.name, full: full.value.trim() };
+    // On n'envoie que ce qui a changé : rien d'autre ne peut se perdre.
+    if (c) for (const k of ['emails', 'phones']) if (JSON.stringify(props[k] || {}) === JSON.stringify(c[k] || {})) delete props[k];
+    if (c && !Object.keys(props).length) { saved = c.id; return true; }
+    try {
+      const run = bind(), accountId = ctx.accountId();
+      if (!c && book === undefined) book = await bookId(run, accountId);
+      const args = c ? { update: { [c.id]: props } }
+        : { create: { n: { '@type': 'Card', version: '1.0', kind: 'individual', ...(book ? { addressBookIds: { [book]: true } } : {}), ...Object.fromEntries(Object.entries({ ...fill, ...props }).filter(([, v]) => v != null)) } } };
+      const r = await run([['ContactCard/set', { accountId, ...args }, 's']], [CAP.contacts]);
+      saved = c ? c.id : r.s.created?.n?.id;
+      toast(t('Contact enregistré'));
+      ctx.saved?.({ ...c, ...fill, ...props, id: saved });
+      return true;
+    } catch (e) { ctx.fail(e); return false; }
+  };
+  await dialog({ title: c ? t('Modifier le contact') : t('Nouveau contact'), ok: t('Enregistrer'), save, onOpen: () => (split ? given : full).focus(),
     body: h('div.form-grid', split ? h('div.two', row(t('Prénom'), given), row(t('Nom de famille'), surname)) : row(t('Nom complet'), full), emails.el, phones.el, row(t('Entreprise'), org), row(t('Notes'), note)) });
-  if (!ok) return null;
-  const g = given.value.trim(), s = surname.value.trim(), o = org.value.trim(), props = { emails: emails.value(), phones: phones.value() };
-  if (!c || o !== hadOrg) props.organizations = one(src.organizations, 'o', 'name', o);
-  if (!c || note.value.trim() !== hadNote.trim()) props.notes = one(src.notes, 'n', 'note', note.value.trim());
-  if (split && (!c || g !== part('given') || s !== part('surname'))) {
-    const next = parts.filter((x) => x.kind !== 'given' && x.kind !== 'surname');
-    if (g) next.push({ ...parts.find((x) => x.kind === 'given'), kind: 'given', value: g });
-    if (s) next.push({ ...parts.find((x) => x.kind === 'surname'), kind: 'surname', value: s });
-    next.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
-    const said = next.filter((x) => ORDER.includes(x.kind)).map((x) => x.value).join(' ') || o || vals(props.emails)[0]?.address || '';
-    if (!said) { toast(t('Indiquez au moins un nom, une entreprise ou une adresse.'), { error: true }); return null; }
-    props.name = { ...src.name, full: said, ...(next.length ? { components: next } : {}) };
-    if (!next.length) delete props.name.components;
-  } else if (!split && full.value.trim() && (!c || full.value.trim() !== nameOf(c))) props.name = { ...src.name, full: full.value.trim() };
-  // On n'envoie que ce qui a changé : rien d'autre ne peut se perdre.
-  if (c) for (const k of ['emails', 'phones']) if (JSON.stringify(props[k] || {}) === JSON.stringify(c[k] || {})) delete props[k];
-  if (c && !Object.keys(props).length) return c.id;
-  try {
-    const run = bind(), accountId = ctx.accountId();
-    if (!c && book === undefined) book = await bookId(run, accountId);
-    const args = c ? { update: { [c.id]: props } }
-      : { create: { n: { '@type': 'Card', version: '1.0', kind: 'individual', ...(book ? { addressBookIds: { [book]: true } } : {}), ...Object.fromEntries(Object.entries({ ...fill, ...props }).filter(([, v]) => v != null)) } } };
-    const r = await run([['ContactCard/set', { accountId, ...args }, 's']], [CAP.contacts]), id = c ? c.id : r.s.created?.n?.id;
-    toast(t('Contact enregistré'));
-    ctx.saved?.({ ...c, ...fill, ...props, id });
-    return id;
-  } catch (e) { ctx.fail(e); return null; }
+  return saved;
 }
 
 // « ctx » : { accountId(), compose(destinataires), note(fiches), fail, own : le carnet est celui de Harfang, select : une fiche }

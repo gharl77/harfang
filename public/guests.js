@@ -1,6 +1,7 @@
 // Les invités d'un événement : qui ils sont, comment on leur écrit, et ce que leurs réponses changent dans l'agenda.
 import { CAP, bind, has, jmap, ref, upload } from './jmap.js';
 import { tidyName } from './parts.js';
+import { durationMs, utcToWall } from './ical.js';
 import { inviteIcs, replyMime } from './rsvp.js';
 import { describeRule, spanOf, whenText, LOCAL_TZ } from './caltime.js';
 import { rulesOf } from './recur.js';
@@ -61,30 +62,60 @@ export async function tellGuests(ctx, e, { kind, me, guests, all }) {
   await sendRaw({ run: bind(), accountId: ctx.accountId(), role: ctx.role, identityId: me.id, raw, name: 'invitation.eml' });
 }
 // ---------- leurs réponses ----------
-// L'événement de ce numéro, dans l'agenda. (CalDAV : là où Harfang l'aurait rangé.)
-export async function eventIds(ctx, uid) {
-  const accountId = ctx.accountId();
-  if (ctx.imap()) {
-    const c = await jmap([['Calendar/get', { accountId, ids: null }, 'c']], [CAP.calendars]), b64 = (x) => btoa(String.fromCharCode(...new TextEncoder().encode(x))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), un = (x) => new TextDecoder().decode(Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0)));
-    return c.c.list.map((x) => b64(un(x.id).replace(/\/?$/, '/') + encodeURIComponent(uid) + '.ics'));
-  }
-  const r = await jmap([['CalendarEvent/query', { accountId, filter: { uid } }, 'q'], ['CalendarEvent/get', { accountId, '#ids': ref('q', 'CalendarEvent/query', '/ids'), properties: ['id', 'uid'] }, 'e']], [CAP.calendars]).catch(() => null);
-  return (r?.e.list || []).filter((x) => x.uid === uid).map((x) => x.id);
+// L'événement de ce numéro, tel que l'agenda le garde ; rien s'il n'y est pas.
+export async function findEvent(ctx, uid) {
+  if (!uid) return null;
+  const r = await jmap([['CalendarEvent/query', { accountId: ctx.accountId(), filter: { uid } }, 'q'], ['CalendarEvent/get', { accountId: ctx.accountId(), '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e']], [CAP.calendars]);
+  const all = (r.e.list || []).filter((x) => x.uid === uid && !x.recurrenceId);
+  return all.find((x) => rulesOf(x).length) || all[0] || null;
 }
 const SAID = { ACCEPTED: 'accepted', DECLINED: 'declined', TENTATIVE: 'tentative' };
 // Une réponse reçue par courriel se note dans l'événement, si c'est bien la personne invitée qui l'envoie. Rend vrai si c'est noté.
 export async function noteAnswer(ctx, inv, from, start = null) {
   const a = inv.attendees[0], status = SAID[a?.status];
   if (!has(CAP.calendars) || !status || !inv.uid || inv.attendees.length !== 1 || a.email !== String(from?.email || '').toLowerCase() || inv.event.some((x) => x.key === 'RECURRENCE-ID')) return false;
-  for (const id of await eventIds(ctx, inv.uid)) {
-    const e = (await jmap([['CalendarEvent/get', { accountId: ctx.accountId(), ids: [id] }, 'e']], [CAP.calendars]).catch(() => null))?.e.list[0];
-    const p = e && peopleOf(e).find((x) => !x.owner && x.email.toLowerCase() === a.email), owner = e && ownerOf(e);
-    if (!p || !p.id || !owner || !ctx.identities().some((i) => i.email?.toLowerCase() === owner.email.toLowerCase())) continue;
-    // Une réponse à une version dépassée de l'invitation (un autre moment) ne compte plus.
-    const seq = Number(inv.event.find((x) => x.key === 'SEQUENCE')?.value) || 0;
-    if (seq < (Number(e.sequence) || 0) && start && start.getTime() !== spanOf(e).start.getTime()) return false;
-    if (p.status !== status) await jmap([['CalendarEvent/set', { accountId: ctx.accountId(), update: { [id]: { [`participants/${p.id.replace(/~/g, '~0').replace(/\//g, '~1')}/participationStatus`]: status } } }, 's']], [CAP.calendars]);
-    return true;
+  const e = await findEvent(ctx, inv.uid), p = e && peopleOf(e).find((x) => !x.owner && x.email.toLowerCase() === a.email), owner = e && ownerOf(e);
+  if (!p || !p.id || !owner || !ctx.identities().some((i) => i.email?.toLowerCase() === owner.email.toLowerCase())) return false;
+  // Une réponse à une version dépassée de l'invitation (un autre moment) ne compte plus.
+  const seq = Number(inv.event.find((x) => x.key === 'SEQUENCE')?.value) || 0;
+  if (seq < (Number(e.sequence) || 0) && start && start.getTime() !== spanOf(e).start.getTime()) return false;
+  if (p.status !== status) await jmap([['CalendarEvent/set', { accountId: ctx.accountId(), update: { [e.id]: { [`participants/${p.id.replace(/~/g, '~0').replace(/\//g, '~1')}/participationStatus`]: status } } }, 's']], [CAP.calendars]);
+  return true;
+}
+// ---------- les invitations des autres ----------
+// La date d'une série que vise une invitation, à l'heure murale de la série.
+const dateOf = (ev, e) => (e.showWithoutTime || ev.rid.allDay ? ev.rid.local.slice(0, 11) + e.start.slice(11) : e.timeZone ? utcToWall(ev.rid.at.getTime(), e.timeZone) : ev.rid.local);
+const placeIn = (e) => Object.values(e?.locations || {})[0]?.name || '';
+// Ce qui change dans l'agenda : rien (elle y est déjà, ou en plus récent), une date, ou tout l'événement. « ev » : l'invitation lue.
+export function inviteChange(ev, e) {
+  if (ev.sequence < (Number(e.sequence) || 0)) return null;
+  const zone = e.timeZone && !ev.allDay && !e.showWithoutTime ? e.timeZone : null, start = zone ? utcToWall(ev.startDate.getTime(), zone) : ev.start, base = { start, timeZone: zone || ev.timeZone, showWithoutTime: ev.allDay, duration: ev.duration, title: ev.title, description: ev.description, locations: ev.location ? { l1: { '@type': 'Location', name: ev.location } } : null };
+  const same = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null), now = { start: e.start, timeZone: e.timeZone || null, showWithoutTime: !!e.showWithoutTime, title: e.title || '', description: (e.description || '').trim() };
+  const diff = Object.fromEntries(Object.entries(base).filter(([k, v]) => (k === 'locations' ? placeIn({ locations: v }) !== placeIn(e) : k === 'duration' ? durationMs(v) !== durationMs(e.duration || '') : k === 'title' ? v && !same(v, now.title) : k === 'description' ? !same((v || '').trim(), now.description) : !same(v ?? null, now[k]))));
+  if (ev.rid) {
+    if (!rulesOf(e).length && !e.recurrenceOverrides) return null;
+    const key = dateOf(ev, e), { timeZone, showWithoutTime, ...patch } = diff;
+    if (patch.start === key) delete patch.start;
+    else if (start !== key) patch.start = start;
+    return same(e.recurrenceOverrides?.[key], patch) ? null : { recurrenceOverrides: { ...e.recurrenceOverrides, [key]: patch } };
   }
-  return false;
+  if (ev.rule && !same(rulesOf(e)[0] && [rulesOf(e)[0].frequency, rulesOf(e)[0].interval || 1, rulesOf(e)[0].count, rulesOf(e)[0].until, (rulesOf(e)[0].byDay || []).map((d) => d.day + (d.nthOfPeriod || ''))], [ev.rule.frequency, ev.rule.interval || 1, ev.rule.count, ev.rule.until, (ev.rule.byDay || []).map((d) => d.day + (d.nthOfPeriod || ''))])) diff.recurrenceRules = [ev.rule];
+  for (const x of ev.excluded) if (ev.rule && !e.recurrenceOverrides?.[x]?.excluded) diff.recurrenceOverrides = { ...(diff.recurrenceOverrides || e.recurrenceOverrides), [x]: { excluded: true } };
+  if (!Object.keys(diff).length) return null;
+  return { ...diff, ...(ev.sequence > (Number(e.sequence) || 0) ? { sequence: ev.sequence } : {}) };
+}
+// Applique ce changement, sous l'une ou l'autre forme de la norme.
+export async function applyInvite(ctx, e, change) {
+  const send = (o) => jmap([['CalendarEvent/set', { accountId: ctx.accountId(), update: { [e.id]: o } }, 's']], [CAP.calendars]), { sequence, ...rest } = change;
+  let first = null;
+  for (const o of [change, newerForm(change), rest, newerForm(rest)]) { try { return await send(o); } catch (err) { if (err.auth || err.net || !(err.jmap || err.type)) throw err; first ||= err; } }
+  throw first;
+}
+// Une annulation : toute la série, ou la seule date qu'elle vise. Rend « gone », « date », ou rien si elle n'y était pas.
+export async function dropInvite(ctx, uid, ev = null) {
+  const e = await findEvent(ctx, uid);
+  if (!e) return '';
+  if (ev?.rid && (rulesOf(e).length || e.recurrenceOverrides)) { await applyInvite(ctx, e, { recurrenceOverrides: { ...e.recurrenceOverrides, [dateOf(ev, e)]: { excluded: true } } }); return 'date'; }
+  const r = await jmap([['CalendarEvent/set', { accountId: ctx.accountId(), destroy: [e.id] }, 's']], [CAP.calendars], { soft: ['s'] });
+  return (r.s?.destroyed || []).length ? 'gone' : '';
 }

@@ -32,6 +32,7 @@ export function parseIcs(text) {
   return {
     method, uid: icsText(ev.UID?.value), title: tidyLine(icsText(ev.SUMMARY?.value)), location: tidyLine(icsText(ev.LOCATION?.value)), description: icsText(ev.DESCRIPTION?.value),
     start: a.local, timeZone: a.tz, allDay: a.allDay, duration: a.allDay ? `P${days}D` : durationIso(ms),
+    sequence: Number(ev.SEQUENCE?.value) || 0, rid: ev['RECURRENCE-ID'] ? point(ev['RECURRENCE-ID']) : null,
     startDate: a.at, endDate: a.allDay ? addDays(a.at, days) : new Date(a.at.getTime() + ms),
     repeats: !!ev.RRULE, rule, excluded,
     organizer: org ? { name: tidyLine(icsParam(org.params, 'CN')), email: org.value.trim().replace(/^mailto:/i, '') } : null,
@@ -118,7 +119,7 @@ export async function mountCalendar(host, ctx) {
     document.title = `${t('Agenda')} — Harfang`;
     const query = (expand) => jmap([
       ['Calendar/get', { accountId: ctx.accountId(), ids: null }, 'c'],
-      ['CalendarEvent/query', { accountId: ctx.accountId(), filter: { after: from.toISOString().slice(0, 19) + 'Z', before: to.toISOString().slice(0, 19) + 'Z' }, ...(expand ? { expandRecurrences: true, timeZone: LOCAL_TZ } : {}), limit: 500 }, 'q'],
+      ['CalendarEvent/query', { accountId: ctx.accountId(), filter: { after: from.toISOString().slice(0, 19) + 'Z', before: to.toISOString().slice(0, 19) + 'Z' }, ...(expand ? { expandRecurrences: true, timeZone: LOCAL_TZ } : {}), limit: 1000 }, 'q'],
       ['CalendarEvent/get', { accountId: ctx.accountId(), '#ids': ref('q', 'CalendarEvent/query', '/ids') }, 'e'],
     ], [CAP.calendars]);
     // La bonne page tout de suite ; ses événements, dès qu'ils arrivent. Une réponse en retard est celle d'une autre page.
@@ -127,7 +128,9 @@ export async function mountCalendar(host, ctx) {
     try { r = await query(true).catch((e) => (mine === asked ? query(false) : Promise.reject(e))); } catch (e) { error = e; }
     if (mine !== asked) return;
     st.waiting = false; st.failed = !!error;
-    if (error) { ctx.fail(error); st.events = []; } else {
+    // Une panne n'efface pas la page qu'on relisait.
+    if (error) { ctx.fail(error); if (st.page !== st.mode + ymd(from)) st.events = []; } else {
+      st.page = st.mode + ymd(from);
       st.cals = r.c.list;
       // Un serveur qui ne déplie pas les séries : on le fait ici.
       st.events = spread(r.e.list, from.getTime(), to.getTime(), LOCAL_TZ).map((e) => ({ e, ...spanOf(e) })).sort((a, b) => a.start - b.start);
@@ -143,7 +146,8 @@ export async function mountCalendar(host, ctx) {
   };
   const gone = (x) => x.e.status === 'cancelled';
   const series = (x) => !!(x.e.recurrenceId || x.e.recurrenceRules?.length || x.e.recurrenceRule);
-  const open = (x) => openEvent(cal, x);
+  let opening = false;
+  const open = async (x) => { if (opening) return; opening = true; try { await openEvent(cal, x); } finally { opening = false; } };
   const chip = (x, day, fn = () => open(x), more = {}) => h('button.cal-ev', { type: 'button', style: `--c:${colorOf(x.e)}`, class: [x.allDay && 'is-allday', gone(x) && 'is-off', more.cls].filter(Boolean).join(' '), title: [gone(x) && t('Annulé'), x.e.title].filter(Boolean).join(' : '),
     onclick: (ev) => { ev.stopPropagation(); fn(); } }, hourOn(x, day), gone(x) && h('span.sr', t('Annulé')), h('span', x.e.title || t('(sans titre)')), series(x) && icon('refresh', 11));
   // Un jour chargé : tous ses événements.

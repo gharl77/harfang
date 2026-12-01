@@ -2,11 +2,11 @@
 import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, knownAs, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique } from './app.js';
 import { authOf, oddLinks } from './alerts.js';
 import { describeRule, parseIcs } from './calendar.js';
-import { eventIds, noteAnswer, sendRaw } from './guests.js';
+import { applyInvite, dropInvite, findEvent, inviteChange, noteAnswer, sendRaw } from './guests.js';
 import { meetingOf } from './meet.js';
 import { nudgeLabel, nudgeMenu, nudgeSoon, nudgeable } from './nudge.js';
 import { laterOn, nudgeAt, nudgeDue, unnudged } from './relance.js';
-import { joinButton } from './event.js';
+import { joinButton, writable } from './event.js';
 import { inviteOf, replyIcs, replyMime } from './rsvp.js';
 import { parseMailto } from './compose.js';
 import { CAP, bind, blobText, blobUrl, has, jmap, ref, setEmails } from './jmap.js';
@@ -403,12 +403,16 @@ function inviteCard(att, e) {
       acts.replaceChildren(...[
         ...(asked ? [answer('accepted', 'check', t('Accepter')), answer('tentative', 'info', t('Peut-être')), answer('declined', 'x', t('Refuser'))] : []),
         // … ou l'ajouter sans répondre.
-        has(CAP.calendars) && !reply && !cancelled && !['accepted', 'tentative'].includes(now) && h('button.btn', { type: 'button', class: asked ? '' : 'primary', onclick: (c) => add(c.currentTarget) }, icon('plus', 16), h('span', t('Ajouter à l’agenda'))),
+        kept && !reply && !cancelled && !['accepted', 'tentative'].includes(now) && h('span.muted', t('Dans votre agenda')),
+        has(CAP.calendars) && !kept && !reply && !cancelled && (late || !['accepted', 'tentative'].includes(now)) && h('button.btn', { type: 'button', class: asked && !late ? '' : 'primary', onclick: (c) => add(c.currentTarget) }, icon(late ? 'refresh' : 'plus', 16), h('span', late ? t('Mettre à jour l’agenda') : t('Ajouter à l’agenda'))),
         has(CAP.calendars) && cancelled && h('button.btn', { type: 'button', onclick: (c) => drop(c.currentTarget) }, icon('trash', 16), h('span', t('Retirer de l’agenda'))),
       ].filter(Boolean));
       note.textContent = { accepted: t('Vous avez accepté.'), tentative: t('Vous avez répondu « peut-être ».'), declined: t('Vous avez décliné.') }[now] || '';
     };
     const note = h('span.muted.invite-said', { role: 'status' });
+    // L'agenda a-t-il une version dépassée de cette invitation ?
+    let late = false, kept = false;
+    if (has(CAP.calendars) && !reply && !cancelled && ev.uid) findEvent(calCtx(), ev.uid).then((there) => { if (there) { late = !!inviteChange(ev, there); kept = !late; paint(); } }).catch(() => {});
     const respond = async (k) => {
       if (answered(e) === k) return;
       for (const b of acts.children) b.disabled = true;
@@ -416,21 +420,22 @@ function inviteCard(att, e) {
       try {
         await sendAnswer(e, inv, text, k);
         toast(t('Réponse envoyée à {0}', inv.organizer.name || inv.organizer.email));
-        if (has(CAP.calendars)) await (k === 'declined' ? dropInvite(inv.uid) : keepInvite(ev, att, text)).catch((err) => { if (!err.auth) toast(t('Réponse envoyée, mais l’agenda n’a pas pu être mis à jour : {0}', t(err.message)), { error: true }); });
+        if (has(CAP.calendars)) await (k === 'declined' ? dropInvite(calCtx(), inv.uid, ev) : keepInvite(ev, att, text)).then(() => { late = false; kept = k !== 'declined'; }).catch((err) => { if (!err.auth) toast(t('Réponse envoyée, mais l’agenda n’a pas pu être mis à jour : {0}', t(err.message)), { error: true }); });
       } catch (err) { fail(err); }
       paint();
     };
     const add = async (btn) => {
       btn.disabled = true;
       try {
-        const whole = await keepInvite(ev, att, text);
-        btn.replaceWith(h('span.muted', t('Ajouté à votre agenda')));
-        toast(whole ? t('Événement enregistré') : t('Seule la première date a pu être ajoutée : ce serveur d’agenda ne prend pas cette répétition.'), { timeout: whole ? 6000 : 12000 });
+        const how = await keepInvite(ev, att, text);
+        late = false; kept = true;
+        btn.replaceWith(h('span.muted', how === 'changed' ? t('Agenda mis à jour') : t('Ajouté à votre agenda')));
+        toast(how === 'part' ? t('Seule la première date a pu être ajoutée : ce serveur d’agenda ne prend pas cette répétition.') : how === 'changed' ? t('Agenda mis à jour') : t('Événement enregistré'), { timeout: how === 'part' ? 12000 : 6000 });
       } catch (err) { btn.disabled = false; fail(err); }
     };
     const drop = async (btn) => {
       btn.disabled = true;
-      try { const gone = await dropInvite(inv.uid); btn.replaceWith(h('span.muted', gone ? t('Retiré de votre agenda') : t('Cet événement n’est pas dans votre agenda.'))); } catch (err) { btn.disabled = false; fail(err); }
+      try { const gone = await dropInvite(calCtx(), inv.uid, ev); btn.replaceWith(h('span.muted', gone === 'date' ? t('Cette date est retirée de votre agenda.') : gone ? t('Retiré de votre agenda') : t('Cet événement n’est pas dans votre agenda.'))); } catch (err) { btn.disabled = false; fail(err); }
     };
     paint();
     // Une réponse à une de nos invitations se note toute seule dans l'agenda.
@@ -458,29 +463,27 @@ async function sendAnswer(e, inv, text, k) {
   for (const x of ['accepted', 'tentative', 'declined']) if (x === k) e.keywords[RSVP + x] = true; else delete e.keywords[RSVP + x];
   if (!S.noKeywords) setEmails(run, acc, { update: { [e.id]: Object.fromEntries(['accepted', 'tentative', 'declined'].map((x) => ['keywords/' + RSVP + x, x === k ? true : null])) } }).catch(() => {});
 }
-// Met l'invitation dans l'agenda, si elle n'y est pas déjà.
+// Met l'invitation dans l'agenda, ou l'y met à jour. Rend « new », « part » (la première date seulement), « changed » ou « same ».
 async function keepInvite(ev, att, text) {
-  const c = await jmap([['Calendar/get', { accountId: S.acc, ids: null }, 'c']], [CAP.calendars]), cal = c.c.list.find((x) => x.isDefault) || c.c.list[0];
+  const there = ev.uid ? await findEvent(calCtx(), ev.uid) : null;
+  if (there) {
+    const change = inviteChange(ev, there);
+    if (!change) return 'same';
+    await applyInvite(calCtx(), there, change);
+    return 'changed';
+  }
+  const c = await jmap([['Calendar/get', { accountId: S.acc, ids: null }, 'c']], [CAP.calendars]), free = c.c.list.filter(writable), cal = free.find((x) => x.isDefault) || free[0];
   if (!cal) throw new Error('Aucun calendrier sur le serveur');
-  if (ev.uid && (await inviteIds(ev.uid)).length) return true;
-  try { return await addInvite(cal, ev, att, text); } catch (err) { if (/existe déjà/.test(err.message)) return true; throw err; }
+  try { return (await addInvite(cal, ev, att, text)) ? 'new' : 'part'; } catch (err) { if (/existe déjà/.test(err.message)) return 'same'; throw err; }
 }
 // L'agenda du compte ouvert, pour ce qui s'y note depuis un message.
 const calCtx = () => ({ accountId: () => S.acc, imap: () => S.session.backend === 'imap', identities: () => S.identities, role });
-// L'événement de cette invitation, s'il est dans l'agenda. (CalDAV : là où Harfang l'aurait rangé ; on ne l'y cherche que pour l'ôter.)
-const inviteIds = async (uid) => (S.session.backend === 'imap' ? [] : eventIds(calCtx(), uid));
-async function dropInvite(uid) {
-  const ids = uid ? await eventIds(calCtx(), uid) : [];
-  if (!ids.length) return false;
-  const r = await jmap([['CalendarEvent/set', { accountId: S.acc, destroy: ids }, 's']], [CAP.calendars], { soft: ['s'] });
-  return (r.s?.destroyed || []).length > 0;
-}
 // Range l'invitation dans l'agenda, répétitions comprises. Un serveur JMAP qui sait lire le fichier le fait mieux que nous ;
 // sinon, on lui décrit la répétition, dans l'une ou l'autre forme de la norme. Rend faux si seule la première date a été prise.
-const KEPT = ['@type', 'uid', 'title', 'description', 'descriptionContentType', 'start', 'timeZone', 'duration', 'showWithoutTime', 'locations', 'virtualLocations', 'links', 'recurrenceRules', 'recurrenceRule', 'recurrenceOverrides', 'excludedRecurrenceRules', 'timeZones'];
+const KEPT = ['@type', 'uid', 'sequence', 'title', 'description', 'descriptionContentType', 'start', 'timeZone', 'duration', 'showWithoutTime', 'locations', 'virtualLocations', 'links', 'recurrenceRules', 'recurrenceRule', 'recurrenceOverrides', 'excludedRecurrenceRules', 'timeZones'];
 async function addInvite(cal, ev, att, text) {
   const calendarIds = { [cal.id]: true };
-  const base = { '@type': 'Event', calendarIds, ...(ev.uid ? { uid: ev.uid } : {}), title: ev.title || t('(sans titre)'),
+  const base = { '@type': 'Event', calendarIds, ...(ev.uid ? { uid: ev.uid } : {}), ...(ev.sequence ? { sequence: ev.sequence } : {}), title: ev.title || t('(sans titre)'),
     start: ev.start, timeZone: ev.timeZone, showWithoutTime: ev.allDay, duration: ev.duration, description: ev.description,
     ...(ev.location ? { locations: { l1: { '@type': 'Location', name: ev.location } } } : {}) };
   const tries = [];

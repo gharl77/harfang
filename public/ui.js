@@ -287,8 +287,14 @@ export function ibtn(name, label, onclick, extra = {}) {
 
 // ---------- messages éphémères ----------
 let toastHost;
+// Une fenêtre ouverte passe devant toute la page, et la rend inerte : les avis s'y placent, pour se lire et se cliquer.
+function placeToasts(except = null) {
+  const top = [...document.querySelectorAll('dialog[open]')].filter((d) => d !== except).pop() || document.body;
+  if (toastHost && toastHost.parentElement !== top) top.append(toastHost);
+}
 export function toast(msg, { action, timeout = 6000, error = false, onClose = null } = {}) {
-  toastHost ||= document.body.appendChild(h('div.toasts', { role: 'status', 'aria-live': 'polite' }));
+  toastHost ||= h('div.toasts', { role: 'status', 'aria-live': 'polite' });
+  placeToasts();
   const close = () => el.remove();
   const el = h('div.toast', { class: error ? 'is-error' : '', role: error ? 'alert' : null }, h('span', msg),
     action && h('button.linkbtn', { type: 'button', onclick: () => { close(); onClose?.(); action.fn(); } }, action.label),
@@ -346,15 +352,26 @@ export function menu(anchor, items, head = null) {
 }
 
 // ---------- dialogues ----------
-export function dialog({ title, body, ok = t('OK'), cancel = t('Annuler'), danger = false, wide = false, onOpen }) {
+// « save » : l'enregistrement lui-même. La fenêtre reste ouverte tant qu'il n'a pas abouti (il rend faux), avec ce qu'on y a écrit.
+export function dialog({ title, body, ok = t('OK'), cancel = t('Annuler'), danger = false, wide = false, onOpen, save = null }) {
   return new Promise((resolve) => {
-    let result = null;
-    const form = h('form', { method: 'dialog', onsubmit: (e) => { e.preventDefault(); result = true; dlg.close(); } },
+    let result = null, busy = false;
+    const okBtn = ok && h('button.btn.primary', { type: 'submit', class: danger ? 'danger' : '' }, ok);
+    const submit = async () => {
+      if (!save) { result = true; return dlg.close(); }
+      if (busy) return undefined;
+      busy = true; okBtn.disabled = true; form.setAttribute('aria-busy', 'true');
+      let done = false;
+      try { done = (await save()) !== false; } finally { busy = false; okBtn.disabled = false; form.removeAttribute('aria-busy'); }
+      if (done && dlg.open) { result = true; dlg.close(); }
+      return undefined;
+    };
+    const form = h('form', { method: 'dialog', onsubmit: (e) => { e.preventDefault(); submit(); } },
       h('h2', title), h('div.dlg-body', body),
       h('div.dlg-actions',
         cancel && h('button.btn', { type: 'button', onclick: () => dlg.close() }, cancel),
-        ok && h('button.btn.primary', { type: 'submit', class: danger ? 'danger' : '' }, ok)));
-    const dlg = h('dialog.dlg', { class: wide ? 'wide' : '', 'aria-label': typeof title === 'string' ? title : null, onclose: () => { dlg.remove(); resolve(result); } }, form);
+        okBtn));
+    const dlg = h('dialog.dlg', { class: wide ? 'wide' : '', 'aria-label': typeof title === 'string' ? title : null, onclose: () => { placeToasts(dlg); dlg.remove(); resolve(result); } }, form);
     // Un clic à côté ferme la fenêtre, s'il a vraiment commencé et fini à côté (sélectionner le texte d'un champ
     // en débordant n'est pas un clic à côté) et si rien n'a été saisi dans un formulaire.
     let outside = false, typed = false;
@@ -363,6 +380,7 @@ export function dialog({ title, body, ok = t('OK'), cancel = t('Annuler'), dange
     dlg.addEventListener('click', (e) => { if (e.target === dlg && outside && !typed) dlg.close(); });
     document.body.append(dlg);
     dlg.showModal();
+    placeToasts();
     onOpen?.(dlg);
   });
 }

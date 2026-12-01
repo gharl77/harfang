@@ -8,7 +8,7 @@ import { plain } from './vcard.js';
 import { plainText } from './plaintext.js';
 import { choiceOf, isSeries, occurrences, patched, ruleFrom, rulesOf } from './recur.js';
 import { readAlarms } from './reminders.js';
-import { guestsOf, newerForm, ownerOf, peopleFor, tellGuests } from './guests.js';
+import { findEvent, guestsOf, newerForm, ownerOf, peopleFor, tellGuests } from './guests.js';
 import { DOW, LOCAL_TZ, addDays, dayOf, describeRule, dowName, durationIso, hm, nthName, spanOf, upFirst, weekStart, whenText, ymd } from './caltime.js';
 
 // Le rappel d'un événement, quand il n'en a qu'un, d'un des moments proposés. « keep » : autre chose, qu'on laisse tel quel.
@@ -107,11 +107,20 @@ async function card(cal, x, base) {
     !owner && people.length > 0 && line('users', guestList(people)),
     e.description && line('template', h('div.ev-text', linked(words(e.description)))),
     c && line('tag', h('span', h('i.dot', { style: `--c:${c.color || '#4353d6'}` }), ' ', c.name)),
+    free && !mine && line('bell', bellOf(cal, base || e)),
     h('div.ev-acts', join && joinButton(join),
       mine && base && act('compose', t('Modifier cette date'), () => form(cal, { mode: 'date', e, x, base })),
       mine && base && act('refresh', t('Modifier la série'), () => form(cal, { mode: 'series', e: base, x: { e: base, ...spanOf(base) }, base })),
       free && act('trash', t('Supprimer…'), () => remove(cal, x, base), 'danger-text'))) });
   return next?.();
+}
+// Le rappel reste le sien, même pour ce qu'un autre organise.
+function bellOf(cal, e) {
+  const had = alertOf(e, !!e.showWithoutTime), all = alertNames();
+  const pick = h('select.field', { 'aria-label': t('Rappel'), onchange: async () => {
+    try { told((await put(cal, e.id, { alerts: pick.value ? { a1: { '@type': 'Alert', action: 'display', trigger: { '@type': 'OffsetTrigger', offset: pick.value, relativeTo: 'start' } } } : null, useDefaultAlerts: false })).lost); readAlarms(true); } catch (err) { pick.value = had; cal.ctx.fail(err); }
+  } }, ['', ...(had === 'keep' ? ['keep'] : []), ...(e.showWithoutTime ? WHOLE : TIMED)].map((k) => h('option', { value: k, selected: k === had }, k ? all[k] : t('Aucun rappel'))));
+  return pick;
 }
 const guestList = (people) => h('ul.ev-guests', people.map((p) => h('li', { class: 'is-' + p.status, title: p.email }, icon(statusIcon(p.status), 14), h('span', p.name || p.email), h('span.muted', statusWord(p.status)))));
 
@@ -137,12 +146,12 @@ async function remove(cal, x, base, done = null) {
       }
       if (me && tell.checked) patch.sequence = (Number(base.sequence) || 0) + 1;
       await put(cal, base.id, patch);
-      if (me && tell.checked) await tellGuests(cal.ctx, clean(patched(base, patch)), { kind: 'change', me, guests, all: guests }).catch((err) => toast(t('Agenda mis à jour, mais les invités n’ont pas pu être prévenus : {0}', t(err.message)), { error: true }));
+      if (me && tell.checked) await tellGuests(cal.ctx, clean(patched(base, patch)), { kind: 'change', me, guests, all: guests }).catch(unheard);
     }
     done?.();
     toast(t('Événement supprimé'));
     cal.reload(); readAlarms(true);
-    if (what === 'series' && me && tell.checked) await tellGuests(cal.ctx, clean({ ...whole, sequence: (Number(whole.sequence) || 0) + 1 }), { kind: 'cancel', me, guests, all: guests }).catch((err) => toast(t('Agenda mis à jour, mais les invités n’ont pas pu être prévenus : {0}', t(err.message)), { error: true }));
+    if (what === 'series' && me && tell.checked) await tellGuests(cal.ctx, clean({ ...whole, sequence: (Number(whole.sequence) || 0) + 1 }), { kind: 'cancel', me, guests, all: guests }).catch(unheard);
   } catch (err) { cal.ctx.fail(err); }
 }
 // L'événement, prêt à être écrit dans une invitation.
@@ -189,6 +198,7 @@ async function form(cal, { mode, e = null, x = null, base = null, start = null, 
     was = moment(d1, t1); check();
   } });
   t1.hidden = t2.hidden = allDay.checked;
+  t1.setAttribute('aria-label', t('Heure de début')); t2.setAttribute('aria-label', t('Heure de fin'));
   // Le rappel : selon que l'événement a une heure ou non, on ne propose pas les mêmes moments.
   const bell = h('select.field', { 'aria-label': t('Rappel') }), had = alertOf(e, !!x?.allDay), bells = (want) => { const all = alertNames(), keys = ['', ...(had === 'keep' ? ['keep'] : []), ...(allDay.checked ? WHOLE : TIMED)]; bell.replaceChildren(...keys.map((k) => h('option', { value: k, selected: k === want }, all[k]))); };
   bells(had);
@@ -221,49 +231,60 @@ async function form(cal, { mode, e = null, x = null, base = null, start = null, 
   const people = me && guestField(guests, () => ctx.contacts(), name2);
   const row = (label, ...el) => h('label.stack', h('span', label), h('div.two', el)), join = meetingOf(e);
   const del = e && !alone && h('button.btn.danger-text', { type: 'button', onclick: () => remove(cal, x, null, () => dlg.close()) }, icon('trash', 16), t('Supprimer'));
-  const ok = await dialog({ title: { new: t('Nouvel événement'), one: t('Événement'), date: t('Cette date seulement'), series: t('Toute la série') }[mode], ok: t('Enregistrer'),
+  // Si l'enregistrement échoue, la fenêtre reste ouverte : rien n'est à refaire.
+  const uid = e ? '' : randomUid();
+  let unsure = false;
+  const save = async () => {
+    if (!name.value.trim() || !d1.value) return false;
+    // La réponse du premier essai s'est perdue : il a peut-être abouti.
+    if (unsure && !e) { const there = await findEvent(ctx, uid).catch(() => null); if (there) { told([]); cal.reload(); readAlarms(true); return true; } }
+    const full = allDay.checked;
+    let first = new Date(`${d1.value}T${full ? '00:00' : t1.value || '09:00'}:00`), end = new Date(`${d2.value || d1.value}T${full ? '00:00' : t2.value || t1.value || '10:00'}:00`);
+    if (full) end = addDays(end, 1);
+    if (end <= first) end = new Date(first.getTime() + (full ? 86400e3 : 3600e3));
+    // Une répétition certains jours de la semaine commence le premier d'entre eux.
+    const rule = alone ? undefined : repeats.value(), days = rule && repeats.changed() && rule.frequency === 'weekly' ? (rule.byDay || []).map((d) => DOW.indexOf(d.day)) : [];
+    if (days.length && !days.includes(first.getDay())) { const n = [1, 2, 3, 4, 5, 6].find((k) => days.includes((first.getDay() + k) % 7)) || 0; first = addDays(first, n); end = addDays(end, n); }
+    const spot = placeText(e, place.value.trim()), newRule = rule !== undefined && repeats.changed();
+    const props = {
+      title: name.value.trim(), start: `${ymd(first)}T${full ? '00:00' : hm(first)}:00`, timeZone: full ? null : LOCAL_TZ, showWithoutTime: full,
+      duration: full ? `P${Math.round((dayOf(end) - dayOf(first)) / 86400e3)}D` : durationIso(end - first), description: desc.value.trim(), locations: spot.locations,
+      calendarIds: { [pick.value || cals[0]?.id]: true },
+      ...(bell.value === had ? {} : { alerts: bell.value ? { a1: { '@type': 'Alert', action: 'display', trigger: { '@type': 'OffsetTrigger', offset: bell.value, relativeTo: 'start' } } } : null, useDefaultAlerts: false }),
+      ...(newRule ? { recurrenceRules: rule ? [rule] : null } : {}),
+    };
+    if (!e) props.uid = uid;
+    if (!e && !bell.value) { delete props.alerts; delete props.useDefaultAlerts; }
+    if (!e && props.recurrenceRules === null) delete props.recurrenceRules;
+    const moved = when() !== asOpened || !!days.length;
+    // Un événement existant ne reçoit que ce qui a changé : son fuseau, ses lieux, ses autres détails sont gardés.
+    if (e) {
+      // L'heure se dit dans le fuseau de l'événement ; une répétition choisie ici, dans celui d'ici : elle y reste à la même heure.
+      const zone = alone ? base.timeZone : e.timeZone, there = !full && !e.showWithoutTime && zone !== LOCAL_TZ && !(newRule && rule);
+      if (there && zone) Object.assign(props, inZone(first, zone)); else if (there && moved) props.timeZone = null;
+      if (!moved && (!newRule || !rule || full || zone === LOCAL_TZ)) for (const k of ['start', 'timeZone', 'showWithoutTime', 'duration']) delete props[k];
+      if (props.title === (e.title || '')) delete props.title;
+      if (props.description === (e.description || '').trim()) delete props.description;
+      if (!spot.changed) delete props.locations;
+      if (alone || e.calendarIds?.[pick.value || cals[0]?.id]) delete props.calendarIds;
+    }
+    if (me) for (let i = guests.length - 1; i >= 0; i--) if (guests[i].email.toLowerCase() === me.email.toLowerCase()) guests.splice(i, 1);
+    const changedPeople = !!people && JSON.stringify(guests.map((g) => g.email.toLowerCase()).sort()) !== before;
+    if (e && !Object.keys(props).length && !changedPeople) return true;
+    try {
+      // Les invités sont prévenus ensuite, la fenêtre refermée.
+      const after = alone ? await saveDate(cal, { e, base, props }) : await saveWhole(cal, { mode, e, props, guests, me: people ? me : null, changedPeople, tell: tell.checked, moved });
+      after?.();
+      return true;
+    } catch (err) { unsure ||= !!(err.net || err.unsure); ctx.fail(err); return false; }
+  };
+  await dialog({ title: { new: t('Nouvel événement'), one: t('Événement'), date: t('Cette date seulement'), series: t('Toute la série') }[mode], ok: t('Enregistrer'), save,
     onOpen: (d) => { dlg = d; name2(); name.focus(); d.querySelector('form').addEventListener('submit', (ev) => { if (people && !people.commit()) { ev.preventDefault(); ev.stopImmediatePropagation(); people.box.querySelector('input').reportValidity(); } }, true); },
     body: h('div.form-grid', join && h('div.ev-acts', joinButton(join)),
       h('label.stack', h('span', t('Titre')), name), h('label.inline', allDay, h('span', t('Toute la journée'))),
       row(t('Début'), d1, t1), row(t('Fin'), d2, t2), !alone && repeats.el, h('label.stack', h('span', t('Rappel')), bell), h('label.stack', h('span', t('Lieu')), place),
       people && h('div.stack', h('span', t('Invités')), people.box, tellRow), !me && guests.length > 0 && h('div.stack', h('span', t('Invités')), guestList(guests)),
       !alone && cals.length > 1 && h('label.stack', h('span', t('Calendrier')), pick), h('label.stack', h('span', t('Description')), desc), del) });
-  if (!ok || !name.value.trim() || !d1.value) return;
-  const full = allDay.checked;
-  let first = new Date(`${d1.value}T${full ? '00:00' : t1.value || '09:00'}:00`), end = new Date(`${d2.value || d1.value}T${full ? '00:00' : t2.value || t1.value || '10:00'}:00`);
-  if (full) end = addDays(end, 1);
-  if (end <= first) end = new Date(first.getTime() + (full ? 86400e3 : 3600e3));
-  // Une répétition certains jours de la semaine commence le premier d'entre eux.
-  const rule = alone ? undefined : repeats.value(), days = rule && repeats.changed() && rule.frequency === 'weekly' ? (rule.byDay || []).map((d) => DOW.indexOf(d.day)) : [];
-  if (days.length && !days.includes(first.getDay())) { const n = [1, 2, 3, 4, 5, 6].find((k) => days.includes((first.getDay() + k) % 7)) || 0; first = addDays(first, n); end = addDays(end, n); }
-  const spot = placeText(e, place.value.trim()), newRule = rule !== undefined && repeats.changed();
-  const props = {
-    title: name.value.trim(), start: `${ymd(first)}T${full ? '00:00' : hm(first)}:00`, timeZone: full ? null : LOCAL_TZ, showWithoutTime: full,
-    duration: full ? `P${Math.round((dayOf(end) - dayOf(first)) / 86400e3)}D` : durationIso(end - first), description: desc.value.trim(), locations: spot.locations,
-    calendarIds: { [pick.value || cals[0]?.id]: true },
-    ...(bell.value === had ? {} : { alerts: bell.value ? { a1: { '@type': 'Alert', action: 'display', trigger: { '@type': 'OffsetTrigger', offset: bell.value, relativeTo: 'start' } } } : null, useDefaultAlerts: false }),
-    ...(newRule ? { recurrenceRules: rule ? [rule] : null } : {}),
-  };
-  if (!e && !bell.value) { delete props.alerts; delete props.useDefaultAlerts; }
-  if (!e && props.recurrenceRules === null) delete props.recurrenceRules;
-  const moved = when() !== asOpened || !!days.length;
-  // Un événement existant ne reçoit que ce qui a changé : son fuseau, ses lieux, ses autres détails sont gardés.
-  if (e) {
-    // L'heure se dit dans le fuseau de l'événement ; une répétition choisie ici, dans celui d'ici : elle y reste à la même heure.
-    const zone = alone ? base.timeZone : e.timeZone, there = !full && !e.showWithoutTime && zone !== LOCAL_TZ && !(newRule && rule);
-    if (there && zone) Object.assign(props, inZone(first, zone)); else if (there && moved) props.timeZone = null;
-    if (!moved && (!newRule || !rule || full || zone === LOCAL_TZ)) for (const k of ['start', 'timeZone', 'showWithoutTime', 'duration']) delete props[k];
-    if (props.title === (e.title || '')) delete props.title;
-    if (props.description === (e.description || '').trim()) delete props.description;
-    if (!spot.changed) delete props.locations;
-    if (alone || e.calendarIds?.[pick.value || cals[0]?.id]) delete props.calendarIds;
-  }
-  const changedPeople = !!people && JSON.stringify(guests.map((g) => g.email.toLowerCase()).sort()) !== before;
-  if (e && !Object.keys(props).length && !changedPeople) return;
-  try {
-    if (alone) await saveDate(cal, { e, base, props });
-    else await saveWhole(cal, { mode, e, props, guests, me: people ? me : null, changedPeople, tell: tell.checked, moved });
-  } catch (err) { ctx.fail(err); }
 }
 // Le même instant, dit dans le fuseau de l'événement.
 const inZone = (d, zone) => ({ start: utcToWall(d.getTime(), zone), timeZone: zone });
@@ -278,20 +299,22 @@ async function saveDate(cal, { e, base, props }) {
   const next = { ...old, ...patch };
   if (next.start === key) delete next.start;
   for (const k of ['timeZone', 'showWithoutTime']) if (k in next && same(next[k], base[k])) delete next[k];
-  const over = { ...base.recurrenceOverrides, [key]: next }, guests = guestsOf(base), me = guests.length && !foreign(cal, base) ? inviter(cal, base) : null;
+  const over = { ...base.recurrenceOverrides, [key]: next }, added = key in (base.recurrenceOverrides || {}) && !Object.keys(old).length;
+  if (!Object.keys(next).length && !added) delete over[key];
+  const guests = guestsOf(base), me = guests.length && !foreign(cal, base) ? inviter(cal, base) : null;
   const tell = me && (await dialog({ title: t('Prévenir les invités ?'), ok: t('Prévenir'), cancel: t('Non merci'), body: h('p', t('Cette date a changé : ils en seront avertis par courriel.')) }));
-  const all = { recurrenceOverrides: over, ...(tell ? { sequence: (Number(base.sequence) || 0) + 1 } : {}) };
+  const all = { recurrenceOverrides: Object.keys(over).length ? over : null, ...(tell ? { sequence: (Number(base.sequence) || 0) + 1 } : {}) };
   const { lost } = await put(cal, base.id, all);
   told(lost); cal.reload(); readAlarms(true);
-  if (tell) await tellGuests(cal.ctx, clean(patched(base, all)), { kind: 'change', me, guests, all: guests }).catch((err) => toast(t('Agenda mis à jour, mais les invités n’ont pas pu être prévenus : {0}', t(err.message)), { error: true }));
+  return () => tell && tellGuests(cal.ctx, clean(patched(base, all)), { kind: 'change', me, guests, all: guests }).then(() => toast(t('Invités prévenus')), unheard);
 }
+const unheard = (err) => toast(t('Agenda mis à jour, mais les invités n’ont pas pu être prévenus : {0}', t(err.message)), { error: true });
 const randomUid = () => { const x = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join(''); return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`; };
 async function saveWhole(cal, { mode, e, props, guests, me, changedPeople, tell, moved }) {
   const gone = e ? guestsOf(e).filter((g) => !guests.some((x) => x.email.toLowerCase() === g.email.toLowerCase())) : [], fresh = e ? guests.filter((g) => !guestsOf(e).some((x) => x.email.toLowerCase() === g.email.toLowerCase())) : guests;
   const other = !e || ['title', 'start', 'duration', 'timeZone', 'showWithoutTime', 'locations', 'description', 'recurrenceRules'].some((k) => k in props);
   const speak = !!me && tell && (guests.length > 0 || gone.length > 0) && (other || changedPeople), again = speak && (moved || 'recurrenceRules' in props);
   if (me && (changedPeople || (again && guests.length))) Object.assign(props, guests.length ? peopleFor({ name: me.name || '', email: me.email }, guests, e, again) : { participants: null, replyTo: null });
-  if (guests.length && !e) props.uid = randomUid();
   if (speak && e) props.sequence = (Number(e.sequence) || 0) + 1;
   // Toute la série se déplace : ses exceptions suivent ; celles d'une règle qui a changé n'ont plus cours.
   if (e && mode === 'series' && e.recurrenceOverrides) {
@@ -301,15 +324,17 @@ async function saveWhole(cal, { mode, e, props, guests, me, changedPeople, tell,
   if (e && 'recurrenceRules' in props && !props.recurrenceRules) props.recurrenceOverrides = null;
   const { id, lost } = await put(cal, e?.id || null, props);
   told(lost); cal.reload(); readAlarms(true);
-  if (!speak || lost.includes('people')) return;
+  if (!speak || lost.includes('people')) return null;
   const now = clean({ ...(e ? patched(e, props) : props), id, uid: e?.uid || props.uid }), list = guestsOf(now);
   const old = e ? guests.filter((g) => !fresh.includes(g)) : [];
-  try {
-    await tellGuests(cal.ctx, now, { kind: 'new', me, guests: fresh, all: list });
-    if (e && other) await tellGuests(cal.ctx, now, { kind: 'change', me, guests: old, all: list });
-    if (gone.length) await tellGuests(cal.ctx, now, { kind: 'cancel', me, guests: gone, all: gone });
-    if (fresh.length || (other && old.length) || gone.length) toast(fresh.length ? t('Invitations envoyées') : t('Invités prévenus'));
-  } catch (err) { toast(t('Agenda mis à jour, mais les invités n’ont pas pu être prévenus : {0}', t(err.message)), { error: true }); }
+  return async () => {
+    try {
+      await tellGuests(cal.ctx, now, { kind: 'new', me, guests: fresh, all: list });
+      if (e && other) await tellGuests(cal.ctx, now, { kind: 'change', me, guests: old, all: list });
+      if (gone.length) await tellGuests(cal.ctx, now, { kind: 'cancel', me, guests: gone, all: gone });
+      if (fresh.length || (other && old.length) || gone.length) toast(fresh.length ? t('Invitations envoyées') : t('Invités prévenus'));
+    } catch (err) { unheard(err); }
+  };
 }
 function shifted(e, props) {
   const gap = props.start ? wall(props.start) - wall(e.start) : 0, next = { ...e, ...props, recurrenceOverrides: undefined }, out = {};
@@ -328,7 +353,7 @@ function repeatField(rule, d1) {
   const day = () => (d1.value ? new Date(d1.value + 'T00:00:00') : new Date()), had = known(rule, day()), local = () => `${d1.value || ymd(new Date())}T00:00:00`;
   const choice = h('select.field', { 'aria-label': t('Répéter') }), order = Array.from({ length: 7 }, (_, i) => DOW[(weekStart() + i) % 7]);
   const picked = new Set(rule?.byDay?.length && ['weekly', 'biweekly'].includes(had) ? rule.byDay.map((x) => x.day) : [DOW[day().getDay()]]);
-  let own = !!rule?.byDay?.length, opened = '';
+  let own = !!rule?.byDay?.length && rule.byDay.length > 1, opened = '', last = DOW[day().getDay()];
   const days = h('div.ev-days', { role: 'group', 'aria-label': t('Jours') }), paintDays = () => days.replaceChildren(...order.map((k) => h('button.chipbtn', { type: 'button', title: dowName(k), 'aria-pressed': String(picked.has(k)), onclick: () => { own = true; if (picked.has(k) && picked.size > 1) picked.delete(k); else picked.add(k); paintDays(); } }, dowName(k, 'short'))));
   const end = h('select.field', { 'aria-label': t('Fin de la répétition') }, [['', t('Sans fin')], ['until', t('Jusqu’au')], ['count', t('Un nombre de fois')]].map(([v, l]) => h('option', { value: v, selected: v === (rule?.until ? 'until' : rule?.count ? 'count' : '') }, l)));
   const until = h('input.field', { type: 'date', 'aria-label': t('Jusqu’au'), value: rule?.until ? rule.until.slice(0, 10) : '' }), count = h('input.field', { type: 'number', min: 1, max: 999, 'aria-label': t('Un nombre de fois'), value: String(rule?.count || 10) });
@@ -350,7 +375,12 @@ function repeatField(rule, d1) {
   const openedTurns = turns();
   return {
     el: h('div.stack', h('label.stack', h('span', t('Répéter')), choice), days, endRow),
-    moved: () => { if (!own) { picked.clear(); picked.add(DOW[day().getDay()]); paintDays(); } paint(choice.value); show(); },
+    moved: () => {
+      const now = DOW[day().getDay()];
+      if (!own || (picked.size === 1 && picked.has(last))) { picked.clear(); picked.add(now); paintDays(); }
+      last = now;
+      paint(choice.value); show();
+    },
     // Le jour du mois, ou de la semaine, suit le début : un changement de date change alors la règle.
     changed: () => state() !== opened || (!!rule && turns() !== openedTurns),
     value: () => (choice.value === 'keep' ? rule : ruleFrom(choice.value, local(), { days: [...picked], end: end.value === 'until' ? { until: until.value } : end.value === 'count' ? { count: Number(count.value) } : {} })),

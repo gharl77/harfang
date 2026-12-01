@@ -385,7 +385,16 @@ export async function editRule(ctx, rule, fresh = false) {
   const cat = sel([['', t('Aucune catégorie')], ...ctx.CATS.map(([key]) => [key, ctx.catName(key)])], r.cat || '', (v) => { r.cat = v || null; });
   const sync = () => { dest.disabled = !!r.trash; };
   sync();
-  const ok = await dialog({ title: isNew ? t('Nouvelle règle') : t('Modifier la règle'), ok: t('Enregistrer'), wide: true, onOpen: () => (r.name ? null : name.focus()),
+  const save = async () => {
+    const conds = r.conds.map((c) => ({ ...c, value: c.value.trim() })).filter((c) => c.value);
+    if (!conds.length) { toast(t('Ajoutez au moins une condition avec un texte.'), { error: true }); condsEl.querySelector('input')?.focus(); return false; }
+    try {
+      if (!(await saveRule({ ...r, conds, name: r.name.trim() || conds[0].value }))) return false;
+      toast(t('Règle « {0} » enregistrée', r.name.trim() || conds[0].value));
+      return true;
+    } catch (e) { fail(e); return false; }
+  };
+  return !!(await dialog({ title: isNew ? t('Nouvelle règle') : t('Modifier la règle'), ok: t('Enregistrer'), wide: true, save, onOpen: () => (r.name ? null : name.focus()),
     body: h('div.form-grid',
       h('label.stack', h('span', t('Nom')), name),
       h('div.stack', h('div.rule-when', h('span', t('Quand un message arrive et que')),
@@ -395,14 +404,5 @@ export async function editRule(ctx, rule, fresh = false) {
         h('label.stack.thin', h('span.muted', t('Déplacer vers')), dest),
         h('label.stack.thin', h('span.muted', t('Catégoriser')), cat),
         h('div.checks', check('read', t('Marquer comme lu')), check('flag', t('Ajouter un indicateur')), check('trash', t('Supprimer (vers les éléments supprimés)')))),
-      h('label.inline', h('input.check', { type: 'checkbox', checked: r.stop !== false, onchange: (e) => { r.stop = e.target.checked; } }), h('span', t('Ne pas appliquer les règles suivantes à ce message')))) });
-  if (!ok) return false;
-  r.conds = r.conds.map((c) => ({ ...c, value: c.value.trim() })).filter((c) => c.value);
-  if (!r.conds.length) { toast(t('Ajoutez au moins une condition avec un texte.'), { error: true }); return false; }
-  if (!r.name.trim()) r.name = r.conds[0].value;
-  try {
-    if (!(await saveRule(r))) return false;
-    toast(t('Règle « {0} » enregistrée', r.name));
-    return true;
-  } catch (e) { fail(e); return false; }
+      h('label.inline', h('input.check', { type: 'checkbox', checked: r.stop !== false, onchange: (e) => { r.stop = e.target.checked; } }), h('span', t('Ne pas appliquer les règles suivantes à ce message')))) }));
 }

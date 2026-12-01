@@ -1496,6 +1496,7 @@ export async function start(gen = S.gen) {
   if (page && !prefs.snoozeBox && snoozeBox()) loadList({ silent: true });
   connectEvents();
   wakeSnoozed(); // ceux dont l'heure est passée pendant que Harfang était fermé
+  nudgeSoon();
   setTimeout(() => { if (gen === S.gen) checkNudges(); }, 2500);
   if (ownRules() && S.session.rulesActive) syncSoon(); // ce qui est arrivé pendant ce temps-là attend ses règles
   setTimeout(() => { if (gen === S.gen) refreshAway(); }, 1200);
