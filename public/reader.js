@@ -7,6 +7,7 @@ import { parseMailto } from './compose.js';
 import { CAP, bind, blobText, blobUrl, has, jmap, ref, setEmails, upload } from './jmap.js';
 import { attName, bodyOf, filesOf, isBlank, mailFrame } from './mailview.js';
 import { aloneOf, flowedOf, shapeOf, tidyName, unflow } from './parts.js';
+import { addCardFile, isCardFile, personCard } from './person.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
 import { editRule } from './settings.js';
 import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, locale, menu, prefs, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
@@ -176,9 +177,11 @@ const recipients = (e) => LISTS(e).map(([label, l]) => `${label} ${l.map(who).jo
 const FEW = 5;
 function recipientList(e) {
   return LISTS(e).flatMap(([label, l], i) => {
-    const names = h('span', `${label} ${(l.length > FEW + 1 ? l.slice(0, FEW) : l).map(who).join(', ')}`), rest = l.length - FEW;
+    // Chaque nom mène à la fiche de la personne.
+    const each = (list, text) => list.flatMap((a, k) => [k > 0 && ', ', a.email ? h('button.msg-name', { type: 'button', title: a.email, onclick: (ev) => personCard(ev.currentTarget, a) }, h('bdi', text(a))) : who(a)]);
+    const names = h('span', label, ' ', each(l.length > FEW + 1 ? l.slice(0, FEW) : l, who)), rest = l.length - FEW;
     return [i > 0 && ' · ', names, l.length > FEW + 1 && ' ', l.length > FEW + 1 && h('button.linkbtn.more-names', { type: 'button', title: t('Afficher tous les destinataires'),
-      onclick: (ev) => { names.textContent = `${label} ${l.map((a) => (a.name ? `${who(a)} <${a.email}>` : a.email)).join(', ')}`; ev.currentTarget.remove(); } }, t('et {0} autres', rest))];
+      onclick: (ev) => { names.replaceChildren(label, ' ', ...each(l, (a) => (a.name ? `${who(a)} <${a.email}>` : a.email)).filter(Boolean)); ev.currentTarget.remove(); } }, t('et {0} autres', rest))];
   });
 }
 function msgCard(e) {
@@ -195,7 +198,7 @@ function msgCard(e) {
   const head = h('header.msg-head', { onclick: toggle, class: multi ? 'is-toggle' : '' },
     avatar(from, 'lg'),
     h('div.msg-who',
-      h('div.msg-from', h('strong', h('bdi', who(from) || t('(expéditeur inconnu)'))), open && from?.name && h('span.muted', who(from) === from.email && from.name !== from.email ? t('se présente comme « {0} »', from.name) : `<${from.email}>`)),
+      h('div.msg-from', open && from?.email ? h('button.msg-name', { type: 'button', title: t('Voir qui c’est'), onclick: (ev) => personCard(ev.currentTarget, from) }, h('strong', h('bdi', who(from)))) : h('strong', h('bdi', who(from) || t('(expéditeur inconnu)'))), open && from?.name && h('span.muted', who(from) === from.email && from.name !== from.email ? t('se présente comme « {0} »', from.name) : `<${from.email}>`)),
       open ? h('div.msg-to', recipientList(e), e[UNSUB]?.length > 0 && h('button.linkbtn.unsub', { type: 'button', onclick: () => unsubscribe(e) }, t('Se désabonner')))
         : h('div.msg-prev', e.preview || '')),
     h('div.msg-meta',
@@ -245,6 +248,7 @@ function msgCard(e) {
         h('a.att-open', { href: blobUrl(a.blobId, name, a.type), target: '_blank', rel: 'noopener', title: t('Ouvrir « {0} »', name),
           onclick: (ev) => { if (canPreview(a) && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); viewAttachment(a); } } },
           icon(a.type?.startsWith('image/') ? 'image' : 'draft', 18), h('span.att-name', name), h('span.muted', fmtSize(a.size || 0))),
+        isCardFile(a) && has(CAP.contacts) && ibtn('userPlus', t('Ajouter aux contacts'), () => addCardFile(a)),
         h('a.ibtn', { href: blobUrl(a.blobId, name, a.type, true), download: name, title: t('Télécharger « {0} »', name), 'aria-label': t('Télécharger « {0} »', name) }, icon('download', 16)));
     }), atts.length > 1 && h('button.linkbtn', { type: 'button', onclick: () => downloadAll(atts) }, t('Tout télécharger ({0})', atts.length))));
   }

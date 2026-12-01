@@ -252,6 +252,9 @@ const ICONS = {
   tag: P('M3 12V4h8l10 10-8 8z') + '<circle cx="7.5" cy="8.5" r="1.3" fill="currentColor"/>',
   star: P('m12 3 2.7 5.6 6.1.8-4.5 4.300 1.100 6.100L12 16.900 6.600 19.800l1.100-6.100L3.200 9.400l6.100-.800z'),
   sort: P('M4 7h12M4 12h9M4 17h6') + P('m17 14 3 3 3-3M20 7v10'),
+  upload: P('M12 16V4') + P('m7 9 5-5 5 5') + P('M5 20h14'),
+  place: P('M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z') + '<circle cx="12" cy="10" r="2.500"/>',
+  userPlus: '<circle cx="9" cy="8" r="4"/>' + P('M2 20c.6-3.600 3.400-6 7-6s6.400 2.400 7 6') + P('M19 8v6M16 11h6'),
   users: '<circle cx="9" cy="8" r="3.500"/>' + P('M2.500 20c.500-4 3-6 6.500-6s6 2 6.500 6') + P('M16 4.700a3.500 3.500 0 0 1 0 6.600M18.500 14.500c1.800.900 2.800 2.700 3 5.500'),
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/>' + P('M3 10h18M8 3v4M16 3v4'),
   plus: P('M12 5v14M5 12h14'),
@@ -297,10 +300,10 @@ export function toast(msg, { action, timeout = 6000, error = false, onClose = nu
 // ---------- menu contextuel ----------
 let openMenu;
 export function closeMenu() { const was = !!openMenu; openMenu?.(); return was; }
-export function menu(anchor, items) {
+export function menu(anchor, items, head = null) {
   closeMenu();
   const prevFocus = document.activeElement;
-  const el = h('div.menu', { role: 'menu', tabIndex: -1 }, items.filter(Boolean).map((it) => (it === '-'
+  const el = h('div.menu', { role: 'menu', tabIndex: -1 }, head, items.filter(Boolean).map((it) => (it === '-'
     ? h('div.menu-sep', { role: 'separator' })
     : h('button.menu-item', { type: 'button', role: 'menuitem', disabled: !!it.disabled, class: it.danger ? 'is-danger' : '',
         style: it.depth ? `padding-inline-start:${12 + it.depth * 16}px` : null,

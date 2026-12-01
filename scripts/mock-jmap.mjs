@@ -440,7 +440,7 @@ const server = http.createServer(async (req, res) => {
       uploadUrl: base + '/jmap/upload/{accountId}/', eventSourceUrl: base + '/jmap/eventsource/?types={types}&closeafter={closeafter}&ping={ping}',
       state: '1', primaryAccounts: { 'urn:ietf:params:jmap:mail': ACC, 'urn:ietf:params:jmap:submission': ACC },
       accounts: { [ACC]: { name: ME.email, isPersonal: true, isReadOnly: false, accountCapabilities: {} } },
-      capabilities: Object.fromEntries(['core', 'mail', 'submission', 'sieve', 'vacationresponse', 'quota', 'contacts', 'calendars'].map((c) => ['urn:ietf:params:jmap:' + c, c === 'core' ? { maxSizeUpload: 5e6 } : c === 'submission' ? { maxDelayedSend: 30 * 86400 } : {}])) });
+      capabilities: Object.fromEntries(['core', 'mail', 'submission', 'sieve', 'vacationresponse', 'quota', 'contacts', 'calendars'].filter((c) => !(process.env.MOCK_WITHOUT || '').split(',').includes(c)).map((c) => ['urn:ietf:params:jmap:' + c, c === 'core' ? { maxSizeUpload: 5e6 } : c === 'submission' ? { maxDelayedSend: 30 * 86400 } : {}])) });
   }
   if (url.pathname === '/jmap/' && req.method === 'POST') {
     const reqBody = JSON.parse((await body(req)).toString('utf8'));

@@ -11,6 +11,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { applyOps } from './public/merge.js';
 import { tidyName } from './public/parts.js';
+import { CONTACTS, createBook } from './lib/carnet.js';
 import { createHolds } from './lib/holds.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -229,9 +230,11 @@ async function jmapSession(authz, fresh = false, base = JMAP_URL) {
   if (sessions.size > 500) sessions.delete(sessions.keys().next().value);
   return s;
 }
+// Le carnet d'adresses de qui n'en a pas (voir lib/carnet.js).
+const book = createBook({ dataDir: DATA_DIR, log });
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
-  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: s.caps, vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
+  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, ...(book.serves(s.caps) ? { caps: [...s.caps, CONTACTS], ownBook: true } : { caps: s.caps }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
 });
 
 // ---------- mode IMAP/SMTP ----------
@@ -457,13 +460,13 @@ async function handleApi(req, res, url) {
   req.user = mask(auth.u);
   const creds = imap ? credsOf(auth.a) : null;
   const s = imap ? await imap.session(...creds) : await jmapSession(auth.a);
-  return handleMail(req, res, url, p, { auth, creds, s, imap, userKey: auth.u });
+  return handleMail(req, res, url, p, { auth, creds, s, imap, userKey: auth.u, person: auth.u });
 }
 
 // Les appels qui touchent au courriel, pour un compte donné (ctx) : celui du mode à serveur fixé, ou l'un
 // des comptes de la personne en mode comptes locaux.
 async function handleMail(req, res, url, p, ctx) {
-  const { auth, creds, s, imap, userKey } = ctx;
+  const { auth, creds, s, imap, userKey, person } = ctx;
   if (p === '/api/session') {
     const unsent = holds.unseen(userKey);
     return json(res, 200, { ...publicSession(s, auth.u), ...(unsent.length ? { unsent } : {}) }, LOCAL ? {} : device.welcome(req, auth.u, renewable(req, auth) && cookieHeader(req, seal({ ...auth, exp: Date.now() + 30 * DAY }), 30 * 86400)));
@@ -545,9 +548,15 @@ async function handleMail(req, res, url, p, ctx) {
     if (imap) {
       const b = await readJson(req, 20e6);
       if (LOG_LEVEL >= LEVELS.debug) try { req.detail = b.methodCalls.map((c) => c[0]).join(','); } catch {}
+      if (book.serves(s.caps) && book.asked(b.methodCalls)) return json(res, 200, book.answer(person, b.methodCalls, s.accountId));
       return json(res, 200, await imap.jmap(...creds, b));
     }
     const body = await readBody(req, 20e6);
+    if (book.serves(s.caps) && /"(?:ContactCard|AddressBook)\//.test(body.subarray(0, 4000).toString('latin1'))) {
+      let b = null;
+      try { b = JSON.parse(body.toString('utf8')); } catch { /* le serveur le dira */ }
+      if (book.asked(b?.methodCalls)) return json(res, 200, book.answer(person, b.methodCalls, s.accountId));
+    }
     // Les méthodes JMAP appelées (jamais leurs arguments) : notées en mode débogage. Une simple lecture n'a plus d'objet si la
     // page s'en va ; une écriture, elle, va jusqu'au bout.
     let names = [];
@@ -681,7 +690,7 @@ function cannotStart(e) {
 const localModule = LOCAL ? await import('./lib/local.js') : null;
 const makeLocal = (deps) => { try { return localModule.createLocal(deps); } catch (e) { return cannotStart(e); } };
 const local = LOCAL ? makeLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, takeTry, device, samePerson, renewable,
-  handleMail, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
+  handleMail, book, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
 const store = local?.store ?? null;
 
 if (!LOCAL) (await import('./lib/backup.js')).createBackup({ dataDir: DATA_DIR, store: null, log });

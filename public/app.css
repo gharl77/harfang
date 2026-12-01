@@ -246,6 +246,11 @@ body.dragging .row-actions { display: none !important; }
 .msg-from strong { font-size: 15px; }
 .msg-from :is(strong, span) { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .msg-to .more-names { font-size: inherit; }
+.msg-name { min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.msg-to .msg-name:hover { text-decoration: underline; color: var(--text); }
+.menu-head { display: flex; align-items: center; gap: 12px; padding: 10px 12px 12px; margin-bottom: 6px; border-bottom: 1px solid var(--border); }
+.menu-head > div { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.menu-mail { user-select: text; -webkit-user-select: text; font-size: 13px; }
 .msg-to, .msg-prev { color: var(--muted); font-size: 13px; }
 .msg-prev { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg-meta { flex: none; display: grid; justify-items: end; gap: 2px; }

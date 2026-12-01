@@ -54,6 +54,7 @@ export const S = {
   frames: new Map(), // hauteur connue de chaque message affiché
   calm: null,        // messages dont on a masqué l'avertissement (voir reader.js)
   read: new Map(),   // conversations déjà lues depuis l'ouverture de la page (voir reader.js)
+  cards: new Map(),  // adresse → { id, name } : les fiches du carnet
 };
 export const els = {};
 export let composer;
@@ -82,6 +83,20 @@ function loadContacts() {
   try { contacts = new Map(list); } catch { contacts = new Map(); }
   byName = null;
   if (!list.length) { try { localStorage.removeItem('harfang.contacts'); } catch {} }
+}
+// Les fiches du carnet : leurs adresses servent de suggestions, et l'on sait qui y est.
+export const cardOf = (email) => S.cards.get(String(email || '').toLowerCase());
+export function noteCard(c) {
+  const name = c.name?.full || (c.name?.components || []).map((x) => x.value).join(' '), list = Object.values(c.emails || {}).map((e) => e.address).filter(Boolean);
+  for (const email of list) S.cards.set(email.toLowerCase(), { id: c.id, name });
+  remember(list.map((email) => ({ name, email })));
+}
+const noteCards = (cards) => { S.cards = new Map(); cards.forEach(noteCard); };
+export const openContact = (id) => setView('contacts', false, { select: id });
+export function searchFrom(email) {
+  S.searchAll = true;
+  if (onePane()) closeReader();
+  runSearch('de:' + email);
 }
 export function remember(list) {
   for (const a of list || []) {
@@ -1100,7 +1115,7 @@ export async function switchAccount(id, then) {
   L.active = acc; L.allOn = false;
   setAccount(id); scopePrefs(mailPath('/prefs'));
   Object.assign(S, { pos: 0, cat: null, view: 'mail', headersOk: true, identities: [], boxes: new Map(), boxId: null, filter: 'all', search: '', searchAll: false,
-    rows: [], total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map() });
+    rows: [], total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map(), cards: new Map() });
   S.listToken++; S.readToken++;
   if (els.nav) renderOpening(acc);
   try {
@@ -1198,14 +1213,14 @@ function moduleButtons() {
   const btn = (view, ic, label) => h('button.module', { type: 'button', 'aria-pressed': String(S.view === view), title: label, 'aria-label': label, onclick: () => setView(view) }, icon(ic), h('span', label));
   return [btn('mail', 'mail', t('Courriel')), has(CAP.contacts) && btn('contacts', 'users', t('Contacts')), has(CAP.calendars) && btn('calendar', 'calendar', t('Agenda'))];
 }
-async function setView(view, whole = false) {
+async function setView(view, whole = false, more = {}) {
   if (view === S.view || !S.started) return;
   // Une rédaction en cours reste sous la main, rangée ; s'il n'y a rien d'écrit, elle se ferme. (« whole » : on la reprend en grand.)
   if (!whole && composer.isActive() && !(await composer.aside())) return;
   S.view = view;
   document.body.classList.remove('nav-open');
   applyLayout(); renderNav();
-  const ctx = { accountId: () => S.acc, compose: (to) => { setView('mail').then(() => composer.open({ mode: 'new', to })); }, remember, fail };
+  const ctx = { accountId: () => S.acc, compose: (to) => { setView('mail').then(() => composer.open({ mode: 'new', to })); }, note: noteCards, own: !!S.session.ownBook, fail, ...more };
   L.allOn = view === 'all';
   if (L.on) repaintBars();
   if (view === 'all') mountUnified(els.alt, async (id) => { await setView('mail'); openById(id); }, parseSearch);
@@ -1446,9 +1461,7 @@ export async function start(gen = S.gen) {
   connectEvents();
   wakeSnoozed(); // ceux dont l'heure est passée pendant que Harfang était fermé
   // Les adresses du carnet du serveur servent de suggestions dès la rédaction.
-  if (has(CAP.contacts)) allCards(bind(), S.acc, ['name', 'emails'])
-    .then((list) => remember(list.flatMap((c) => Object.values(c.emails || {}).map((e) => ({ name: c.name?.full || (c.name?.components || []).map((x) => x.value).join(' '), email: e.address })))))
-    .catch(() => {});
+  if (has(CAP.contacts)) allCards(bind(), S.acc, ['name', 'emails']).then((list) => { if (gen === S.gen) noteCards(list); }).catch(() => {});
   setTimeout(() => { if (gen === S.gen) learnSent().catch(() => {}); }, 4000);
   setKnownPeople(() => [...contacts.keys()].slice(-PEOPLE));
   // Le travailleur de service : pour les notifications, et pour la page qui paraît hors ligne.
