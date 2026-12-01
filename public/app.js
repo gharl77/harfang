@@ -8,8 +8,8 @@ import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, tak
 import { alignRules, followFolders, initRules, isSafe } from './rules.js';
 import { openSettings as openSettingsDialog } from './settings.js';
 import { mountContacts } from './contacts.js';
-import { pushSupported, enablePush, disablePush, reportPush, rules, setBadge, setKnownPeople, showHere, shownNotices } from './push.js';
-import { ZONE, readAlarms, reminded, watchReminders } from './reminders.js';
+import { applyChoices, pushSupported, enablePush, disablePush, reportPush, rules, setBadge, setKnownPeople, showHere, shownNotices } from './push.js';
+import { ZONE, readAlarms, reminded, tellAlarm, watchReminders } from './reminders.js';
 import { boxWanted, fromWanted, notice, quietNow } from './notice.js';
 import { mountCalendar } from './calendar.js';
 import { attachPull, attachSwipe } from './gestures.js';
@@ -47,18 +47,19 @@ export const S = {
   pos: 0, cat: null, view: 'mail', headersOk: true,
   session: null, acc: '', identities: [], boxes: new Map(), boxId: null,
   filter: 'all', search: '', searchAll: false,
-  rows: [], total: 0, loading: false, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null,
+  rows: [], total: 0, loading: false, sel: new Set(), whole: false, wholeTotal: 0, wholeAt: 0, work: '', noKeywords: false, openId: null, anchor: null, thread: null,
   searching: null, skipped: 0, // recherche qui se poursuit côté serveur (IMAP), et dossiers qu'elle n'a pas pu lire
   listToken: 0, readToken: 0, imagesOk: new Set(), dragging: null, started: false,
   gen: 0, // change à chaque ouverture de compte : une réponse qui arrive trop tard est reconnue et ignorée
   frames: new Map(), // hauteur connue de chaque message affiché
-  calm: new Set(),   // messages dont on a masqué l'avertissement
+  calm: null,        // messages dont on a masqué l'avertissement (voir reader.js)
   read: new Map(),   // conversations déjà lues depuis l'ouverture de la page (voir reader.js)
 };
 export const els = {};
 export let composer;
 const mobile = matchMedia('(max-width: 860px)');
 const narrow = matchMedia('(max-width: 1100px)'); // les dossiers s'ouvrent par-dessus le reste
+const low = matchMedia('(max-height: 580px)'); // téléphone couché : une petite fenêtre n'aurait pas de place pour le texte
 const canHover = matchMedia('(hover: hover)');
 const onePane = () => mobile.matches || prefs.pane === 'off';
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
@@ -69,8 +70,9 @@ export const fail = (e) => { trace.warn('action impossible :', e?.message || e);
 // Les personnes à qui on a écrit, et celles du carnet du serveur. Surtout pas celles qui écrivent : il suffirait d'un message, même
 // indésirable, signé du nom d'un proche, pour que l'adresse d'un imposteur se glisse en tête des suggestions.
 // Il est à la personne connectée : une autre, sur le même navigateur, ne reçoit pas ses correspondants en suggestions.
+const PEOPLE = 5000; // gardées d'une visite à l'autre
 let contacts = new Map(), byName = null, learned = {};
-const saveContacts = debounce(() => { if (!S.leaving) try { localStorage.setItem('harfang.contacts', JSON.stringify({ owner: prefs.owner, v: 2, learned, list: [...contacts].slice(-600) })); } catch {} }, 1500);
+const saveContacts = debounce(() => { if (!S.leaving) try { localStorage.setItem('harfang.contacts', JSON.stringify({ owner: prefs.owner, v: 2, learned, list: [...contacts].slice(-PEOPLE) })); } catch {} }, 1500);
 function loadContacts() {
   let kept = null;
   try { kept = JSON.parse(localStorage.getItem('harfang.contacts') || 'null'); } catch {}
@@ -88,27 +90,39 @@ export function remember(list) {
     if (!contacts.has(k) || (a.name && !contacts.get(k))) { contacts.set(k, a.name || ''); byName = null; saveContacts(); }
   }
 }
-// Un appareil neuf ne sait rien : les destinataires des derniers messages envoyés servent de départ ; on y revient chaque jour.
+// Un appareil neuf ne sait rien : les destinataires des messages envoyés servent de départ. La première fois, on remonte loin, par
+// pages, sans presser le serveur ; on revient ensuite chaque jour aux plus récents.
+const SENT_PAGE = 200, SENT_DEEP = 10;
 async function learnSent() {
-  const sent = role('sent'), gen = S.gen, acc = S.acc;
-  if (!sent || Date.now() - (learned[acc] || 0) < 86400e3) return;
-  const r = await bind()([['Email/query', { accountId: S.acc, filter: { inMailbox: sent.id }, sort: SORTS.date, limit: 200 }, 'q'],
-    ['Email/get', { accountId: S.acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['to', 'cc'] }, 'e']]);
-  if (gen !== S.gen) return;
-  learned[acc] = Date.now();
-  const before = new Map(contacts);
-  contacts = new Map();
-  for (const e of r.e.list.reverse()) remember([...(e.to || []), ...(e.cc || [])].slice(0, 30));
-  for (const [k, v] of before) { const name = contacts.get(k) || v; contacts.delete(k); contacts.set(k, name); } // ceux qu'on avait déjà restent les plus proches
-  byName = null;
+  const sent = role('sent'), gen = S.gen, acc = S.acc, run = bind(), key = L.active ? L.active.id + ':' + acc : acc, had = learned[key], deep = !had?.deep;
+  if (!sent || (!deep && Date.now() - had.at < 86400e3)) return;
+  for (let page = 0; page < (deep ? SENT_DEEP : 1); page++) {
+    if (page) await new Promise((r) => setTimeout(r, 1500));
+    const r = gen === S.gen && await run([['Email/query', { accountId: acc, filter: { inMailbox: sent.id }, sort: SORTS.date, position: page * SENT_PAGE, limit: SENT_PAGE }, 'q'],
+      ['Email/get', { accountId: acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['to', 'cc'] }, 'e']]);
+    if (!r || gen !== S.gen) return;
+    // Ceux qu'on avait déjà restent les plus proches ; leur nom, lui, est celui du message le plus récent.
+    const before = contacts;
+    contacts = new Map();
+    for (const e of r.e.list.reverse()) remember([...(e.to || []), ...(e.cc || [])].slice(0, 30));
+    for (const [k, v] of before) { const name = page ? v || contacts.get(k) || '' : contacts.get(k) || v; contacts.delete(k); contacts.set(k, name); }
+    byName = null;
+    saveContacts();
+    if (r.q.ids.length < SENT_PAGE) break;
+  }
+  learned[key] = { at: Date.now(), deep: true };
   saveContacts();
+  // Les notifications qui ne viennent que de personnes connues suivent.
+  if (deep && prefs.pushOn && prefs.notifPeople === 'known') applyChoices(S.session.vapidKey).catch(() => {});
 }
 // Connaît-on cette adresse ? Une des nôtres, une fiche, ou quelqu'un à qui on a déjà écrit.
 export const knownAddr = (email) => { const k = String(email || '').toLowerCase(); return contacts.has(k) || S.identities.some((i) => i.email?.toLowerCase() === k) || isSafe(k); };
 // Quelqu'un que l'on connaît sous ce nom, mais à une autre adresse. Un nom d'un seul mot est trop courant pour en dire quoi que ce soit.
+// (Ni celui d'un service : bien des maisons ont le leur.)
+const SERVICE = /\b(?:services?|support|soutien|aide|help|info|infos|client|clients|clientele|customers?|comptes?|accounts?|equipe|team|no ?reply|ne pas repondre|notifications?|alertes?|alerts?|facturation|factures?|billing|ventes?|sales|accueil|reception|secretariat|administration|admin|direction|bureau|office|centre|center|infolettres?|newsletters?|nouvelles|news|securite|security|contact|rendez vous|reservations?|boutique|store|shop|webmestre|webmaster|postmaster)\b/;
 export function knownAs(a) {
   const plainName = (x) => plain(x).replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), name = plainName(a?.name || '');
-  if (!name.includes(' ') || !a.email || knownAddr(a.email)) return '';
+  if (!name.includes(' ') || SERVICE.test(name) || !a.email || knownAddr(a.email)) return '';
   if (!byName) { byName = new Map(); for (const [email, n] of contacts) { const k = n && plainName(n); if (k) byName.set(k, [...(byName.get(k) || []), email]); } }
   const usual = byName.get(name) || [];
   return usual.some((x) => sameHouse(x, a.email)) ? '' : usual[0] || '';
@@ -453,7 +467,7 @@ async function loadList({ append = false, silent = false, ready = null } = {}) {
       if (S.searching) setTimeout(() => { if (token === S.listToken && S.started) loadList({ silent: true }); }, 350);
       const have = new Set(S.rows.map((x) => x.id));
       for (const id of [...S.sel]) if (!have.has(id)) S.sel.delete(id);
-      if (S.whole && S.sel.size !== S.rows.length) { if (S.sel.size) S.sel = new Set(S.rows.map((x) => x.id)); else S.whole = false; }
+      if (S.whole) { if (S.sel.size) S.sel = new Set(S.rows.filter((x) => receivedOn(x.email) <= S.wholeAt).map((x) => x.id)); else S.whole = false; }
       renderRows();
       if (silent && S.sel.size === 0 && !composer.isOpen()) refreshOpenThread();
       requestAnimationFrame(maybeMore);
@@ -514,8 +528,8 @@ function renderListHead() {
       S.total > 0 && h('span.lh-count', String(S.total)),
       ibtn('sort', t('Trier et filtrer'), (e) => sortMenu(e.currentTarget), { class: 'lh-sort' })),
     ...(S.work ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', S.work))] : []),
-    ...(all && S.pos < S.total && !S.work ? [h('p.lh-note.is-whole', { role: 'status' }, S.whole ? h('span', t('Les {0} éléments sont sélectionnés, y compris ceux qui ne sont pas affichés.', S.total)) : h('span', t('Les {0} éléments affichés sont sélectionnés.', S.rows.length)),
-      S.whole ? h('button.linkbtn', { type: 'button', onclick: () => { S.sel.clear(); afterSelect(); } }, t('Annuler la sélection')) : h('button.linkbtn', { type: 'button', onclick: () => { S.whole = true; renderRows(); renderReader(); } }, t('Sélectionner les {0}', S.total)))] : []),
+    ...((S.whole || (all && S.pos < S.total && !S.searching)) && !S.work ? [h('p.lh-note.is-whole', { role: 'status' }, S.whole ? h('span', t('Les {0} éléments sont sélectionnés, y compris ceux qui ne sont pas affichés.', S.wholeTotal)) : h('span', t('Les {0} éléments affichés sont sélectionnés.', S.rows.length)),
+      S.whole ? h('button.linkbtn', { type: 'button', onclick: () => { S.sel.clear(); afterSelect(); } }, t('Annuler la sélection')) : h('button.linkbtn', { type: 'button', onclick: selectWhole }, t('Sélectionner les {0}', S.total)))] : []),
     ...(S.searching ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', t('Recherche en cours : {0} sur {1} dossiers', S.searching.done, S.searching.total)))]
       : S.skipped ? [h('p.lh-note', t('Dossiers qui n’ont pas pu être fouillés : {0}', S.skipped))] : []),
     h('div.chips', { role: 'group', 'aria-label': t('Filtrer') },
@@ -683,6 +697,22 @@ function toggleSel(row) {
   afterSelect();
 }
 export function afterSelect() { S.whole = false; renderRows(); renderReader(); }
+// Tout ce que la liste compte en ce moment, affiché ou non : ce qui arrive ensuite n'en fait pas partie. Dans l'ordre des dates,
+// le plus récent est à l'écran ; sinon, on le demande.
+const receivedOn = (e) => Date.parse(e.receivedAt) || 0;
+async function selectWhole() {
+  const token = S.listToken, total = S.total;
+  let at = Math.max(...S.rows.map((x) => receivedOn(x.email)));
+  if (prefs.sort !== 'date') {
+    try {
+      const r = await jmap([['Email/query', { accountId: S.acc, filter: buildFilter(), sort: SORTS.date, limit: 1 }, 'q'], ['Email/get', { accountId: S.acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['receivedAt'] }, 'e']]);
+      at = Math.max(at, ...r.e.list.map(receivedOn));
+    } catch (e) { return fail(e); }
+    if (token !== S.listToken || !S.sel.size) return;
+  }
+  S.whole = true; S.wholeTotal = total; S.wholeAt = at;
+  renderRows(); renderReader();
+}
 function step(delta) {
   if (!S.rows.length) return;
   const i = S.rows.findIndex((r) => r.id === S.openId);
@@ -826,12 +856,12 @@ export function dropRows(rows) {
 }
 // ----- tout ce que montre la liste, affiché ou non -----
 const isWhole = (rows) => S.whole && rows.length > 1 && rows.length === S.sel.size;
-// Les messages visés, avec leurs dossiers (pour « Annuler »), lus par pages.
-async function wholeList(run, acc, filter, what, say) {
+// Les messages visés, avec leurs dossiers (pour « Annuler »), lus par pages. « upto » : la date du plus récent d'entre eux.
+async function wholeList(run, acc, filter, upto, what, say) {
   const list = new Map();
   for (let position = 0; position < 200000;) {
-    const r = await run([['Email/query', { accountId: acc, filter, sort: SORTS.date, position, limit: 250, calculateTotal: true }, 'q'], ['Email/get', { accountId: acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['mailboxIds', 'keywords'] }, 'e']]);
-    for (const e of r.e.list) list.set(e.id, e);
+    const r = await run([['Email/query', { accountId: acc, filter, sort: SORTS.date, position, limit: 250, calculateTotal: true }, 'q'], ['Email/get', { accountId: acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['mailboxIds', 'keywords', 'receivedAt'] }, 'e']]);
+    for (const e of r.e.list) if (receivedOn(e) <= upto) list.set(e.id, e);
     if (!r.q.ids.length) break;
     position += r.q.ids.length;
     say(t(what, list.size, r.q.total ?? list.size));
@@ -841,12 +871,12 @@ async function wholeList(run, acc, filter, what, say) {
 const work = (text) => { S.work = text; keepFocus(els.listHead, renderListHead); };
 // « change(message) » : la modification ; « undo(message) » : de quoi revenir en arrière.
 async function wholeDo({ ask, change, undo, destroy = false, done }) {
-  const run = bind(), acc = S.acc, gen = S.gen, filter = buildFilter();
+  const run = bind(), acc = S.acc, gen = S.gen, filter = buildFilter(), upto = S.wholeAt;
   if (S.work || !(await confirmDialog(...ask)) || gen !== S.gen) return;
   let list = [], n = 0;
   const here = (text) => { if (gen === S.gen) work(text); };
   try {
-    list = await wholeList(run, acc, filter, 'Lecture de la liste : {0} sur {1}', here);
+    list = await wholeList(run, acc, filter, upto, 'Lecture de la liste : {0} sur {1}', here);
     for (let i = 0; i < list.length; i += 500) {
       const lot = list.slice(i, i + 500);
       await setEmails(run, acc, destroy ? { destroy: lot.map((m) => m.id) } : { update: Object.fromEntries(lot.map((m) => [m.id, change(m)])) });
@@ -864,11 +894,11 @@ async function wholeDo({ ask, change, undo, destroy = false, done }) {
 }
 function wholeMove(destId) {
   const name = boxName(S.boxes.get(destId)), marks = (m) => ({ ...junkPatch(m, destId), ...(m.keywords[BACK] ? unsnoozed(m) : {}) });
-  return wholeDo({ ask: [t('Déplacer {0} éléments vers « {1} » ?', S.total, name), t('Cela comprend ceux qui ne sont pas affichés.'), t('Déplacer'), false],
+  return wholeDo({ ask: [t('Déplacer {0} éléments vers « {1} » ?', S.wholeTotal, name), t('Cela comprend ceux qui ne sont pas affichés.'), t('Déplacer'), false],
     change: (m) => ({ mailboxIds: { [destId]: true }, ...marks(m) }), undo: (m) => ({ mailboxIds: { ...m.mailboxIds }, ...Object.fromEntries(Object.keys(marks(m)).map((k) => [k, m.keywords[k.slice(9)] ? true : null])) }),
     done: (n) => t('{0} messages déplacés vers « {1} »', n, name) });
 }
-const wholeKeyword = (kw, on) => wholeDo({ ask: [kw === '$seen' ? (on ? t('Marquer {0} éléments comme lus ?', S.total) : t('Marquer {0} éléments comme non lus ?', S.total)) : on ? t('Ajouter un indicateur à {0} éléments ?', S.total) : t('Retirer l’indicateur de {0} éléments ?', S.total), t('Cela comprend ceux qui ne sont pas affichés.'), t('Continuer'), false],
+const wholeKeyword = (kw, on) => wholeDo({ ask: [kw === '$seen' ? (on ? t('Marquer {0} éléments comme lus ?', S.wholeTotal) : t('Marquer {0} éléments comme non lus ?', S.wholeTotal)) : on ? t('Ajouter un indicateur à {0} éléments ?', S.wholeTotal) : t('Retirer l’indicateur de {0} éléments ?', S.wholeTotal), t('Cela comprend ceux qui ne sont pas affichés.'), t('Continuer'), false],
   change: () => ({ ['keywords/' + kw]: on ? true : null }), undo: (m) => ({ ['keywords/' + kw]: m.keywords[kw] ? true : null }), done: (n) => t('{0} messages modifiés', n) });
 export async function moveRows(rows, destId) {
   if (isWhole(rows)) return wholeMove(destId);
@@ -922,7 +952,7 @@ export async function deleteRows(rows) {
   const trash = role('trash');
   const emails = rows.flatMap(scope);
   if (trash && !emails.every((m) => m.mailboxIds[trash.id])) return moveRows(rows, trash.id);
-  if (isWhole(rows)) return wholeDo({ ask: [t('Supprimer définitivement {0} éléments ?', S.total), t('Cette action est irréversible, et comprend ceux qui ne sont pas affichés.'), t('Supprimer')], destroy: true, done: (n2) => t('{0} messages supprimés', n2) });
+  if (isWhole(rows)) return wholeDo({ ask: [t('Supprimer définitivement {0} éléments ?', S.wholeTotal), t('Cette action est irréversible, et comprend ceux qui ne sont pas affichés.'), t('Supprimer')], destroy: true, done: (n2) => t('{0} messages supprimés', n2) });
   const n = rows.length;
   if (!(await confirmDialog(n > 1 ? t('Supprimer définitivement {0} conversations ?', n) : t('Supprimer définitivement ?'), t('Cette action est irréversible.'), t('Supprimer')))) return;
   const restore = dropRows(rows);
@@ -994,7 +1024,7 @@ async function openNotified({ compte = '', message = '', agenda = false }) {
 // Une arrivée pendant qu'on a Harfang sous les yeux : la liste la montre, si c'est elle qu'on regarde ; sinon, un mot.
 function arrived({ title, body, compte = '', message = '', rappel = '' }) {
   if (!S.started) return;
-  if (rappel) { if (!reminded(rappel)) toast(`${t('Rappel')} : ${title} — ${body}`, { timeout: 15 * 60e3, action: { label: t('Agenda'), fn: () => openNotified({ compte, agenda: true }) } }); return; }
+  if (rappel) { if (!reminded(rappel)) tellAlarm({ title, body }, rappel, () => openNotified({ compte, agenda: true })); return; }
   const here = !L.on || !compte || compte === L.active?.id, inbox = S.boxes.get(S.boxId)?.role === 'inbox' && !S.search && S.view === 'mail' && !composer.isOpen();
   if (here) syncSoon();
   if (L.on) refreshUnread().then(badgeNow, () => {});
@@ -1059,9 +1089,12 @@ let opened = null; // dernier compte ouvert pour de bon : c'est là qu'on revien
 export async function switchAccount(id, then) {
   const acc = L.accounts.find((a) => a.id === id);
   if (!acc) return false;
-  if (composer?.isActive() && !(await composer.close())) return false;
+  const parked = composer?.isActive() ? await composer.park() : null, left = L.active;
+  if (parked === false) return false;
   await composer?.flush();
   const gen = ++S.gen;
+  // La rédaction tient à son compte : elle y attend, dans les brouillons.
+  if (parked && left) toast(t('« {0} » attend dans les brouillons de « {1} ».', parked.subject || t('Nouveau message'), left.title), { timeout: 20000, action: { label: t('Reprendre'), fn: () => (L.active?.id === left.id && S.started ? openDraft(parked.draftId) : switchAccount(left.id, () => openDraft(parked.draftId))) } });
   try { localStorage.setItem('harfang.account', id); } catch {}
   live?.close(); live = null;
   L.active = acc; L.allOn = false;
@@ -1165,9 +1198,10 @@ function moduleButtons() {
   const btn = (view, ic, label) => h('button.module', { type: 'button', 'aria-pressed': String(S.view === view), title: label, 'aria-label': label, onclick: () => setView(view) }, icon(ic), h('span', label));
   return [btn('mail', 'mail', t('Courriel')), has(CAP.contacts) && btn('contacts', 'users', t('Contacts')), has(CAP.calendars) && btn('calendar', 'calendar', t('Agenda'))];
 }
-async function setView(view) {
+async function setView(view, whole = false) {
   if (view === S.view || !S.started) return;
-  if (composer.isActive() && !(await composer.close())) return;
+  // Une rédaction en cours reste sous la main, rangée ; s'il n'y a rien d'écrit, elle se ferme. (« whole » : on la reprend en grand.)
+  if (!whole && composer.isActive() && !(await composer.aside())) return;
   S.view = view;
   document.body.classList.remove('nav-open');
   applyLayout(); renderNav();
@@ -1355,10 +1389,10 @@ export async function start(gen = S.gen) {
     get host() { return els.compose; },
     accountId: () => S.acc, identities: () => S.identities, role, maxUpload: () => S.session.maxSizeUpload, maxDelay: () => S.session.maxDelayedSend || 0,
     contacts: () => [...contacts].reverse().map(([email, name]) => ({ name, email })),
-    remember, imagesAllowed, known: knownAddr, phone: () => mobile.matches,
+    remember, imagesAllowed, known: knownAddr, phone: () => mobile.matches || low.matches,
     opened: () => { document.body.classList.add('reading'); renderCmd(); },
     // Rangée, elle rend le volet ; reprise en grand, elle le reprend.
-    docked: (to) => { if (to) { renderRows(); renderReader(); } else { document.body.classList.add('reading'); renderCmd(); } backCheck(); },
+    docked: (to) => { if (to) { renderRows(); renderReader(); } else { if (S.view !== 'mail') setView('mail', true); document.body.classList.add('reading'); renderCmd(); } backCheck(); },
     closed: (docked) => {
       els.compose.replaceChildren();
       if (rowById(S.openId)?.email.keywords.$draft) S.openId = null;
@@ -1414,7 +1448,7 @@ export async function start(gen = S.gen) {
     .then((list) => remember(list.flatMap((c) => Object.values(c.emails || {}).map((e) => ({ name: c.name?.full || (c.name?.components || []).map((x) => x.value).join(' '), email: e.address })))))
     .catch(() => {});
   setTimeout(() => { if (gen === S.gen) learnSent().catch(() => {}); }, 4000);
-  setKnownPeople(() => [...contacts.keys()].slice(-600));
+  setKnownPeople(() => [...contacts.keys()].slice(-PEOPLE));
   // Le travailleur de service : pour les notifications, et pour la page qui paraît hors ligne.
   if (isSecureContext) navigator.serviceWorker?.register('/sw', { scope: '/' }).catch(() => {});
   // Si les notifications sont voulues et autorisées, on s'assure que l'abonnement existe et reste valable.
@@ -1532,7 +1566,7 @@ addEventListener('error', (e) => { if (/ResizeObserver loop/.test(e.message || '
 addEventListener('unhandledrejection', (e) => { const m = e.reason?.message || String(e.reason); if (e.reason?.auth) return; trace.error('promesse rejetée :', m); if (S.started) diag('erreur-js', 'promesse : ' + m, 'error'); });
 document.addEventListener('keydown', onKey);
 plainCopy(document);
-mobile.addEventListener('change', () => composer?.dockFor(mobile.matches));
+for (const q of [mobile, low]) q.addEventListener('change', () => composer?.dockFor(mobile.matches || low.matches));
 darkMq.addEventListener('change', () => { if (S.thread && prefs.theme === 'auto') renderReader(); });
 addEventListener('beforeunload', (e) => { if (!S.leaving && (composer?.isDirty() || composer?.isSending())) { e.preventDefault(); e.returnValue = ''; } });
 boot();

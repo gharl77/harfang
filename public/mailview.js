@@ -4,7 +4,7 @@
 // n'a pas accepté les images.
 import { h, t, escapeHtml } from './ui.js';
 import { blobOf, blobUrl, mailPath } from './jmap.js';
-import { partName, unnamed } from './parts.js';
+import { isAside, partName, unnamed } from './parts.js';
 import { plainCopy } from './paste.js';
 import { highlightIn } from './find.js';
 
@@ -58,7 +58,20 @@ export function bodyOf(e, { edit = false } = {}) {
   }).join('\n');
   for (const id of shown) used.add(id);
   const hasRemote = isHtml && REMOTE.test(html);
-  return { html, isHtml, used, hasRemote };
+  // Un son ou une vidéo que le courriel place dans son texte : ils paraissent avec les pièces jointes.
+  const media = parts.filter((p) => /^(?:audio|video)\//.test(p.type || '') && p.blobId && !(e.attachments || []).some((a) => a.blobId === p.blobId));
+  return { html, isHtml, used, hasRemote, media };
+}
+// Les pièces à montrer : ni celles que le texte contient déjà, ni celles qui ne servent qu'aux logiciels.
+export const filesOf = (e, body) => [...(e.attachments || []), ...body.media].filter((a) => !body.used.has(a.blobId) && !isAside(a));
+// Un message qui ne montre rien : ni texte, ni image.
+const SEEN = 'img, svg, picture, video, audio, hr, input, button, select, textarea, object, embed, canvas, [background], [style*="url("]';
+export function isBlank(body) {
+  if (body.html.length > 20000) return false;
+  const doc = unnamed(new DOMParser().parseFromString(`<!doctype html><body>${body.html}`, 'text/html'));
+  if (doc.body.querySelector(SEEN)) return false;
+  for (const n of doc.querySelectorAll('style, script, title, template')) n.remove();
+  return !doc.body.textContent.replace(/[\s\u00ad\u034f\u200b-\u200f\u2060\ufeff]/g, '');
 }
 
 // Les mesures « vh », « vmin »… d'un style, en pixels. On part de l'unité et on remonte au nombre.
@@ -82,17 +95,31 @@ function still(css, tall) {
 // navigateur fait d'avance, sans elle (« prerender », « preconnect », l'ouverture d'un cadre), ce qui rétablirait ces
 // avances, et ce qui donnerait l'adresse de Harfang à l'expéditeur. Ces balises deviennent des balises sans effet, lues de
 // la même façon ; rien d'autre du message n'est touché.
-const INERT = { link: 'param', meta: 'param', iframe: 'noembed' };
-const TELLS = '[referrerpolicy], [crossorigin], [attributionsrc]';
+const INERT = { link: 'param', meta: 'param', iframe: 'noembed', noscript: 'x-noscript' };
+const TELLS = ['referrerpolicy', 'crossorigin', 'attributionsrc', 'autofocus'];
 const inert = (html) => {
-  const out = html.replace(/<(\/?)(link|meta|iframe)(?=[\s/>])/gi, (_, end, tag) => `<${end}${INERT[tag.toLowerCase()]}`);
-  if (!/referrerpolicy|crossorigin|attributionsrc/i.test(out.replace(/<param\b[^>]*(?:>|$)/gi, ''))) return out;
+  const out = html.replace(listens() ? /<(\/?)(link|meta|iframe)(?=[\s/>])/gi : /<(\/?)(link|meta|iframe|noscript)(?=[\s/>])/gi, (_, end, tag) => `<${end}${INERT[tag.toLowerCase()]}`);
+  if (!/referrerpolicy|crossorigin|attributionsrc|autofocus/i.test(out.replace(/<param\b[^>]*(?:>|$)/gi, ''))) return out;
   const doc = unnamed(new DOMParser().parseFromString(`<!doctype html><body>${out}`, 'text/html'));
-  for (const n of doc.querySelectorAll(TELLS)) for (const a of ['referrerpolicy', 'crossorigin', 'attributionsrc']) n.removeAttribute(a);
+  for (const n of doc.querySelectorAll(TELLS.map((a) => `[${a}]`).join())) for (const a of TELLS) n.removeAttribute(a);
   // Le premier retour à la ligne d'un texte préformaté n'est pas relu : on le double.
   for (const n of doc.querySelectorAll('pre, textarea, listing')) if (n.firstChild?.nodeValue?.startsWith('\n')) n.prepend('\n');
   return doc.body.innerHTML;
 };
+
+// Safari n'exécute aucun écouteur dans un cadre fermé aux scripts, même posé par la page : une adresse touchée y ouvrait une autre
+// application, et les raccourcis s'y perdaient. Là seulement, le cadre n'est pas fermé aux scripts ; ceux d'un courriel n'y
+// tournent pas davantage : sa politique (« default-src 'none' ») et celle de la page les refusent toutes les deux.
+let hears = null;
+function listens() {
+  if (hears === null) {
+    const f = h('iframe', { sandbox: 'allow-same-origin', hidden: true });
+    document.body.append(f);
+    try { f.contentDocument.addEventListener('harfang', () => { hears = true; }); f.contentDocument.dispatchEvent(new Event('harfang')); hears ??= false; } catch { hears = true; }
+    f.remove();
+  }
+  return hears;
+}
 
 export function mailFrame(body, { showImages = false, dark = false, onMailto, foldQuotes = false, height = 0, onHeight, terms = [] } = {}) {
   // Du serveur Harfang, seules les pièces ; jamais une autre de ses adresses, qu'un courriel ferait demander.
@@ -107,7 +134,7 @@ blockquote{margin:.6em 0 .6em .2em;padding-left:1em;border-left:3px solid #c5c9d
 pre{white-space:pre-wrap}.plain{white-space:pre-wrap}${terms.length ? '::highlight(harfang-cherche){background-color:#ffe27a;color:#1b1e25}@media print{::highlight(harfang-cherche){background-color:transparent}}' : ''}
 .harfang-impression{display:none}@media print{body{zoom:1!important}.harfang-impression{display:block!important;margin:0 0 18px;padding:0 0 12px;border-bottom:1px solid #999;color:#000;font:13px/1.5 system-ui,sans-serif}.harfang-impression h1{margin:0 0 6px;font-size:19px}.harfang-impression p{margin:0}}`;
   const srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${img}; font-src data:"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer"><base target="_blank"><style>${css}</style></head><body>${body.isHtml ? inert(body.html) : body.html}</body></html>`;
-  const f = h('iframe.mailframe', { sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-modals', title: t('Contenu du message'), class: body.isHtml && dark ? 'on-paper' : '' });
+  const f = h('iframe.mailframe', { sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-modals' + (listens() ? '' : ' allow-scripts'), title: t('Contenu du message'), class: body.isHtml && dark ? 'on-paper' : '' });
   f.srcdoc = srcdoc;
   // Message déjà affiché : il retrouve d'emblée sa hauteur, et la page sa position de lecture.
   if (height) f.style.height = height + 'px';
@@ -162,8 +189,7 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}${terms.length ? '::highlig
       onHeight?.(last);
     };
     const fit = () => { if (!pending) pending = requestAnimationFrame(measure); };
-    // Safari n'exécute aucun écouteur dans un cadre fermé aux scripts, même posé par la page. Ce qui suit s'en passe donc :
-    // un lien vers une autre partie du message, qui désigne le cadre lui-même…
+    // Un lien vers une autre partie du message désigne le cadre lui-même…
     for (const a of doc.querySelectorAll('a[href^="#"]')) { a.setAttribute('href', 'about:srcdoc' + a.getAttribute('href')); a.target = '_self'; }
     // … et, facultatif, l'historique cité replié, comme les « … » de Gmail : une case à cocher et son étiquette. Rien n'est
     // retiré ni déplacé du message.

@@ -17,9 +17,33 @@ const RELAYS = new Set(['outlook.com', 'urldefense.com', 'urldefense.proofpoint.
   'dialoginsight.com', 'mlsend.com', 'mjt.lu', 'salesforce.com', 'pardot.com', 'mktoweb.com', 'eloqua.com', 'barracudanetworks.com', 'mimecast.com', 'mimecastprotect.com', 'cudasvc.com', 'checkpoint.com']);
 
 // ---------- liens trompeurs ----------
-// Le site qu'un lien dit être, s'il en montre un : « www.banque.ca », « https://banque.ca/compte ». Un texte ordinaire n'en dit rien.
-const SHOWN = /^(?:https?:\/\/)?((?:[a-z0-9¡-￿](?:[a-z0-9¡-￿-]{0,61}[a-z0-9¡-￿])?\.)+[a-z¡-￿]{2,24})(?:[/?#:].*)?$/i;
-const FILES = /\.(?:pdf|docx?|xlsx?|pptx?|zip|jpe?g|png|gif|txt|csv|html?|exe|js|py|sh|md)$/i; // « facture.pdf » n'est pas un site
+// Le site qu'un lien dit être, s'il en montre un : une adresse entière (« https://banque.ca/compte », « www.banque.ca »), où qu'elle
+// soit dans son texte ; ou un nom de site seul, en minuscules (« banque.ca »). « M. Tremblay », « Vol. II », « package.json » ou
+// « Booking.com », eux, sont des noms.
+const LABEL = '[a-z0-9¡-￿](?:[a-z0-9¡-￿-]{0,61}[a-z0-9¡-￿])?', NAME = `((?:${LABEL}\\.)+([a-z¡-￿][a-z0-9¡-￿-]{1,23}))`;
+const WHOLE = new RegExp(`(?:^|[\\s(\\[<«"'“‘:,;])(?:https?:\\/\\/|(?=www\\.))${NAME}(?=$|[\\s/?#:)\\]>»"'”’,;.!…])`, 'gi');
+const BARE = new RegExp(`^${NAME}(?:[/?#:]\\S*)?$`);
+// Les fins de nom qu'on reconnaît sans « www » ni « https » : les plus courantes, et celles des pays. Pas celles qui servent aussi
+// de nom de fichier, ou de nom à des logiciels (« main.rs », « socket.io »).
+const ENDINGS = new Set('com net org info biz edu gov gouv mil int quebec bank shop store online site xyz top club live link click support email finance'.split(' '));
+const LANDS = new Set('ad ae af ag al ao ar at au aw az ba bb bd be bf bg bh bi bj bm bn bo br bs bt bw by ca cf ch ci cl cm cn cr cu cv cy cz de dj dk dm do dz ec ee eg er es et eu fi fj fr ga gd ge gh gi gm gn gp gq gr gt gu gw gy hk hn hr ht hu id ie il in iq ir is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz lb lc li lk lr ls lt lu lv ma mc mg mh mm mn mo mq mr mt mv mw mx my mz na nc ne ng ni nl no np nr nz om pa pe pf pg ph pk pr pt pw qa ro ru rw sa sb sd se sg si sk sl sm sn sr ss sv sy sz td tg th tj tl tm tn tr tt tw tz ua ug uk us uy uz va ve vn vu ye yt za zm zw'.split(' '));
+const ending = (x) => (x.length === 2 ? LANDS.has(x) : ENDINGS.has(x) || x.startsWith('xn--'));
+// Là où un nom seul est presque toujours celui d'un fichier ou d'un projet.
+const PROJECTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org', 'npmjs.com', 'pypi.org', 'docker.com', 'stackoverflow.com', 'atlassian.net', 'atlassian.com']);
+// Des relais connus qui disent, dans leur adresse, où ils mènent : c'est là qu'on regarde.
+const BYWAY = /^(?:(?:www\.)?google\.(?:[a-z]{2,3}|co[m]?\.[a-z]{2})\/url|(?:www\.)?youtube\.com\/redirect|lm?\.facebook\.com\/l\.php|(?:www\.)?linkedin\.com\/(?:safety\/go|redir\/redirect)|slack-redir\.net\/link|(?:www\.)?duckduckgo\.com\/l\/?|(?:www\.)?steamcommunity\.com\/linkfilter\/?|t\.umblr\.com\/redirect|(?:[\w-]+\.)?safelinks\.protection\.outlook\.com\/?)$/i;
+function beyond(url) {
+  if (!BYWAY.test(url.hostname + url.pathname)) return '';
+  for (const k of ['q', 'url', 'u', 'uddg', 'z']) { try { const u = new URL(url.searchParams.get(k)); if (/^https?:$/.test(u.protocol)) return u.hostname; } catch { /* pas une adresse */ } }
+  return '';
+}
+const hostOf = (name) => { try { return new URL('https://' + name).hostname; } catch { return ''; } };
+function shownIn(text) {
+  const list = [...text.matchAll(WHOLE)].slice(0, 5).map((m) => hostOf(m[1])).filter(Boolean);
+  if (list.length) return { list, bare: false };
+  const m = BARE.exec(text);
+  return { list: m && ending(m[2].toLowerCase()) ? [hostOf(m[1])].filter(Boolean) : [], bare: true };
+}
 export function oddLinks(html, from = '') {
   if (!/<a\b/i.test(html)) return [];
   const doc = new DOMParser().parseFromString(html, 'text/html'), out = new Map(), sender = String(from).split('@').pop();
@@ -27,17 +51,19 @@ export function oddLinks(html, from = '') {
     let url;
     try { url = new URL(a.getAttribute('href').trim()); } catch { continue; }
     if (!/^https?:$/.test(url.protocol)) continue;
-    const text = a.textContent.replace(/[\s​­]+/g, ''), m = text.length < 300 && SHOWN.exec(text);
-    let shown = '';
-    if (m && !(FILES.test(m[1]) && !/^https?:/i.test(text))) { try { shown = new URL('https://' + m[1]).hostname; } catch { /* pas un site */ } }
+    // Les caractères qu'on ne voit pas ne comptent pas.
+    const text = a.textContent.replace(/[\u00ad\u034f\u200b-\u200f\u2060\ufeff]+/g, '').replace(/\s+/g, ' ').trim();
     // « https://banque.ca@ailleurs.test » : ce qui précède l'arobase n'est qu'un décor.
     const decor = /^[\w-]+(?:\.[\w-]+)+$/.test(decodeURIComponentSafe(url.username)) ? decodeURIComponentSafe(url.username) : '';
     if (decor && !same(decor, url.hostname)) { out.set(decor + url.hostname, { shown: decor, real: url.hostname }); continue; }
-    if (!shown || same(shown, url.hostname)) continue;
+    if (text.length > 300) continue;
+    const { list, bare } = shownIn(text), far = beyond(url), real = far || url.hostname;
+    if (!list.length || list.some((x) => same(x, real))) continue;
     // L'expéditeur parle de son propre site en passant par un compteur de clics : c'est l'usage des infolettres.
-    if (sender && same(sender, shown)) continue;
-    if (RELAYS.has(houseOf(url.hostname)) || RELAYS.has(url.hostname)) continue;
-    out.set(shown + url.hostname, { shown, real: url.hostname });
+    if (sender && list.some((x) => same(sender, x))) continue;
+    if (!far && (RELAYS.has(houseOf(real)) || RELAYS.has(real))) continue;
+    if (bare && PROJECTS.has(houseOf(real))) continue;
+    out.set(list[0] + real, { shown: list[0], real });
   }
   return [...out.values()].slice(0, 3);
 }
@@ -50,19 +76,23 @@ export function authOf(headers) {
   const list = [].concat(headers || []).map((x) => String(x || '').replace(/\r?\n/g, ' ')).filter((x) => x.trim());
   if (!list.length) return '';
   const read = (value) => {
+    // Un domaine peut demander qu'on ne tienne pas compte d'un échec (« p=none ») : bien des petits expéditeurs, et des listes de
+    // diffusion, en sont là.
+    const at = value.search(/\bdmarc\s*=\s*fail/i), lax = at >= 0 && /[\s(](?:p|policy|policy\.dmarc|action)\s*=\s*"?none\b/i.test(value.slice(at, at + 300).split(';')[0]);
     let bare = value;
     for (let n = 0; n < 6 && /\([^()]*\)/.test(bare); n++) bare = bare.replace(/\([^()]*\)/g, ' ');
     // Chez Microsoft, la note ne commence pas par le nom du serveur.
     const all = bare.split(';').map((x) => x.trim()), [id, ...parts] = /^(dmarc|spf|dkim|arc)\s*=/i.test(all[0]) ? ['', ...all] : all, got = {};
     for (const p of parts) { const m = /^(dmarc|spf|dkim|arc)\s*=\s*([a-z]+)/i.exec(p); if (m) (got[m[1].toLowerCase()] ||= []).push(m[2].toLowerCase()); }
-    return { id: id.split(/\s/)[0].toLowerCase(), got };
+    return { id: id.split(/\s/)[0].toLowerCase(), got, lax };
   };
   const all = list.map(read), got = {};
-  for (const x of all) { if (x.id !== all[0].id) break; for (const [k, v] of Object.entries(x.got)) (got[k] ||= []).push(...v); }
+  let lax = false;
+  for (const x of all) { if (x.id !== all[0].id) break; lax ||= x.lax; for (const [k, v] of Object.entries(x.got)) (got[k] ||= []).push(...v); }
   const has = (k, ...v) => (got[k] || []).some((x) => v.includes(x));
   if (has('dmarc', 'pass', 'bestguesspass')) return 'pass';
   if (has('arc', 'pass')) return ''; // passé par une liste de confiance, qui a cassé la signature
-  if (has('dmarc', 'fail')) return 'fail';
+  if (has('dmarc', 'fail')) return lax && (has('dkim', 'pass') || has('spf', 'pass')) ? '' : 'fail';
   if (has('dkim', 'pass')) return '';
   return has('spf', 'fail') || (has('spf', 'softfail') && has('dkim', 'fail')) ? 'fail' : '';
 }

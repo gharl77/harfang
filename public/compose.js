@@ -1,10 +1,11 @@
 // Rédaction : nouveau message, réponse, transfert, reprise d'un brouillon.
 import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss, undoLabel, prefsRoom } from './ui.js';
 import { bind, upload, blobOf, blobUrl, mailPath, ref } from './jmap.js';
-import { attName, bodyOf, sanitize } from './mailview.js';
+import { attName, bodyOf, filesOf, sanitize } from './mailview.js';
 import { richTools } from './richtext.js';
 import { watchPaste } from './paste.js';
 import { plainText } from './plaintext.js';
+import { offersFile } from './offers.js';
 import { unnamed } from './parts.js';
 import { plain } from './vcard.js';
 import { dropRescue, keepRescue, rescueId } from './rescue.js';
@@ -95,8 +96,7 @@ const AWAY = 10e3; // sans y toucher aussi longtemps, un autre appareil a pu rep
 const flat = (s) => String(s || '').replace(/\s+/g, '').slice(0, 1500);
 
 // ctx : { host, accountId(), identities(), role(nom), contacts(), remember(adresses), imagesAllowed(message), opened(), closed(), sent() }
-// Le texte annonce-t-il une pièce jointe ? On ne lit que ce que la personne a écrit : ni le message cité, ni sa signature.
-const FILE = /ci-joint|(?:^|[^\p{L}])(?:pi[eè]ces?[ \u00a0-]+jointes?|p\.?j\.?(?=$|[^\p{L}])|(?:fichiers?|documents?|photos?|images?|factures?|devis|rapports?|contrats?|copies?|version|cv|pdf)[ \u00a0]+(?:en[ \u00a0]+)?(?:pi[eè]ce[ \u00a0]+)?(?:joint|annex|attach)e?s?|en[ \u00a0]+(?:annexe|pi[eè]ce[ \u00a0]+jointe)|(?:je|nous)[ \u00a0]+(?:vous[ \u00a0]+|te[ \u00a0]+)?(?:joins|joignons)|(?:vous[ \u00a0]+trouverez|tu[ \u00a0]+trouveras)[ \u00a0]+(?:ci-?)?(?:joint|annex)|attached|attachments?|enclosed|(?:i[’']?ve|i[ \u00a0]+have|i[ \u00a0]+am|i[’']m)[ \u00a0]+attach(?:ed|ing))/iu;
+// Le texte annonce-t-il une pièce jointe (voir offers.js) ? On ne lit que ce que la personne a écrit : ni le message cité, ni sa signature.
 function mentionsFile(cur) {
   const copy = cur.editor.cloneNode(true), cite = copy.querySelector('.harfang-cite');
   if (cite) {
@@ -109,8 +109,8 @@ function mentionsFile(cur) {
   sig?.remove();
   for (const q of copy.querySelectorAll('blockquote')) q.remove();
   if (copy.querySelector('img')) return false; // une image dans le texte : c'est peut-être d'elle qu'on parle
-  for (const br of copy.querySelectorAll('br, div, p')) br.after(' ');
-  return FILE.test(copy.textContent) || (cur.mode === 'new' && FILE.test(cur.subject));
+  for (const n of copy.querySelectorAll('br, div, p, li')) { n.before('\n'); n.after('\n'); }
+  return offersFile(copy.textContent) || (cur.mode === 'new' && offersFile(cur.subject));
 }
 export function createComposer(ctx) {
   let c = null;
@@ -151,7 +151,7 @@ export function createComposer(ctx) {
     for (const id of from?.used || []) c.pics.set(id, { blobId: id });
     if (mode === 'draft') {
       Object.assign(c, { draftId: email.id, to: [...(email.to || [])], cc: [...(email.cc || [])], bcc: [...(email.bcc || [])], subject: email.subject || '', html: sanitize(from.html, { images: 'hold', own: from.used }), orig: null });
-      c.atts = (email.attachments || []).filter((a) => !from.used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: attName(a), type: a.type, size: a.size }));
+      c.atts = [...(email.attachments || []), ...from.media].filter((a) => !from.used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: attName(a), type: a.type, size: a.size }));
       if (email.inReplyTo) c.refs = { inReplyTo: email.inReplyTo, references: email.references || email.inReplyTo };
       const sender = email.from?.[0]?.email?.toLowerCase();
       c.identityId = ids.find((i) => i.email.toLowerCase() === sender)?.id || c.identityId;
@@ -169,7 +169,7 @@ export function createComposer(ctx) {
       const fw = mode === 'forward';
       c.subject = prefix(fw ? 'fw' : 're', email.subject);
       if (fw) {
-        c.atts = (email.attachments || []).filter((a) => !from.used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: attName(a), type: a.type, size: a.size }));
+        c.atts = filesOf(email, from).map((a) => ({ blobId: a.blobId, name: attName(a), type: a.type, size: a.size }));
       } else {
         const sender = email.replyTo?.length ? email.replyTo : (email.from || []);
         const iSent = (email.from || []).some((a) => me.has(a.email.toLowerCase()));
@@ -258,7 +258,7 @@ export function createComposer(ctx) {
     list.replaceChildren(...all.filter((a) => !q || plain(`${a.name} ${a.email}`).includes(q)).slice(0, q ? 60 : SUGGESTED).map((a) => h('option', { value: fmtAddr(a) })));
   }
   // L'adresse d'un inconnu se lit : son nom, il a pu l'emprunter. S'il manque de place, le domaine reste.
-  const addressOf = (email) => { const at = email.lastIndexOf('@'); return h('small.chip-at', h('span', email.slice(0, at)), h('b', email.slice(at))); };
+  const addressOf = (email) => { const at = email.lastIndexOf('@'); return h('small.chip-at', h('span', email.slice(0, at)), h('b', h('bdi', email.slice(at)))); };
   function recipField(label, arr) {
     const input = h('input', { type: 'text', list: 'harfang-contacts', 'aria-label': label, autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none' });
     const box = h('div.recips', { onclick: (e) => { if (e.target === box) input.focus(); } }, input);
@@ -379,7 +379,7 @@ export function createComposer(ctx) {
     c.el = el;
     c.dockTitle = h('strong');
     c.dockBar = h('div.dock-bar', { onclick: (e) => { if (c?.dock === 'mini' && !e.target.closest('button')) setDock(ctx.phone() ? '' : 'float'); } }, icon('draft', 16), c.dockTitle,
-      ibtn('down', t('Réduire'), () => setDock(c.dock === 'mini' ? 'float' : 'mini'), { class: 'dock-fold' }),
+      ibtn('down', t('Réduire'), () => setDock(c.dock !== 'mini' ? 'mini' : ctx.phone() ? '' : 'float'), { class: 'dock-fold' }),
       ibtn('expand', t('Reprendre en grand'), () => setDock('')), ibtn('x', t('Fermer et garder le brouillon'), () => close()));
     suggest();
     watchPaste(editor, touch);
@@ -929,7 +929,7 @@ export function createComposer(ctx) {
 
   // Ferme en gardant le brouillon s'il y a quelque chose à garder. Renvoie false s'il n'a pas pu être
   // enregistré : la rédaction reste alors ouverte, et celui qui voulait passer à autre chose y renonce.
-  async function close() {
+  async function close(quiet = false) {
     const cur = c;
     if (!cur) return true;
     // Un envoi en cours se termine de lui-même ; son résultat sera annoncé.
@@ -943,7 +943,7 @@ export function createComposer(ctx) {
     if (cur.busy || cur.dirty) setStatus(t('Enregistrement…'));
     try {
       while (cur.busy) await pause(100);
-      if (cur.dirty) { await save(true, cur); toast(t('Brouillon enregistré')); }
+      if (cur.dirty) { await save(true, cur); if (quiet !== true) toast(t('Brouillon enregistré')); }
     } catch (e) {
       toast(t('Brouillon non enregistré : {0}', t(e.message)) + ' ' + t('Votre texte reste ouvert ici.'), { error: true });
       return false;
@@ -952,6 +952,16 @@ export function createComposer(ctx) {
     done(cur);
     if (cur.draftId) ctx.sent();
     return true;
+  }
+
+  // On part vers un autre compte : le message est enregistré, puis fermé. Rend de quoi le rouvrir, s'il y a lieu ; faux s'il n'a
+  // pas pu être enregistré.
+  async function park() {
+    const cur = c;
+    if (!cur) return null;
+    const sending = cur.sending;
+    if (!(await close(true))) return false;
+    return cur.draftId && !sending ? { draftId: cur.draftId, subject: cur.subject.trim() } : null;
   }
 
   // Quitte la rédaction pour la reprendre ailleurs : le contenu a été repris par « peek ». Le brouillon est mis à
@@ -1008,5 +1018,5 @@ export function createComposer(ctx) {
     const own = new Set(hiddenCopies(c.identityId).map((a) => a.email.toLowerCase())); // celles de cette identité ne suivent pas
     return c === cur ? { to: c.to, cc: c.cc, bcc: c.bcc.filter((a) => !own.has(a.email.toLowerCase())), subject: c.subject, body: bodyWithoutSignature(), atts: c.atts.filter((a) => a.blobId || a.file).map((a) => ({ blobId: a.blobId || '', name: a.name, type: a.type, size: a.size, file: a.file })) } : null;
   }
-  return { open, close, peek, flush, detach, adoptImages, attach: (files) => addFiles(files), isOpen: () => !!c && !c.dock, isActive: () => !!c, aside, dockFor: (phone) => { if (c?.dock === 'float' && phone) setDock('mini'); }, holds: (el) => !!c && !!el && (c.el.contains(el) || c.dockBar.contains(el)), isDirty: () => !!c?.dirty, isWaiting: () => waiting.size > 0 || going.size > 0, isSending: () => going.size > 0 };
+  return { open, close, park, peek, flush, detach, adoptImages, attach: (files) => addFiles(files), isOpen: () => !!c && !c.dock, isActive: () => !!c, aside, dockFor: (phone) => { if (c?.dock === 'float' && phone) setDock('mini'); }, holds: (el) => !!c && !!el && (c.el.contains(el) || c.dockBar.contains(el)), isDirty: () => !!c?.dirty, isWaiting: () => waiting.size > 0 || going.size > 0, isSending: () => going.size > 0 };
 }

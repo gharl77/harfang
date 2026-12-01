@@ -208,8 +208,13 @@ try {
   // Pièce jointe oubliée.
   r = await step('pièce oubliée', `clearToasts(); await write(); await to('ami@x.test;'); type($('.comp-subject'), 'Devis'); words('Bonjour, vous trouverez ci-joint le devis.'); await wait(200); post(); const d = await until(() => dlg() && /Pièce jointe oubliée/.test(dlg().textContent) && dlg(), 4000); d?.querySelector('.btn:not(.primary)').click(); await wait(400); const ouvert = !!$('.comp-editor'); post(); const e = await until(() => dlg(), 4000); e.querySelector('.btn.primary').click(); await until(() => /Message envoyé/.test(toasts()), 9000); clearToasts(); return { demande: !!d, ouvert, ou: await where('Devis') };`);
   ok(r?.demande && r.ouvert && /m-sent/.test(r.ou || ''), 'un message qui annonce une pièce jointe sans en avoir : Harfang demande avant d’envoyer', r);
-  r = await step('pas oubliée', `await receive('Objet cité', { text: 'Vous trouverez ci-joint mon devis.' }); $('.msg-actions .ibtn[aria-label="Répondre"]').click(); await until(() => $('.comp-editor .harfang-cite')); words('Merci, bien reçu.'); await wait(200); post(); await until(() => dlg() || /Message envoyé/.test(toasts()), 9000); const dit = dlg()?.textContent || ''; await closeAll(); clearToasts(); return dit;`);
-  ok(r === '', '… mais pas si c’est le message cité qui en parle', r);
+  r = await step('pas oubliée', `await receive('Objet cité', { text: 'Vous trouverez ci-joint mon devis.' }); $('.msg-actions .ibtn[aria-label="Répondre"]').click(); await until(() => $('.comp-editor .harfang-cite')); words('Merci pour la pièce jointe, je n’arrive pas à ouvrir le document joint.'); await wait(200); post(); await until(() => dlg() || /Message envoyé/.test(toasts()), 9000); const dit = dlg()?.textContent || ''; await closeAll(); clearToasts(); return dit;`);
+  ok(r === '', '… mais pas si c’est le message cité qui en parle, ni pour celle qu’on a reçue', r);
+  // Ailleurs que dans le courriel : la rédaction suit, rangée.
+  r = await step('ailleurs', `await write(); await to('ami@x.test;'); type($('.comp-subject'), 'Écrit ailleurs'); words('Un.'); await wait(200); $$('.module')[2].click(); await until(() => $('.cal-grid')); await wait(300); const a = { agenda: [seen($('.compose-host')), !!$('.comp-editor')?.offsetParent, document.body.dataset.view] }; words(' Deux.'); $$('.module')[1].click(); await until(() => document.body.dataset.view === 'contacts'); await wait(400); a.contacts = [seen($('.compose-host')), $('.comp-editor').textContent]; $$('.dock-bar .ibtn').find((x) => /Reprendre/.test(x.title)).click(); await until(() => document.body.classList.contains('composing')); await wait(400); a.volet = [document.body.dataset.view, $('.comp-editor').textContent, rows() > 3, seen($('.comp-bar .btn.primary'))]; post(); await until(() => /Message envoyé/.test(toasts()), 9000); clearToasts(); a.ou = await where('Écrit ailleurs'); return a;`);
+  ok(r?.agenda[0] && r.agenda[1] && r.agenda[2] === 'calendar' && r.contacts[0] && /Un\. ?Deux\./.test(r.contacts[1].replace(/\s+/g, ' ')) && r.volet[0] === 'mail' && /Deux/.test(r.volet[1]) && r.volet[2] && r.volet[3] && r.ou === 'm-sent', 'passer à l’agenda ou aux contacts en écrivant : la rédaction y suit, rangée, et reprend sa place', r);
+  r = await step('ailleurs, vide', `await write(); await wait(200); $$('.module')[1].click(); await until(() => document.body.dataset.view === 'contacts'); await wait(300); const reste = !!$('.comp-editor'); $$('.module')[0].click(); await until(() => rows() > 3); return reste;`);
+  ok(r === false, '… rien d’écrit : elle se ferme', r);
 
   // =====================================================================================================
   // La moitié d'un écran, et le téléphone
@@ -222,6 +227,17 @@ try {
   await browser.viewport(390, 844, true); await browser.open(A + '/', 2500);
   r = await step('téléphone', `await until(() => rows() > 3); await write(); await to('ami@x.test;'); type($('.comp-subject'), 'Au téléphone'); words('Phrase.'); await wait(200); $('.comp-fold').click(); await wait(400); const a = { mini: document.body.classList.contains('comp-mini'), liste: $('.list').offsetHeight > 200, barre: seen($('.dock-bar')), fab: seen($('.fab')) }; await show('Plan de la terrasse'); a.lu = seen($('.rd-head h2')); a.barre2 = seen($('.dock-bar')); $('.dock-bar').click(); await until(() => document.body.classList.contains('composing')); await wait(300); a.texte = $('.comp-editor').textContent; a.envoyer = seen($('.comp-bar .btn.primary')); await shut(); a.retour = seen($('.rd-head h2')); return a;`);
   ok(r?.mini && r.liste && r.barre && r.lu && r.barre2 && /Phrase/.test(r.texte || '') && r.envoyer && r.retour, 'au téléphone : la rédaction se réduit à une barre, on lit, on y revient', r);
+
+  // =====================================================================================================
+  // Le flux en direct, quand l'appareil en tue le travailleur
+  // =====================================================================================================
+  await browser.viewport(1360, 860); await browser.open(A + '/', 2500);
+  const shared = (await browser.send('Target.getTargets')).targetInfos.find((x) => x.type === 'shared_worker');
+  await step('en direct', `await until(() => rows() > 3); await make({ subject: 'Reçu en direct' }); await until(() => row('Reçu en direct'), 9000);`);
+  if (shared) await browser.send('Target.closeTarget', { targetId: shared.targetId });
+  await sleep(500);
+  r = await step('sans travailleur', `await make({ subject: 'Reçu sans lui' }); const a = !!(await until(() => row('Reçu sans lui'), 45000)); await make({ subject: 'Reçu ensuite' }); return [!!row('Reçu en direct'), a, !!(await until(() => row('Reçu ensuite'), 9000))];`);
+  ok(shared && r?.every(Boolean), 'le travailleur du flux en direct est tué, page gardée : le courrier arrive quand même', [!!shared, r]);
 
   // =====================================================================================================
   // Harfang arrêté, ou l'appareil sans réseau, à l'ouverture

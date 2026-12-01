@@ -252,7 +252,7 @@ export async function mountCalendar(host, ctx) {
         return;
       }
       toast(t('Événement enregistré'));
-      load(); readAlarms();
+      load(); readAlarms(true);
     } catch (err) { ctx.fail(err); }
   }
   await load();

@@ -5,11 +5,11 @@ import { describeRule, parseIcs } from './calendar.js';
 import { inviteOf, replyIcs, replyMime } from './rsvp.js';
 import { parseMailto } from './compose.js';
 import { CAP, bind, blobText, blobUrl, has, jmap, ref, setEmails, upload } from './jmap.js';
-import { attName, bodyOf, mailFrame } from './mailview.js';
-import { flowedOf, tidyName, unflow } from './parts.js';
+import { attName, bodyOf, filesOf, isBlank, mailFrame } from './mailview.js';
+import { aloneOf, flowedOf, shapeOf, tidyName, unflow } from './parts.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
 import { editRule } from './settings.js';
-import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, locale, menu, prefs, shortDate, t, toast, who } from './ui.js';
+import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, locale, menu, prefs, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
 
 // ---------- lecture ----------
 // Les images externes de ce message peuvent-elles être chargées ? Aussi pour le citer dans une réponse.
@@ -131,7 +131,7 @@ export function renderReader() {
   if (S.sel.size) {
     const n = S.sel.size;
     return els.reader.replaceChildren(h('div.empty',
-      icon('mail', 52), h('p.big', S.whole ? t('{0} éléments sélectionnés', S.total) : n > 1 ? t('{0} conversations sélectionnées', n) : t('1 conversation sélectionnée')),
+      icon('mail', 52), h('p.big', S.whole ? t('{0} éléments sélectionnés', S.wholeTotal) : n > 1 ? t('{0} conversations sélectionnées', n) : t('1 conversation sélectionnée')),
       h('div.empty-actions',
         h('button.btn', { type: 'button', onclick: () => deleteRows(targets()) }, icon('trash', 16), t('Supprimer')),
         h('button.btn', { type: 'button', onclick: (e) => moveMenu(e.currentTarget) }, icon('move', 16), t('Déplacer')),
@@ -165,7 +165,9 @@ function threadHead() {
 export function renderThreadHead() {
   const old = els.reader.querySelector('.rd-head');
   if (!old || !S.thread) return renderThread();
+  const scroller = els.reader.querySelector('.rd-scroll'), top = scroller?.scrollTop;
   keepFocus(els.reader, () => old.replaceWith(threadHead()));
+  if (scroller && scroller.scrollTop !== top) scroller.scrollTop = top; // Safari, au bas d'un message
 }
 const LISTS = (e) => [[t('À :'), e.to], [t('Cc :'), e.cc], [t('Cci :'), e.bcc]].filter(([, l]) => l?.length);
 const recipients = (e) => LISTS(e).map(([label, l]) => `${label} ${l.map(who).join(', ')}`).join(' · ');
@@ -204,7 +206,8 @@ function msgCard(e) {
         ibtn('more', t('Autres actions'), (ev) => msgMenu(e, ev.currentTarget, card)))));
   const card = h('article.msg', { class: open ? 'is-open' : '', 'data-id': e.id }, head);
   if (!open) return card;
-  const body = bodyOf(e);
+  const alone = aloneOf(e), waiting = alone && !readAlone(e, alone, redraw);
+  const body = bodyOf(e), shape = shapeOf(e);
   const showImages = imagesAllowed(e);
   if (body.hasRemote && !showImages) {
     card.append(h('div.banner', icon('image', 16), h('span', t('Les images externes sont bloquées pour protéger votre vie privée.')),
@@ -217,13 +220,23 @@ function msgCard(e) {
   const odd = alertsOf(e, body);
   if (odd.length) {
     card.append(h('div.banner.is-warn.is-alert', { role: 'note' }, icon('shield', 18), h('div.alert-text', h('strong', t('Prudence avec ce message')), odd.map((x) => h('p', tight(x)))),
-      h('div.alert-acts', role('junk') && !isJunk(e) && h('button.linkbtn', { type: 'button', onclick: () => reportPhishing(e) }, t('Signaler un hameçonnage')), h('button.linkbtn', { type: 'button', onclick: () => { S.calm.add(e.id); redraw(); } }, t('Masquer')))));
+      h('div.alert-acts', role('junk') && !isJunk(e) && h('button.linkbtn', { type: 'button', onclick: () => reportPhishing(e) }, t('Signaler un hameçonnage')), h('button.linkbtn', { type: 'button', onclick: () => { calm().add(e.id); keepCalm(); redraw(); } }, t('Masquer')),
+        h('button.linkbtn', { type: 'button', onclick: () => trust(e, redraw) }, t('Ne plus avertir pour {0}', e.from[0].email)))));
   }
   const ics = (e.attachments || []).find((a) => a.type === 'text/calendar' || /\.ics$/i.test(a.name || ''));
   if (ics) card.append(inviteCard(ics, e));
+  const atts = filesOf(e, body), note = (...kids) => card.append(h('p.msg-note', kids));
+  if (shape.sealed) {
+    card.append(h('div.banner', icon('shield', 16), h('span', shape.sealed === 'PGP' ? tight(t('Ce message est chiffré (PGP) : Harfang ne peut pas le lire.')) : t('Ce message est chiffré ou signé d’une façon que Harfang ne sait pas lire (S/MIME).'),
+      shape.part && ' ' + tight(t('Son contenu se trouve dans « {0} ».', attName(shape.part))))));
+  } else if (waiting) note(h('span.spin'), t('Chargement…'));
+  else if (!ics && isBlank(body)) {
+    const odd = !e.htmlBody?.length && !e.textBody?.length && atts.length === 1 && atts[0].disposition !== 'attachment' && !atts[0].name;
+    note(odd ? tight(t('Le texte de ce message est d’un genre que Harfang n’affiche pas ({0}) : il se trouve dans la pièce jointe.', atts[0].type)) : t('Ce message n’a pas de texte.'));
+  }
   card.append(mailFrame(body, { showImages, dark: isDark(), foldQuotes: prefs.quotes === 'fold', terms: searchTerms(), height: S.frames.get(e.id), onHeight: (px) => { if (S.frames.size > 400) S.frames.clear(); S.frames.set(e.id, px); },
     onMailto: (href) => composer.open({ mode: 'new', ...parseMailto(href) }) }));
-  const atts = (e.attachments || []).filter((a) => !body.used.has(a.blobId));
+  if (shape.signed) note(icon('shield', 14), t('Message signé ({0}). Harfang ne vérifie pas cette signature.', shape.signed));
   if (atts.length) {
     card.append(h('div.atts', { 'aria-label': t('Pièces jointes') }, atts.map((a) => {
       const name = attName(a);
@@ -236,18 +249,50 @@ function msgCard(e) {
   }
   return card;
 }
+// Le texte d'un courriel qui n'est ni du texte simple, ni du HTML : lu comme une pièce, il devient celui du message. Faux tant qu'on
+// l'attend ; s'il ne se laisse pas lire, il reste en pièce jointe.
+const alones = new Map(), unread = new WeakSet();
+function readAlone(e, part, redraw) {
+  const text = alones.get(part.blobId);
+  if (text === undefined) {
+    if (unread.has(e)) return true;
+    blobText(part.blobId, undefined, part.charset || '').then((v) => { if (alones.size > 50) alones.clear(); alones.set(part.blobId, v); }, () => unread.add(e)).then(redraw);
+    return false;
+  }
+  const body = { ...part, partId: part.partId || 'seul', type: 'text/plain' };
+  e.bodyValues = { ...e.bodyValues, [body.partId]: { value: text, isTruncated: false } };
+  e.textBody = e.htmlBody = [body];
+  if (!part.name) e.attachments = e.attachments.filter((x) => x !== part);
+  return true;
+}
 // En français, un guillemet ou un deux-points reste sur la ligne du mot qu'il accompagne.
 const tight = (text) => text.replace(/« /g, '«\u00a0').replace(/ ([»:;!?])/g, '\u00a0$1');
+// Les messages dont on a masqué l'avertissement : on s'en souvient sur cet appareil.
+const CALM = 'harfang.calme';
+function calm() {
+  if (S.calm) return S.calm;
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem(CALM) || 'null'); } catch { /* abîmé */ }
+  return (S.calm = new Set(kept?.owner === prefs.owner && Array.isArray(kept.ids) ? kept.ids : []));
+}
+const keepCalm = () => { try { localStorage.setItem(CALM, JSON.stringify({ owner: prefs.owner, ids: [...calm()].slice(-300) })); } catch { /* sans mémoire */ } };
+// Les expéditeurs dont on ne veut plus être averti : ceux-là suivent la personne. Si le serveur ne peut plus confirmer que c'est bien
+// lui, on le dit quand même, sauf si c'est de cela aussi qu'on ne voulait plus entendre parler (2).
+function trust(e, redraw) {
+  const addr = e.from[0].email.toLowerCase(), before = prefs.trusted, keep = (map) => { prefs.trusted = map; savePrefs(); redraw(); };
+  keep(Object.fromEntries([...Object.entries(before).filter(([x]) => x !== addr), [addr, oddities.get(e)?.auth === 'fail' ? 2 : before[addr] || 1]].slice(-300)));
+  toast(t('Plus d’avertissement pour {0}. Cela se change dans Réglages → Lecture.', addr), { action: { label: undoLabel(), fn: () => keep(Object.fromEntries(Object.entries(prefs.trusted).filter(([x]) => x !== addr).concat(before[addr] ? [[addr, before[addr]]] : []))) } });
+}
 // Ce qui mérite qu'on se méfie d'un message (voir alerts.js). Le calcul est fait une fois par message.
 const oddities = new WeakMap();
 function alertsOf(e, body) {
   const from = e.from?.[0], mine = (email) => S.identities.some((i) => i.email?.toLowerCase() === String(email).toLowerCase());
-  if (!from?.email || S.calm.has(e.id) || e.keywords.$draft || (mine(from.email) && ['sent', 'drafts'].some((r) => e.mailboxIds[role(r)?.id]))) return [];
+  if (!from?.email || calm().has(e.id) || e.keywords.$draft || (mine(from.email) && ['sent', 'drafts'].some((r) => e.mailboxIds[role(r)?.id]))) return [];
   if (!oddities.has(e)) oddities.set(e, { auth: authOf(e[AUTH]), links: body.isHtml ? oddLinks(body.html, from.email) : [] });
-  const { auth, links } = oddities.get(e), usual = knownAs(from), out = [];
-  if (auth === 'fail') out.push(mine(from.email) ? t('Ce message porte votre propre adresse, mais votre serveur n’a pas pu confirmer qu’il vient de vous.') : t('Votre serveur n’a pas pu confirmer que ce message vient bien de « {0} ».', from.email.split('@').pop()));
+  const { auth, links } = oddities.get(e), calmed = prefs.trusted[from.email.toLowerCase()] || 0, doubt = auth === 'fail' && calmed < 2, usual = calmed ? '' : knownAs(from), out = [];
+  if (doubt) out.push(mine(from.email) ? t('Ce message porte votre propre adresse, mais votre serveur n’a pas pu confirmer qu’il vient de vous.') : t('Votre serveur n’a pas pu confirmer que ce message vient bien de « {0} ».', from.email.split('@').pop()));
   if (usual) out.push(t('« {0} » vous écrit d’ordinaire depuis {1}. Cette adresse-ci est différente : {2}.', from.name, usual, from.email));
-  if (!isSafe(from.email) || auth === 'fail') for (const l of links) out.push(t('Un lien affiche « {0} », mais mène à « {1} ».', l.shown, l.real));
+  if (doubt || (!calmed && !isSafe(from.email))) for (const l of links) out.push(t('Un lien affiche « {0} », mais mène à « {1} ».', l.shown, l.real));
   return out;
 }
 function msgMenu(e, anchor, card) {
@@ -343,7 +388,7 @@ function inviteCard(att, e) {
     const acts = h('div.invite-acts', { role: 'group', 'aria-label': t('Répondre à l’invitation') });
     const paint = () => {
       const now = answered(e), answer = (k, ic, label) => h('button.btn', { type: 'button', 'data-k': k, 'aria-pressed': String(now === k), class: now === k ? 'primary' : '', onclick: () => respond(k) }, icon(ic, 16), h('span', label));
-      const mine = S.identities.some((i) => i.email?.toLowerCase() === inv.organizer?.email), asked = ev.method === 'REQUEST' && !!inv.organizer?.email && !mine && S.session.canSubmit;
+      const mine = S.identities.some((i) => i.email?.toLowerCase() === inv.organizer?.email.toLowerCase()), asked = ev.method === 'REQUEST' && !!inv.organizer?.email && !mine && S.session.canSubmit;
       acts.replaceChildren(...[
         ...(asked ? [answer('accepted', 'check', t('Accepter')), answer('tentative', 'info', t('Peut-être')), answer('declined', 'x', t('Refuser'))] : []),
         // … ou l'ajouter sans répondre.

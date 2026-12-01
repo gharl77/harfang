@@ -350,7 +350,10 @@ try {
     aged(L1('Objet brut é'), head8('utf-8'), U8('x'), L1('"René, Côté" <r@exemple.test>')),
     aged('Coulant', 'Content-Type: text/plain; charset=utf-8; format=flowed\nContent-Transfer-Encoding: 8bit', U8('Une phrase coupée \r\nen deux.\r\n> Une citation \r\n> coupée.\r\n')),
     nested('Nom brut', mix('Content-Type: application/pdf\nContent-Disposition: attachment; filename="', L1('résumé.pdf'), '"')),
-    nested('Courriel joint', 'Content-Type: message/rfc822\nContent-Disposition: attachment', 'From: B <b@exemple.test>\nSubject: =?utf-8?Q?Devis_=C3=A9t=C3=A9_1/2?=\n\nTexte joint')];
+    nested('Courriel joint', 'Content-Type: message/rfc822\nContent-Disposition: attachment', 'From: B <b@exemple.test>\nSubject: =?utf-8?Q?Devis_=C3=A9t=C3=A9_1/2?=\n\nTexte joint'),
+    nested('Signature jointe', 'Content-Type: application/pkcs7-signature; name=smime.p7s\nContent-Disposition: attachment; filename=smime.p7s'),
+    nested('Voix dans le texte', 'Content-Type: audio/amr; name=voix.amr\nContent-Disposition: inline; filename=voix.amr'),
+    aged('Markdown', 'Content-Type: text/markdown; charset=utf-8\nContent-Transfer-Encoding: 8bit', U8('# Été\n\n* un'))];
   const put2 = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false });
   await put2.connect();
   for (const m of mails) await put2.append('INBOX', m);
@@ -365,6 +368,8 @@ try {
   ok(/Une phrase coupée en deux\.\r?\n> Une citation coupée\./.test(textOf(found(/^Coulant$/))), 'texte « coulant » : lignes recollées', textOf(found(/^Coulant$/)));
   ok(found(/^Nom brut$/)?.attachments[0]?.name === 'résumé.pdf', 'nom de pièce écrit en octets bruts', JSON.stringify(found(/^Nom brut$/)?.attachments));
   ok(found(/^Courriel joint$/)?.attachments[0]?.name === 'Devis été 1 2.eml', 'un courriel joint prend le nom de son objet', JSON.stringify(found(/^Courriel joint$/)?.attachments));
+  const clip = (re) => found(re)?.hasAttachment;
+  ok(clip(/^Courriel joint$/) === true && clip(/^Signature jointe$/) === false && clip(/^Voix dans le texte$/) === true && clip(/^Markdown$/) === false && /^# Été \* un/.test(found(/^Markdown$/)?.preview || ''), 'trombone : pas pour une signature, mais pour un son placé dans le texte ; aperçu d’un texte d’un autre genre', JSON.stringify([clip(/^Signature jointe$/), clip(/^Voix dans le texte$/), clip(/^Markdown$/), found(/^Markdown$/)?.preview]));
   {
   // Un en-tête répété, tous ses exemplaires, dans l'ordre : celui du dessus vient du serveur.
   const put3 = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false });

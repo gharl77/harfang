@@ -47,12 +47,15 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
   même façon.
 - **« Prudence avec ce message »** : Harfang prévient quand un lien mène ailleurs qu'il ne le dit, quand votre serveur n'a pas pu
   authentifier l'expéditeur, ou quand quelqu'un porte le nom d'un de vos correspondants avec une autre adresse. Le message,
-  lui, n'est pas modifié. « Signaler un hameçonnage » l'écarte ; « Masquer » retire l'avertissement.
+  lui, n'est pas modifié. « Signaler un hameçonnage » l'écarte ; « Masquer » retire l'avertissement de ce message ; « Ne plus
+  avertir pour… » vaut pour tous ceux de cet expéditeur, tant que votre serveur confirme que c'est bien lui (la liste est dans
+  Réglages → Lecture).
 
   ![Un avertissement au-dessus d'un message douteux](../images/fr/prudence.jpg)
 
-- **Liens** : une adresse de courriel ouvre la rédaction de Harfang (dans Safari et sur iPhone, l'application de
-  courriel de l'appareil) ; un lien vers une autre partie du message y mène.
+- **Liens** : une adresse de courriel ouvre la rédaction de Harfang ; un lien vers une autre partie du message y mène.
+- **Message signé ou chiffré** : une signature (S/MIME ou PGP) se mentionne sous le message ; Harfang ne la vérifie pas. Un message
+  chiffré ne se lit pas ici : Harfang le dit, et son contenu reste en pièce jointe. Un message sans texte le dit aussi.
 - **Conversation très longue** : au-delà de ce que votre serveur rend d'un coup (500 messages d'ordinaire), ses
   cent messages les plus récents s'affichent.
 
@@ -88,7 +91,7 @@ Un bandeau « Annuler » apparaît après un déplacement ou une suppression.
   Maj-clic.
 - **Tout un dossier** : la case du haut coche ce qui est affiché. Une ligne propose alors de « Sélectionner les 408 », y compris ce
   qui ne l'est pas : classer, supprimer, marquer comme lu ou ajouter un indicateur porte sur tout, après confirmation, et
-  s'annule.
+  s'annule. Un message arrivé après la sélection n'en fait pas partie.
 - **Filtres** : Tous, Non lus, Avec indicateur, Pièces jointes, au-dessus de la liste.
 - **Tri** : le bouton à droite du nom du dossier trie par date, expéditeur, objet ou taille, active ou non
   le regroupement par conversation, et filtre par catégorie.
@@ -127,14 +130,17 @@ elles gardent leur place dans la rédaction sans être chargées, et accompagnen
 
 ![La rédaction d'une réponse](../images/fr/redaction.jpg)
 
-- **Destinataires** : tapez une adresse puis Entrée, une virgule ou un point-virgule. Les personnes à qui vous avez écrit et
-  celles de votre carnet sont suggérées ; pas celles qui vous écrivent, car un imposteur prendrait la place d'un proche.
+- **Destinataires** : tapez une adresse puis Entrée, une virgule ou un point-virgule. Les personnes à qui vous avez écrit (dans vos
+  2 000 derniers messages envoyés) et celles de votre carnet sont suggérées ; pas celles qui vous écrivent, car un imposteur
+  prendrait la place d'un proche.
   Les noms de la forme « Nom, Prénom » sont reconnus, et une colonne d'adresses copiée d'un tableur ou d'un texte aussi.
   L'adresse de quelqu'un que vous ne connaissez pas encore se lit à côté de son nom.
 - **Réponse détournée** : si un expéditeur demande que les réponses aillent ailleurs que chez lui, Harfang le dit, et propose de
   lui répondre à lui.
 - **Lire en écrivant** : ouvrez un autre message, la rédaction se range en petite fenêtre, où vous pouvez continuer d'écrire. Elle
-  se réduit à une barre, ou reprend sa place. Au téléphone, le bouton « Réduire » (flèche vers le bas) la range de même.
+  se réduit à une barre, ou reprend sa place. Au téléphone, le bouton « Réduire » (flèche vers le bas) la range de même. Elle vous
+  suit dans les contacts, l'agenda et « Toutes les boîtes ». Un message tient à son compte : si vous en ouvrez un autre, il attend
+  dans ses brouillons, et Harfang propose de le reprendre.
 
   ![Lire un message pendant qu'on en écrit un autre](../images/fr/lire-en-ecrivant.jpg)
 
@@ -146,8 +152,8 @@ elles gardent leur place dans la rédaction sans être chargées, et accompagnen
   En thème sombre, un texte cité qui choisit ses couleurs s'affiche sur du papier blanc ; l'envoi n'en garde rien.
 - **Pièces jointes** : bouton « Joindre », ou glissez des fichiers dans la fenêtre. Une image collée ou
   déposée dans le texte, ou choisie avec le bouton « Insérer une image », y reste, à l'endroit du curseur. Une pièce qui monte
-  montre où elle en est, et s'annule ; coupée en route, elle repart quand le réseau revient. Si le message parle d'une pièce
-  jointe et qu'il n'en a pas, Harfang demande avant d'envoyer (à désactiver dans Réglages → Rédaction). Une
+  montre où elle en est, et s'annule ; coupée en route, elle repart quand le réseau revient. Si vous annoncez une pièce
+  jointe et qu'il n'y en a pas, Harfang demande avant d'envoyer (à désactiver dans Réglages → Rédaction). Une
   pièce reste valable aussi longtemps que vous
   écrivez. Si le serveur la perd malgré tout, elle est barrée et marquée « introuvable » : votre texte est
   quand même enregistré, mais le message ne part pas sans que vous l'ayez retirée ou jointe de nouveau.
@@ -342,8 +348,9 @@ n'est pas envoyé à l'appareil.
   domaine : `@exemple.com`).
 - **Dossiers annoncés** : d'ordinaire la boîte de réception ; vous pouvez en ajouter, ou la retirer. (Avec un serveur IMAP, Harfang
   fermé, les autres dossiers sont regardés toutes les trois minutes.)
-- **Rappels d'agenda** : ceux que l'événement demande, ou un délai que vous choisissez pour les autres. Ils paraissent pendant que
-  Harfang est ouvert ; Harfang fermé, pour les comptes à l'écoute (comptes locaux).
+- **Rappels d'agenda** : ceux que l'événement demande (jusqu'à un mois d'avance), ou un délai que vous choisissez pour les autres. Ils
+  paraissent pendant que Harfang est ouvert ; Harfang fermé, pour les comptes à l'écoute (comptes locaux). Un rappel que vous fermez
+  ne revient pas.
 - **Sur iPhone et iPad**, le système ajoute de lui-même « from » et le nom de l'icône sous le titre. Aucun site ne peut
   l'enlever ; ce nom se choisit en ajoutant Harfang à l'écran d'accueil (« Courriel », par exemple).
 
@@ -360,7 +367,7 @@ affichées.
 |---|---|---|
 | Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol |
-| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes, texte cité |
+| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes, texte cité, expéditeurs sans avertissement |
 | Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, signature, modèles |
 | | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
 | | Catégories | Nom de chaque couleur (pas chez Outlook.com ni Exchange, qui ne gardent ni étiquettes, ni épingles, ni reports) |

@@ -684,6 +684,12 @@ try {
     return { old: (await ids(a)).length, now: now.length, parts: e?.attachments.map((x) => x.disposition + ' ' + x.size).sort().join(), text: /Encore\\./.test(Object.values(e?.bodyValues || {}).map((v) => v.value).join('')), size: png.size };`);
   ok(r?.old === 0 && r.now === 1 && r.text && r.parts === 'attachment 7,inline ' + r.size, 'changer de compte d’envoi puis fermer aussitôt : le message est gardé, avec sa pièce jointe et son image', r);
 
+  r = await lstep('écrire, puis changer de compte', `
+    await goto('Maison'); clearToasts(); await write('Garde en attente', 'Texte qui attend.'); byText('.rail .acct', 'Travail').click(); await until(() => at('Travail'), 12000);
+    const dit = await until(() => toasts(), 6000); $$('.toast').find((x) => /attend/.test(x.textContent))?.querySelector('.linkbtn').click(); await until(() => at('Maison') && $('.comp-editor')?.textContent.includes('qui attend'), 12000); await wait(300); const texte = $('.comp-editor')?.textContent;
+    $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); clearToasts(); return { dit, texte };`);
+  ok(/« Garde en attente » attend dans les brouillons de « Maison »/.test(r?.dit || '') && /Texte qui attend/.test(r.texte || ''), 'changer de compte en écrivant : Harfang dit où le message attend, et y ramène', r);
+
   r = await lstep('session expirée, comptes locaux', `
     await goto('Maison'); const a = await acc('Maison'); await write('Garde session locale', 'Début. '); await until(() => /enregistré/.test($('.comp-status').textContent), 9000); await api('/api/logout'); $('.comp-editor').focus(); document.execCommand('insertText', false, 'Fin de phrase.');
     const d = await until(() => dlg()?.matches('.relogin') && dlg(), 9000); if (!d) return null; const name = d.querySelector('input[name=username]').value;

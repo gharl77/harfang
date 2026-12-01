@@ -539,8 +539,9 @@ to the server log as `client.erreur-js`.
 - **IMAP mode**: the container keeps the password in memory, and only there, for as long as the person is
   active, because it needs it to talk to the mail server. Signing out releases it at once; otherwise it is
   dropped after 45 minutes without activity and read again from the cookie on the next visit.
-- **Email content**: shown in an isolated frame, without scripts, under a security policy that blocks every
-  external load until the person accepts images. What the browser would do on its own (pages loaded ahead, connections
+- **Email content**: shown in an isolated frame, where no script runs, under a security policy that blocks every
+  external load until the person accepts images. (Safari hears neither clicks nor keys in a frame closed to scripts: there the frame
+  is not closed, but its policy and the page's both refuse those of an email.) What the browser would do on its own (pages loaded ahead, connections
   prepared, frames) is neutralized too. Once images are accepted, the sender does not learn Harfang's address. An image
   called by an element's mask (`mask-image`) is the exception: the browser attaches the site's address, without the page.
 - **Attachments**: never interpreted as pages of the application; anything that is not an image, a PDF or

@@ -10,7 +10,7 @@ const DEFAULTS = {
   theme: 'dark', density: 'cozy', pane: 'right', lang: '', images: 'ask', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [],
   preview: '1', avatars: 'on', threads: 'on', sort: 'date', convOrder: 'newest', markRead: 'now', afterDelete: 'next',
   signatures: {}, font: 'system', fontSize: '11', undoSend: '0', replyAll: 'off', quick: ['archive', 'trash', 'read', 'flag'],
-  favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on', snoozeBox: '', notifDetail: USUAL, notifBadge: true, attachCheck: 'on',
+  favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on', snoozeBox: '', notifDetail: USUAL, notifBadge: true, attachCheck: 'on', trusted: {},
   notifQuiet: false, notifFrom: '22:00', notifTo: '07:00', notifPeople: 'all', notifList: [], notifBoxes: {}, remind: 'own', zone: '',
 };
 // Ceux-ci tiennent à l'appareil, quelle que soit la personne ; le reste est à elle.
@@ -43,7 +43,7 @@ export function ownPrefs(id) {
 export function forgetPerson() {
   blankPerson(['owner', 'notify']);
   store();
-  for (const k of ['harfang.contacts', 'harfang.account', 'harfang.boite', 'harfang.pushUrl', 'harfang.pushAccount']) { try { localStorage.removeItem(k); } catch {} }
+  for (const k of ['harfang.contacts', 'harfang.account', 'harfang.boite', 'harfang.calme', 'harfang.pushUrl', 'harfang.pushAccount']) { try { localStorage.removeItem(k); } catch {} }
   try { for (const k of Object.keys(localStorage)) if (k.startsWith('harfang.secours.')) localStorage.removeItem(k); } catch {}
   try { sessionStorage.clear(); } catch {}
   globalThis.caches?.delete('harfang-etat').catch(() => {});
@@ -52,7 +52,7 @@ export function forgetPerson() {
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
-const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone'];
+const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted'];
 // Avec plusieurs comptes de courriel, ceux-ci sont propres à chaque compte ; le reste suit la personne.
 const PER_ACCOUNT = ['signatures', 'favs', 'snoozeBox'];
 // Un lieu où des réglages sont gardés : son adresse, lesquels, ce que le serveur en a (« base »), et les retouches
@@ -281,12 +281,12 @@ export function ibtn(name, label, onclick, extra = {}) {
 
 // ---------- messages éphémères ----------
 let toastHost;
-export function toast(msg, { action, timeout = 6000, error = false } = {}) {
+export function toast(msg, { action, timeout = 6000, error = false, onClose = null } = {}) {
   toastHost ||= document.body.appendChild(h('div.toasts', { role: 'status', 'aria-live': 'polite' }));
   const close = () => el.remove();
   const el = h('div.toast', { class: error ? 'is-error' : '', role: error ? 'alert' : null }, h('span', msg),
-    action && h('button.linkbtn', { type: 'button', onclick: () => { close(); action.fn(); } }, action.label),
-    ibtn('x', t('Fermer'), close));
+    action && h('button.linkbtn', { type: 'button', onclick: () => { close(); onClose?.(); action.fn(); } }, action.label),
+    ibtn('x', t('Fermer'), () => { close(); onClose?.(); }));
   if (timeout > 60e3) el.dataset.stay = '1';
   toastHost.append(el);
   // Trois à la fois : les plus anciens laissent la place, ceux qui doivent rester en dernier.

@@ -237,6 +237,14 @@ try {
     await new Promise((res) => setTimeout(res, 4000));
     const mine = received.map((x) => { try { return read(x); } catch { return null; } }).filter(Boolean), bell = mine.find((x) => x.remind);
     ok(bell && bell.title === 'Rendez-vous' && /Clinique$/.test(bell.body) && bell.account === jm.id && mine.filter((x) => x.remind).length === 1, 'rappel d’agenda envoyé à l’appareil, même pendant les heures calmes', JSON.stringify(mine));
+    // Un rappel demandé deux semaines avant.
+    await admin('PATCH', `/api/accounts/${jm.id}`, { watch: false });
+    await admin('POST', `/api/a/${jm.id}/jmap`, { using: [], methodCalls: [['CalendarEvent/set', { accountId: 'a1', create: { n: { '@type': 'Event', uid: 'voyage-1', title: 'Voyage', calendarIds: { cal1: true }, start: new Date(Date.now() + 14 * 86400e3 - 20e3).toISOString().slice(0, 19), timeZone: 'Etc/UTC', duration: 'PT1H', alerts: { a1: { '@type': 'Alert', action: 'display', trigger: { '@type': 'OffsetTrigger', offset: '-P14D', relativeTo: 'start' } } } } } }, 's']] });
+    received.length = 0;
+    await admin('PATCH', `/api/accounts/${jm.id}`, { watch: true });
+    await new Promise((res) => setTimeout(res, 4000));
+    const late = received.map((x) => { try { return read(x); } catch { return null; } }).filter((x) => x?.remind);
+    ok(late.some((x) => x.title === 'Voyage'), '… un rappel demandé deux semaines avant aussi', JSON.stringify(late));
     await admin('PATCH', '/api/prefs', { ops: [['set', ['remind'], 'off']] });
     await admin('PATCH', `/api/accounts/${jm.id}`, { watch: false });
     await admin('POST', '/api/push/unsubscribe', { endpoint: device.endpoint });

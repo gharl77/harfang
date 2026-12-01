@@ -542,6 +542,8 @@ body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   body.has-sel .cmdbar, body.reading:not(.composing) .cmdbar {
     display: flex; order: 3; margin: 0; height: auto; border: 0; border-top: 1px solid var(--border); border-radius: 0; gap: 0; justify-content: space-between;
     padding: 4px max(6px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); }
+  /* Elle garde sa hauteur pendant qu'on la redessine : sans cela, Safari déplace la lecture quand on est au bas d'un message. */
+  .cmdbar::before { content: ''; flex: none; width: 0; height: 46px; }
   .cmd { flex: 1; justify-content: center; height: 46px; padding: 0; min-width: 44px; }
   .cmd > span:not(.ico) { display: none; }
   .cmd-sep, .cmd[data-k="junk"], .cmd[data-k="inbox"], .cmd[data-k="pin"], .cmd[data-k="tag"], .cmd[data-k="replyAll"], .cmd[data-k="forward"] { display: none; }
@@ -861,7 +863,9 @@ body.net-down .netbar { display: flex; }
 .banner > .ico { flex: none; }
 .chip-at { display: inline-flex; min-width: 0; color: var(--muted); font-size: 12px; }
 .chip-at span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.chip-at b { flex: none; font-weight: 600; white-space: nowrap; }
+/* Faute de place, c'est le début du domaine qui se cache : sa fin dit de qui il est. */
+.chip-at b { flex: 0 1 auto; min-width: 5em; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; font-weight: 600; white-space: nowrap; }
+.chip-at bdi { direction: ltr; unicode-bidi: isolate; }
 .chip > span { flex: 0 1 auto; min-width: 2em; }
 .compose-host { display: none; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 body.composing .compose-host { display: flex; }
@@ -879,13 +883,18 @@ body.comp-float .comp-fold, body.comp-float .composer [data-close] { display: no
 @media (max-width: 860px) {
   .compose-host { position: absolute; inset: 0; z-index: 6; border: 0; border-radius: 0; }
   body.comp-float .compose-host, body.comp-mini .compose-host { inset: auto 10px calc(10px + env(safe-area-inset-bottom)) 10px; width: auto; height: auto; border: 2.5px solid var(--ink); border-radius: 14px; box-shadow: 4px 4px 0 var(--ink); }
-  body.comp-mini:not(.reading) .compose-host { right: 86px; }
+  body.comp-mini[data-view="mail"]:not(.reading) .compose-host { right: 86px; }
   body.comp-float .composer { display: none; }
   .dock-fold { display: none; }
   body.comp-mini .rows { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
   body.comp-mini .rd-scroll { padding-bottom: 70px; }
 }
 .main[data-pane="off"] .compose-host { position: absolute; inset: 0; z-index: 6; }
+/* Contacts, agenda, toutes les boîtes : la rédaction rangée reste par-dessus. */
+body:is(.comp-float, .comp-mini):not([data-view="mail"]) .main { display: block; position: absolute; inset: 0; z-index: 12; padding: 0; pointer-events: none; container: none; }
+body:is(.comp-float, .comp-mini):not([data-view="mail"]) .main > :not(.panes), body:is(.comp-float, .comp-mini):not([data-view="mail"]) .panes > :not(.compose-host) { display: none; }
+body:is(.comp-float, .comp-mini):not([data-view="mail"]) .panes { display: block; position: absolute; inset: 0; }
+body:is(.comp-float, .comp-mini):not([data-view="mail"]) .compose-host { pointer-events: auto; }
 body.comp-float .main[data-pane="off"] .compose-host, body.comp-mini .main[data-pane="off"] .compose-host { inset: auto 14px 0 auto; z-index: 12; }
 @media (min-width: 861px) {
   .compose-host { border: 2.5px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); }
@@ -942,7 +951,10 @@ body.comp-float .main[data-pane="off"] .compose-host, body.comp-mini .main[data-
 .banner.is-alert { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 6px 10px; padding: 10px 12px; border: 1px solid color-mix(in oklab, var(--danger) 55%, transparent); background: color-mix(in oklab, var(--danger) 13%, transparent); }
 .banner.is-alert > .ico { color: var(--danger); margin-top: 1px; }
 .alert-text { min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.msg-note { display: flex; align-items: center; gap: 8px; margin: 0 16px 12px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.msg-note > .ico, .msg-note > .spin { flex: none; }
 .alert-acts { display: flex; flex-wrap: wrap; gap: 4px 12px; grid-column: 2; }
+.alert-acts .linkbtn { text-align: start; }
 .invite-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .invite-acts:empty, .invite-said:empty { display: none; }
 

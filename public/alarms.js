@@ -7,6 +7,10 @@ import { durationMs, wall, wallToUtc, zoneOf } from './ical.js';
 export const REMIND = ['off', 'own', '0', '5', '10', '15', '30', '60', '1440'];
 export const remindOf = (v) => (REMIND.includes(String(v)) ? String(v) : 'own');
 
+// Jusqu'où regarder : les événements proches, souvent ; plus loin, de temps en temps, car un rappel peut être demandé une semaine
+// ou un mois avant.
+export const NEAR = 49 * 3600e3, FAR = 32 * 86400e3, FAR_AGAIN = 3600e3;
+
 const local = (stamp, zone) => wallToUtc(stamp, zoneOf(zone) || { name: 'Etc/UTC' }) ?? wall(stamp);
 // Le début réel, en millisecondes. « zone » : le fuseau de la personne, pour une journée entière ou une heure sans fuseau.
 export function startOf(e, zone = 'Etc/UTC') {

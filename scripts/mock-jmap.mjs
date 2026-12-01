@@ -259,7 +259,7 @@ function createEmail(o) {
   if (full) throw Object.assign(new Error('overQuota'), { set: { type: 'overQuota' } });
   const bv = o.bodyValues || {};
   const val = (parts) => (parts || []).map((p) => bv[p.partId]?.value || '').join('');
-  return addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords, from: o.from, to: o.to || [], cc: o.cc, bcc: o.bcc, replyTo: o.replyTo, subject: o.subject,
+  return addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords, from: o.from, to: o.to || [], cc: o.cc, bcc: o.bcc, replyTo: o.replyTo, subject: o.subject, receivedAt: o.receivedAt,
     messageId: o.messageId, auth: o['header:Authentication-Results'], inReplyTo: o.inReplyTo, references: o.references, html: val(o.htmlBody) || null, text: val(o.textBody) || undefined, flowed: o.flowed,
     threadId: o.inReplyTo ? [...emails.values()].find((e) => o.inReplyTo.includes(e.messageId[0]))?.threadId : undefined,
     attachments: (o.attachments || []).map((a) => { const b = blobs.get(a.blobId); return { cid: null, disposition: 'attachment', size: b.data.length, ...a, blobId: addBlob(b.type, b.data) }; }) });

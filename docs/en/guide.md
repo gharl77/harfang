@@ -46,12 +46,14 @@ the others expand with a click on their header.
   server takes only one, Harfang says so. A guest's reply, or a cancellation, reads the same way.
 - **“Be careful with this message”**: Harfang warns you when a link leads somewhere other than it says, when your server could not
   authenticate the sender, or when someone bears the name of one of your correspondents with another address. The message
-  itself is not altered. “Report phishing” sets it aside; “Hide” removes the warning.
+  itself is not altered. “Report phishing” sets it aside; “Hide” removes the warning from this message; “No more warnings for…”
+  applies to everything from that sender, as long as your server confirms it is really them (the list is under Settings → Reading).
 
   ![A warning above a doubtful message](../images/en/prudence.jpg)
 
-- **Links**: an email address opens Harfang's editor (in Safari and on iPhone, the device's mail app); a link to
-  another part of the message leads there.
+- **Links**: an email address opens Harfang's editor; a link to another part of the message leads there.
+- **Signed or encrypted message**: a signature (S/MIME or PGP) is mentioned below the message; Harfang does not verify it. An
+  encrypted message cannot be read here: Harfang says so, and its content stays as an attachment. A message without text says so too.
 - **Very long conversation**: beyond what your server returns at once (500 messages as a rule), its hundred most
   recent messages are shown.
 
@@ -85,7 +87,8 @@ An “Undo” banner appears after a move or a deletion.
 - **Multiple selection**: tick the box that replaces the avatar on hover, or use Ctrl/Cmd-click and
   Shift-click.
 - **A whole folder**: the box at the top ticks what is shown. A line then offers to “Select all 408”, including what is not shown:
-  moving, deleting, marking as read or flagging applies to everything, after confirmation, and can be undone.
+  moving, deleting, marking as read or flagging applies to everything, after confirmation, and can be undone. A message that
+  arrives after the selection is not part of it.
 - **Filters**: All, Unread, Flagged, Attachments, above the list.
 - **Sorting**: the button to the right of the folder name sorts by date, sender, subject or size, turns
   conversation grouping on or off, and filters by category.
@@ -123,13 +126,15 @@ without being loaded, and still go with what you send.
 
 ![Writing a reply](../images/en/redaction.jpg)
 
-- **Recipients**: type an address then Enter, a comma or a semicolon. People you have written to and those in your address
-  book are suggested; not those who write to you, as an impostor would take a friend's place. Names in the “Last, First” form
+- **Recipients**: type an address then Enter, a comma or a semicolon. People you have written to (in your last 2,000 sent messages)
+  and those in your address book are suggested; not those who write to you, as an impostor would take a friend's place. Names in the “Last, First” form
   are recognized, and so is a column of addresses copied from a spreadsheet or a text. The address of someone you do not know
   yet shows next to their name.
 - **Diverted reply**: if a sender asks for replies to go somewhere else, Harfang says so, and offers to reply to the sender instead.
 - **Reading while writing**: open another message and the editor moves to a small window, where you can keep writing. It can be
-  reduced to a bar, or put back. On a phone, the “Minimize” button (down arrow) does the same.
+  reduced to a bar, or put back. On a phone, the “Minimize” button (down arrow) does the same. It follows you to the contacts, the
+  calendar and “All inboxes”. A message belongs to its account: if you open another one, it waits in that account's drafts, and
+  Harfang offers to resume it.
 
   ![Reading a message while writing another](../images/en/lire-en-ecrivant.jpg)
 
@@ -141,7 +146,7 @@ without being loaded, and still go with what you send.
   theme, quoted text that chooses its colors is shown on white paper; what you send keeps none of it.
 - **Attachments**: the “Attach” button, or drag files into the window. An image pasted or dropped into the
   text, or chosen with the “Insert an image” button, stays there, at the cursor. An attachment being uploaded shows its progress and can be
-  cancelled; if it is cut off, it starts again when the network is back. If the message mentions an attachment and has none, Harfang
+  cancelled; if it is cut off, it starts again when the network is back. If you announce an attachment and there is none, Harfang
   asks before sending (Settings → Composing turns this off). An attachment stays valid for as long as you write. If the server loses it
   anyway, it is struck through and marked “missing”: your text is still saved, but the message does not leave
   until you have removed it or attached it again.
@@ -325,8 +330,8 @@ What you choose can be read on the lock screen. With local accounts, what must n
   `@example.com`).
 - **Folders announced**: usually the inbox; you can add others, or remove it. (With an IMAP server and Harfang closed, the other
   folders are checked every three minutes.)
-- **Calendar reminders**: those the event asks for, or a delay you choose for the others. They show while Harfang is open; with
-  Harfang closed, for accounts being watched (local accounts).
+- **Calendar reminders**: those the event asks for (up to a month ahead), or a delay you choose for the others. They show while
+  Harfang is open; with Harfang closed, for accounts being watched (local accounts). A reminder you close does not come back.
 - **On iPhone and iPad**, the system adds “from” and the icon's name below the title by itself. No site can remove it;
   that name is chosen when adding Harfang to the Home Screen (“Mail”, for example).
 
@@ -342,7 +347,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 |---|---|---|
 | Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover |
-| | Reading | Reading pane, order within a conversation, mark as read, external images, quoted text |
+| | Reading | Reading pane, order within a conversation, mark as read, external images, quoted text, senders without warnings |
 | Mail | Composing | Font, undo send, forgotten attachment, default reply, signature, templates |
 | | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
 | | Categories | Name of each color (not with Outlook.com or Exchange, which keep neither tags, pins nor snoozes) |

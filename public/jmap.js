@@ -231,8 +231,10 @@ export async function upload(file, base = mailBase, { onProgress = null, signal 
     if (next) next(); else uploads--;
   }
 }
-export async function blobText(blobId, base = mailBase) {
+export async function blobText(blobId, base = mailBase, charset = '') {
   const r = await fetch(blobUrl(blobId, 'texte.txt', 'text/plain', false, base), { cache: 'no-store' });
   if (!r.ok) throw new Error('Pièce introuvable');
-  return textOf(new Uint8Array(await r.arrayBuffer()));
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  if (charset && !/^(?:utf-?8|us-ascii)$/i.test(charset)) try { return new TextDecoder(charset).decode(bytes); } catch { /* alphabet inconnu */ }
+  return textOf(bytes);
 }

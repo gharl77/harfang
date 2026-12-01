@@ -116,6 +116,7 @@ export function openSettings(ctx) {
           t('Les images externes peuvent indiquer à l’expéditeur que vous avez ouvert son message.')),
         field(t('Texte cité dans les réponses'), select('quotes', [['off', t('Toujours afficher')], ['fold', t('Replier derrière « ••• »')]]),
           t('L’historique repris sous une réponse. Rien n’est retiré du message.')),
+        trusted(),
       ];
     }],
     write: [t('Rédaction'), 'compose', () => {
@@ -160,6 +161,15 @@ export function openSettings(ctx) {
     account: [ctx.extraSections ? t('Ce compte de courriel') : t('Compte'), 'users', () => account()],
     about: [t('À propos'), 'info', () => about()],
   };
+
+  // ----- expéditeurs dont on ne veut plus d'avertissement -----
+  function trusted() {
+    const box = h('div.items'), list = () => Object.keys(prefs.trusted).reverse();
+    const paint = () => box.replaceChildren(...(list().length ? list().map((a) => h('div.item', icon('mail', 16), h('span.item-name', a),
+      ibtn('x', t('Retirer {0}', a), () => { prefs.trusted = Object.fromEntries(Object.entries(prefs.trusted).filter(([x]) => x !== a)); savePrefs(); paint(); ctx.refresh(); }))) : [h('p.muted', t('Liste vide.'))]));
+    paint();
+    return h('div.setting.col', h('span.setting-label', t('Expéditeurs sans avertissement'), h('small', t('« Prudence avec ce message » ne paraît pas au-dessus de leurs messages.'))), box);
+  }
 
   // ----- expéditeurs bloqués et approuvés -----
   function unavailable() { return [h('p.muted', t('Votre serveur n’annonce pas la gestion des règles (Sieve) : cette section n’est pas disponible.'))]; }

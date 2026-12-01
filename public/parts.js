@@ -23,6 +23,25 @@ export function textOf(bytes) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }
 }
 
+// Les pièces qui ne servent qu'aux logiciels : une autre version du même texte (AMP, montre), une signature, une annonce de chiffrement.
+export const isAside = (a) => /^(?:text\/(?:x-amp-html|watch-html)|application\/(?:pgp-signature|(?:x-)?pkcs7-signature|pgp-encrypted))$/i.test(a?.type || '');
+// Un courriel dont tout le texte est d'un autre genre (« text/markdown », « text/enriched »…) : il se lit tel quel.
+export function aloneOf({ textBody, htmlBody, attachments }) {
+  if (textBody?.length || htmlBody?.length) return null;
+  const a = attachments?.find((x) => !isAside(x));
+  return a && /^text\//i.test(a.type) && !/^text\/(?:calendar|(?:x-)?vcard|directory|rtf|html|rfc822-headers)$/i.test(a.type) && a.disposition !== 'attachment' && (a.size || 0) < 5e5 ? a : null;
+}
+// Ce qu'il y a à dire d'un message que Harfang ne montre pas en entier : sa signature, ce qui l'a chiffré et où est son contenu.
+export function shapeOf(e) {
+  const find = (re) => (e.attachments || []).find((a) => re.test(a.type || '')), texts = [...(e.htmlBody || []), ...(e.textBody || [])].filter((p) => /^text\//i.test(p.type || ''));
+  const signed = find(/^application\/pgp-signature$/i) ? 'PGP' : find(/^application\/(?:x-)?pkcs7-signature$/i) ? 'S/MIME' : '';
+  const smime = find(/^application\/(?:x-)?pkcs7-mime$/i), pgp = find(/^application\/pgp-encrypted$/i);
+  const inline = Object.values(e.bodyValues || {}).some((v) => /(?:^|[\n>])-----BEGIN PGP MESSAGE-----/.test(v?.value || ''));
+  if (pgp || inline) return { signed, sealed: 'PGP', part: pgp ? find(/^application\/octet-stream$/i) || null : null };
+  if (smime && (!texts.length || /^smime\.p7m$/i.test(smime.name || ''))) return { signed, sealed: 'S/MIME', part: smime };
+  return { signed, sealed: '', part: null };
+}
+
 // Un nom de fichier ne contient ni caractère de commande, ni caractère qui en retourne l'ordre : sans cela, un
 // programme « .exe » peut se lire « .pdf ».
 export const tidyLine = (s) => String(s ?? '').replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ');
@@ -49,8 +68,8 @@ export function personName(a) {
   return !name || (email && ADDRESS.test(bare) && bare.toLowerCase() !== email.toLowerCase()) ? email : name;
 }
 const EXT = { 'message/rfc822': 'eml', 'text/calendar': 'ics', 'text/vcard': 'vcf', 'text/x-vcard': 'vcf', 'text/plain': 'txt', 'text/html': 'html', 'text/csv': 'csv', 'text/rfc822-headers': 'txt', 'message/delivery-status': 'txt', 'message/disposition-notification': 'txt',
-  'application/pdf': 'pdf', 'application/zip': 'zip', 'application/pgp-signature': 'asc', 'application/pgp-keys': 'asc', 'application/pkcs7-signature': 'p7s', 'application/pkcs7-mime': 'p7m', 'application/json': 'json', 'application/msword': 'doc', 'application/rtf': 'rtf',
-  'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'image/heic': 'heic', 'image/tiff': 'tif', 'image/bmp': 'bmp', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
+  'application/pdf': 'pdf', 'application/zip': 'zip', 'application/pgp-signature': 'asc', 'application/pgp-keys': 'asc', 'application/pkcs7-signature': 'p7s', 'application/pkcs7-mime': 'p7m', 'application/json': 'json', 'application/msword': 'doc', 'application/rtf': 'rtf', 'text/rtf': 'rtf', 'text/markdown': 'md',
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'image/heic': 'heic', 'image/tiff': 'tif', 'image/bmp': 'bmp', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/amr': 'amr', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'video/3gpp': '3gp', 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
 // Une pièce sans nom en reçoit un, avec l'extension de son type : sans elle, l'appareil ne saurait pas l'ouvrir.
 // « label » : le mot à employer (« Pièce jointe », « Message joint »…).
 export function partName(name, type, label) {

@@ -21,7 +21,8 @@ import { icsToJs, jsToIcs } from '../lib/dav.js';
 import { createPusher } from '../lib/webpush.js';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { tidyMail } from '../public/parts.js';
+import { aloneOf, isAside, shapeOf, tidyMail } from '../public/parts.js';
+import { offersFile } from '../public/offers.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -119,6 +120,20 @@ try {
   ok(await took(() => { icsToJs('BEGIN:VEVENT\r\nDTSTART:20261210T000000Z\r\n' + 'BEGIN:VALARM\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\n'.repeat(20000) + 'END:VEVENT', 'i', 'c'); for (const s of ['(', '()', ';', 'dmarc=']) authOf([s.repeat(2e5)]); inviteOf('BEGIN:VEVENT\r\n'.repeat(5e4)); pieces('a'.repeat(2e5), ['aa', 'aaa']); }) < 900, '… un agenda, une invitation, un en-tête d’authentification ou un texte fabriqués aussi');
   const turn = String.fromCharCode(0x202e), odd = tidyMail({ subject: 'Votre ' + turn + 'erutcaf', from: [{ name: 'Banque ' + turn + 'x', email: 'a@b.c' }], to: [{ name: null, email: 'd@e.f' }] });
   ok(odd.subject === 'Votre erutcaf' && odd.from[0].name === 'Banque x' && odd.to[0].name === null, 'un caractère qui retourne le texte est retiré de l’objet et des noms', odd);
+
+  // ===================================================================================================
+  // Ce que dit un message
+  // ===================================================================================================
+  const theirs = ['Merci pour la pièce jointe.', 'J’ai bien reçu votre pièce jointe.', 'Je n’arrive pas à ouvrir la pièce jointe.', 'Peux-tu me renvoyer le document joint ?', 'Il n’y avait pas de pièce jointe à ton message.', 'Vous avez oublié la pièce jointe', 'Pouvez-vous m’envoyer la facture en pièce jointe ?', 'Thanks for the attachment.', 'I could not open the attached file.', 'Could you send the attachment again?', 'Je joins ma voix à la tienne.', 'He is attached to his house.', 'en annexe de la loi', ''];
+  const ours = ['Ci-joint le devis.', 'Merci pour ton message, je t’envoie le rapport en pièce jointe.', 'Veuillez trouver ci-joint le rapport, merci.', 'Pouvez-vous signer le document ci-joint ?', 'Désolé, j’ai oublié la pièce jointe, la voici', 'Merci de me renvoyer le formulaire ci-joint rempli', 'PJ : devis.pdf', 'Please see the attached file, thanks.', 'I’ve attached the report.', 'See the attachment', 'Vous trouverez\nci-joint le rapport'];
+  ok(!theirs.some(offersFile) && ours.every(offersFile), '« Pièce jointe oubliée ? » : ce qu’on annonce, pas celle de quelqu’un d’autre', [theirs.filter(offersFile), ours.filter((x) => !offersFile(x))]);
+  ok(await took(() => { for (const s of ['je vous envoie ', 'merci ', 'pas la piece ', '( ', 'a']) offersFile(s.repeat(5e4)); }) < 500, '… même dans un texte interminable');
+  const P = (type, o = {}) => ({ type, blobId: 'b', name: null, ...o }), shape = (attachments, body = 'Bonjour') => shapeOf({ attachments, textBody: body ? [P('text/plain', { partId: 't' })] : [], bodyValues: { t: { value: body } } });
+  ok(shape([P('application/pkcs7-signature')]).signed === 'S/MIME' && shape([P('application/pgp-signature')]).signed === 'PGP' && shape([P('application/pdf')]).signed === '', 'message signé : reconnu');
+  ok(shape([P('application/pgp-encrypted'), P('application/octet-stream', { name: 'x.asc' })], '').part?.name === 'x.asc' && shape([P('application/pkcs7-mime', { name: 'smime.p7m' })], '').sealed === 'S/MIME' && shape([P('application/pkcs7-mime', { name: 'facture.xml.p7m' })]).sealed === '' && shape([], '-----BEGIN PGP MESSAGE-----\n\nx').sealed === 'PGP' && shape([], 'Il écrit :\n> -----BEGIN PGP MESSAGE-----').sealed === '', 'message chiffré : reconnu, et où est son contenu');
+  ok(['text/x-amp-html', 'text/watch-html', 'application/pgp-signature', 'application/x-pkcs7-signature'].every((x) => isAside(P(x))) && !isAside(P('application/pkcs7-mime')) && !isAside(P('text/plain')), 'pièces qui ne servent qu’aux logiciels');
+  ok(aloneOf({ textBody: [], htmlBody: [], attachments: [P('text/markdown')] }) && !aloneOf({ attachments: [P('text/markdown', { disposition: 'attachment' })] }) && !aloneOf({ attachments: [P('text/calendar')] }) && !aloneOf({ attachments: [P('text/rtf')] }) && !aloneOf({ textBody: [P('text/plain')], attachments: [P('text/markdown')] }), 'un texte d’un autre genre : il se lit tel quel');
+  ok(inviteOf('BEGIN:VEVENT\r\nORGANIZER;CN=Zoé:mailto:2_GEZDGNBX@imip.exemple.test\r\nATTENDEE:mailto:Moi@X.test\r\nEND:VEVENT').organizer?.email === '2_GEZDGNBX@imip.exemple.test' && inviteOf('BEGIN:VEVENT\r\nATTENDEE:mailto:Moi@X.test\r\nEND:VEVENT').attendees[0].email === 'moi@x.test', 'l’adresse d’un organisateur garde ses majuscules');
 
   // ===================================================================================================
   // Ce que disent les notifications

@@ -2,6 +2,55 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+Moins de fausses alertes, un courrier qui continue d'arriver, des rappels bien à l'avance, une rédaction qui vous suit partout, et
+Safari remis à niveau.
+
+**Lire**
+
+- **« Prudence avec ce message »** ne paraît plus pour un nom propre (« Jean D. Tremblay »), un fichier (`package.json`), une redirection connue, une liste de diffusion, un petit domaine qui n'en demande pas tant (`p=none`) ni le nom d'un service. « Masquer » vaut pour de bon ; **« Ne plus avertir pour… »** vaut pour l'expéditeur.
+- **Messages chiffrés, signés, sans texte** : ils s'affichaient vides, sans un mot. Harfang dit ce qu'il en est, et où est le contenu. Les textes d'un autre genre (Markdown…) se lisent. Signatures et versions AMP ne passent plus pour des pièces jointes. Un son ou une vidéo placés dans le texte paraissent enfin.
+- **Safari et iPhone** : une adresse touchée dans un message ouvre la rédaction de Harfang, et les raccourcis répondent après un clic dans un message. Poser un indicateur ne fait plus bouger la lecture au bas d'un message.
+- **Tout un dossier** : un message arrivé après la sélection n'en fait plus partie. Il était classé, ou supprimé, avec les autres.
+
+**Écrire**
+
+- **Lire en écrivant** : passer aux contacts, à l'agenda ou à « Toutes les boîtes » refermait la rédaction rangée ; elle y suit. En changeant de compte, Harfang dit où le message attend, et propose de le reprendre.
+- **Écran peu haut** (grand téléphone couché) : la petite fenêtre n'avait plus de place pour le texte ; la rédaction se range en barre. Une longue adresse ne sort plus de son étiquette.
+- **Suggestions** : elles ne venaient que des 200 derniers messages envoyés. Harfang remonte maintenant à 2 000, et « vos contacts », pour les notifications, n'est plus limité à 600 personnes.
+- **« Pièce jointe oubliée ? »** n'est plus demandé quand on parle de celle de quelqu'un d'autre (« Merci pour la pièce jointe »).
+
+**Courrier, agenda**
+
+- **Courrier en direct** : quand l'appareil arrêtait le travailleur qui le porte, plus rien n'arrivait dans une page restée ouverte. Elle s'en aperçoit, et se reconnecte.
+- **Rappels d'agenda** demandés plus de deux jours d'avance : ils ne sonnaient jamais. Un rappel fermé ne revient plus à chaque rechargement.
+- **Invitations iCloud** : l'adresse de l'organisateur perdait ses majuscules, et la réponse ne lui parvenait pas.
+- **Essais** : 293 parcours d'interface (38, plus 102 garde-fous, 30 sur le contenu, 37 sur les gestes, 46 sur le réseau et la rédaction, 40 sur la lecture), 102 essais des comptes locaux, 94 d'IMAP, CardDAV et CalDAV, 51 de la recherche, 70 de la tenue.
+
+Fewer false alarms, mail that keeps coming, reminders well ahead, an editor that follows you everywhere, and Safari brought up to par.
+
+**Reading**
+
+- **“Be careful with this message”** no longer shows for a person's name (“Jean D. Tremblay”), a file (`package.json`), a known redirection, a mailing list, a small domain that does not ask for it (`p=none`) or the name of a service. “Hide” is for good; **“No more warnings for…”** applies to the sender.
+- **Encrypted, signed or empty messages**: they showed up blank, without a word. Harfang says what they are, and where the content is. Text of another kind (Markdown…) can be read. Signatures and AMP versions no longer pass for attachments. A sound or a video placed in the text finally shows.
+- **Safari and iPhone**: an address tapped in a message opens Harfang's editor, and shortcuts answer after a click inside a message. Flagging no longer moves the reading position at the bottom of a message.
+- **A whole folder**: a message that arrives after the selection is no longer part of it. It used to be moved, or deleted, with the others.
+
+**Writing**
+
+- **Reading while writing**: going to the contacts, the calendar or “All inboxes” used to close the small editor; it now follows. When you switch accounts, Harfang says where the message is waiting, and offers to resume it.
+- **Low screens** (a large phone on its side): the small window had no room left for the text; the editor becomes a bar. A long address no longer leaves its label.
+- **Suggestions** only came from the last 200 sent messages. Harfang now goes back 2,000, and “your contacts”, for notifications, is no longer limited to 600 people.
+- **“Forgotten attachment?”** is no longer asked when you mention someone else's (“Thanks for the attachment”).
+
+**Mail, calendar**
+
+- **Live mail**: when the device stopped the worker that carries it, nothing arrived any more in a page left open. The page notices, and reconnects.
+- **Calendar reminders** asked for more than two days ahead never rang. A reminder you close no longer comes back at every reload.
+- **iCloud invitations**: the organizer's address lost its capitals, and the reply did not reach them.
+- **Tests**: 293 interface flows (38, plus 102 safeguards, 30 on content, 37 on gestures, 46 on network and composing, 40 on reading), 102 local accounts tests, 94 IMAP, CardDAV and CalDAV tests, 51 search tests, 70 resilience tests.
+
 ## 2026.12.1 — 1er décembre 2026
 
 Rien ne bloque plus quand un serveur se tait, rien de ce qu'on écrit n'est perdu hors ligne, réponses aux invitations, lecture

@@ -3,7 +3,7 @@
 import { icsLine, icsParam, icsText, unfold } from './ical.js';
 
 export const ANSWERS = { accepted: 'ACCEPTED', tentative: 'TENTATIVE', declined: 'DECLINED' };
-const addrOf = (p) => String(p?.value || '').trim().replace(/^mailto:/i, '').toLowerCase();
+const addrOf = (p) => String(p?.value || '').trim().replace(/^mailto:/i, '');
 const fold = (line) => {
   const out = [], enc = new TextEncoder();
   let cur = '', size = 0;
@@ -31,9 +31,10 @@ export function inviteOf(text) {
     if (block !== 'VEVENT' || depth > 1 || p.key === 'END') continue;
     event.push({ ...p, line });
     if (p.key === 'UID') out.uid = p.value.trim();
-    // Une seule adresse, et bien formée : une invitation fabriquée y glisserait d'autres destinataires.
+    // Une seule adresse, et bien formée : une invitation fabriquée y glisserait d'autres destinataires. Elle s'écrit telle quelle : celle
+    // qu'iCloud donne à l'organisateur ne supporte pas les minuscules.
     if (p.key === 'ORGANIZER' && /^[^\s@<>(),;:"\\]+@[^\s@<>(),;:"\\]+\.[^\s@<>(),;:"\\]+$/.test(addrOf(p))) out.organizer = { email: addrOf(p), name: icsParam(p.params, 'CN') };
-    if (p.key === 'ATTENDEE') out.attendees.push({ email: addrOf(p), name: icsParam(p.params, 'CN'), status: icsParam(p.params, 'PARTSTAT').toUpperCase() });
+    if (p.key === 'ATTENDEE') out.attendees.push({ email: addrOf(p).toLowerCase(), name: icsParam(p.params, 'CN'), status: icsParam(p.params, 'PARTSTAT').toUpperCase() });
   }
   out.title = icsText(event.find((x) => x.key === 'SUMMARY')?.value);
   return out;

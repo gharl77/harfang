@@ -554,8 +554,10 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
 - **Mode IMAP** : le conteneur garde le mot de passe en mémoire, et seulement là, tant que la personne est
   active, parce qu'il en a besoin pour parler au serveur de courriel. Se déconnecter le libère aussitôt ;
   sinon il est oublié après 45 minutes sans activité, et relu dans le témoin à la visite suivante.
-- **Contenu des courriels** : affiché dans un cadre isolé, sans script, avec une politique de sécurité qui
-  bloque tout chargement externe tant que la personne n'a pas accepté les images. Ce que le navigateur ferait de lui-même
+- **Contenu des courriels** : affiché dans un cadre isolé, où aucun script ne tourne, avec une politique de sécurité qui
+  bloque tout chargement externe tant que la personne n'a pas accepté les images. (Safari n'entend ni clic ni touche dans un cadre
+  fermé aux scripts : le cadre n'y est pas fermé, mais sa politique et celle de la page refusent toutes deux ceux d'un courriel.)
+  Ce que le navigateur ferait de lui-même
   (pages chargées d'avance, connexions préparées, cadres) est neutralisé aussi. Une fois les images acceptées, l'expéditeur
   n'apprend pas l'adresse de Harfang. Une image appelée par le masque d'un élément (`mask-image`) fait exception : le
   navigateur y joint l'adresse du site, sans la page.
