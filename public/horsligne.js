@@ -22,7 +22,12 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 export const alone = (name, fn) => (navigator.locks ? navigator.locks.request(name, { ifAvailable: true }, (lock) => (lock ? fn() : 0)) : fn());
 
 export const offlineAble = () => isSecureContext && 'serviceWorker' in navigator && !!globalThis.caches && !!globalThis.indexedDB;
-export const offline = () => !!prefs.offline && offlineAble();
+// Garder du courrier sur l'appareil n'est permis qu'à une session faite pour durer (« Rester connecté ») : sans elle, la personne
+// n'a pas dit que l'appareil est à elle, et une autre pourrait l'ouvrir une fois la session finie. « null » : pas encore su.
+let lastingFlag = null;
+export const setLasting = (v) => { lastingFlag = !!v; };
+export const lastingSession = () => lastingFlag;
+export const offline = () => !!prefs.offline && offlineAble() && lastingFlag !== false;
 // De quoi repeindre ce qui en parle (réglages, bandeau, liste). « what » : « out », ce qui attend de partir a changé ; « all », tout.
 const watchers = new Set();
 export const onKept = (fn) => { watchers.add(fn); return () => watchers.delete(fn); };
@@ -253,6 +258,7 @@ export function stock({ force = false } = {}) {
 }
 async function fill(force) {
   const c = main(), wide = force || Date.now() - (wideAt.get(c.base) || 0) > WIDE;
+  if (wide) room = null; // des pièces sont parties avec leurs messages
   lastAt.set(c.base, Date.now());
   try {
     await stockOne(c, wide);

@@ -51,7 +51,7 @@ async function captureLocal(lang, browser) {
     await browser.shot(file('premier-lancement'));
 
     browser.at(`${lang} comptes`);
-    await browser.run(post('/api/setup', { username: 'camille', display: 'Camille Tremblay', password: 'documentation-harfang' })
+    await browser.run(post('/api/setup', { username: 'camille', display: 'Camille Tremblay', password: 'documentation-harfang', remember: true })
       + post('/api/accounts', { kind: 'jmap', title: en ? 'Home' : 'Maison', color: 'gold', url: `http://127.0.0.1:${mockA}`, username: 'demo@exemple.test', password: 'demo' })
       + post('/api/accounts', { kind: 'jmap', title: en ? 'Work' : 'Travail', color: 'coral', url: `http://127.0.0.1:${mockB}`, username: 'demo@exemple.test', password: 'demo' }));
     await browser.open(base + '/', 3200);

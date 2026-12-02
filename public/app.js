@@ -29,7 +29,7 @@ import { nudgeAt, nudgeDue } from './relance.js';
 import { snoozeBox, snoozeMenu, snoozedUntil, unsnoozed, wakeSnoozed } from './snooze.js';
 import { backCheck, followBack } from './back.js';
 import { createComposer, parseMailto, sameHouse } from './compose.js';
-import { caught, keepApp, keptSince, notKept, noteBoxes, offline, offlineState, onKept, resume, sessionOver, setOffline, settle, stockSoon } from './horsligne.js';
+import { caught, keepApp, keptSince, lastingSession, notKept, noteBoxes, offline, offlineAble, offlineState, setLasting, onKept, resume, sessionOver, setOffline, settle, stockSoon } from './horsligne.js';
 import { refreshWaiting, setAside, waiting, waitingDialog, waitingNote } from './attente.js';
 import { wipe } from './reserve.js';
 import { highlightIn, pieces, termsOf } from './find.js';
@@ -1501,6 +1501,7 @@ function buildShell() {
 export async function start(gen = S.gen) {
   S.acc = S.session.accountId;
   setWho(L.on ? L.user.id : S.session.username);
+  if (!L.on) setLasting(S.session.lasting);
   setCaps(S.session.caps);
   initRules({ accountId: () => S.acc, boxes: () => S.boxes, catKeyword: catKw });
   // Réglages et adresses apprises de cette personne. Si une autre était connectée avant, sur ce navigateur, rien ne lui
@@ -1510,9 +1511,10 @@ export async function start(gen = S.gen) {
   if (other) { disablePush().catch(() => {}); await wipe().catch(() => {}); }
   // Ce que l'appareil garde est à cette personne ; ce qu'elle a fait hors ligne l'est d'abord sur le serveur.
   await settle();
-  if (offline()) { await Promise.race([resume(), new Promise((r) => setTimeout(r, 5000))]); refreshWaiting(); }
-  // L'administrateur ne le permet plus : ce que l'appareil garde s'efface, une fois parti ce qui attendait.
-  if (offline() && !S.session.offline && !netDown()) { const st = await offlineState().catch(() => null); if (st && !st.waiting && !st.changes) await setOffline('').catch(() => {}); }
+  if (prefs.offline) { await Promise.race([resume(), new Promise((r) => setTimeout(r, 5000))]); refreshWaiting(); }
+  // L'administrateur ne le permet plus, ou la session n'est pas faite pour durer : ce que l'appareil garde s'efface, une fois parti
+  // ce qui attendait.
+  if (prefs.offline && offlineAble() && (!S.session.offline || lastingSession() === false) && !netDown()) { const st = await offlineState().catch(() => null); if (st && !st.waiting && !st.changes) await setOffline('').catch(() => {}); }
   if (gen !== S.gen) return false;
   // Tout ce qu'il faut pour commencer est demandé ensemble : identités et dossiers, réglages, et la première page de la boîte de
   // réception, si l'on sait déjà laquelle c'est.

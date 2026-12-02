@@ -9,7 +9,7 @@ import { watchPaste } from './paste.js';
 import { addSender, deleteRule, isDomain, loadRules, newId, ownRules, removeSender, rules, rulesAvailable, saveRule, shiftRule } from './rules.js';
 import { awayKind, readAway, writeAway } from './absence.js';
 import { applyRule } from './applyrule.js';
-import { KEPT_INBOX, offlineAble, offlineState, onKept, setOffline, stock, stocking, stockTrouble } from './horsligne.js';
+import { KEPT_INBOX, lastingSession, offlineAble, offlineState, onKept, setOffline, stock, stocking, stockTrouble } from './horsligne.js';
 import { waitingDialog } from './attente.js';
 import { netDown } from './net.js';
 
@@ -173,6 +173,7 @@ export function openSettings(ctx) {
   // ----- ce que cet appareil garde pour s'ouvrir sans réseau -----
   function away() {
     if (!offlineAble()) return [h('p.muted', t('Ce navigateur ne le permet pas ici : Harfang doit être ouvert par une adresse https.'))];
+    if (lastingSession() === false) return [h('p.muted', t('Pour garder des messages sur cet appareil, cochez « Rester connecté sur cet appareil » en vous connectant : c’est dire qu’il est à vous.'))];
     const line = h('p.muted.push-state'), tools = h('div.btn-row'), pick = h('select.field', { onchange: async () => {
       const want = pick.value, st = await offlineState().catch(() => ({ waiting: 0, changes: 0 }));
       if (!want && st.waiting + st.changes && !(await confirmDialog(t('Ne plus rien garder ?'), t('Ce qui attend le réseau sur cet appareil sera perdu : {0} messages, {1} changements.', st.waiting, st.changes), t('Tout effacer')))) { pick.value = prefs.offline; return; }

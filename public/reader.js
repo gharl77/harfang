@@ -78,6 +78,7 @@ async function readThread(row) {
 }
 const LONG = 100; // conversation plus longue que ce que le serveur rend d'un coup : ses messages les plus récents
 async function fetchThread(row) {
+  const base = mailPath(''); // on peut changer de compte pendant que la conversation arrive
   let only = prefs.threads === 'on' ? null : [row.id];
   const run = (properties) => {
     const body = { properties, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 };
@@ -109,7 +110,7 @@ async function fetchThread(row) {
   if (!emails.length) throw new Error('Message introuvable');
   emails = unique(emails, row.email);
   await joinLines(emails);
-  if (!spared) keepRead(mailPath(''), emails);
+  if (!spared) keepRead(base, emails);
   emails.sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1) * (prefs.convOrder === 'oldest' ? -1 : 1));
   return emails;
 }

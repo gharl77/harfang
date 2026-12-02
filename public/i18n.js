@@ -785,6 +785,7 @@ Object.assign(EN, {
   'Harfang ne chiffre pas ce qu’il garde ici : choisissez-le sur un appareil à vous, protégé par un code. Se déconnecter efface tout.': 'Harfang does not encrypt what it keeps here: choose this on a device of your own, protected by a passcode. Signing out erases everything.',
   'Ce message est très long : seul le début est affiché.': 'This message is very long: only its beginning is shown.',
   'Hors ligne : « {0} » n’est pas gardé sur cet appareil.': 'Offline: “{0}” is not kept on this device.',
+  'Pour garder des messages sur cet appareil, cochez « Rester connecté sur cet appareil » en vous connectant : c’est dire qu’il est à vous.': 'To keep messages on this device, tick “Stay signed in on this device” when you sign in: that says it is yours.',
   'Un message n’est pas parti : {0}': 'A message was not sent: {0}',
   'Reprendre votre message ?': 'Resume your message?',
   'Reprendre': 'Resume',

@@ -1,7 +1,7 @@
 // Écrans de connexion et de premier lancement ; démarrage en mode comptes locaux.
 import { LOGO, S, app, start } from './app.js';
 import { api, early, hurried, mailPath, setAccount, setWho, trace } from './jmap.js';
-import { sessionOver } from './horsligne.js';
+import { sessionOver, setLasting } from './horsligne.js';
 import { wipe } from './reserve.js';
 import { L, finishOauth, renderInvite, renderWelcome, setLocal, setupFields } from './local.js';
 import { disablePush, setPushLocal } from './push.js';
@@ -165,6 +165,7 @@ export async function bootLocal(about) {
   try { sess = await api('/api/session', { send: early('session'), patience: hurried(150e3) }); } catch (e) { if (e.auth) { sessionOver().catch(() => {}); return renderLogin(about); } return renderProblem(t(e.message), () => bootLocal(about)); }
   const acc = setLocal(sess);
   setWho(sess.user.id);
+  setLasting(sess.lasting);
   if (!acc) return renderWelcome(app, LOGO, signOut);
   setAccount(acc.id);
   try {

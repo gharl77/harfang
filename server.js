@@ -470,7 +470,7 @@ async function handleApi(req, res, url) {
     log('info', 'connexion.ok', { utilisateur: mask(name), ip, duree: b.remember ? '30j' : 'session', ...(authz.startsWith('Bearer') ? { par: 'jeton' } : {}) });
     const days = b.remember ? 30 : 1;
     const token = seal({ u: name, a: authz, r: b.remember ? 1 : 0, t: Date.now(), sid: crypto.randomBytes(9).toString('base64url'), exp: Date.now() + days * DAY });
-    return json(res, 200, publicSession(s, name), { 'Set-Cookie': [cookieHeader(req, token, b.remember ? days * 86400 : null), device.header(req, user)] });
+    return json(res, 200, { ...publicSession(s, name), ...(b.remember ? { lasting: true } : {}) }, { 'Set-Cookie': [cookieHeader(req, token, b.remember ? days * 86400 : null), device.header(req, user)] });
   }
   if (p === '/api/logout' && req.method === 'POST') {
     log('info', 'deconnexion', { ip: clientIp(req) });
@@ -522,7 +522,7 @@ async function handleMail(req, res, url, p, ctx) {
   const { auth, creds, s, imap, userKey, person } = ctx;
   if (p === '/api/session') {
     const unsent = holds.unseen(userKey);
-    return json(res, 200, { ...publicSession(s, auth.u), ...(rules.serves(s.caps) ? { rulesActive: rules.active(userKey) } : {}), ...(unsent.length ? { unsent } : {}) }, LOCAL ? {} : device.welcome(req, auth.u, renewable(req, auth) && cookieHeader(req, seal({ ...auth, exp: Date.now() + 30 * DAY }), 30 * 86400)));
+    return json(res, 200, { ...publicSession(s, auth.u), ...(auth.r ? { lasting: true } : {}), ...(rules.serves(s.caps) ? { rulesActive: rules.active(userKey) } : {}), ...(unsent.length ? { unsent } : {}) }, LOCAL ? {} : device.welcome(req, auth.u, renewable(req, auth) && cookieHeader(req, seal({ ...auth, exp: Date.now() + 30 * DAY }), 30 * 86400)));
   }
 
   // Envoi retenu quelques secondes, le temps de pouvoir l'annuler (voir lib/holds.js).

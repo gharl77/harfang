@@ -178,8 +178,15 @@ try {
   r = await step('interdit', `await wait(1500); const s = await api('/api/session', null, 'GET'); $$('.top-actions .ibtn')[1].click(); await until(() => dlg()); const tab = !!$('.set-tab[data-key=offline]'); await closeAll(); return { o: s.offline, tab, bases: (await indexedDB.databases()).map((d) => d.name) };`);
   ok(r && !r.o && !r.tab && !r.bases.length, 'OFFLINE=off : le choix disparaît, et ce qui était gardé aussi', r);
 
-  // ----- au téléphone -----
+  // ----- sans « Rester connecté » : l'appareil n'est pas dit à soi -----
   server.kill(); await sleep(500); server = launch(); await up(18932);
+  await browser.run(`await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } }); await fetch('/api/login', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'demo@exemple.test', password: 'demo', remember: false }) }); return 1;`);
+  await load();
+  r = await step('sans rester connecté', `await wait(1200); $$('.top-actions .ibtn')[1].click(); await until(() => $('.set-tab[data-key=offline]')); $('.set-tab[data-key=offline]').click(); await wait(300); const t = $('.set-pane').innerText, s = !!$('.set-pane select'); await closeAll(); const m = await module('horsligne.js'); return { t, s, on: m.offline(), bases: (await indexedDB.databases()).map((d) => d.name) };`);
+  ok(/Rester connecté/.test(r?.t || '') && !r.s && !r.on && !r.bases.length, 'sans « Rester connecté », l’appareil ne garde rien : la session finie, une autre personne n’y lirait pas le courrier', r);
+
+  // ----- au téléphone -----
+  await enter();
   await browser.viewport(390, 844, true); await load();
   await step('activer', `const m = await module('horsligne.js'); await m.setOffline('mail'); return 1;`);
   await away();
