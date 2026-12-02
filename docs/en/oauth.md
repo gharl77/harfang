@@ -112,7 +112,30 @@ an app password.
 
 Two things to know while the Google application stays “in testing”: only test users can sign in, and Google
 makes them sign in again **every seven days**. Lifting these limits means “publishing” the application, and
-Google then requires a verification for mail access.
+Google then requires a verification for mail access. When Google asks to sign in again, the account says so in
+Harfang: **Reconnect** is enough, and its settings stay.
+
+### Google Calendar and contacts (optional)
+
+With an app password, Google lets nobody read its calendar or contacts: the calendar can then only be shown,
+read-only, through its “secret address in iCal format” (**Add my Google Calendar** button in the account
+settings). Google sign-in, on the other hand, can link the calendar and the contacts, **editable** from Harfang:
+
+1. In the same project, **APIs & Services → Library**: enable the **CalDAV API** and the **Google Contacts
+   CardDAV API**.
+2. **OAuth consent screen → Scopes**: add `https://www.googleapis.com/auth/calendar` and
+   `https://www.googleapis.com/auth/carddav`.
+3. Add the variable:
+
+```yaml
+      OAUTH_GOOGLE_AGENDA: "on"
+```
+
+When signing in, Google then asks permission for mail, calendar and contacts; people can refuse the calendar
+or the contacts, and Harfang links only what is allowed. For an account connected earlier: **Settings → Mail
+accounts → Settings → Reconnect**.
+
+This link with Google's calendar and contacts has only been checked against a simulated server.
 
 ## If it does not work
 
@@ -123,7 +146,8 @@ Google then requires a verification for mail access.
 | “The provider refused the sign-in” | Wrong or expired secret, or missing permissions. | Create the secret again; recheck the permissions step. |
 | “The mail server refused the sign-in obtained from the provider” | The token is good but the mailbox does not accept IMAP. | Microsoft 365: enable IMAP and SMTP AUTH for the mailbox. |
 | “This sign-in request has expired” | More than fifteen minutes between leaving and coming back, or Harfang restarted in between. | Add the account again. |
-| Everything works, then stops after a few days | Google application “in testing”, or Microsoft secret expired. | See above. |
+| Everything works, then stops after a few days | Google application “in testing”, or Microsoft secret expired. | See above; then **Reconnect**, in the account settings. |
+| “The provider refuses access to this calendar or these contacts” | CalDAV or CardDAV API not enabled in the project, scope missing from the consent screen, or permission refused when signing in. | Enable both APIs and add the scopes, then **Reconnect** and allow access. |
 
 In every case, the container log (`docker logs harfang`) contains a `compte.refus` line with the provider's
 exact answer.
@@ -132,5 +156,5 @@ exact answer.
 
 Never your Microsoft or Google password: it does not see it. It keeps a **refresh token**, encrypted like the
 passwords of the other accounts, which lets it obtain one-hour access tokens. You can revoke it at any time
-from your Microsoft or Google account, in the list of authorized applications; the account will then ask to
-be added to Harfang again.
+from your Microsoft or Google account, in the list of authorized applications; you will then only need to
+**Reconnect** from the account settings in Harfang.

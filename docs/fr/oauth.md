@@ -113,7 +113,31 @@ que si vous ne voulez pas de mot de passe d'application.
 
 Deux choses à savoir tant que l'application Google reste « en test » : seuls les utilisateurs de test peuvent
 se connecter, et Google leur redemande de s'identifier **tous les sept jours**. Pour lever ces limites, il
-faut « publier » l'application, et Google exige alors une vérification pour l'accès au courriel.
+faut « publier » l'application, et Google exige alors une vérification pour l'accès au courriel. Quand Google
+redemande de s'identifier, le compte le dit dans Harfang : **Se reconnecter** suffit, ses réglages restent.
+
+### Agenda et contacts Google (facultatif)
+
+Avec un mot de passe d'application, Google ne laisse lire ni l'agenda ni les contacts : son agenda ne peut alors
+que s'afficher, en lecture seule, par son « adresse secrète au format iCal » (bouton **Ajouter mon Google Agenda**
+dans les réglages du compte). La connexion Google, elle, peut relier l'agenda et les contacts, **modifiables**
+depuis Harfang :
+
+1. Dans le même projet, **API et services → Bibliothèque** : activez l'**API CalDAV** et l'**API Google
+   Contacts CardDAV**.
+2. **Écran de consentement OAuth → champs d'application** : ajoutez `https://www.googleapis.com/auth/calendar`
+   et `https://www.googleapis.com/auth/carddav`.
+3. Ajoutez la variable :
+
+```yaml
+      OAUTH_GOOGLE_AGENDA: "on"
+```
+
+À la connexion, Google demande alors la permission pour le courriel, l'agenda et les contacts ; on peut refuser
+l'agenda ou les contacts, Harfang ne relie que ce qui est permis. Un compte connecté avant : **Réglages →
+Comptes de courriel → Régler → Se reconnecter**.
+
+Ce lien avec l'agenda et les contacts de Google n'a été vérifié qu'avec un serveur simulé.
 
 ## Si ça ne fonctionne pas
 
@@ -124,7 +148,8 @@ faut « publier » l'application, et Google exige alors une vérification pour l
 | « Le fournisseur a refusé la connexion » | Secret erroné ou expiré, ou autorisations manquantes. | Recréez le secret ; revérifiez l'étape des autorisations. |
 | « Le serveur de courriel a refusé la connexion obtenue du fournisseur » | Le jeton est bon mais la boîte n'accepte pas IMAP. | Microsoft 365 : activez IMAP et SMTP AUTH pour la boîte. |
 | « Cette demande de connexion a expiré » | Plus de quinze minutes entre le départ et le retour, ou Harfang a redémarré entre-temps. | Recommencez l'ajout du compte. |
-| Tout fonctionne puis s'arrête au bout de quelques jours | Application Google « en test », ou secret Microsoft expiré. | Voir plus haut. |
+| Tout fonctionne puis s'arrête au bout de quelques jours | Application Google « en test », ou secret Microsoft expiré. | Voir plus haut ; puis **Se reconnecter**, dans les réglages du compte. |
+| « Le fournisseur refuse l'accès à cet agenda ou à ces contacts » | API CalDAV ou CardDAV non activée dans le projet, champ d'application absent de l'écran de consentement, ou permission refusée à la connexion. | Activez les deux API et ajoutez les champs d'application, puis **Se reconnecter** en permettant l'accès. |
 
 Dans tous les cas, le journal du conteneur (`docker logs harfang`) contient une ligne `compte.refus` avec la
 réponse exacte du fournisseur.
@@ -134,4 +159,4 @@ réponse exacte du fournisseur.
 Jamais votre mot de passe Microsoft ou Google : il ne le voit pas. Il garde un **jeton de renouvellement**,
 chiffré comme les mots de passe des autres comptes, qui lui permet d'obtenir des jetons d'accès d'une heure.
 Vous pouvez le révoquer à tout moment depuis votre compte Microsoft ou Google, dans la liste des applications
-autorisées ; le compte demandera alors d'être ajouté de nouveau dans Harfang.
+autorisées ; il suffira ensuite de **Se reconnecter** depuis les réglages du compte dans Harfang.

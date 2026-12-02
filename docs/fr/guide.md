@@ -366,9 +366,12 @@ y rattachez vos comptes de courriel — autant que vous voulez.
   passe. Gmail et iCloud demandent un mot de passe d'application plutôt que votre mot de passe habituel.
   Les champs facultatifs « Contacts (CardDAV) » et « Agenda (CalDAV) » attendent l'adresse d'un serveur
   (iCloud, Nextcloud…) ; Gmail n'en a pas. L'adresse d'un agenda publié (`.ics`, Google Agenda compris)
-  collée là devient un agenda abonné.
+  collée là devient un agenda abonné. Les réglages d'un compte Gmail offrent plutôt **Ajouter mon Google
+  Agenda**, qui s'abonne à son adresse secrète.
   Outlook.com, Hotmail et Microsoft 365 vous envoient vous identifier chez Microsoft, si votre administrateur
-  l'a prévu.
+  l'a prévu ; de même « Gmail (connexion Google) », qui peut aussi relier votre agenda et vos contacts Google,
+  modifiables. Si le fournisseur ne laisse plus entrer Harfang, **Se reconnecter** suffit : le compte et ses
+  réglages restent.
 
   ![L'ajout d'un compte de courriel](../images/fr/ajout-compte.jpg)
 - **Passer de l'un à l'autre** : la barre de gauche montre une pastille par compte, avec son titre et son

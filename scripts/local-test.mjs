@@ -21,8 +21,8 @@ const PUSH = 18799, received = [];
 const http = await import('node:http');
 http.createServer((req, res) => { const chunks = []; req.on('data', (c) => chunks.push(c)); req.on('end', () => { received.push({ headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(201); res.end(); }); }).listen(PUSH, '127.0.0.1');
 // Faux fournisseur OAuth : il « identifie » la personne et remet des jetons, comme Microsoft ou Google.
-const OAUTH = 18796, issued = { refreshes: 0 };
-const idToken = 'x.' + Buffer.from(JSON.stringify({ email: 'demo@exemple.test', name: 'Camille Démo' })).toString('base64url') + '.x';
+const OAUTH = 18796, issued = { refreshes: 0, email: 'demo@exemple.test' };
+const idToken = () => 'x.' + Buffer.from(JSON.stringify({ email: issued.email, name: 'Camille Démo' })).toString('base64url') + '.x';
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   if (u.pathname === '/authorize') { issued.challenge = u.searchParams.get('code_challenge'); res.writeHead(302, { Location: `${u.searchParams.get('redirect_uri')}?code=code-essai&state=${u.searchParams.get('state')}` }); return res.end(); }
@@ -32,11 +32,25 @@ http.createServer((req, res) => {
     const good = b.get('grant_type') === 'authorization_code' ? b.get('code') === 'code-essai' && crypto.createHash('sha256').update(b.get('code_verifier') || '').digest('base64url') === issued.challenge : (b.get('refresh_token') || '').startsWith('renouvellement-');
     if (b.get('grant_type') === 'refresh_token') issued.refreshes++;
     res.writeHead(good ? 200 : 400, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(good ? { access_token: 'demo', refresh_token: 'renouvellement-' + issued.refreshes, expires_in: 3600, id_token: idToken } : { error: 'invalid_grant' }));
+    // La personne permet l'agenda, pas les contacts.
+    res.end(JSON.stringify(good ? { access_token: 'demo', refresh_token: 'renouvellement-' + issued.refreshes, expires_in: 3600, id_token: idToken(), scope: 'openid email agenda' } : { error: 'invalid_grant' }));
   });
 }).listen(OAUTH, '127.0.0.1');
+// Faux agenda du fournisseur (CalDAV) : il ne répond qu'à son jeton.
+const DAVP = 18795, DAVURL = `http://127.0.0.1:${DAVP}/dav/`, davHeard = [];
+http.createServer((q, s) => { const chunks = []; q.on('data', (c) => chunks.push(c)); q.on('end', () => {
+  davHeard.push(q.headers.authorization || '');
+  if (q.headers.authorization !== 'Bearer demo') { s.writeHead(401); return s.end(); }
+  if (q.url.startsWith('/.well-known/')) { s.writeHead(404); return s.end(); }
+  const body = Buffer.concat(chunks).toString(), one = (href, prop) => `<d:response><d:href>${href}</d:href><d:propstat><d:prop>${prop}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
+  const xml = (inner) => { s.writeHead(207, { 'Content-Type': 'application/xml; charset=utf-8' }); s.end(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">${inner}</d:multistatus>`); };
+  if (q.method === 'REPORT') return xml('');
+  if (/current-user-principal/.test(body)) return xml(one(q.url, '<d:current-user-principal><d:href>/dav/moi/</d:href></d:current-user-principal>'));
+  if (/calendar-home-set/.test(body)) return xml(one('/dav/moi/', '<c:calendar-home-set><d:href>/dav/moi/cal/</d:href></c:calendar-home-set>'));
+  xml(one('/dav/moi/cal/', '<d:resourcetype><d:collection/></d:resourcetype>') + one('/dav/moi/cal/perso/', '<d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Perso</d:displayname>'));
+}); }).listen(DAVP, '127.0.0.1');
 start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error', PUSH_TEST_ENDPOINT: `http://127.0.0.1:${PUSH}/`,
-  PUBLIC_URL: BASE, OAUTH_TEST_AUTH: `http://127.0.0.1:${OAUTH}/authorize`, OAUTH_TEST_TOKEN: `http://127.0.0.1:${OAUTH}/token`, OAUTH_TEST_IMAP_PORT: String(IMAP), OAUTH_TEST_SMTP_PORT: '11025' });
+  PUBLIC_URL: BASE, OAUTH_TEST_AUTH: `http://127.0.0.1:${OAUTH}/authorize`, OAUTH_TEST_TOKEN: `http://127.0.0.1:${OAUTH}/token`, OAUTH_TEST_IMAP_PORT: String(IMAP), OAUTH_TEST_SMTP_PORT: '11025', OAUTH_TEST_DAV: DAVURL });
 for (let i = 0; i < 60 && !(await reachable(PORT) && await reachable(MOCK)); i++) await new Promise((r) => setTimeout(r, 100));
 const withImap = await reachable(IMAP);
 if (withImap) await (await import('./dev/seed-imap.mjs')).seed();
@@ -145,6 +159,27 @@ try {
     [st, r] = await admin('POST', `/api/a/${oa.id}/jmap`, { methodCalls: [['Mailbox/get', {}, 'm']] });
     ok(st === 200 && r.methodResponses[0][1].list.some((b) => b.role === 'inbox'), 'courriel lu avec le jeton du fournisseur');
     ok((await admin('POST', '/api/oauth/finish', { state: q2.get('oauth_state'), code: q2.get('oauth_code') }))[0] === 400, 'un retour déjà utilisé ne sert pas deux fois');
+    // L'agenda permis est relié (pas les contacts, refusés) et se lit avec le jeton du fournisseur.
+    [st, r] = await admin('GET', `/api/a/${oa.id}/session`);
+    const caps = r?.caps || [];
+    ok(oa.calUrl === DAVURL && oa.cardUrl === '' && caps.some((c) => /calendars$/.test(c)), 'l’agenda permis est relié au compte, pas les contacts refusés', [oa.calUrl, oa.cardUrl, caps]);
+    [st, r] = await admin('POST', `/api/a/${oa.id}/jmap`, { methodCalls: [['Calendar/get', {}, 'c']] });
+    ok(st === 200 && r.methodResponses[0][1].list?.[0]?.name === 'Perso' && davHeard.length > 1 && davHeard.every((h) => h === 'Bearer demo'), 'agenda lu avec le jeton du fournisseur, jamais un mot de passe', [JSON.stringify(r).slice(0, 200), davHeard]);
+    // Se reconnecter : le même compte, ses réglages gardés ; un autre compte chez le fournisseur est refusé.
+    const viaProvider = async (u) => new URL((await fetch((await fetch(u, { redirect: 'manual' })).headers.get('location'), { redirect: 'manual' })).headers.get('location'), BASE).searchParams;
+    const before = (await admin('GET', '/api/session'))[1].accounts.length;
+    ok((await admin('POST', '/api/oauth/start', { provider: 'essai', account: 'nimporte' }))[0] === 404, 'se reconnecter : un compte inconnu est refusé');
+    [st, r] = await admin('POST', '/api/oauth/start', { provider: 'essai', account: oa.id });
+    const hint = new URL(r.url).searchParams.get('login_hint'), q3 = await viaProvider(r.url);
+    [st, r] = await admin('POST', '/api/oauth/finish', { state: q3.get('oauth_state'), code: q3.get('oauth_code') });
+    const after = (await admin('GET', '/api/session'))[1].accounts;
+    ok(st === 200 && r.again && r.account.id === oa.id && hint === 'demo@exemple.test' && after.length === before && after.find((a) => a.id === oa.id)?.title === 'Boîte OAuth', 'se reconnecter garde le compte et ses réglages', [st, JSON.stringify(r).slice(0, 160), hint]);
+    issued.email = 'autre@exemple.test';
+    [st, r] = await admin('POST', '/api/oauth/start', { provider: 'essai', account: oa.id });
+    const q4 = await viaProvider(r.url);
+    [st, r] = await admin('POST', '/api/oauth/finish', { state: q4.get('oauth_state'), code: q4.get('oauth_code') });
+    issued.email = 'demo@exemple.test';
+    ok(st === 409 && /pas le même compte/.test(r.error), 'se reconnecter avec un autre compte du fournisseur est refusé', [st, r]);
     await admin('DELETE', `/api/accounts/${oa.id}`);
   }
 

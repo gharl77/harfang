@@ -371,6 +371,7 @@ with the provider.
 | `OAUTH_MICROSOFT_CLIENT_SECRET` | Client secret, if you registered a “Web” application. |
 | `OAUTH_MICROSOFT_TENANT` | `common` (default) for any Microsoft account, or your organization's tenant ID. |
 | `OAUTH_GOOGLE_CLIENT_ID`, `OAUTH_GOOGLE_CLIENT_SECRET` | From Google. Adds “Gmail (Google sign-in)”. |
+| `OAUTH_GOOGLE_AGENDA` | `on`: Google sign-in also links the calendar and contacts, editable (see the [step-by-step guide](oauth.md#google-calendar-and-contacts-optional)). |
 
 **Microsoft**: in the [Microsoft Entra admin center](https://entra.microsoft.com), *App registrations → New
 registration*. Choose the account types you want to allow, and add the redirect URI

@@ -20,6 +20,12 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Les gros agendas passent** : un agenda tenu depuis des années (Google en donne tout l'historique) était refusé au-delà de 5 Mo. Harfang lit maintenant jusqu'à 40 Mo et garde les séries et les deux dernières années : un agenda de dix ans et 20 000 événements (17 Mo) tient en 4,4 Mo, se lit trois fois plus vite et prend quatre fois moins de mémoire.
 - **Moins de travail pour rien** : un agenda qui n'a pas changé n'est ni réécrit ni relu (Google change un horodatage à chaque lecture), et ceux qui sont gardés en mémoire ont une limite (60 agendas, 24 Mo).
 - Le nom et la couleur d'un agenda devenu abonné viennent de son contenu, tant que vous ne les avez pas changés.
+- **L'adresse secrète reste secrète** : l'adresse d'un agenda abonné est gardée chiffrée sur le serveur, par une clé qui n'est jamais dans les sauvegardes ; celles-ci ne la montrent plus. Une liste d'avant est chiffrée dès qu'elle est relue.
+- **Des rappels pour les agendas abonnés**, au choix pour chacun (« Me rappeler ses événements », dans « Agendas abonnés… ») : ceux que l'agenda prévoit, sinon vos rappels habituels, Harfang ouvert ou fermé.
+- **Un compte Gmail à mot de passe** ne montre plus les champs « Contacts (CardDAV) » et « Agenda (CalDAV) », qui ne pouvaient pas marcher, mais un bouton **Ajouter mon Google Agenda**, qui s'abonne à son adresse secrète.
+- **Agenda et contacts Google, modifiables**, par la connexion Google, si l'administrateur le prévoit (`OAUTH_GOOGLE_AGENDA=on`, avec les API CalDAV et CardDAV de son projet Google Cloud). Harfang ne relie que ce que la personne permet. Vérifié avec un serveur simulé seulement.
+- **Se reconnecter** : un compte relié par Microsoft ou Google que le fournisseur ne laisse plus entrer (application Google « en test », accès retiré) se reconnecte depuis ses réglages ou l'écran d'accueil, sans être retiré ; ses réglages restent.
+- **Essais** : 4 de plus (adresse chiffrée, rappels au choix, permissions Google, jeton présenté à l'agenda), 6 pour les comptes (rappel d'un agenda abonné Harfang fermé, agenda relié par jeton, se reconnecter) et 2 parcours d'interface (rappel d'un agenda abonné, compte Gmail).
 
 **Tenue**
 
@@ -44,6 +50,12 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Large calendars get through**: a calendar kept for years (Google gives its whole history) was refused above 5 MB. Harfang now reads up to 40 MB and keeps series and the last two years: a ten-year calendar with 20,000 events (17 MB) fits in 4.4 MB, is read three times faster and takes four times less memory.
 - **Less work for nothing**: a calendar that has not changed is neither rewritten nor parsed again (Google changes a timestamp on every read), and those kept in memory have a limit (60 calendars, 24 MB).
 - The name and color of a calendar that became a subscription come from its content, as long as you have not changed them.
+- **The secret address stays secret**: the address of a subscribed calendar is kept encrypted on the server, with a key that is never in backups; backups no longer show it. An older list is encrypted as soon as it is read again.
+- **Reminders for subscribed calendars**, chosen for each one (“Remind me of its events”, in “Subscribed calendars…”): those the calendar sets, otherwise your usual reminders, whether Harfang is open or closed.
+- **A Gmail account with a password** no longer shows the “Contacts (CardDAV)” and “Calendar (CalDAV)” fields, which could not work, but an **Add my Google Calendar** button, which subscribes to its secret address.
+- **Google calendar and contacts, editable**, through Google sign-in, if the administrator sets it up (`OAUTH_GOOGLE_AGENDA=on`, with the CalDAV and CardDAV APIs of their Google Cloud project). Harfang links only what the person allows. Checked against a simulated server only.
+- **Reconnect**: an account linked through Microsoft or Google that the provider no longer lets in (Google application “in testing”, access revoked) reconnects from its settings or the welcome screen, without being removed; its settings stay.
+- **Tests**: 4 more (encrypted address, reminders by choice, Google permissions, token shown to the calendar), 6 for accounts (subscribed calendar reminder with Harfang closed, calendar linked by token, reconnecting) and 2 interface flows (subscribed calendar reminder, Gmail account).
 
 **Resilience**
 

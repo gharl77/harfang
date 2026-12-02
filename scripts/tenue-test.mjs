@@ -315,6 +315,46 @@ try {
     feeds.forget('p');
     ok(!fs.readdirSync(path.join(fdir, 'agendas')).length, '… une personne retirée n’en laisse rien');
     feedSrv.close(); fs.rmSync(fdir, { recursive: true, force: true });
+    // Agenda et contacts Google par OAuth, sur demande de l'administrateur : seuls ceux que la personne a permis sont reliés.
+    {
+      const { createOauth } = await import('../lib/oauth.js'), keep = { ...process.env };
+      Object.assign(process.env, { PUBLIC_URL: 'https://harfang.exemple.test', OAUTH_GOOGLE_CLIENT_ID: 'essai', OAUTH_GOOGLE_AGENDA: 'on' });
+      const g = createOauth({ HttpError: Refus }), part = g.davOf('google', 'a.b+c@gmail.com', 'openid https://mail.google.com/ https://www.googleapis.com/auth/calendar'), all = g.davOf('google', 'x@gmail.com', '');
+      delete process.env.OAUTH_GOOGLE_AGENDA;
+      const plain = createOauth({ HttpError: Refus });
+      for (const k of ['PUBLIC_URL', 'OAUTH_GOOGLE_CLIENT_ID']) { if (k in keep) process.env[k] = keep[k]; else delete process.env[k]; }
+      ok(/auth\/calendar/.test(g.OAUTH.google.scope) && /auth\/carddav/.test(g.OAUTH.google.scope) && part.calUrl === 'https://apidata.googleusercontent.com/caldav/v2/a.b%2Bc@gmail.com/user' && part.cardUrl === ''
+        && all.cardUrl === 'https://www.googleapis.com/.well-known/carddav' && !/calendar/.test(plain.OAUTH.google.scope) && !Object.keys(plain.davOf('google', 'x@gmail.com', '')).length,
+      'Google par OAuth : l’agenda et les contacts sur demande de l’administrateur, selon ce que la personne permet', [part, all, plain.OAUTH.google.scope]);
+    }
+    // Le serveur d'agenda d'un compte relié par OAuth reçoit le jeton du moment, jamais de mot de passe ; un refus dit de se reconnecter.
+    {
+      const { createDav } = await import('../lib/dav.js'), heard = [];
+      const davSrv = http.createServer((q, s) => { const chunks = []; q.on('data', (c) => chunks.push(c)); q.on('end', () => {
+        heard.push(q.headers.authorization || '');
+        if (q.headers.authorization === 'Bearer retire') { s.writeHead(403); return s.end(); }
+        if (q.url.startsWith('/.well-known/')) { s.writeHead(404); return s.end(); }
+        const body = Buffer.concat(chunks).toString(), one = (href, prop) => `<d:response><d:href>${href}</d:href><d:propstat><d:prop>${prop}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
+        const xml = (inner) => { s.writeHead(207, { 'Content-Type': 'application/xml; charset=utf-8' }); s.end(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">${inner}</d:multistatus>`); };
+        if (q.method === 'REPORT') return xml('');
+        if (/current-user-principal/.test(body)) return xml(one(q.url, '<d:current-user-principal><d:href>/dav/moi/</d:href></d:current-user-principal>'));
+        if (/calendar-home-set/.test(body)) return xml(one('/dav/moi/', '<c:calendar-home-set><d:href>/dav/moi/cal/</d:href></c:calendar-home-set>'));
+        xml(one('/dav/moi/cal/', '<d:resourcetype><d:collection/></d:resourcetype>') + one('/dav/moi/cal/perso/', '<d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Perso</d:displayname>'));
+      }); });
+      await new Promise((go) => davSrv.listen(0, '127.0.0.1', go));
+      const D = `http://127.0.0.1:${davSrv.address().port}/dav/`;
+      let tok = 'jeton-1';
+      const dav = createDav({ calUrl: D, cardUrl: '', user: 'x@exemple.test', pass: '', token: () => tok });
+      const cals = await dav.call('Calendar/get', {}, 'a'), first = heard.length;
+      tok = 'jeton-2';
+      await dav.call('CalendarEvent/query', { filter: {} }, 'a');
+      const second = heard.length;
+      tok = 'retire';
+      const no = await createDav({ calUrl: D, cardUrl: '', user: 'x@exemple.test', pass: '', token: () => tok }).call('Calendar/get', {}, 'a').catch((e) => e);
+      ok(cals.list.map((c) => c.name).join() === 'Perso' && heard.slice(0, first).every((h) => h === 'Bearer jeton-1') && heard.slice(first, second).every((h) => h === 'Bearer jeton-2') && first < second
+        && !heard.some((h) => /^Basic/.test(h)) && no?.status === 401 && /reconnectez le compte/.test(no.message), 'agenda relié par OAuth : le jeton du moment, jamais de mot de passe ; un refus dit de se reconnecter', [heard, no?.message]);
+      davSrv.close();
+    }
     // Relais d'images
     const iso = (brands) => Buffer.concat([Buffer.from('00000018', 'hex'), Buffer.from('ftyp' + brands, 'latin1')]);
     ok(sniff(Buffer.from('89504e470d0a1a0a', 'hex')) === 'image/png' && sniff(Buffer.from('ffd8ffe000104a46', 'hex')) === 'image/jpeg' && sniff(Buffer.from('GIF89a')) === 'image/gif'

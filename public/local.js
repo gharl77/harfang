@@ -282,6 +282,12 @@ function modal(title, body, okLabel, onOk, extra = []) {
   dlg.showModal();
   return dlg;
 }
+// Chez le fournisseur (OAuth) : pour ajouter un compte, ou s'y reconnecter. La page s'en va.
+async function startOauth(body) {
+  const r = await api('/api/oauth/start', { method: 'POST', body: JSON.stringify(body) });
+  location.href = r.url;
+  return new Promise(() => {});
+}
 export function accountDialog(existing = null, after = () => location.reload()) {
   const f = (attrs) => h('input.field', attrs);
   const title = f({ type: 'text', maxlength: '60', value: existing?.title || '', placeholder: t('Maison, Travail, Gmail…'), required: true });
@@ -324,13 +330,22 @@ export function accountDialog(existing = null, after = () => location.reload()) 
     h('label.stack', h('span', existing ? t('Nouveau mot de passe du compte de courriel') : t('Mot de passe du compte de courriel')), pass));
   preset.onchange = paint;
   if (!existing) paint(); else { cardUrl.value = existing.cardUrl || ''; calUrl.value = existing.calUrl || ''; }
+  // Google ne laisse pas lire son agenda ni ses contacts avec un mot de passe d'application : ses champs CalDAV et CardDAV ne servent
+  // qu'à se tromper. Son agenda s'ajoute plutôt par son adresse secrète au format iCal, ou par une connexion Google qui le relie.
+  const google = existing?.kind === 'imap' && /(^|\.)(gmail|googlemail)\.com$/i.test(existing.imapHost || '');
+  const prov = existing?.oauth && (L.oauth || []).find((o) => o.id === existing.oauth);
+  const davFields = existing?.kind === 'imap' && !existing.oauth && !(google && !existing.cardUrl && !existing.calUrl);
   const body = [
     !existing && h('label.stack', h('span', t('Fournisseur')), preset),
     h('div.two', h('label.stack', h('span', t('Titre du compte')), title), h('div.stack', h('span', t('Pastille')), color.el)),
     !existing && hint, !existing && server,
     !existing?.oauth && h('div.stackgap', { hidden: false }, creds),
     (!existing || existing.kind === 'imap') && h('div.two', h('label.stack', h('span', t('Nom affiché')), name), h('label.stack', h('span', t('Adresse d’envoi')), email)),
-    existing?.kind === 'imap' && !existing.oauth && h('div.two', h('label.stack', h('span', t('Contacts (CardDAV), facultatif')), cardUrl), h('label.stack', h('span', t('Agenda (CalDAV), facultatif')), calUrl)),
+    davFields && h('div.two', h('label.stack', h('span', t('Contacts (CardDAV), facultatif')), cardUrl), h('label.stack', h('span', t('Agenda (CalDAV), facultatif')), calUrl)),
+    prov && h('div.stack', h('p.muted', prov.dav && !(existing.calUrl && existing.cardUrl) ? t('Reconnectez-vous pour relier aussi l’agenda et les contacts de ce compte : le fournisseur vous demandera de les permettre.') : t('Si le fournisseur ne laisse plus Harfang entrer dans ce compte, reconnectez-vous : ses réglages restent.')),
+      h('div', h('button.btn', { type: 'button', onclick: () => startOauth({ provider: existing.oauth, account: existing.id }).catch(fail) }, t('Se reconnecter')))),
+    google && !existing.calUrl && h('div.stack', h('p.muted', (existing.oauth ? '' : t('Google ne laisse pas lire son agenda ni ses contacts avec un mot de passe d’application.') + ' ') + t('Votre Google Agenda peut s’afficher ici, en lecture seule, par son adresse secrète au format iCal (dans Google Agenda : paramètres de votre agenda → Intégrer l’agenda).')),
+      h('div', h('button.btn', { type: 'button', onclick: async () => { try { await (await import('./feeds.js')).subscribe(); } catch (e) { fail(e); } } }, icon('calendar', 16), t('Ajouter mon Google Agenda')))),
     h('p.muted', t('Le mot de passe est enregistré chiffré ; seul votre mot de passe Harfang permet de le relire.')),
     h('label.inline', watch, h('span', t('Me prévenir des nouveaux courriels de ce compte quand Harfang est fermé'))),
     h('p.muted', t('Harfang reste alors à l’écoute de ce compte en votre absence. Il doit pour cela garder une seconde copie de son mot de passe, chiffrée avec une clé du serveur : quelqu’un qui copierait tout le volume de données pourrait la lire. Activez aussi les notifications sur chaque appareil, dans Réglages → Notifications.')),
@@ -354,16 +369,12 @@ export function accountDialog(existing = null, after = () => location.reload()) 
     if (existing ? existing.kind === 'imap' && !existing.oauth : all.find((x) => x[0] === preset.value)?.[2]?.kind === 'imap') await subscribeInstead();
     if (existing) {
       const b = { title: title.value, color: color.value, ...(pass.value ? { password: pass.value } : {}), ...(existing.kind === 'imap' ? { name: name.value, email: email.value } : {}),
-        ...(existing.kind === 'imap' && !existing.oauth && (cardUrl.value !== (existing.cardUrl || '') || calUrl.value !== (existing.calUrl || '')) ? { cardUrl: cardUrl.value, calUrl: calUrl.value } : {}), ...(watch.checked !== !!existing.watch ? { watch: watch.checked } : {}) };
+        ...(davFields && (cardUrl.value !== (existing.cardUrl || '') || calUrl.value !== (existing.calUrl || '')) ? { cardUrl: cardUrl.value, calUrl: calUrl.value } : {}), ...(watch.checked !== !!existing.watch ? { watch: watch.checked } : {}) };
       await api(`/api/accounts/${existing.id}`, { method: 'PATCH', body: JSON.stringify(b) });
       return after();
     }
     const p = all.find((x) => x[0] === preset.value)[2];
-    if (p.kind === 'oauth') {
-      const r = await api('/api/oauth/start', { method: 'POST', body: JSON.stringify({ provider: p.provider, title: title.value, color: color.value, name: name.value }) });
-      location.href = r.url;
-      return new Promise(() => {}); // la page s'en va chez le fournisseur
-    }
+    if (p.kind === 'oauth') return startOauth({ provider: p.provider, title: title.value, color: color.value, name: name.value });
     const b = { kind: p.kind, title: title.value, color: color.value, username: user.value, password: pass.value, name: name.value, email: email.value,
       ...(p.kind === 'jmap' ? { url: url.value } : { imapHost: imapHost.value, imapPort: Number(imapPort.value), smtpHost: smtpHost.value, smtpPort: Number(smtpPort.value), cardUrl: cardUrl.value, calUrl: calUrl.value }) };
     const r = await api('/api/accounts', { method: 'POST', body: JSON.stringify(b) });
@@ -410,6 +421,7 @@ export async function finishOauth() {
   try {
     const r = await api('/api/oauth/finish', { method: 'POST', body: JSON.stringify({ state: q.get('oauth_state'), code: q.get('oauth_code') }) });
     try { localStorage.setItem(KEY, r.account.id); } catch {}
+    if (r.again) setTimeout(() => toast(t('Compte reconnecté')), 1500);
     return '';
   } catch (e) { return t(e.message); }
 }
@@ -418,17 +430,20 @@ export async function finishOauth() {
 // retirer ce compte, en ouvrir un autre, en ajouter un.
 export function renderWelcome(app, logo, logout, problem = null) {
   const a = problem?.account, denied = problem?.status === 409;
+  // Un compte relié par un fournisseur n'a pas de mot de passe à saisir : on s'y reconnecte.
+  const renew = denied && a?.oauth && (L.oauth || []).some((o) => o.id === a.oauth), typed = denied && !a?.oauth;
   const pass = h('input.field', { type: 'password', autocomplete: 'off', required: true });
-  const err = h('p.form-error', { role: 'alert' }, problem?.message || '');
+  const err = h('p.form-error', { role: 'alert' }, renew ? t('Le fournisseur ne laisse plus Harfang entrer dans ce compte : reconnectez-vous.') : problem?.message || '');
   app.replaceChildren(h('main.login', h('form.login-card', { onsubmit: async (e) => {
     e.preventDefault();
     if (!a) return accountDialog();
-    if (!denied) return problem.retry();
+    if (renew) return startOauth({ provider: a.oauth, account: a.id }).catch((ex) => { err.textContent = t(ex.message); });
+    if (!typed) return problem.retry();
     try { await api(`/api/accounts/${a.id}`, { method: 'PATCH', body: JSON.stringify({ password: pass.value }) }); location.reload(); } catch (ex) { err.textContent = t(ex.message); }
   } },
   h('img', { src: logo, alt: '', width: '96', height: '96' }),
-  a ? [h('h1', a.title), err, denied && h('label.stack', h('span', t('Mot de passe du compte de courriel')), pass),
-    h('button.btn.primary.block', { type: 'submit' }, denied ? t('Enregistrer et ouvrir') : t('Réessayer')),
+  a ? [h('h1', a.title), err, typed && h('label.stack', h('span', t('Mot de passe du compte de courriel')), pass),
+    h('button.btn.primary.block', { type: 'submit' }, renew ? t('Se reconnecter') : typed ? t('Enregistrer et ouvrir') : t('Réessayer')),
     h('div.btn-row', h('button.btn', { type: 'button', onclick: () => accountDialog(a) }, t('Régler ce compte')), h('button.btn', { type: 'button', onclick: () => accountDialog() }, t('Ajouter un autre compte')))]
     : [h('h1', t('Bienvenue, {0}', L.user.display || L.user.name)), h('p.muted', t('Ajoutez un premier compte de courriel pour commencer. Vous pourrez en ajouter d’autres ensuite.')),
       h('button.btn.primary.block', { type: 'submit' }, t('Ajouter un compte de courriel'))],

@@ -380,6 +380,7 @@ en HTTPS, et enregistrer une fois votre Harfang auprès du fournisseur.
 | `OAUTH_MICROSOFT_CLIENT_SECRET` | Secret client, si vous avez enregistré une application « Web ». |
 | `OAUTH_MICROSOFT_TENANT` | `common` (par défaut) pour tout compte Microsoft, ou l'identifiant de votre organisation. |
 | `OAUTH_GOOGLE_CLIENT_ID`, `OAUTH_GOOGLE_CLIENT_SECRET` | Remis par Google. Ajoutent « Gmail (connexion Google) ». |
+| `OAUTH_GOOGLE_AGENDA` | `on` : la connexion Google relie aussi l'agenda et les contacts, modifiables (voir le [guide pas à pas](oauth.md#agenda-et-contacts-google-facultatif)). |
 
 **Microsoft** : dans le [centre d'administration Microsoft Entra](https://entra.microsoft.com), *Inscriptions
 d'applications → Nouvelle inscription*. Choisissez les types de comptes à autoriser, et ajoutez l'URI de

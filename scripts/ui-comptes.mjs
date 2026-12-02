@@ -1,6 +1,6 @@
 // Plusieurs comptes ensemble, dans un vrai navigateur : « À faire » ; un message qui passe d'un compte à l'autre ; un dossier exporté, puis
 // importé ailleurs ; l'agenda de tous les comptes, ceux auxquels on s'abonne, les anniversaires, glisser, chercher, un événement depuis un
-// message ; tous ces comptes sans réseau ; l'adresse d'un agenda publié mise dans le champ CalDAV d'un compte.
+// message ; tous ces comptes sans réseau ; l'adresse d'un agenda publié mise dans le champ CalDAV d'un compte ; un compte Gmail.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
 import http from 'node:http';
 import net from 'node:net';
@@ -163,6 +163,13 @@ try {
     (await module('ui.js')).toast('Un message passager'); const inside = !!dlg().querySelector('.toast'); [...dlg().querySelectorAll('button')].find((b) => b.textContent === 'Annuler').click(); await until(() => !dlg()); await wait(100);
     return { inside, after: said().join() };`);
   ok(r?.inside && /Un message passager/.test(r.after), 'un message montré pendant la fenêtre d’un compte lui survit', r);
+  // ----- un compte Gmail à mot de passe : pas de champs CalDAV ni CardDAV, qui ne peuvent pas marcher, mais son Google Agenda -----
+  r = await step('compte Gmail', `clearToasts(); const a = (await api('/api/session', null, 'GET')).accounts.find((x) => x.title === 'Gmail');
+    (await module('local.js')).accountDialog({ ...a, imapHost: 'imap.gmail.com', calUrl: '', cardUrl: '' }, () => {}); await until(() => dlg());
+    const fields = [...dlg().querySelectorAll('label.stack')].some((l) => /CalDAV|CardDAV/.test(l.textContent)), text = dlg().textContent, btn = [...dlg().querySelectorAll('button')].find((b) => /Ajouter mon Google Agenda/.test(b.textContent));
+    btn?.click(); const sub = await until(() => dlg()?.getAttribute('aria-label') === 'S’abonner à un agenda', 6000), shown = document.querySelectorAll('dialog[open]').length;
+    await closeAll(); return { fields, note: /mot de passe d’application/.test(text) && /Intégrer l’agenda/.test(text), btn: !!btn, sub: !!sub, shown };`);
+  ok(r && !r.fields && r.note && r.btn && r.sub && r.shown === 2, 'un compte Gmail à mot de passe : pas de champs CalDAV ni CardDAV, mais un bouton qui l’abonne à son Google Agenda', r);
   r = await step('rappel abonné', `clearToasts(); await api('/api/feeds', { url: 'http://127.0.0.1:18929/rappel.ics' }); await agenda(); await options(/Agendas abonnés…/);
     const rowOf = () => [...(dlg()?.querySelectorAll('.acct-row') || [])].find((x) => /Visites/.test(x.textContent)); await until(rowOf, 6000); rowOf().querySelector('[aria-label^="Régler"]').click();
     await until(() => dlg()?.getAttribute('aria-label') === 'Visites'); [...dlg().querySelectorAll('label.inline')].find((l) => /Me rappeler/.test(l.textContent)).querySelector('input').click(); dlg().querySelector('form').requestSubmit();

@@ -344,8 +344,11 @@ accounts — as many as you like.
   **title** and a **badge color**, then enter its address and password. Gmail and iCloud ask for an app
   password rather than your usual one. The optional “Contacts (CardDAV)” and “Calendar (CalDAV)” fields
   expect a server address (iCloud, Nextcloud…); Gmail has none. The address of a published calendar (`.ics`,
-  Google Calendar included) pasted there becomes a subscribed calendar. Outlook.com, Hotmail and Microsoft 365
-  send you to Microsoft to sign in, if your administrator has set this up.
+  Google Calendar included) pasted there becomes a subscribed calendar. The settings of a Gmail account offer
+  **Add my Google Calendar** instead, which subscribes to its secret address. Outlook.com, Hotmail and
+  Microsoft 365 send you to Microsoft to sign in, if your administrator has set this up; so does “Gmail (Google
+  sign-in)”, which can also link your Google calendar and contacts, editable. If the provider no longer lets
+  Harfang in, **Reconnect** is enough: the account and its settings stay.
 
   ![Adding a mail account](../images/en/ajout-compte.jpg)
 - **Switching**: the bar on the left shows one badge per account, with its title and its unread count. A
