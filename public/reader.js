@@ -3,6 +3,7 @@ import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor,
 import { authOf, imageHouse, listedFor, oddLinks } from './alerts.js';
 import { bounceCard } from './bounce.js';
 import { importanceOf } from './mdn.js';
+import { ignoreThread, isIgnored, unignoreThread } from './ignore.js';
 import { receiptAsk, receiptCard } from './receipts.js';
 import { otherAccounts } from './agendas.js';
 import { describeRule, makeEvent, parseIcs } from './calendar.js';
@@ -369,6 +370,8 @@ function msgMenu(e, anchor, card) {
     isJunk(e) ? role('inbox') && { label: t('Non indésirable'), icon: 'inbox', fn: () => moveOne(e, role('inbox').id) }
       : role('junk') && { label: t('Indésirable'), icon: 'junk', fn: () => moveOne(e, role('junk').id) },
     { label: t('Supprimer ce message'), icon: 'trash', danger: true, fn: () => deleteOne(e) },
+    role('trash') && (isIgnored(e) ? { label: t('Ne plus ignorer la conversation'), icon: 'inbox', fn: () => unignoreThread(e).then(() => closeReader(), fail) }
+      : { label: t('Ignorer la conversation'), icon: 'trash', danger: true, fn: () => ignoreThread(e).then(() => closeReader(), fail) }),
     role('junk') && !isJunk(e) && { label: t('Signaler un hameçonnage'), icon: 'hook', danger: true, fn: () => reportPhishing(e) },
     '-',
     !S.noKeywords && { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, [e]) },

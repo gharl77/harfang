@@ -73,6 +73,60 @@ try {
     const look = async (mode) => { n = 0; fake(mode); await accountMenu('Infolettres'); const seen = !!(await until(() => $$('.nl-row').some((x) => /Les amis/.test(x.textContent)), 8000)); window.fetch = real; await closeAll(); return [seen, n]; };
     return { lent: await look('lent'), muet: await look('muet') };`);
   ok(r?.lent[0] && r.lent[1] === 3 && r.muet[0], 'infolettres : une recherche longue est suivie jusqu’au bout ; un serveur qui ne sait pas chercher ne cache rien', r);
+  // ----- ranger : personnes et infolettres, recherches enregistrées, conversations ignorées -----
+  r = await step('personnes et infolettres', `
+    await make({ subject: 'Lettre du lundi', from: [{ name: 'Journal', email: 'nouvelles@journal.test' }], 'header:List-Id:asText': '<lundi.journal.test>' });
+    await make({ subject: 'Mot de Léa', from: [{ name: 'Léa', email: 'lea@exemple.test' }] });
+    $$('.folder').find((f) => /Boîte de réception/.test(f.textContent)).click(); await until(() => rows() > 3);
+    const chip = (k) => $('[data-f="chip:' + k + '"]'), names = () => $$('.rows .row').map((x) => x.textContent);
+    chip('lists').click(); await until(() => names().some((x) => /Lettre du lundi/.test(x)) && !names().some((x) => /Mot de Léa/.test(x)), 6000); const lists = names();
+    chip('people').click(); await until(() => names().some((x) => /Mot de Léa/.test(x)) && !names().some((x) => /Lettre du lundi/.test(x)), 6000); const people = names();
+    chip('all').click(); await until(() => names().some((x) => /Mot de Léa/.test(x)) && names().some((x) => /Lettre du lundi/.test(x)), 6000);
+    return { lists: lists.length, people: people.length, news: lists.some((x) => /Boutique du Nord|Les amis/.test(x)) };`);
+  ok(r?.lists > 0 && r.people > 0 && r.news, 'filtres « Infolettres » et « Personnes » : ce qui vient d’une liste de diffusion, et le reste', r);
+  r = await step('recherche enregistrée', `
+    const s = $('.search input'); s.value = 'Léa'; s.form.requestSubmit(); await until(() => /Léa/.test($('.lh-top h1').textContent) && $('.rows').getAttribute('aria-busy') === 'false', 6000);
+    $('[data-f=garder]').click(); const d = await until(() => dlg()); const inp = d.querySelector('input'); inp.value = 'De Léa'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+    (d.querySelector('form') ? d.querySelector('form').requestSubmit() : byText('dialog .btn.primary', 'OK').click()); await until(() => $('[data-f^="search:"]'), 4000);
+    const kept = (await module('ui.js')).prefs.searches.map((x) => [x.name, x.q, x.all]);
+    $$('.folder').find((f) => /Boîte de réception/.test(f.textContent)).click(); await until(() => !$('.search input').value && rows() > 3, 4000);
+    $('[data-f^="search:"]').click(); await until(() => $('.search input').value === 'Léa' && $('[data-f^="search:"]').classList.contains('is-active'), 4000);
+    await until(() => $('.rows').getAttribute('aria-busy') === 'false'); const found = $$('.rows .row').map((x) => x.textContent).some((x) => /Mot de Léa/.test(x));
+    const pressed = $('[data-f=garder]').getAttribute('aria-pressed');
+    $('[data-f=garder]').click(); await until(() => !$('[data-f^="search:"]'), 4000);
+    return { kept, found, pressed, left: (await module('ui.js')).prefs.searches.length };`);
+  ok(r?.kept?.[0]?.join() === 'De Léa,Léa,false' && r.found && r.pressed === 'true' && r.left === 0,
+    'recherche enregistrée : gardée comme un dossier dans la colonne de gauche, relancée d’un clic, retirée d’un autre', r);
+  r = await step('conversation ignorée', `
+    const first = await make({ subject: 'Fil bavard', messageId: ['bavard-1@exemple.test'] });
+    $$('.folder').find((f) => /Boîte de réception/.test(f.textContent)).click(); await until(() => row('Fil bavard'), 6000);
+    row('Fil bavard').click(); await until(() => $('.msg-actions .ibtn'));
+    $('.msg.is-open .msg-actions .ibtn[aria-label="Autres actions"]').click(); (await item('Ignorer la conversation')).click();
+    await until(() => !row('Fil bavard'), 6000); const gone = await boxOf(first);
+    // Une réponse arrive dans la conversation : elle la rejoint aux éléments supprimés.
+    const next = await make({ subject: 'Re: Fil bavard', inReplyTo: ['bavard-1@exemple.test'], references: ['bavard-1@exemple.test'] });
+    await (await module('ignore.js')).sweepIgnored(true); await until(async () => (await boxOf(next)) === 'm-trash', 9000);
+    const follow = await boxOf(next);
+    // Depuis les éléments supprimés : ne plus l'ignorer la ramène.
+    $$('.folder').find((f) => /Éléments supprimés/.test(f.textContent)).click(); await until(() => row('Fil bavard'), 6000);
+    row('Fil bavard').click(); await until(() => $('.msg-actions .ibtn'));
+    $('.msg.is-open .msg-actions .ibtn[aria-label="Autres actions"]').click(); (await item('Ne plus ignorer la conversation')).click();
+    await until(async () => (await boxOf(first)) === 'm-inbox', 6000);
+    const ui = await module('ui.js'), back = await boxOf(first), left = ui.prefs.ignored.length;
+    // Ignorée de nouveau : la liste suit la personne (gardée sur le serveur) et se revoit dans Réglages → Lecture, d'où on la retire.
+    await closeAll(); $$('.folder').find((f) => /Boîte de réception/.test(f.textContent)).click(); await until(() => row('Fil bavard'), 6000);
+    row('Fil bavard').click(); await until(() => $('.msg-actions .ibtn'));
+    $('.msg.is-open .msg-actions .ibtn[aria-label="Autres actions"]').click(); (await item('Ignorer la conversation')).click();
+    await until(() => !row('Fil bavard'), 6000);
+    await ui.flushPrefs(); const kept = ((await (await fetch('/api/prefs', { headers: { 'X-Harfang': '1' } })).json()).prefs?.ignored || []).map((x) => x.s);
+    await settings('Lecture'); const bloc = await until(() => byText('.setting.col', 'Conversations ignorées'), 4000); const listed = [...bloc.querySelectorAll('.item-name')].map((x) => x.textContent);
+    bloc.querySelector('.item .ibtn').click(); await wait(300); const hidden = bloc.hidden; await closeAll();
+    return { gone, follow, back, left, kept, listed, hidden, after: ui.prefs.ignored.length };`);
+  ok(r?.gone === 'm-trash' && r.follow === 'm-trash' && r.back === 'm-inbox' && r.left === 0,
+    'ignorer une conversation : elle va aux éléments supprimés, la réponse suivante aussi ; « Ne plus ignorer » la ramène', r);
+  ok(r?.kept?.join() === 'Fil bavard' && r.listed?.join() === 'Fil bavard' && r.hidden === true && r.after === 0,
+    'conversations ignorées : gardées sur le serveur, revues et retirées dans Réglages → Lecture', r);
+
   // ----- des portes d'entrée -----
   await browser.open('http://127.0.0.1:18912/?mailto=' + encodeURIComponent('mailto:lea@exemple.test?subject=Bonjour%20toi&cc=x@y.test&body=Ligne%201%0ALigne%202%20%3Cb%3Egras%3C/b%3E'), 2500);
   r = await step('mailto', `await until(() => $('.composer'), 9000); const o = { url: location.search, a: $$('.recips .chip').map((x) => x.textContent).join(), objet: $('.comp-subject').value, texte: $('.comp-editor').innerText, gras: !!$('.comp-editor b') }; $$('.comp-bar .ibtn').find((b) => /Supprimer/.test(b.title)).click(); await wait(300); dlg()?.querySelector('form').requestSubmit(); await until(() => !$('.composer'), 5000); return o;`);

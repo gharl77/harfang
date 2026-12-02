@@ -406,6 +406,16 @@ try {
     ['Email/query', { filter: { inMailbox: role('inbox').id }, limit: 200 }, 'q2'], ['Email/get', { '#ids': ref('q2', 'Email/query', '/ids'), properties: ['subject', 'inReplyTo', 'header:List-Unsubscribe:asURLs', 'header:List-Id:asText'] }, 'e2']]);
   const lists = r.e.list, every = r.e2.list, reply = every.find((x) => x.inReplyTo?.length);
   ok(lists.length > 0 && lists.every((x) => x['header:List-Unsubscribe:asURLs']?.length) && every.length === r.q2.ids.length && every.filter((x) => x['header:List-Unsubscribe:asURLs']?.length).length === lists.length, 'les messages qui disent comment se désabonner se trouvent, sans lire les autres', JSON.stringify([lists.length, every.length]));
+  // Infolettres et personnes : venu ou non d'une liste de diffusion.
+  {
+    const LISTED = [{ header: ['List-Id'] }, { header: ['List-Unsubscribe'] }], listed = (x) => x['header:List-Unsubscribe:asURLs']?.length || x['header:List-Id:asText'];
+    const both = await jmap([['Email/query', { filter: { operator: 'AND', conditions: [{ inMailbox: role('inbox').id }, { operator: 'OR', conditions: LISTED }] }, limit: 200 }, 'a'],
+      ['Email/get', { '#ids': ref('a', 'Email/query', '/ids'), properties: ['header:List-Unsubscribe:asURLs', 'header:List-Id:asText'] }, 'ea'],
+      ['Email/query', { filter: { operator: 'AND', conditions: [{ inMailbox: role('inbox').id }, { operator: 'NOT', conditions: LISTED }] }, limit: 200 }, 'b'],
+      ['Email/get', { '#ids': ref('b', 'Email/query', '/ids'), properties: ['header:List-Unsubscribe:asURLs', 'header:List-Id:asText'] }, 'eb']]);
+    ok(both.ea.list.length > 0 && both.ea.list.every(listed) && both.eb.list.length > 0 && !both.eb.list.some(listed) && both.ea.list.length + both.eb.list.length === every.length,
+      'filtres « Infolettres » et « Personnes » : ce qui vient d’une liste, et le reste, sans rien perdre', JSON.stringify([both.ea.list.length, both.eb.list.length, every.length]));
+  }
   r = await jmap([['Email/query', { filter: { operator: 'AND', conditions: [{ inMailbox: role('inbox').id }, { header: ['In-Reply-To', `<${reply?.inReplyTo[0]}>`] }] } }, 'q'], ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: ['subject', 'inReplyTo'] }, 'e']]);
   ok(reply && r.e.list.length > 0 && r.e.list.every((x) => x.inReplyTo.includes(reply.inReplyTo[0])), '… une réponse se trouve à ce à quoi elle répond', JSON.stringify(r.e.list));
   // Un message tout fait (réponse à une invitation) : déposé, rangé, envoyé tel quel.

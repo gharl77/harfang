@@ -181,6 +181,8 @@ body.nav-closed .main { padding-inline-start: 12px; }
 .lh-top h1 { font-size: 17px; font-weight: 700; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline: 0; }
 .lh-count { color: var(--muted); font-size: 12.5px; }
 .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+/* À la souris, rien ne doit se cacher hors du cadre : les filtres passent à la ligne. */
+@media (min-width: 861px) and (hover: hover) { .chips { flex-wrap: wrap; overflow: visible; } }
 .chipbtn { flex: none; height: 28px; padding: 0 11px; border-radius: 99px; border: 1px solid var(--border); background: none; font-size: 13px; color: var(--muted); }
 .chipbtn:hover { background: var(--hover); color: var(--text); }
 .chipbtn[aria-pressed="true"] { background: var(--selected); border-color: transparent; color: var(--accent-strong); font-weight: 650; }

@@ -29,6 +29,7 @@ import { checkTodos, dueLabel, dueTag, groupName, todoIn, todoMenu, todoNote, to
 import { nudgeAt, nudgeDue } from './relance.js';
 import { snoozeBox, snoozeMenu, snoozedUntil, unsnoozed, wakeSnoozed } from './snooze.js';
 import { IMPORTANCE, PRIORITY, RECEIPT } from './mdn.js';
+import { sweepIgnored } from './ignore.js';
 import { backCheck, followBack } from './back.js';
 import { createComposer, parseMailto, sameHouse } from './compose.js';
 import { caught, keepApp, keptSince, lastingSession, notKept, noteBoxes, offline, offlineAble, offlineState, setLasting, onKept, resume, sessionOver, setOffline, settle, stockSoon } from './horsligne.js';
@@ -226,16 +227,67 @@ export function renderNav() {
     }
   };
   walk(null, 0);
-  const favs = prefs.favs.map((id) => S.boxes.get(id)).filter(Boolean);
+  const favs = prefs.favs.map((id) => S.boxes.get(id)).filter(Boolean), saved = savedSearches();
   keepFocus(els.nav, () => els.nav.replaceChildren(...[
     L.on && accountBar('strip'), L.on && navHead(openSettings),
     h('button.btn.primary.compose-btn', { type: 'button', onclick: () => compose('new') }, icon('compose'), h('span', t('Nouveau message'))),
     h('div.modules', { role: 'group', 'aria-label': t('Modules') }, moduleButtons()),
     todoable() && h('div.tree', { role: 'tree', 'aria-label': t('À faire') }, todoEl()),
     favs.length > 0 && h('div.tree', { role: 'tree', 'aria-label': t('Favoris') }, h('div.nav-title', t('Favoris')), favs.map((b) => folderEl(b, 0, false, false))),
-    favs.length > 0 && h('div.nav-title', t('Dossiers')),
+    saved.length > 0 && h('div.tree', { role: 'tree', 'aria-label': t('Recherches enregistrées') }, h('div.nav-title', t('Recherches')), saved.map(searchEl)),
+    (favs.length > 0 || saved.length > 0) && h('div.nav-title', t('Dossiers')),
     h('div.tree', { role: 'tree', 'aria-label': t('Dossiers') }, items),
     h('button.navlink', { type: 'button', onclick: () => newFolder(null) }, icon('folderPlus', 16), h('span', t('Nouveau dossier')))].filter(Boolean)));
+}
+// ----- recherches enregistrées -----
+// Une recherche qu'on refait souvent se garde comme un dossier : un clic la relance, dans le même dossier ou dans tous.
+const savedSearches = () => (prefs.searches || []).filter((x) => x?.q);
+const sameSearch = (x) => x.q === S.search && !!x.all === !!S.searchAll && (x.all || !x.box || x.box === S.boxId);
+function openSearch(x) {
+  Object.assign(S, { todo: false, cat: null, openId: null, thread: null, anchor: null });
+  if (!x.all && x.box && S.boxes.has(x.box)) S.boxId = x.box;
+  S.searchAll = !!x.all;
+  if (S.view !== 'mail') setView('mail');
+  document.body.classList.remove('nav-open');
+  setTitle(); renderReader();
+  runSearch(x.q);
+}
+function searchEl(x) {
+  const active = !S.todo && !!S.search && sameSearch(x), name = x.name || x.q;
+  const el = h('div.folder.is-search', {
+    role: 'treeitem', tabIndex: 0, 'aria-selected': String(active), 'aria-level': '1', class: active ? 'is-active' : '', style: '--depth:0', 'data-f': 'search:' + x.id,
+    title: x.all ? t('« {0} », dans tous les dossiers', x.q) : t('« {0} », dans « {1} »', x.q, boxName(S.boxes.get(x.box)) || t('le dossier ouvert')),
+    onclick: () => openSearch(x),
+    onkeydown: (e) => {
+      if (e.target !== el) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSearch(x); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); el.nextElementSibling?.focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); el.previousElementSibling?.focus(); }
+    },
+    oncontextmenu: (e) => { e.preventDefault(); searchMenu(x, { x: e.clientX, y: e.clientY }); },
+  }, h('span.twisty'), icon('search'), h('span.folder-name', name),
+  ibtn('more', t('Actions de la recherche « {0} »', name), (e) => { e.stopPropagation(); searchMenu(x, e.currentTarget); }, { class: 'folder-more', tabIndex: -1 }));
+  return el;
+}
+function searchMenu(x, anchor) {
+  menu(anchor, [
+    { label: t('Renommer'), icon: 'compose', fn: async () => {
+      const name = (await promptDialog(t('Renommer la recherche'), t('Nom'), x.name || x.q))?.trim();
+      if (!name) return;
+      prefs.searches = savedSearches().map((y) => (y.id === x.id ? { ...y, name: name.slice(0, 80) } : y)); savePrefs(); renderNav();
+    } },
+    { label: t('Retirer'), icon: 'trash', danger: true, fn: () => { prefs.searches = savedSearches().filter((y) => y.id !== x.id); savePrefs(); renderNav(); renderListHead(); } },
+  ]);
+}
+async function keepSearch() {
+  const was = savedSearches().find(sameSearch);
+  if (was) { prefs.searches = savedSearches().filter((y) => y !== was); savePrefs(); renderNav(); renderListHead(); return toast(t('Recherche retirée de la colonne de gauche')); }
+  const q = S.search, all = !!S.searchAll, box = all ? '' : S.boxId;
+  const name = (await promptDialog(t('Enregistrer la recherche'), t('Nom'), q))?.trim();
+  if (!name || q !== S.search) return;
+  prefs.searches = [...savedSearches(), { id: Date.now().toString(36), name: name.slice(0, 80), q, all, box }].slice(-30);
+  savePrefs(); renderNav(); renderListHead();
+  toast(t('Recherche enregistrée : elle se relance depuis la colonne de gauche.'));
 }
 // Ce qui est à faire, de tous les dossiers.
 function todoEl() {
@@ -420,10 +472,14 @@ function buildFilter(only = '') {
   if (S.filter === 'unread') c.push({ notKeyword: '$seen' });
   if (S.filter === 'flagged') c.push({ hasKeyword: '$flagged' });
   if (S.filter === 'attach') c.push({ hasAttachment: true });
+  // Infolettres : ce qui vient d'une liste de diffusion (List-Id, List-Unsubscribe) ; Personnes : le reste.
+  if (S.filter === 'lists') c.push({ operator: 'OR', conditions: LISTED });
+  if (S.filter === 'people') c.push({ operator: 'NOT', conditions: LISTED });
   if (S.cat) c.push({ hasKeyword: catKw(S.cat) });
   if (only) c.push({ hasKeyword: only });
   return c.length === 0 ? null : c.length === 1 ? c[0] : { operator: 'AND', conditions: c };
 }
+const LISTED = [{ header: ['List-Id'] }, { header: ['List-Unsubscribe'] }];
 const SORTS = {
   date: [{ property: 'receivedAt', isAscending: false }],
   from: [{ property: 'from', isAscending: true }, { property: 'receivedAt', isAscending: false }],
@@ -593,7 +649,7 @@ const outgoing = () => ['sent', 'drafts'].includes(S.boxes.get(S.boxId)?.role) &
 
 function renderListHead() {
   const title = S.search ? t('Résultats pour « {0} »', S.search) : S.todo ? t('À faire') : boxName(S.boxes.get(S.boxId)), atInbox = S.boxes.get(S.boxId)?.role === 'inbox' && !S.search && !S.todo;
-  const all = S.rows.length > 0 && S.sel.size === S.rows.length;
+  const all = S.rows.length > 0 && S.sel.size === S.rows.length, mineBox = !S.search && ['sent', 'drafts'].includes(S.boxes.get(S.boxId)?.role);
   const chip = (key, label) => h('button.chipbtn', { type: 'button', 'data-f': 'chip:' + key, 'aria-pressed': String(S.filter === key), onclick: () => { S.filter = key; S.sel.clear(); S.whole = false; loadList(); } }, label);
   els.listHead.replaceChildren(
     h('div.lh-top',
@@ -613,10 +669,12 @@ function renderListHead() {
     ...(S.searching ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', t('Recherche en cours : {0} sur {1} dossiers', S.searching.done, S.searching.total)))]
       : S.skipped ? [h('p.lh-note', t('Dossiers qui n’ont pas pu être fouillés : {0}', S.skipped))] : []),
     h('div.chips', { role: 'group', 'aria-label': t('Filtrer') },
-      chip('all', t('Tous')), chip('unread', t('Non lus')), chip('flagged', t('Avec indicateur')), chip('attach', t('Pièces jointes')),
+      chip('all', t('Tous')), chip('unread', t('Non lus')), !mineBox && chip('people', t('Personnes')), !mineBox && chip('lists', t('Infolettres')), chip('flagged', t('Avec indicateur')), chip('attach', t('Pièces jointes')),
       S.cat && h('button.chipbtn', { type: 'button', 'aria-pressed': 'true', title: t('Retirer ce filtre'), onclick: () => { S.cat = null; loadList(); } },
         h('i.dot', { style: `--c:${catColor(S.cat)}` }), catName(S.cat), ' ×'),
-      S.search && h('button.chipbtn.scope', { type: 'button', 'aria-pressed': String(S.searchAll), onclick: () => { S.searchAll = !S.searchAll; renderNav(); loadList(); } }, t('Tous les dossiers'))));
+      S.search && h('button.chipbtn.scope', { type: 'button', 'aria-pressed': String(S.searchAll), onclick: () => { S.searchAll = !S.searchAll; renderNav(); loadList(); } }, t('Tous les dossiers')),
+      S.search && !S.todo && h('button.chipbtn', { type: 'button', 'data-f': 'garder', 'aria-pressed': String(savedSearches().some(sameSearch)), title: savedSearches().some(sameSearch) ? t('Retirer de la colonne de gauche') : t('La garder dans la colonne de gauche, comme un dossier'), onclick: keepSearch },
+        icon('star', 14), savedSearches().some(sameSearch) ? t('Recherche enregistrée') : t('Enregistrer la recherche'))));
 }
 function sortMenu(anchor) {
   const pick = (key) => () => { prefs.sort = key; savePrefs(); els.rows.scrollTop = 0; loadList(); };
@@ -628,6 +686,9 @@ function sortMenu(anchor) {
     { label: t('Taille'), checked: prefs.sort === 'size', fn: pick('size') },
     '-',
     { label: t('Regrouper par conversation'), checked: prefs.threads === 'on', fn: () => { prefs.threads = prefs.threads === 'on' ? 'off' : 'on'; savePrefs(); closeReader(); loadList(); } },
+    '-', { label: t('Afficher'), disabled: true },
+    ...[['all', t('Tous')], ['unread', t('Non lus')], ['people', t('Personnes')], ['lists', t('Infolettres')], ['flagged', t('Avec indicateur')], ['attach', t('Pièces jointes')]]
+      .map(([key, label]) => ({ label, checked: S.filter === key, fn: () => { S.filter = key; S.sel.clear(); S.whole = false; loadList(); } })),
     ...(S.noKeywords ? [] : ['-', { label: t('Filtrer par catégorie'), disabled: true },
       ...CATS.map(([key]) => ({ label: catName(key), checked: S.cat === key, fn: () => { S.cat = S.cat === key ? null : key; loadList(); } }))]),
   ]);
@@ -1069,7 +1130,7 @@ export async function sync() {
   const before = role('inbox')?.unreadEmails || 0, had = new Set(S.rows.map((r) => r.id)), gen = S.gen;
   try {
     await Promise.all([loadBoxes(), loadList({ silent: true })]);
-    if (gen === S.gen) { wakeSnoozed(); checkNudges(); checkTodos(); tidyNotices(); stockSoon(); }
+    if (gen === S.gen) { wakeSnoozed(); checkNudges(); checkTodos(); tidyNotices(); stockSoon(); sweepIgnored(); }
     const inbox = gen === S.gen && role('inbox');
     const r = rules(), here = L.on ? L.active?.id || '' : '';
     if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted' && !quietNow(r) && boxWanted(r, here, inbox.id, inbox.id)) {
@@ -1599,6 +1660,7 @@ export async function start(gen = S.gen) {
   todoSoon(); watchTodos();
   if (ownRules() && S.session.rulesActive) syncSoon(); // ce qui est arrivé pendant ce temps-là attend ses règles
   setTimeout(() => { if (gen === S.gen) refreshAway(); }, 1200);
+  setTimeout(() => { if (gen === S.gen) sweepIgnored(); }, 3000); // ce qui est arrivé, Harfang fermé, dans une conversation ignorée
   // Les adresses du carnet du serveur servent de suggestions dès la rédaction.
   if (has(CAP.contacts)) allCards(bind(), S.acc, ['name', 'emails']).then((list) => { if (gen === S.gen) noteCards(list); }).catch(() => {});
   setTimeout(() => { if (gen === S.gen) learnSent().catch(() => {}); }, 4000);

@@ -114,6 +114,7 @@ The top bar acts on the open message, or on every checked message.
 | To do | Gives the message a due date: today, tomorrow, a date and a time, or none (see [To do](#to-do)) |
 | To another account | In “Move”: the message goes to one of your other accounts (see [Several accounts](#several-mail-accounts)) |
 | Snooze | From the “⋯” or right-click menu: the message leaves the inbox and comes back, unread, at the time you choose. It stays at the top, under “Back from snooze”, until you file it (or three days after you read it). Meanwhile it waits in the “Snoozed” folder, which you can rename |
+| Ignore conversation | From a message's “⋯” menu: the conversation goes to Deleted Items, and the replies that continue it join it as soon as Harfang sees them arrive. With Harfang closed, the server takes care of it for watched accounts (local accounts), without a notification. What you sent stays where it is. “Undo” in the banner; from Deleted Items, “Stop ignoring conversation” brings it back to the inbox. The list can be reviewed under Settings → Reading |
 
 An “Undo” banner appears after a move or a deletion.
 
@@ -122,7 +123,9 @@ An “Undo” banner appears after a move or a deletion.
 - **A whole folder**: the box at the top ticks what is shown. A line then offers to “Select all 408”, including what is not shown:
   moving, deleting, marking as read or flagging applies to everything, after confirmation, and can be undone. A message that
   arrives after the selection is not part of it.
-- **Filters**: All, Unread, Flagged, Attachments, above the list.
+- **Filters**: All, Unread, Flagged, Attachments, People, Newsletters, above the list (and in the sort button, under “Show”).
+  “Newsletters” keeps what comes from a mailing list or a bulk sender (messages with a `List-Id` or `List-Unsubscribe`
+  header); “People”, everything else.
 - **Sorting**: the button to the right of the folder name sorts by date, sender, subject or size, turns
   conversation grouping on or off, and filters by category.
 - **Newsletters** (account menu, top right): who writes to you in numbers, how many messages, what share of them you read. From there
@@ -155,6 +158,11 @@ You can narrow it with operators, or use the advanced search button:
 | `has:attachment` | `bill has:attachment` |
 
 The words searched for are highlighted in the list, and over the open message; nothing in it is changed.
+
+**Saved searches**: a search you run often can be kept like a folder. After searching, “Save the search”, above the results,
+gives it a name; it then appears in the left column, under “Searches”, and runs again in one click, in the same folder or in all
+folders, as it did at first. Right-click (or “⋯”) to rename or remove it. They follow the person from one device to another,
+account by account.
 
 With an IMAP server, searching all the folders of a large mailbox can take a few seconds: the first results
 show at once, the list fills in folder by folder (a line under the title says how far it is), and you can open
@@ -517,7 +525,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 |---|---|---|
 | Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover |
-| | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, quoted text, senders without warnings |
+| | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, requested read receipts, quoted text, senders without warnings, ignored conversations |
 | Mail | Composing | Font, undo send, forgotten attachment, default reply, addresses on other sites, signature, templates |
 | | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
 | | Offline | Keep messages, and their attachments, on this device to open without a network; what is waiting for the network |

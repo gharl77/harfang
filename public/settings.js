@@ -13,6 +13,7 @@ import { applyRule } from './applyrule.js';
 import { KEPT_INBOX, lastingSession, offlineAble, offlineState, onKept, setOffline, stock, stocking, stockTrouble } from './horsligne.js';
 import { waitingDialog } from './attente.js';
 import { netDown } from './net.js';
+import { forgetIgnored, ignoredHere } from './ignore.js';
 
 export function openSettings(ctx) {
   const fail = (e) => toast(t(e?.message || 'Erreur'), { error: true });
@@ -127,6 +128,7 @@ export function openSettings(ctx) {
         field(t('Texte cité dans les réponses'), select('quotes', [['off', t('Toujours afficher')], ['fold', t('Replier derrière « ••• »')]]),
           t('L’historique repris sous une réponse. Rien n’est retiré du message.')),
         trusted(),
+        ignoredList(),
       ];
     }],
     write: [t('Rédaction'), 'compose', () => {
@@ -229,6 +231,20 @@ export function openSettings(ctx) {
     paint();
     return h('div.setting.col', h('span.setting-label', t('Images toujours permises'), h('small', t('Leurs images s’affichent d’elles-mêmes, comme celles des personnes que vous connaissez : votre carnet, les gens à qui vous avez écrit, les expéditeurs approuvés.'))),
       h('div.add-row', input, h('button.btn', { type: 'button', onclick: add }, t('Ajouter'))), box);
+  }
+
+  // ----- conversations ignorées (voir ignore.js) -----
+  function ignoredList() {
+    const box = h('div.items'), wrap = h('div.setting.col', h('span.setting-label', t('Conversations ignorées'),
+      h('small', t('Leurs messages, et ceux qui les continuent, vont aux éléments supprimés. Retirée d’ici, une conversation n’est plus ignorée ; ce qui est déjà aux éléments supprimés y reste.'))), box);
+    const paint = () => {
+      const list = [...ignoredHere()].reverse();
+      wrap.hidden = !list.length;
+      box.replaceChildren(...list.map((x) => h('div.item', icon('trash', 16), h('span.item-name', { title: x.at ? t('Ignorée le {0}', fullDate(x.at)) : '' }, x.s || t('(sans objet)')),
+        ibtn('x', t('Ne plus ignorer « {0} »', x.s || t('(sans objet)')), () => { forgetIgnored(x); paint(); toast(t('Cette conversation n’est plus ignorée.')); }))));
+    };
+    paint();
+    return wrap;
   }
 
   // ----- expéditeurs dont on ne veut plus d'avertissement -----

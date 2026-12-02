@@ -254,6 +254,24 @@ try {
     ok(what === 'Choix mal formes', '… des choix mal formés ne valent rien', what);
     await choose({});
     ok((await admin('POST', '/api/push/status', { endpoint: sub.endpoint }))[1].watched === 1, 'état : un compte à l’écoute');
+    // Une conversation ignorée depuis un appareil : Harfang fermé, sa suite n'est pas annoncée et va aux éléments supprimés.
+    {
+      const acct = (await admin('GET', `/api/a/${im.id}/session`))[1].accountId;
+      [st] = await admin('PATCH', `/api/a/${im.id}/prefs`, { ops: [['set', 'ignored', [{ a: `/api/a/${encodeURIComponent(im.id)}|${acct}`, t: [], m: ['bavard-1@exemple.test'], s: 'Fil bavard', at: Date.now() }]]] });
+      received.length = 0;
+      const x = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false });
+      await x.connect();
+      await x.append('INBOX', 'From: Maude <maude@exemple.test>\r\nSubject: Re: Fil bavard\r\nMessage-ID: <bavard-2@exemple.test>\r\nIn-Reply-To: <bavard-1@exemple.test>\r\nReferences: <bavard-1@exemple.test>\r\n\r\nEncore\r\n');
+      await x.append('INBOX', 'From: Maude <maude@exemple.test>\r\nSubject: Autre chose\r\nMessage-ID: <autre-chose@exemple.test>\r\n\r\nx\r\n');
+      await x.logout();
+      const said = await heard();
+      const boxes = (await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Mailbox/get', {}, 'm']] }))[1].methodResponses[0][1].list;
+      const ids = async (role) => (await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Email/query', { filter: { inMailbox: boxes.find((b) => b.role === role).id }, sort: [{ property: 'receivedAt', isAscending: false }], limit: 30 }, 'q'],
+        ['Email/get', { '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['messageId'] }, 'e']] }))[1].methodResponses[1][1].list.flatMap((m) => m.messageId || []);
+      const [inTrash, inInbox] = [await ids('trash'), await ids('inbox')];
+      ok(st === 200 && said === 'Autre chose' && inTrash.includes('bavard-2@exemple.test') && !inInbox.includes('bavard-2@exemple.test') && inInbox.includes('autre-chose@exemple.test'),
+        'conversation ignorée, Harfang fermé : sa suite n’est pas annoncée et va aux éléments supprimés ; le reste, si', JSON.stringify({ st, said, trash: inTrash.includes('bavard-2@exemple.test') }));
+    }
     received.length = 0;
     [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Mailbox/get', {}, 'm']] });
     const inb = r.methodResponses[0][1].list.find((b) => b.role === 'inbox').id;

@@ -37,6 +37,14 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Renvoyer ce message** (menu « ⋯ » d'un message envoyé) : il se rouvre comme un nouveau, destinataires, objet, texte, pièces et importance compris.
 - **Essais** : 4 pour l'importance et les accusés (en-têtes, accusé écrit et relu), 2 pour l'envoi IMAP (ces en-têtes, un message joint en entier) ; 7 parcours d'interface (mise en forme, options gardées avec le brouillon, accusé envoyé, refusé, reçu, transfert en pièce jointe, renvoi).
 
+**Ranger**
+
+- **Personnes et Infolettres** : deux filtres de plus au-dessus de la liste, et dans le bouton de tri sous « Afficher ». « Infolettres » garde ce qui vient d'une liste de diffusion ou d'un envoi en nombre (en-têtes `List-Id` ou `List-Unsubscribe`) ; « Personnes », tout le reste. Aussi en mode IMAP, recherche dans tous les dossiers comprise.
+- **Recherches enregistrées**, comme des dossiers : « Enregistrer la recherche » au-dessus des résultats ; elle paraît dans la colonne de gauche, sous « Recherches », et se relance d'un clic, dans son dossier ou dans tous. Clic droit pour la renommer ou la retirer.
+- **Ignorer la conversation** (menu « ⋯ » d'un message), comme dans Outlook : elle va aux éléments supprimés, et ce qui la continue la rejoint. Harfang fermé, le serveur s'en charge pour les comptes à l'écoute, et n'en dit rien aux appareils. Ce que vous avez envoyé reste où il est. « Annuler » tout de suite ; « Ne plus ignorer la conversation » depuis les éléments supprimés, ou depuis Réglages → Lecture, qui les liste.
+- Ces deux listes (compte par compte) et le choix pour les accusés de lecture suivent la personne d'un appareil à l'autre.
+- **Essais** : 2 de plus (filtre des listes en IMAP, avec Dovecot ; conversation reconnue à son numéro ou à ce à quoi le message répond), 1 pour les comptes à l'écoute (conversation ignorée, Harfang fermé) et 3 parcours d'interface (filtres, recherche enregistrée, conversation ignorée et sa liste dans les réglages).
+
 **Messages revenus**
 
 - **Les avis de non-remise en clair** : au-dessus d'un message revenu (« Undelivered Mail », « Delivery Status Notification »), à qui il n'a pas été remis et pourquoi, en français ou en anglais (adresse inexistante, domaine, boîte pleine ou fermée, message trop gros, refus faute de SPF, DKIM ou DMARC, filtre du destinataire…), avec la réponse exacte du serveur à déplier. Gmail, Microsoft, Postfix et les autres (RFC 3464 et 6533). L'avis lui-même n'est pas touché.
@@ -83,6 +91,14 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Forward as attachment** (a message's “⋯” menu): the whole message goes as an .eml, headers and attachments included, without quoting.
 - **Resend this message** (the “⋯” menu of a sent message): it reopens as a new one, recipients, subject, text, attachments and importance included.
 - **Tests**: 4 for importance and receipts (headers, receipt written and read back), 2 for IMAP sending (these headers, a whole message attached); 7 interface flows (formatting, options kept with the draft, receipt sent, refused, received, forward as attachment, resend).
+
+**Organizing**
+
+- **People and Newsletters**: two more filters above the list, and in the sort button under “Show”. “Newsletters” keeps what comes from a mailing list or a bulk sender (`List-Id` or `List-Unsubscribe` headers); “People”, everything else. Also in IMAP mode, searching all folders included.
+- **Saved searches**, like folders: “Save the search” above the results; it appears in the left column, under “Searches”, and runs again in one click, in its folder or in all of them. Right-click to rename or remove it.
+- **Ignore conversation** (a message's “⋯” menu), as in Outlook: it goes to Deleted Items, and what continues it joins it. With Harfang closed, the server takes care of it for watched accounts, and tells the devices nothing. What you sent stays where it is. “Undo” right away; “Stop ignoring conversation” from Deleted Items, or from Settings → Reading, which lists them.
+- These two lists (account by account) and the choice for read receipts follow the person from one device to another.
+- **Tests**: 2 more (list filter in IMAP, with Dovecot; conversation recognized by its number or by what the message replies to), 1 for watched accounts (ignored conversation, Harfang closed) and 3 interface flows (filters, saved search, ignored conversation and its list in settings).
 
 **Returned messages**
 

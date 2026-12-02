@@ -26,6 +26,7 @@ import { publishedAt, ruleOf, wallToUtc, zonesIn } from '../public/ical.js';
 import { messageIdOf, originalPart, parseDsn, reasonOf, statusPart } from '../public/dsn.js';
 import { inviteIcs, mdnMime, replyMime } from '../public/rsvp.js';
 import { importanceOf, importanceProps, mdnPart, parseMdn, receiptTo, wantsReceipt } from '../public/mdn.js';
+import { ignoredIn, matchOf, topicOf } from '../public/ignorees.js';
 import { isAnswer, nudgeAt, nudgeWords, reviewNudges } from '../public/relance.js';
 import { decide, ruleHolds } from '../public/ruleset.js';
 import { createPusher } from '../lib/webpush.js';
@@ -363,6 +364,12 @@ try {
       ok(back.recipient === 'marie@exemple.ca' && back.messageId === '<abc.123@exemple.ca>' && back.disposition === 'deleted' && parseMdn(report).disposition === 'displayed'
         && mdnPart({ attachments: [{ type: 'text/plain' }, { type: 'message/disposition-notification', blobId: 'm' }] })?.blobId === 'm' && !mdnPart({ attachments: [] }),
         'accusé reçu : qui, quel message, ouvert ou supprimé (lignes repliées comprises)', back);
+      // Conversation ignorée : reconnue à son numéro, ou à ce à quoi le message répond ; seulement celles du compte.
+      const list = [{ a: '/api/a/x|a1', t: ['T1'], m: ['racine@x'] }, { a: '/api/a/y|b2', t: ['T9'], m: ['autre@x'] }, null, { a: 3 }];
+      ok(matchOf(ignoredIn(list, 'a1'), { threadId: 'T1' })?.t[0] === 'T1' && !!matchOf(ignoredIn(list, 'a1'), { threadId: 'T7', inReplyTo: null, references: ['racine@x'] })
+        && !matchOf(ignoredIn(list, 'a1'), { threadId: 'T9', references: ['autre@x'] }) && !matchOf(list, { threadId: 'T5' }) && ignoredIn(null, 'a1').length === 0 && ignoredIn(list, 'b2').length === 1
+        && topicOf('RE: TR : Re[2]: Fil bavard') === 'Fil bavard' && topicOf('AW: Sitzung') === 'Sitzung' && topicOf('Reprise du projet') === 'Reprise du projet' && topicOf(null) === '',
+        'conversation ignorée : par son numéro ou par ce à quoi le message répond, seulement dans son compte');
     }
     // Agenda et contacts Google par OAuth, sur demande de l'administrateur : seuls ceux que la personne a permis sont reliés.
     {

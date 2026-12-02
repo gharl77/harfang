@@ -118,6 +118,7 @@ La barre du haut agit sur le message ouvert, ou sur tous les messages cochés.
 | À faire | Donne au message une échéance : aujourd'hui, demain, une date et une heure, ou sans échéance (voir [À faire](#à-faire)) |
 | Vers un autre compte | Dans « Déplacer » : le message passe dans un de vos autres comptes (voir [Plusieurs comptes](#plusieurs-comptes-de-courriel)) |
 | Reporter | Depuis le menu « ⋯ » ou le clic droit : le message quitte la boîte de réception et y revient, non lu, à l'heure choisie. Il y reste en tête, sous « De retour », jusqu'à ce que vous le classiez (ou trois jours après l'avoir lu). En attendant, il est dans le dossier « Reportés », que vous pouvez renommer |
+| Ignorer la conversation | Depuis le menu « ⋯ » d'un message : la conversation va aux éléments supprimés, et les réponses qui la continuent la rejoignent dès que Harfang les voit arriver. Harfang fermé, le serveur s'en charge pour les comptes à l'écoute (comptes locaux), sans notification. Ce que vous avez envoyé reste où il est. « Annuler » dans le bandeau ; depuis les éléments supprimés, « Ne plus ignorer la conversation » la ramène dans la boîte de réception. La liste se revoit dans Réglages → Lecture |
 
 Un bandeau « Annuler » apparaît après un déplacement ou une suppression.
 
@@ -126,7 +127,9 @@ Un bandeau « Annuler » apparaît après un déplacement ou une suppression.
 - **Tout un dossier** : la case du haut coche ce qui est affiché. Une ligne propose alors de « Sélectionner les 408 », y compris ce
   qui ne l'est pas : classer, supprimer, marquer comme lu ou ajouter un indicateur porte sur tout, après confirmation, et
   s'annule. Un message arrivé après la sélection n'en fait pas partie.
-- **Filtres** : Tous, Non lus, Avec indicateur, Pièces jointes, au-dessus de la liste.
+- **Filtres** : Tous, Non lus, Avec indicateur, Pièces jointes, Personnes, Infolettres, au-dessus de la liste (et dans le bouton
+  de tri, sous « Afficher »). « Infolettres » garde ce qui vient d'une liste de diffusion ou d'un envoi en nombre (les messages qui
+  portent un en-tête `List-Id` ou `List-Unsubscribe`) ; « Personnes », tout le reste.
 - **Tri** : le bouton à droite du nom du dossier trie par date, expéditeur, objet ou taille, active ou non
   le regroupement par conversation, et filtre par catégorie.
 - **Infolettres** (menu du compte, en haut à droite) : qui vous écrit en nombre, combien de messages, quelle part vous en lisez. De
@@ -161,6 +164,11 @@ Vous pouvez préciser avec des opérateurs, ou passer par le bouton de recherche
 | `pj` | `facture pj` (avec pièce jointe) |
 
 Les mots cherchés sont surlignés dans la liste, et par-dessus le message ouvert ; rien n'y est changé.
+
+**Recherches enregistrées** : une recherche que vous refaites souvent se garde comme un dossier. Après avoir cherché,
+« Enregistrer la recherche », au-dessus des résultats, lui donne un nom ; elle paraît alors dans la colonne de gauche, sous
+« Recherches », et se relance d'un clic, dans le même dossier ou dans tous les dossiers, comme au départ. Clic droit (ou « ⋯ »)
+pour la renommer ou la retirer. Elles suivent la personne d'un appareil à l'autre, compte par compte.
 
 Avec un serveur IMAP, chercher dans tous les dossiers d'une grosse boîte peut prendre quelques secondes : les
 premiers résultats s'affichent aussitôt, la liste se complète dossier par dossier (une ligne sous le titre dit
@@ -547,7 +555,7 @@ affichées.
 |---|---|---|
 | Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol |
-| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, texte cité, expéditeurs sans avertissement |
+| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, expéditeurs sans avertissement, conversations ignorées |
 | Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles |
 | | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
 | | Hors ligne | Garder des messages, et leurs pièces jointes, sur cet appareil pour s'ouvrir sans réseau ; ce qui attend le réseau |

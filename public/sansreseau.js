@@ -22,6 +22,12 @@ export function fits(e, f) {
     else if (k === 'before') ok = e.receivedAt < v;
     else if (k === 'after') ok = e.receivedAt >= v;
     else if (k === 'hasAttachment') ok = !!e.hasAttachment === !!v;
+    else if (k === 'header' && /^list-(?:id|unsubscribe)$/i.test(v[0] || '') && !v[1]) {
+      // Une liste de diffusion : su seulement si le message gardé a ses en-têtes.
+      const got = /id$/i.test(v[0]) ? e['header:List-Id:asText'] : e['header:List-Unsubscribe:asURLs'];
+      if (got === undefined) return null;
+      ok = Array.isArray(got) ? got.length > 0 : !!got;
+    }
     else if (k === 'from') ok = has(low(people(e.from)), v);
     else if (k === 'to') ok = has(low(people([...(e.to || []), ...(e.cc || [])])), v);
     else if (k === 'subject') ok = has(low(e.subject), v);
