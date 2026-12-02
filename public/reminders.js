@@ -1,7 +1,7 @@
 // Rappels d'agenda, pendant que Harfang est ouvert. (Fermé, c'est le serveur qui prévient, pour les comptes « à l'écoute » :
 // voir lib/watch.js.) Les événements du jour et du lendemain sont relus de temps en temps.
 import { otherAccounts, reachAccount } from './agendas.js';
-import { CAP, bind, has, ref } from './jmap.js';
+import { CAP, api, bind, has, ref } from './jmap.js';
 import { onWake } from './net.js';
 import { FAR, FAR_AGAIN, NEAR, alarmKey, alarmsOf, alarmText, remindOf } from './alarms.js';
 import { meetingOf } from './meet.js';
@@ -42,8 +42,19 @@ export async function readAlarms(all = false) {
     const usualOf = (e) => { const c = r.c.list.find((x) => e.calendarIds?.[x.id]); return (e.showWithoutTime ? c?.defaultAlertsWithoutTime : c?.defaultAlertsWithTime) || null; };
     return spread(r.e.list, from, to, ZONE).flatMap((e) => alarmsOf(e, prefs.remind, ZONE, usualOf(e)).map((at) => ({ e, at, key: alarmKey(e, at), elsewhere })));
   };
+  // Les agendas abonnés dont la personne a demandé les rappels (Agenda → Agendas abonnés) : ceux qu'ils prévoient, sinon les siens.
+  const fromFeeds = async (from, to) => {
+    try {
+      const iso = (ms) => encodeURIComponent(new Date(ms).toISOString()), r = await api(`/api/feeds/events?after=${iso(from)}&before=${iso(to)}&remind=1`);
+      return spread(r.events || [], from, to, ZONE).flatMap((e) => alarmsOf(e, prefs.remind, ZONE).map((at) => ({ e, at, key: alarmKey(e, at), elsewhere: () => !!mine.feedsElsewhere?.() })));
+    } catch { return []; }
+  };
   // Un compte qui ne répond pas n'empêche pas les rappels des autres.
-  const read = async (from, to, limit) => { const r = await Promise.allSettled(where.map((p) => readIn(p, from, to, limit))); if (r.length && r.every((x) => x.status === 'rejected')) throw r[0].reason; return r.flatMap((x) => x.value || []); };
+  const read = async (from, to, limit) => {
+    const [r, subscribed] = await Promise.all([Promise.allSettled(where.map((p) => readIn(p, from, to, limit))), fromFeeds(from, to)]);
+    if (r.length && r.every((x) => x.status === 'rejected')) throw r[0].reason;
+    return [...r.flatMap((x) => x.value || []), ...subscribed];
+  };
   try {
     const near = await read(now - 3600e3, now + NEAR, 300);
     if (ctx !== mine) return;
@@ -68,11 +79,11 @@ function tick() {
     else if (!before && !elsewhere()) ctx.notify(said1, key, meetingOf(e));
   }
 }
-// « c » : { accountId(), open(), elsewhere(compte) : le serveur prévient-il déjà cet appareil, notify(texte, clé) }
+// « c » : { accountId(), open(), elsewhere(compte) : le serveur prévient-il déjà cet appareil, feedsElsewhere() : de même pour les agendas
+// abonnés, notify(texte, clé) }. Sans agenda nulle part, il reste ceux auxquels on s'abonne.
 export function watchReminders(c) {
   ctx = c; list = []; far = []; readAt = farAt = 0;
   clearInterval(timer);
-  if (!has(CAP.calendars) && !otherAccounts().length) { ctx = null; return; }
   setTimeout(() => readAlarms().then(tick), 2500);
   timer = setInterval(tick, 15e3);
 }

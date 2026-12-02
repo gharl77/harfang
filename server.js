@@ -245,14 +245,14 @@ const book = createBook({ dataDir: DATA_DIR, log });
 // Les règles de qui n'en a pas (voir lib/regles.js).
 const rules = createRules({ dataDir: DATA_DIR, log, mask, HttpError });
 // Les agendas auxquels une personne s'abonne (voir lib/agendas.js).
-const feeds = createFeeds({ dataDir: DATA_DIR, log, mask, HttpError });
+const feeds = createFeeds({ dataDir: DATA_DIR, log, mask, HttpError, key: KEY });
 // Les images des courriels passent par le serveur (voir lib/relais.js) ; IMAGE_PROXY=off les laisse aller directement à l'appareil.
 const relay = createRelay({ log, HttpError });
 async function handleFeeds(req, res, url, p, person, allowed = null) {
   if (feeds.off) throw new HttpError(404, 'Introuvable');
   if (p === '/api/feeds' && req.method === 'GET') return json(res, 200, { feeds: feeds.list(person) });
   if (p === '/api/feeds' && req.method === 'POST') return json(res, 201, { feed: await feeds.add(person, await readJson(req, 5000), allowed) });
-  if (p === '/api/feeds/events' && req.method === 'GET') return json(res, 200, await feeds.events(person, url.searchParams.get('after'), url.searchParams.get('before')));
+  if (p === '/api/feeds/events' && req.method === 'GET') return json(res, 200, await feeds.events(person, url.searchParams.get('after'), url.searchParams.get('before'), { remind: url.searchParams.get('remind') === '1' }));
   const one = /^\/api\/feeds\/(f[0-9a-f]{16})(\/refresh)?$/.exec(p);
   if (!one) throw new HttpError(404, 'Introuvable');
   if (one[2] && req.method === 'POST') { await readJson(req, 1000); return json(res, 200, { feed: await feeds.again(person, one[1]) }); }

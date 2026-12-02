@@ -1302,7 +1302,7 @@ export async function openById(id) {
 export function settingsCtx(section) {
   return {
     section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null, person: L.on ? L.user.display || L.user.name : '',
-    account: accountName(), accountId: L.on ? L.active?.id || '' : '', noKeywords: S.noKeywords, calendars: has(CAP.calendars), alarms: readAlarms, badgeNow, pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
+    account: accountName(), accountId: L.on ? L.active?.id || '' : '', noKeywords: S.noKeywords, calendars: has(CAP.calendars) || !!S.session.feeds, alarms: readAlarms, badgeNow, pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
     reload: () => { closeReader(); loadList(); }, boxes: S.boxes, role, sync, away: refreshAway,
   };
@@ -1620,6 +1620,8 @@ export async function start(gen = S.gen) {
   // Le fuseau de la personne : le serveur en a besoin pour ses rappels d'agenda.
   if (prefs.zone !== ZONE) { prefs.zone = ZONE; savePrefs(); }
   watchReminders({ accountId: () => S.acc, open: () => setView('calendar'), elsewhere: (a = L.active) => L.on && prefs.pushOn && !!a?.watch,
+    // Les agendas abonnés : le serveur les rappelle quand l'un des comptes de la personne est à l'écoute.
+    feedsElsewhere: () => L.on && prefs.pushOn && L.accounts.some((a) => a.watch),
     notify: (text, key, join) => { if (prefs.notify && globalThis.Notification?.permission === 'granted') showHere(text, 'rappel-' + key, () => setView('calendar'), { remind: true, join: join?.url || '' }); } });
   for (const u of S.session.unsent || []) tellUnsent(u);
   if (L.active) L.active.unsent = false;

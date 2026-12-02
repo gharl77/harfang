@@ -298,6 +298,20 @@ try {
     ok([...trimmed.matchAll(/UID:(\S+)/g)].map((m) => m[1]).join(' ') === '2015RRULE:FREQ=YEARLY 2026 2026RECURRENCE-ID:20150115T100000 plie' && /VTIMEZONE/.test(trimmed), '… restent les séries, les fuseaux, ce qui est récent ou déplacé vers aujourd’hui, et, dans le doute, une ligne pliée', trimmed);
     ok(['webcal://p12-caldav.icloud.com/published/2/abc', 'https://calendar.google.com/calendar/ical/x%40gmail.com/private-0123/basic.ics', 'calendar.google.com/calendar/embed?src=x%40gmail.com', 'https://calendar.google.com/calendar/u/0?cid=eEBnbWFpbC5jb20', 'https://outlook.office365.com/owa/calendar/a/b/calendar.ics'].every(publishedAt)
       && !['https://caldav.icloud.com', 'https://apidata.googleusercontent.com/caldav/v2/x%40gmail.com/events', 'https://mail.example.com/dav/', '', 'pas une adresse ::'].some(publishedAt), '… un agenda publié (.ics, Google) est reconnu ; un serveur CalDAV ne l’est pas');
+    // Les rappels d'un agenda abonné, au choix.
+    const span = [new Date(Date.now() - 86400e3).toISOString(), new Date(Date.now() + 86400e3).toISOString()], on = feeds.change('p', f.id, { remind: true });
+    const rem = await feeds.events('p', ...span, { remind: true }), every = await feeds.events('p', ...span);
+    ok(on.remind === true && rem.feeds.length === 1 && rem.events.length === 1 && /-PT1H/.test(JSON.stringify(rem.events[0].alerts)) && every.events.filter((e) => e.alerts).length === 1 && alarmsOf(rem.events[0], 'own', 'America/Toronto').length === 1,
+      '… ses rappels, au choix : seuls ceux des agendas où on les a demandés sont donnés', [on, rem.events.length, every.events.filter((e) => e.alerts).length]);
+    // Son adresse, parfois un secret (Google), est gardée chiffrée ; une liste d'avant l'est dès qu'on la relit.
+    const sdir = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-agendas-cle-')), fbase = { log: () => {}, mask: (v) => v, HttpError: Refus, env: { FEEDS_PRIVATE: 'on' } }, k1 = crypto.randomBytes(32);
+    await createFeeds({ dataDir: sdir, ...fbase }).add('s', { url: U + '/a.ics?jeton=secret123' });
+    const listFile = () => fs.readFileSync(path.join(sdir, 'agendas', fs.readdirSync(path.join(sdir, 'agendas'))[0], 'liste.json'), 'utf8');
+    const plainList = listFile(), seen = createFeeds({ dataDir: sdir, ...fbase, key: k1 }).list('s'), sealedList = listFile();
+    const lost = createFeeds({ dataDir: sdir, ...fbase, key: crypto.randomBytes(32) }).list('s'), keptList = listFile(), back = createFeeds({ dataDir: sdir, ...fbase, key: k1 }).list('s');
+    ok(/secret123/.test(plainList) && !/secret123/.test(sealedList) && /"sealed"/.test(sealedList) && /jeton=secret123$/.test(seen[0]?.url) && !('sealed' in seen[0]) && lost[0]?.url === '' && /abonnez-vous de nouveau/.test(lost[0].error) && keptList === sealedList && /jeton=secret123$/.test(back[0]?.url),
+      '… son adresse est gardée chiffrée ; sans la bonne clé, l’abonnement reste, à refaire', [plainList.slice(0, 80), sealedList.slice(0, 80), lost[0]]);
+    fs.rmSync(sdir, { recursive: true, force: true });
     feeds.forget('p');
     ok(!fs.readdirSync(path.join(fdir, 'agendas')).length, '… une personne retirée n’en laisse rien');
     feedSrv.close(); fs.rmSync(fdir, { recursive: true, force: true });

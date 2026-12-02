@@ -318,6 +318,21 @@ try {
     await new Promise((res) => setTimeout(res, 4000));
     const late = received.map((x) => { try { return read(x); } catch { return null; } }).filter((x) => x?.remind);
     ok(late.some((x) => x.title === 'Voyage'), '… un rappel demandé deux semaines avant aussi', JSON.stringify(late));
+    // Un agenda abonné dont on a demandé les rappels : le serveur les envoie aussi, une fois.
+    await admin('PATCH', `/api/accounts/${jm.id}`, { watch: false });
+    const { DatabaseSync } = await import('node:sqlite'), db = new DatabaseSync(path.join(data, 'harfang.db')), owner = db.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").get().id;
+    db.close();
+    const fdir = path.join(data, 'agendas', nodeCrypto.createHash('sha256').update(('local:' + owner).toLowerCase()).digest('hex')), soon = new Date(Date.now() + 3 * 60e3).toISOString().replace(/[-:]|\.\d+/g, '');
+    fs.mkdirSync(fdir, { recursive: true });
+    fs.writeFileSync(path.join(fdir, 'f0123456789abcdef.ics'), ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:ecole-1', 'SUMMARY:Rencontre de parents', `DTSTART:${soon}`, 'DURATION:PT1H', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT3M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'));
+    fs.writeFileSync(path.join(fdir, 'liste.json'), JSON.stringify({ feeds: [{ id: 'f0123456789abcdef', url: 'https://agenda.exemple.test/ecole.ics', name: 'École', color: '#2f9e8f', at: Date.now(), tried: Date.now(), error: '', every: 86400e3, remind: true }] }));
+    received.length = 0;
+    await admin('PATCH', `/api/accounts/${jm.id}`, { watch: true });
+    await new Promise((res) => setTimeout(res, 4000));
+    const school = received.map((x) => { try { return read(x); } catch { return null; } }).filter((x) => x?.remind && x.title === 'Rencontre de parents');
+    const stored = fs.readFileSync(path.join(fdir, 'liste.json'), 'utf8');
+    ok(school.length === 1 && !/agenda\.exemple\.test/.test(stored), '… et ceux d’un agenda abonné où on les a demandés ; son adresse est gardée chiffrée', JSON.stringify([school, stored.slice(0, 120)]));
+    await admin('DELETE', '/api/feeds/f0123456789abcdef');
     await admin('PATCH', '/api/prefs', { ops: [['set', ['remind'], 'off']] });
     await admin('PATCH', `/api/accounts/${jm.id}`, { watch: false });
     await admin('POST', '/api/push/unsubscribe', { endpoint: device.endpoint });

@@ -42,6 +42,8 @@ async function drag(a, b, n = 8) { await mouse('mouseMoved', a.x, a.y, 0); await
 const two = (n) => String(n).padStart(2, '0'), stamp = (n) => { const d = new Date(); d.setHours(12); d.setDate(d.getDate() + n); return `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}`; };
 let broken = false;
 const feed = http.createServer((q, s) => {
+  // Un rendez-vous dans deux minutes, dont le rappel est maintenant.
+  if (q.url === '/rappel.ics') { const soon = new Date(Date.now() + 120e3).toISOString().replace(/[-:]|\.\d+/g, ''); s.writeHead(200, { 'Content-Type': 'text/calendar' }); return s.end(['BEGIN:VCALENDAR', 'VERSION:2.0', 'X-WR-CALNAME:Visites', 'BEGIN:VEVENT', 'UID:visite', 'SUMMARY:Visite de l’école', `DTSTART:${soon}`, 'DURATION:PT1H', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT2M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')); }
   if (broken) { s.writeHead(500); s.end(); return; }
   s.writeHead(200, { 'Content-Type': 'text/calendar' });
   s.end(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:x', 'X-WR-CALNAME:École du quartier', 'BEGIN:VEVENT', 'UID:conge', 'DTSTAMP:20261201T000000Z', 'SUMMARY:Journée pédagogique', `DTSTART;VALUE=DATE:${stamp(0)}`, 'END:VEVENT',
@@ -161,6 +163,13 @@ try {
     (await module('ui.js')).toast('Un message passager'); const inside = !!dlg().querySelector('.toast'); [...dlg().querySelectorAll('button')].find((b) => b.textContent === 'Annuler').click(); await until(() => !dlg()); await wait(100);
     return { inside, after: said().join() };`);
   ok(r?.inside && /Un message passager/.test(r.after), 'un message montré pendant la fenêtre d’un compte lui survit', r);
+  r = await step('rappel abonné', `clearToasts(); await api('/api/feeds', { url: 'http://127.0.0.1:18929/rappel.ics' }); await agenda(); await options(/Agendas abonnés…/);
+    const rowOf = () => [...(dlg()?.querySelectorAll('.acct-row') || [])].find((x) => /Visites/.test(x.textContent)); await until(rowOf, 6000); rowOf().querySelector('[aria-label^="Régler"]').click();
+    await until(() => dlg()?.getAttribute('aria-label') === 'Visites'); [...dlg().querySelectorAll('label.inline')].find((l) => /Me rappeler/.test(l.textContent)).querySelector('input').click(); dlg().querySelector('form').requestSubmit();
+    await until(() => dlg()?.getAttribute('aria-label') === 'Agendas abonnés' && /Rappels/.test(rowOf()?.textContent || ''), 6000); const listed = /Rappels/.test(rowOf()?.textContent || ''); await closeAll();
+    await (await module('reminders.js')).readAlarms(); const told = await until(() => said().find((x) => /Rappel.*Visite de l’école/.test(x)), 25000);
+    return { listed, told };`);
+  ok(r?.listed && r.told, 'un agenda abonné dont on demande les rappels les donne, Harfang ouvert', r);
   imap.close();
 } catch (e) { crash(e); }
 feed.close(); feed.closeAllConnections?.();
