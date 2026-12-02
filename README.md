@@ -94,6 +94,8 @@ troubleshooting are covered in the
 
 - The password is never stored in the browser or on disk: it travels in an encrypted, `HttpOnly`,
   `SameSite=Strict` cookie.
+- Sign in with Face ID, Touch ID or Windows Hello (passkeys), on the devices where you turn it on: neither face nor
+  fingerprint leave the device, and what the passkey opens stays encrypted by a secret only the device can make again.
 - Email content is rendered in an isolated, script-free frame; external loads are blocked until images are
   accepted, and those then go through the server, which lets only real images through.
 - Attachments are never interpreted as pages of the application.

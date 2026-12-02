@@ -97,6 +97,8 @@ dépannage sont décrits dans le
 
 - Le mot de passe n'est jamais gardé dans le navigateur ni sur disque : il voyage dans un témoin chiffré,
   `HttpOnly`, `SameSite=Strict`.
+- Entrer avec Face ID, Touch ID ou Windows Hello (clés d'accès), sur les appareils où on l'active : ni visage ni
+  empreinte ne quittent l'appareil, et ce que la clé ouvre reste chiffré par un secret que seul l'appareil sait refaire.
 - Le contenu des courriels est affiché dans un cadre isolé, sans script ; tout chargement externe est
   bloqué tant que les images ne sont pas acceptées, et celles-ci passent alors par le serveur, qui ne laisse
   passer que de vraies images.

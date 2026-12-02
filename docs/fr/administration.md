@@ -421,6 +421,9 @@ Tout se trouve dans une base SQLite, `/data/harfang.db`.
 - **Conséquence** : quand l'administrateur réinitialise le mot de passe de quelqu'un, les mots de passe de
   courriel de cette personne ne peuvent plus être lus. Ses comptes restent listés et redemandent leur mot de
   passe. Changer soi-même son mot de passe ne perd rien.
+- **Clés d'accès** (Face ID, Touch ID…) : la base garde la partie publique de chaque clé, et la clé de la
+  personne chiffrée par un secret que seul son appareil sait refaire. Une réinitialisation du mot de passe par
+  l'administrateur retire aussi ses clés d'accès.
 
 Les signatures et les dossiers favoris sont gardés par compte de courriel ; les autres préférences suivent
 la personne.
@@ -432,6 +435,9 @@ Harfang parle **HTTP** sur son port ; c'est le proxy qui apporte HTTPS.
 - **Schéma `http`** vers le conteneur, jamais `https` : sinon le proxy répond « 502 Bad Gateway ».
 - **Transmettez `X-Forwarded-Proto`** : Harfang s'en sert pour marquer son témoin de session comme
   « Secure » et activer HSTS. La plupart des proxys le font d'eux-mêmes.
+- **Clés d'accès** (Face ID, Touch ID) : il leur faut HTTPS et une adresse par nom. Elles sont attachées à ce
+  nom : servir Harfang sous un autre nom demande de les réactiver. Le proxy doit laisser passer l'en-tête
+  `Origin` tel quel, ce que tous font d'ordinaire.
 - **Ne mettez pas `/api/events` en tampon** : c'est le flux qui fait apparaître les nouveaux courriels en
   direct. Harfang envoie l'en-tête `X-Accel-Buffering: no` et un signal toutes les 20 secondes, ce qui suffit
   à nginx.
@@ -492,6 +498,7 @@ Le volume `/data` contient :
 | `agendas/` | Un dossier par personne : la liste de ses agendas abonnés, et leur dernier contenu (des événements publics, en clair). La sauvegarde de la nuit garde la liste, pas le contenu, qui se relit au besoin. |
 | `envois.json` | Comptes IMAP seulement, et seulement le temps de ranger un message qui vient de partir : où est son brouillon. Aucun contenu, aucune adresse. |
 | `vapid.json` | Comptes locaux seulement. La paire de clés qui identifie ce Harfang auprès des services de notifications des navigateurs. Si elle est perdue, les appareils doivent réactiver les notifications. |
+| `cles-acces.json` | Serveur fixe seulement. Les clés d'accès (Face ID, Touch ID…) : leur partie publique, et l'adresse et le mot de passe de courriel de chacune chiffrés par un secret que seul l'appareil de la personne sait refaire. Les personnes n'y sont pas nommées. Si `session.key` (ou `SESSION_SECRET`) change, ces clés sont à réactiver. |
 | `harfang.db` | Comptes locaux seulement. Les personnes, leurs comptes de courriel et les mots de passe de courriel chiffrés. Sauvegardez avec elle ses fichiers compagnons `harfang.db-wal` et `harfang.db-shm`. |
 | `sauvegardes/` | Les sauvegardes faites chaque nuit (voir ci-dessous). |
 
@@ -608,6 +615,14 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
 - **Tentatives de connexion** : limitées par adresse IP et par compte (8 échecs, puis 10 minutes d'attente). Un
   essai compte dès qu'il commence : en lancer cent à la fois n'en donne que huit. Un appareil d'où la personne est déjà
   entrée a son propre compteur : les essais d'un inconnu ne l'empêchent pas d'entrer.
+- **Clés d'accès** (Face ID, Touch ID, Windows Hello, clés de sécurité) : vérifiées par Harfang lui-même, sans
+  bibliothèque ajoutée — la signature de l'appareil, un défi qui ne sert qu'une fois, le site, la personne
+  reconnue par l'appareil, le compteur d'une clé copiée. Ni visage ni empreinte ne quittent l'appareil. Ce
+  qu'une clé ouvre est chiffré par un secret que seul l'appareil refait (l'extension WebAuthn « PRF ») : une
+  copie de `/data` ne permet pas d'entrer, et un appareil qui ne sait pas faire ce secret est refusé. En mode
+  serveur fixe, le serveur de courriel revérifie l'adresse et le mot de passe à chaque connexion. Avec les
+  comptes locaux, une clé vaut la validation en deux étapes. Les essais ratés sont limités comme ceux des
+  mots de passe.
 - **Déconnexion** : elle rend la session inutile, même pour qui aurait copié son témoin auparavant.
 - **Envoi retenu** : pendant le délai d'annulation (une minute au plus), Harfang garde en mémoire de quoi envoyer le message.
   Rien n'est écrit sur le disque.

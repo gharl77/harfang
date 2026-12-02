@@ -15,6 +15,7 @@ import { waitingDialog } from './attente.js';
 import { netDown } from './net.js';
 import { forgetIgnored, ignoredHere } from './ignore.js';
 import { stepsSetting } from './etapes.js';
+import { keysSetting } from './cles.js';
 
 // Les sections des paramètres, pour la palette de commandes (Ctrl+K) : les mêmes que dans la fenêtre, et à la même condition.
 export function settingsTabs(ctx) {
@@ -414,6 +415,8 @@ export function openSettings(ctx) {
         save.disabled = false;
       }).catch(fail);
     }
+    // Les clés d'accès ouvrent Harfang : en mode comptes locaux, elles sont dans « Profil et sécurité ».
+    if (!ctx.extraSections) out.push(keysSetting());
     return out;
   }
 

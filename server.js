@@ -18,6 +18,7 @@ import { createHolds } from './lib/holds.js';
 import { exportBox } from './lib/passage.js';
 import { RULES, createRules } from './lib/regles.js';
 import { createOnce, numbered } from './lib/une-fois.js';
+import { createKeys, keyFile, keyRoutes } from './lib/cles.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -433,6 +434,29 @@ function pipeBody(r, res) {
   s.pipe(res);
 }
 
+// Une session ouverte : son témoin, et celui de l'appareil (« typed » : le nom saisi, auquel il se rattache).
+function opened(req, res, { s, name, authz, remember, typed, by = '' }) {
+  log('info', 'connexion.ok', { utilisateur: mask(name), ip: clientIp(req), duree: remember ? '30j' : 'session', ...(by ? { par: by } : authz.startsWith('Bearer') ? { par: 'jeton' } : {}) });
+  const days = remember ? 30 : 1;
+  const token = seal({ u: name, a: authz, r: remember ? 1 : 0, t: Date.now(), sid: crypto.randomBytes(9).toString('base64url'), exp: Date.now() + days * DAY });
+  return json(res, 200, { ...publicSession(s, name), ...(remember ? { lasting: true } : {}) }, { 'Set-Cookie': [cookieHeader(req, token, remember ? days * 86400 : null), device.header(req, typed)] });
+}
+// Les clés d'accès (Face ID, Touch ID…) du mode à serveur fixe. Chacune ouvre l'adresse et le mot de passe (ou le jeton) de la
+// personne, gardés chiffrés par le secret de son appareil ; le serveur de courriel les revérifie à chaque connexion. « keyNo » : le
+// numéro de la personne, qu'on ne refait pas sans la clé du serveur.
+const keyNo = (name) => crypto.createHmac('sha256', KEY).update('cle:' + String(name).toLowerCase()).digest().subarray(0, 16).toString('base64url');
+const STALE = 'Le serveur de courriel refuse l’adresse et le mot de passe gardés avec cette clé d’accès (mot de passe changé ?) : connectez-vous avec votre mot de passe, puis, dans les réglages, « Activer sur cet appareil » la remettra à jour.';
+const fixedKeys = keyRoutes({ HttpError, json, readJson, log, mask, takeTry, clientIp, keys: createKeys({ HttpError }), store: keyFile(DATA_DIR, HttpError), handle: (who) => who,
+  async enter(rec, secret, req, res, remember, used) {
+    let o = null;
+    try { o = JSON.parse(secret.toString('utf8')); } catch { /* refusée plus bas */ }
+    if (typeof o?.u !== 'string' || typeof o.a !== 'string' || keyNo(o.u) !== rec.who) throw new HttpError(401, 'Clé d’accès refusée');
+    let s;
+    try { s = imap ? await imap.login(...credsOf(o.a)) : await jmapSession(o.a, true); } catch (e) { throw e.status === 401 ? new HttpError(409, STALE) : e; }
+    used();
+    return opened(req, res, { s, name: o.u, authz: o.a, remember, typed: o.u, by: 'clé' });
+  } });
+
 async function handleApi(req, res, url) {
   const p = url.pathname;
   if (p === '/api/about') return json(res, 200, { version: VERSION, build: BUILD, configured: CONFIGURED, backend: imap ? 'imap' : 'jmap', ...(LOCAL ? { mode: 'local', setup: store.userCount() === 0 } : {}) });
@@ -474,11 +498,9 @@ async function handleApi(req, res, url) {
       throw e;
     }
     done(true);
-    log('info', 'connexion.ok', { utilisateur: mask(name), ip, duree: b.remember ? '30j' : 'session', ...(authz.startsWith('Bearer') ? { par: 'jeton' } : {}) });
-    const days = b.remember ? 30 : 1;
-    const token = seal({ u: name, a: authz, r: b.remember ? 1 : 0, t: Date.now(), sid: crypto.randomBytes(9).toString('base64url'), exp: Date.now() + days * DAY });
-    return json(res, 200, { ...publicSession(s, name), ...(b.remember ? { lasting: true } : {}) }, { 'Set-Cookie': [cookieHeader(req, token, b.remember ? days * 86400 : null), device.header(req, user)] });
+    return opened(req, res, { s, name, authz, remember: !!b.remember, typed: user });
   }
+  if (p.startsWith('/api/cles/') && await fixedKeys.guest(req, res, p)) return;
   if (p === '/api/logout' && req.method === 'POST') {
     log('info', 'deconnexion', { ip: clientIp(req) });
     const old = closeToken(cookies(req)[COOKIE]);
@@ -490,6 +512,7 @@ async function handleApi(req, res, url) {
   const auth = authOf(req);
   samePerson(req, auth.u);
   req.user = mask(auth.u);
+  if (p === '/api/cles' || p.startsWith('/api/cles/')) return fixedKeys.signed(req, res, p, { who: keyNo(auth.u), name: auth.u, display: auth.u, secret: () => Buffer.from(JSON.stringify({ u: auth.u, a: auth.a })) });
   if (p.startsWith('/api/feeds')) return handleFeeds(req, res, url, p, auth.u);
   if (p === '/api/img') return relay.serve(req, res, url, auth.u);
   const creds = imap ? credsOf(auth.a) : null;

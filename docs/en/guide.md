@@ -28,6 +28,7 @@ message on the right.
 - [Shared mailboxes](#shared-mailboxes)
 - [Several mail accounts](#several-mail-accounts)
 - [On a phone](#on-a-phone)
+- [Passkeys (Face ID, Touch ID)](#passkeys-face-id-touch-id)
 - [Offline](#offline)
 - [Notifications](#notifications)
 - [Settings](#settings)
@@ -482,6 +483,30 @@ browser menu → *Install app*.
 **Sharing to Harfang** (Android, once installed): a photo, a file, a link or a text shared from another application opens a new
 message that holds it.
 
+## Passkeys (Face ID, Touch ID)
+
+On a device where you turn it on, Harfang opens without a password: your face, your fingerprint or the device's passcode is
+enough — Face ID or Touch ID on iPhone, iPad and Mac, Windows Hello, an Android phone's fingerprint, a security key. The
+password always remains an option.
+
+- **Turning it on**: **Settings → Account** (with local accounts: **Profile and security**) → **Turn on for this device**.
+  Some browsers, Safari among them, ask a second time: **Confirm with Face ID or Touch ID**.
+- **Getting in**: on the sign-in screen, **Sign in with Face ID or Touch ID** (the name follows the device). On a device that
+  has never used it here — your passkey comes from a keychain shared between your devices, for example —, the **Use a
+  passkey** link does the same.
+- **What Harfang keeps**: the public part of the passkey, and what it opens (your mail address and password; with local
+  accounts, your encryption key) encrypted by a secret only your device can make again. Neither your face nor your fingerprint
+  leave the device, and a copy of Harfang's data does not let anyone in.
+- **With local accounts, it counts as two-step verification**: the code is not asked again, since the passkey takes both the
+  device and your face, fingerprint or its passcode.
+- **The list** says when each passkey was last used. **Remove** takes one away: a lost phone is removed this way from another
+  device.
+- **Your mail password changed**: the passkey can no longer get in, and Harfang says so. Sign in with the new password; **Turn
+  on for this device** then brings the passkey up to date.
+- **What it takes**: Harfang opened at an address by name, over HTTPS (not an IP address), and a device that gives Harfang the
+  passkey's secret: iOS 18, iPadOS 18 or macOS 15 at least for Face ID and Touch ID; elsewhere, a recent browser. Otherwise
+  Harfang says so, and the password keeps working.
+
 ## Offline
 
 Without a network, a banner says so, messages already read can be read again, and what you write is kept. What could not be done
@@ -572,9 +597,9 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | | Categories | Name of each color (not with Outlook.com or Exchange, which keep neither tags, pins nor snoozes) |
 | | Junk | Blocked and safe senders |
 | | Rules | Automatic filing, also of what is already there |
-| | Account | Storage used, automatic out-of-office reply; with an IMAP server, your display name and sending address |
+| | Account | Storage used, automatic out-of-office reply; with an IMAP server, your display name and sending address; passkeys (Face ID, Touch ID) |
 | Harfang | Mail accounts | With local accounts: your mail accounts, their title, color and order |
-| | Profile and security | Your name, your Harfang password, two-step verification, signing out your other devices |
+| | Profile and security | Your name, your Harfang password, two-step verification, passkeys (Face ID, Touch ID), signing out your other devices |
 | | Administration | Administrators only: people, invitations, allowed servers, backups, sign-in log |
 | | About | The Harfang version, how it is running, the open account and what it offers, links to help |
 

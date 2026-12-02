@@ -121,6 +121,7 @@ body.locked > :not(.relogin, .relogin ~ dialog) { visibility: hidden !important;
 .login-card { width: min(400px, 100%); display: grid; gap: 14px; padding: 32px; border-radius: 20px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); }
 .login-card img { border-radius: 22px; }
 .login-card h1 { font-size: 24px; letter-spacing: -.01em; }
+.login-card .key-link { justify-self: center; }
 .form-error { color: var(--danger); font-weight: 550; min-height: 1.2em; }
 .form-error:empty { display: none; }
 

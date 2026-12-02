@@ -1892,7 +1892,7 @@ async function boot() {
 // Session expirée. Rien en cours : retour à l'écran de connexion. Une rédaction, un envoi qui attend ou une fenêtre
 // ouverte : on se reconnecte sur place, sans rien perdre, et l'appel refusé repart (voir « api »).
 onUnauthorized((path) => {
-  if (!S.started || path === '/api/login') return false;
+  if (!S.started || path === '/api/login' || path === '/api/cles/connexion') return false;
   if (composer?.isActive() || composer?.isWaiting() || document.querySelector('dialog[open]')) return signInAgain(() => { connectEvents(); syncSoon(); });
   location.reload();
   return false;

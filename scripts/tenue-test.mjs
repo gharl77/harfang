@@ -1,6 +1,7 @@
 // Essais de la tenue : un serveur d'envoi lent ou qui coupe, un arrêt de Harfang en plein envoi, un serveur qui limite les
 // demandes, une écoute rompue, une recherche refusée pour ses accents, des courriels piégés, des essais de mot de passe
-// d'un inconnu. Les serveurs sont factices : on en règle la lenteur, les coupures et les refus.
+// d'un inconnu, des clés d'accès (Face ID, Touch ID) imitées. Les serveurs sont factices : on en règle la lenteur, les coupures
+// et les refus.
 // Usage : npm run test:tenue   (VERBOSE=1 pour le détail)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -46,6 +47,9 @@ import { findMoment } from '../public/moment.js';
 import { mboxEntry, splitter, tidyMessage } from '../public/mbox.js';
 import { dueGroup, dueNow, dueOf, todoWords } from '../public/afaire.js';
 import { transfer } from '../lib/passage.js';
+import { createKeys, keyFile } from '../lib/cles.js';
+import { openStore } from '../lib/store.js';
+import { fakeDevice } from './dev/fausse-cle.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -874,6 +878,120 @@ try {
     ok(await stranger(pass, '203.0.113.99') === 429 && (await g.call('/api/session', { method: 'GET', cookie: false, headers: { Cookie: 'harfang=' + g.jar.get(mine) } })).status === 401, '… et le témoin de l’appareil n’ouvre rien d’autre');
   }
   j.kid.kill();
+
+  // ===================================================================================================
+  // Clés d'accès (Face ID, Touch ID) : vérifiées sans bibliothèque ; ce qu'elles ouvrent reste chiffré par le secret de l'appareil
+  // ===================================================================================================
+  {
+    class Refus extends Error { constructor(status, message) { super(message); this.status = status; } }
+    const keys = createKeys({ HttpError: Refus });
+    const from = (origin, more = {}) => ({ headers: { origin, 'sec-fetch-site': 'same-origin', ...more } });
+    const why = (fn) => { try { fn(); return 'accepté'; } catch (e) { return e.status + ' ' + e.message; } };
+    const site = keys.site(from('https://mail.exemple.test'));
+    ok(site.rpId === 'mail.exemple.test' && keys.site(from('http://localhost:8080')).rpId === 'localhost' && /^400 .*pas une adresse IP/.test(why(() => keys.site(from('https://192.0.2.7'))))
+      && /^400/.test(why(() => keys.site(from('https://[::1]')))) && /^400/.test(why(() => keys.site(from('http://mail.exemple.test')))) && /^400/.test(why(() => keys.site(from('https://mail.exemple.test', { 'sec-fetch-site': 'cross-site' }))))
+      && /^400/.test(why(() => keys.site(from('')))), 'clé d’accès : une adresse par nom, en HTTPS (« localhost » pour les essais), demandée de la page même');
+    const made = (dev, who = 'moi', at = site) => dev.create({ challenge: keys.ask('create', at, who), rp: { id: at.rpId }, user: { id: 'bW9p' }, salt: keys.salt }, at.origin);
+    const enter = (dev, rec, more = {}) => dev.get(keys.ask('login', site), site.origin, rec.id, { salt: keys.salt, ...more });
+    for (const alg of [-7, -8, -257]) {
+      const dev = fakeDevice({ alg }), rec = keys.created(made(dev), site, 'moi');
+      ok(rec.alg === alg && keys.signed(enter(dev, rec), site, rec, 'login') === 0, `… une clé ${alg === -7 ? 'ES256 (Apple, Google, Android)' : alg === -8 ? 'Ed25519' : 'RS256 (Windows Hello)'} se crée, puis signe`, rec);
+    }
+    const dev = fakeDevice({ counter: true }), first = made(dev), rec = keys.created(first, site, 'moi');
+    ok(/^400 Demande expirée/.test(why(() => keys.created(first, site, 'moi'))) && /^400 Demande expirée/.test(why(() => keys.created(made(dev), site, 'quelqu’un d’autre')))
+      && /^400/.test(why(() => keys.created(made(dev), keys.site(from('https://ailleurs.test')), 'moi'))) && /^403 .*vérifié qui vous êtes/.test(why(() => keys.created(made(fakeDevice({ uv: false })), site, 'moi'))),
+      '… un défi ne sert qu’une fois, pour la personne et le site à qui il est promis ; l’appareil doit avoir reconnu la personne');
+    rec.count = keys.signed(enter(dev, rec), site, rec, 'login');
+    const touched = enter(dev, rec), stranger = dev.get(keys.ask('login', site), 'https://faux.test', rec.id);
+    touched.authenticatorData = Buffer.from(touched.authenticatorData, 'base64url').map((b, i, a) => (i === a.length - 1 ? b ^ 1 : b)).toString('base64url');
+    const bad = [why(() => keys.signed(touched, site, rec, 'login')), why(() => keys.signed(stranger, site, rec, 'login'))], was = rec.count;
+    rec.count = keys.signed(enter(dev, rec), site, rec, 'login');
+    bad.push(why(() => keys.signed(enter(dev, rec, { still: true }), site, rec, 'login')));
+    ok(was === 2 && rec.count === 5 && /^401 Clé d’accès refusée/.test(bad[0]) && /^400/.test(bad[1]) && /^401 .*copiée/.test(bad[2]), '… une signature retouchée, faite pour un autre site, ou d’une clé copiée (son compteur ne monte plus) est refusée', [was, rec.count, bad]);
+    const box = keys.lock(first.prf, rec.id, Buffer.from('ce que la clé ouvre')), again = enter(dev, rec).prf;
+    ok(again === first.prf && keys.unlock(again, rec.id, box).toString() === 'ce que la clé ouvre' && /^401/.test(why(() => keys.unlock(Buffer.alloc(32, 7).toString('base64url'), rec.id, box)))
+      && /^401/.test(why(() => keys.unlock(again, 'une-autre-cle', box))) && /^400 .*secret/.test(why(() => keys.unlock('', rec.id, box))) && /^400 .*secret/.test(why(() => keys.unlock(Buffer.alloc(16).toString('base64url'), rec.id, box))),
+      '… ce qu’elle ouvre ne s’ouvre qu’avec le secret que l’appareil refait, pour cette clé-là');
+    // Le registre du mode à serveur fixe.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-cles-')), file = path.join(dir, 'cles-acces.json'), kf = keyFile(dir, Refus);
+    kf.add('moi', { ...rec, label: 'iPhone · Safari', rp: site.rpId });
+    const waiting = kf.list('moi', true).length === 1 && kf.list('moi').length === 0;
+    kf.lock('moi', rec.id, box); kf.used(rec.id, 5);
+    const other = why(() => kf.add('toi', { ...rec, rp: site.rpId }));
+    for (let i = 0; i < 19; i++) kf.add('moi', { id: 'k' + i, pk: 'x', alg: -7, count: 0, rp: site.rpId });
+    const full = why(() => kf.add('moi', { id: 'k99', pk: 'x', alg: -7, count: 0, rp: site.rpId })), mode = fs.statSync(file).mode & 0o777;
+    const aged = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const k of aged.keys) if (k.id.startsWith('k')) k.created -= 16 * 60e3;
+    fs.writeFileSync(file, JSON.stringify(aged));
+    const kf2 = keyFile(dir, Refus);
+    kf2.add('moi', { id: 'neuve', pk: 'x', alg: -7, count: 0, rp: site.rpId });
+    ok(waiting && mode === 0o600 && kf.get(rec.id).used && kf.get(rec.id).count === 5 && /^409/.test(other) && /^409 Vous avez déjà 20/.test(full) && kf2.list('moi', true).map((k) => k.id).join() === rec.id + ',neuve'
+      && kf2.remove('moi', 'neuve') && !kf2.remove('toi', rec.id) && kf2.list('moi').length === 1, '… son registre : une clé attend son secret un quart d’heure au plus, vingt par personne, nul ne prend celle d’un autre ; fichier lisible de Harfang seul', [other, full, mode.toString(8)]);
+    // Les comptes locaux : ses clés ouvraient l'ancienne clé de données ; un mot de passe réinitialisé les retire.
+    const st = openStore(fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-cles-base-'))), { user: lea } = await st.createUser({ name: 'lea', password: 'un-bon-mot-de-passe' });
+    st.passkeys.add(lea.id, { ...rec, label: 'Mac · Chrome', rp: site.rpId }); st.passkeys.lock(lea.id, rec.id, box);
+    const had = st.passkeys.list(lea.id).length;
+    await st.resetPassword(lea.id, 'un-autre-mot-de-passe');
+    ok(had === 1 && st.passkeys.list(lea.id, true).length === 0, '… comptes locaux : un mot de passe réinitialisé par l’administrateur retire les clés d’accès de la personne');
+
+    // Pour de vrai, par le serveur : en mode comptes locaux, puis à serveur fixe.
+    const origin = (port) => ({ Origin: `http://localhost:${port}` }), cookieOf = (r) => r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const enrol = async (h, d, headers) => {
+      const o = await (await h.call('/api/cles/creer', { body: {}, headers })).json();
+      const r = await (await h.call('/api/cles/enregistrer', { body: d.create(o, headers.Origin), headers })).json();
+      if (!r.needPrf) return r;
+      const s = await (await h.call('/api/cles/suite', { body: { id: r.id }, headers })).json();
+      return { ...(await (await h.call('/api/cles/terminer', { body: d.get(s.challenge, headers.Origin, r.id, { salt: s.salt }), headers })).json()), second: true };
+    };
+    const signIn = async (h, d, headers, more = {}) => {
+      const c = await (await h.call('/api/cles/defi', { body: {}, headers, cookie: false })).json(), id = [...d.creds.keys()].at(-1);
+      return h.call('/api/cles/connexion', { body: { ...d.get(c.challenge, headers.Origin, id, { salt: c.salt }), remember: true, ...more }, headers, cookie: false });
+    };
+    const lk = launch(18915, {}), LO = origin(18915);
+    await lk.ready;
+    await lk.call('/api/setup', { body: { username: 'camille', password: 'un-bon-mot-de-passe' } });
+    const acc = (await (await lk.call('/api/accounts', { body: { kind: 'jmap', title: 'Maison', url: 'http://127.0.0.1:18903', username: 'demo@exemple.test', password: 'demo' } })).json()).account?.id;
+    const phone = fakeDevice({}), tablet = fakeDevice({ prf: 'get' }), one = await enrol(lk, phone, LO), two = await enrol(lk, tablet, LO);
+    const listed = await (await lk.call('/api/cles', { method: 'GET' })).json();
+    ok(one.key && !one.key.pending && two.second && two.key && !two.key.pending && listed.keys.length === 2 && /^[\w-]+$/.test(listed.user || ''), 'comptes locaux : une clé s’active, son secret donné tout de suite ou à la signature suivante', [one, two, listed]);
+    const r = await signIn(lk, phone, LO), jar = cookieOf(r), sess = await (await lk.call('/api/session', { method: 'GET', cookie: false, headers: { Cookie: jar } })).json();
+    const mail = await lk.call(`/api/a/${acc}/session`, { method: 'GET', cookie: false, headers: { Cookie: jar } });
+    ok(r.status === 200 && /harfang-a-/.test(jar) && sess.user?.name === 'camille' && !sess.accounts?.[0]?.needsPassword && mail.status === 200, '… on entre avec elle, et les comptes de courriel s’ouvrent : elle a ouvert la clé de données de la personne', [r.status, mail.status]);
+    const viaIp = await lk.call('/api/cles/defi', { body: {}, headers: { Origin: 'http://127.0.0.1:18915' }, cookie: false });
+    const wrongHandle = await signIn(lk, phone, LO, { userHandle: 'cXVlbHF1J3VuIGQnYXV0cmU' });
+    await lk.call('/api/cles/retirer', { body: { id: [...tablet.creds.keys()][0] } });
+    const removed = await signIn(lk, tablet, LO);
+    ok(viaIp.status === 400 && wrongHandle.status === 401 && removed.status === 401 && /pas connue de Harfang/.test((await removed.json()).error), '… pas par une adresse IP ; ni pour une autre personne ; ni une clé retirée', [viaIp.status, wrongHandle.status, removed.status]);
+    const codes = [];
+    for (let i = 0; i < 9; i++) codes.push((await lk.call('/api/cles/connexion', { body: { id: 'inconnue' + i }, headers: { ...LO, 'X-Forwarded-For': '198.51.100.9' }, cookie: false })).status);
+    ok(codes.slice(0, 8).every((c) => c === 401) && codes[8] === 429 && (await signIn(lk, phone, LO)).status === 200, '… huit essais ratés d’une même adresse, puis elle attend ; les autres entrent toujours', codes.join());
+    lk.kid.kill();
+
+    // Le serveur fixe : la clé ouvre l'adresse et le mot de passe, que le serveur de courriel revérifie.
+    let refuse = false;
+    const gate = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        if (refuse) { res.writeHead(401); return res.end(); }
+        const body = Buffer.concat(chunks), p = http.request({ host: '127.0.0.1', port: 18903, method: req.method, path: req.url, headers: Object.fromEntries([...Object.entries(req.headers).filter(([k]) => k !== 'transfer-encoding'), ['content-length', String(body.length)]]) }, (x) => { res.writeHead(x.statusCode, x.headers); x.pipe(res); });
+        p.on('error', () => res.destroy());
+        p.end(body);
+      });
+    }).listen(18917, '127.0.0.1');
+    const fx = launch(18916, { JMAP_URL: 'http://127.0.0.1:18917' }), FO = origin(18916);
+    await login(fx);
+    const mac = fakeDevice({}), mine = await enrol(fx, mac, FO), r1 = await signIn(fx, mac, FO), s1 = await r1.json();
+    const back = await fx.call('/api/session', { method: 'GET', cookie: false, headers: { Cookie: cookieOf(r1) } });
+    const kept = fs.readFileSync(path.join(fx.data, 'cles-acces.json'), 'utf8'), kmode = fs.statSync(path.join(fx.data, 'cles-acces.json')).mode & 0o777;
+    refuse = true;
+    const r2 = await signIn(fx, mac, FO);
+    refuse = false;
+    ok(mine.key && r1.status === 200 && s1.accountId === 'a1' && s1.lasting && back.status === 200, 'serveur fixe : une clé s’active, et on entre avec elle', [mine, r1.status, back.status]);
+    ok(kmode === 0o600 && !/demo|exemple|ZGVtb/i.test(kept) && /"wrapped":"[\w-]{60,}"/.test(kept), '… le fichier des clés ne dit ni qui, ni le mot de passe : ils sont chiffrés par le secret de l’appareil', kept.slice(0, 300));
+    ok(r2.status === 409 && /mot de passe changé/.test((await r2.json()).error), '… mot de passe changé sur le serveur de courriel : la clé ne force rien, et Harfang dit quoi faire', r2.status);
+    fx.kid.kill(); gate.close();
+  }
 
   // ===================================================================================================
   // Disque plein, base abîmée, dossier fermé

@@ -4,6 +4,7 @@ import { h, t, icon, toast, dialog, placeToasts, confirmDialog, copyText, fullDa
 import { api, jmap, ref, setEmails } from './jmap.js';
 import { currentEndpoint } from './push.js';
 import { qrSvg } from './qr.js';
+import { keysSetting } from './cles.js';
 import { publishedAt } from './ical.js';
 
 export const COLORS = { gold: '#f0b840', coral: '#f0997b', teal: '#5dcaa5', purple: '#afa9ec', green: '#97c459', blue: '#85b7eb', pink: '#ed93b1', gray: '#b4b2a9' };
@@ -474,6 +475,7 @@ export function localSections() {
             try { await api('/api/me/password', { method: 'POST', body: JSON.stringify({ current: cur.value, next: next.value, endpoint: await currentEndpoint() }) }); cur.value = next.value = ''; toast(t('Mot de passe changé')); } catch (e) { fail(e); }
           } }, t('Changer le mot de passe')))),
         totpSetting(),
+        keysSetting(),
         h('div.setting.col', h('span.setting-label', t('Sessions ouvertes'), h('small', t('Ferme Harfang sur tous vos autres appareils et navigateurs, qui ne reçoivent plus de notifications ; celui-ci reste connecté. Utile après la perte d’un téléphone.'))),
           h('div', h('button.btn', { type: 'button', onclick: async () => { try { await api('/api/me/signout-all', { method: 'POST', body: JSON.stringify({ endpoint: await currentEndpoint() }) }); toast(t('Vos autres appareils sont déconnectés')); } catch (e) { fail(e); } } }, t('Déconnecter mes autres appareils')))),
       ];

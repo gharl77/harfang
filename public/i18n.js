@@ -1042,3 +1042,35 @@ Object.assign(EN, {
   'La base de données de Harfang est abîmée': 'Harfang’s database is damaged',
   'La base de données de Harfang ne répond pas': 'Harfang’s database is not responding',
 });
+
+// Les clés d'accès (Face ID, Touch ID, Windows Hello).
+Object.assign(EN, {
+  'Clés d’accès': 'Passkeys', 'Face ID ou Touch ID': 'Face ID or Touch ID', 'une clé d’accès': 'a passkey', 'Appareil': 'Device', 'cet appareil': 'this device',
+  'Se connecter avec {0}': 'Sign in with {0}', 'Utiliser une clé d’accès': 'Use a passkey',
+  'Entrez dans Harfang sans mot de passe : {0} suffit, sur les appareils où vous l’activez. Votre visage ou votre empreinte ne quittent pas l’appareil, et le mot de passe reste toujours possible.':
+    'Get into Harfang without a password: {0} is enough, on the devices where you turn it on. Your face or fingerprint never leave the device, and the password always remains an option.',
+  'ajoutée le {0}': 'added {0}', 'en attente de confirmation': 'awaiting confirmation', 'dernière connexion le {0}': 'last sign-in {0}', 'jamais utilisée': 'never used', 'pour {0}': 'for {0}',
+  'Retirer la clé « {0} » ?': 'Remove the passkey “{0}”?', 'Cet appareil ne pourra plus ouvrir Harfang sans votre mot de passe.': 'This device will no longer open Harfang without your password.',
+  'Clé d’accès retirée': 'Passkey removed', 'Aucune clé d’accès pour le moment.': 'No passkeys yet.', 'Activer sur cet appareil': 'Turn on for this device',
+  'Encore une fois : l’appareil donne alors à Harfang le secret de cette clé.': 'One more time: the device then gives Harfang this passkey’s secret.',
+  'Cet appareil a déjà une clé d’accès pour vous. Confirmez pour la remettre à jour.': 'This device already has a passkey for you. Confirm to bring it up to date.',
+  'Confirmer avec {0}': 'Confirm with {0}', 'Clé d’accès activée : {0} suffit désormais pour entrer sur cet appareil.': 'Passkey turned on: {0} is now enough to get in on this device.',
+  'Clé d’accès remise à jour.': 'Passkey brought up to date.', 'Rien n’a changé.': 'Nothing changed.',
+  'Ce navigateur ne connaît pas les clés d’accès.': 'This browser does not support passkeys.',
+  'Les clés d’accès demandent une adresse par nom (pas une adresse IP), en HTTPS.': 'Passkeys need an address by name (not an IP address), over HTTPS.',
+  'Les clés d’accès demandent une adresse par nom (pas une adresse IP), en HTTPS': 'Passkeys need an address by name (not an IP address), over HTTPS',
+  'Les clés d’accès demandent une adresse par nom, en HTTPS': 'Passkeys need an address by name, over HTTPS',
+  'Les clés d’accès demandent une adresse en HTTPS.': 'Passkeys need an HTTPS address.',
+  'Cet appareil ne connaît pas ce genre de clé d’accès.': 'This device does not support this kind of passkey.',
+  'Cet appareil ne sait pas encore ouvrir Harfang avec une clé d’accès (pour Face ID et Touch ID : iOS 18 ou macOS 15, au moins). Continuez avec votre mot de passe.':
+    'This device cannot open Harfang with a passkey yet (for Face ID and Touch ID: iOS 18 or macOS 15 at least). Keep using your password.',
+  'Cette clé d’accès n’est pas connue de Harfang : connectez-vous avec votre mot de passe.': 'Harfang does not know this passkey: sign in with your password.',
+  'Le serveur de courriel refuse l’adresse et le mot de passe gardés avec cette clé d’accès (mot de passe changé ?) : connectez-vous avec votre mot de passe, puis, dans les réglages, « Activer sur cet appareil » la remettra à jour.':
+    'The mail server refuses the address and password kept with this passkey (password changed?): sign in with your password, then “Turn on for this device” in the settings will bring it up to date.',
+  'Clé d’accès refusée': 'Passkey refused', 'Clé d’accès introuvable': 'Passkey not found', 'Demande expirée : recommencez': 'Request expired: try again',
+  'L’appareil n’a pas vérifié qui vous êtes (visage, empreinte ou code)': 'The device did not check who you are (face, fingerprint or passcode)',
+  'Cet appareil ne donne pas le secret qu’il faut à Harfang': 'This device does not give the secret Harfang needs',
+  'Trop de demandes : réessayez dans un instant': 'Too many requests: try again in a moment', 'Ce genre de clé n’est pas pris en charge': 'This kind of key is not supported',
+  'Cette clé d’accès semble avoir été copiée : elle est refusée': 'This passkey seems to have been copied: it is refused',
+  'Vous avez déjà 20 clés d’accès : retirez-en une d’abord': 'You already have 20 passkeys: remove one first',
+});

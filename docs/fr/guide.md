@@ -29,6 +29,7 @@ centre, le message ouvert à droite.
 - [Boîtes partagées](#boîtes-partagées)
 - [Plusieurs comptes de courriel](#plusieurs-comptes-de-courriel)
 - [Sur téléphone](#sur-téléphone)
+- [Clés d'accès (Face ID, Touch ID)](#clés-daccès-face-id-touch-id)
 - [Hors ligne](#hors-ligne)
 - [Notifications](#notifications)
 - [Réglages](#réglages)
@@ -510,6 +511,30 @@ Sur Android, menu du navigateur → *Installer l'application*.
 **Partager vers Harfang** (Android, une fois installé) : une photo, un fichier, un lien ou un texte partagé depuis une autre
 application ouvre un nouveau message qui le contient.
 
+## Clés d'accès (Face ID, Touch ID)
+
+Sur un appareil où vous l'activez, Harfang s'ouvre sans mot de passe : votre visage, votre empreinte ou le code de
+l'appareil suffisent — Face ID ou Touch ID sur iPhone, iPad et Mac, Windows Hello, l'empreinte d'un téléphone Android, une clé
+de sécurité. Le mot de passe reste toujours possible.
+
+- **L'activer** : **Réglages → Compte** (avec les comptes locaux : **Profil et sécurité**) → **Activer sur cet appareil**.
+  Certains navigateurs, dont Safari, demandent une seconde fois : **Confirmer avec Face ID ou Touch ID**.
+- **Entrer** : à l'écran de connexion, **Se connecter avec Face ID ou Touch ID** (le nom suit l'appareil). Sur un appareil
+  qui ne s'en est encore jamais servi ici — votre clé vient d'un trousseau partagé entre vos appareils, par exemple —, le lien
+  **Utiliser une clé d'accès** fait de même.
+- **Ce que Harfang garde** : la partie publique de la clé, et ce qu'elle ouvre (votre adresse et votre mot de passe de
+  courriel ; avec les comptes locaux, votre clé de chiffrement) chiffré par un secret que seul votre appareil sait refaire. Ni
+  votre visage ni votre empreinte ne quittent l'appareil, et une copie des données de Harfang ne permet pas d'entrer.
+- **Avec les comptes locaux, elle vaut les deux étapes** : la validation en deux étapes n'est pas redemandée, puisque la clé
+  demande à la fois l'appareil et votre visage, votre empreinte ou son code.
+- **La liste** dit quand chaque clé a servi. **Retirer** en ôte une : un téléphone perdu se retire ainsi depuis un autre
+  appareil.
+- **Votre mot de passe de courriel a changé** : la clé ne peut plus entrer, et Harfang le dit. Connectez-vous avec le nouveau
+  mot de passe ; **Activer sur cet appareil** remet alors la clé à jour.
+- **Ce qu'il faut** : Harfang ouvert à une adresse par nom, en HTTPS (pas une adresse IP), et un appareil qui donne à Harfang
+  le secret de la clé : iOS 18, iPadOS 18 ou macOS 15 au moins pour Face ID et Touch ID ; ailleurs, un navigateur récent.
+  Sinon, Harfang le dit, et le mot de passe continue de servir.
+
 ## Hors ligne
 
 Sans réseau, un bandeau le dit, les messages déjà lus se relisent, et ce que vous écrivez est gardé. Ce qui n'a pas pu se faire
@@ -604,9 +629,9 @@ affichées.
 | | Catégories | Nom de chaque couleur (pas chez Outlook.com ni Exchange, qui ne gardent ni étiquettes, ni épingles, ni reports) |
 | | Indésirables | Expéditeurs bloqués et approuvés |
 | | Règles | Classement automatique, aussi sur ce qui est déjà reçu |
-| | Compte | Espace utilisé, réponse automatique d'absence ; avec un serveur IMAP, votre nom affiché et votre adresse d'envoi |
+| | Compte | Espace utilisé, réponse automatique d'absence ; avec un serveur IMAP, votre nom affiché et votre adresse d'envoi ; les clés d'accès (Face ID, Touch ID) |
 | Harfang | Comptes de courriel | Avec les comptes locaux : vos comptes de courriel, leur titre, leur couleur et leur ordre |
-| | Profil et sécurité | Votre nom, votre mot de passe Harfang, la validation en deux étapes, la déconnexion de vos autres appareils |
+| | Profil et sécurité | Votre nom, votre mot de passe Harfang, la validation en deux étapes, les clés d'accès (Face ID, Touch ID), la déconnexion de vos autres appareils |
 | | Administration | Administrateurs seulement : personnes, invitations, serveurs permis, sauvegardes, journal des connexions |
 | | À propos | La version de Harfang, le mode de fonctionnement, le compte ouvert et ce qu'il offre, les liens vers l'aide |
 

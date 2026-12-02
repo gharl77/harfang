@@ -5,7 +5,8 @@ import { sessionOver, setLasting } from './horsligne.js';
 import { wipe } from './reserve.js';
 import { L, finishOauth, renderInvite, renderWelcome, setLocal, setupFields } from './local.js';
 import { disablePush, setPushLocal } from './push.js';
-import { confirmDialog, flushPrefs, forgetPerson, h, scopePrefs, t, toast } from './ui.js';
+import { confirmDialog, flushPrefs, forgetPerson, h, icon, scopePrefs, t, toast } from './ui.js';
+import { keyButton, keyName, keyOnDevice, keysHere, signInWithKey } from './cles.js';
 
 // Se déconnecter : les derniers réglages partent, cet appareil n'annonce plus rien (même fermé) et n'en garde rien de
 // personnel. Un service qui tarde à répondre ne retient pas la personne.
@@ -53,6 +54,18 @@ export function renderLogin(about, message = '') {
   const local = about.mode === 'local', setup = local && about.setup;
   const first = setup ? setupFields() : null;
   const btn = h('button.btn.primary.block', { type: 'submit' }, setup ? t('Créer le compte administrateur') : t('Se connecter'));
+  // Une clé d'accès (Face ID, Touch ID…) : en évidence sur un appareil qui s'en est déjà servi ici, discrète ailleurs.
+  const withKey = async () => {
+    err.textContent = ''; btn.disabled = keyBtn.disabled = true;
+    try {
+      const out = await signInWithKey(remember30.checked);
+      if (out && local) return location.reload();
+      if (out) { S.session = out; return await start(); }
+    } catch (ex) { err.textContent = t(ex.message); }
+    btn.disabled = keyBtn.disabled = false;
+  };
+  const keyBtn = !setup && about.configured && keysHere() ? keyButton(keyOnDevice() ? h('button.btn.block.key-btn', { type: 'button', onclick: withKey }, icon('key', 16), h('span', t('Se connecter avec {0}', keyName())))
+    : h('button.linkbtn.key-link', { type: 'button', onclick: withKey }, t('Utiliser une clé d’accès'))) : null;
   const form = h('form.login-card', { onsubmit: async (e) => {
     e.preventDefault();
     btn.disabled = true; err.textContent = '';
@@ -78,7 +91,7 @@ export function renderLogin(about, message = '') {
     setup ? first.els : [h('label.stack', h('span', local ? t('Nom d’utilisateur') : t('Adresse courriel ou nom d’utilisateur')), user),
       h('label.stack', h('span', t('Mot de passe')), pass), codeRow],
     h('label.inline', remember30, h('span', t('Rester connecté sur cet appareil'))),
-    err, btn,
+    err, btn, keyBtn,
   ] : h('p.form-error', { role: 'alert' }, t('Le serveur n’est pas configuré : définissez JMAP_URL (serveur JMAP) ou IMAP_HOST (serveur IMAP) avec l’adresse de votre serveur de courriel.')));
   app.replaceChildren(h('main.login', form));
   app.removeAttribute('aria-busy');
@@ -99,6 +112,13 @@ export function signInAgain(resume) {
     const codeRow = h('label.stack', { hidden: true }, h('span', t('Code de validation (ou code de secours)')), code);
     const remember30 = h('input.check', { type: 'checkbox', checked: true });
     const btn = h('button.btn.primary', { type: 'submit' }, t('Se reconnecter'));
+    const keyBtn = keysHere() && keyOnDevice() ? keyButton(h('button.btn', { type: 'button', onclick: async () => {
+      err.textContent = ''; btn.disabled = keyBtn.disabled = true;
+      try {
+        if ((await signInWithKey(remember30.checked)) && !(await check()) && !S.leaving) throw new Error('Connexion au serveur impossible');
+      } catch (ex) { err.textContent = t(ex.message); }
+      btn.disabled = keyBtn.disabled = false;
+    } }, icon('key', 16), h('span', keyName()))) : null;
     let signed = false;
     // La session est-elle rouverte, et par la même personne ? Sinon, la page n'est plus à elle : on recharge.
     const check = async () => {
@@ -131,7 +151,7 @@ export function signInAgain(resume) {
       h('label.inline', remember30, h('span', t('Rester connecté sur cet appareil'))), err),
     h('div.dlg-actions', h('button.linkbtn', { type: 'button', onclick: async () => {
       if (await confirmDialog(t('Quitter sans enregistrer ?'), t('Ce que vous avez écrit depuis le dernier enregistrement sera perdu.'), t('Quitter'))) { S.leaving = true; location.reload(); }
-    } }, t('Quitter sans enregistrer')), btn));
+    } }, t('Quitter sans enregistrer')), keyBtn, btn));
     const dlg = h('dialog.dlg.relogin', { 'aria-label': t('Votre session a expiré'), oncancel: (e) => e.preventDefault(), onclose: () => {
       if (!signed) return dlg.showModal(); // certains navigateurs ferment malgré tout au second Échap
       removeEventListener('focus', back); document.removeEventListener('visibilitychange', back);

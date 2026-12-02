@@ -410,6 +410,9 @@ Everything lives in a SQLite database, `/data/harfang.db`.
 - **Consequence**: when the administrator resets someone's password, that person's mail passwords can no
   longer be read. Their accounts stay listed and ask for their password again. Changing your own password
   loses nothing.
+- **Passkeys** (Face ID, Touch ID…): the database keeps the public part of each passkey, and the person's key
+  encrypted by a secret only their device can make again. A password reset by the administrator also removes
+  their passkeys.
 
 Signatures and favorite folders are kept per mail account; the other preferences follow the person.
 
@@ -420,6 +423,9 @@ Harfang speaks **HTTP** on its port; the proxy provides HTTPS.
 - **`http` scheme** towards the container, never `https`: otherwise the proxy answers “502 Bad Gateway”.
 - **Forward `X-Forwarded-Proto`**: Harfang uses it to mark its session cookie as “Secure” and turn on HSTS.
   Most proxies do this on their own.
+- **Passkeys** (Face ID, Touch ID): they need HTTPS and an address by name. They are bound to that name:
+  serving Harfang under another name means turning them on again. The proxy must pass the `Origin` header
+  through unchanged, which they all normally do.
 - **Do not buffer `/api/events`**: this is the stream that makes new mail appear live. Harfang sends the
   `X-Accel-Buffering: no` header and a signal every 20 seconds, which is enough for nginx.
 - **Attachments**: let request bodies of at least 25 MB through (`client_max_body_size` with nginx, 1 MB by
@@ -479,6 +485,7 @@ The `/data` volume holds:
 | `agendas/` | One folder per person: the list of their subscribed calendars, and their latest content (public events, in clear). The nightly backup keeps the list, not the content, which is read again when needed. |
 | `envois.json` | IMAP accounts only, and only while filing a message that has just gone out: where its draft is. No content, no address. |
 | `vapid.json` | Local accounts only. The key pair that identifies this Harfang to the browsers' notification services. If it is lost, devices must turn notifications on again. |
+| `cles-acces.json` | Fixed server only. The passkeys (Face ID, Touch ID…): their public part, and each one's mail address and password encrypted by a secret only the person's device can make again. People are not named in it. If `session.key` (or `SESSION_SECRET`) changes, these passkeys must be turned on again. |
 | `harfang.db` | Local accounts only. People, their mail accounts and the encrypted mail passwords. Back up its companion files `harfang.db-wal` and `harfang.db-shm` with it. |
 | `sauvegardes/` | The backups made every night (see below). |
 
@@ -591,6 +598,13 @@ to the server log as `client.erreur-js`.
 - **Sign-in attempts**: limited per IP address and per account (8 failures, then a 10-minute wait). An attempt
   counts as soon as it starts: launching a hundred at once gives only eight. A device the person has already signed in from
   has its own counter: a stranger's attempts do not keep them out.
+- **Passkeys** (Face ID, Touch ID, Windows Hello, security keys): checked by Harfang itself, with no added
+  library — the device's signature, a challenge that serves only once, the site, the person recognized by the
+  device, the counter of a copied key. Neither face nor fingerprint leave the device. What a passkey opens is
+  encrypted by a secret only the device makes again (the WebAuthn “PRF” extension): a copy of `/data` does not
+  let anyone in, and a device that cannot make that secret is refused. In fixed-server mode, the mail server
+  checks the address and password again at each sign-in. With local accounts, a passkey counts as two-step
+  verification. Failed attempts are limited like passwords.
 - **Signing out** makes the session useless, even for someone who copied its cookie beforehand.
 - **Held messages**: during the undo delay (one minute at most), Harfang keeps in memory what it needs to send the message.
   Nothing is written to disk.
