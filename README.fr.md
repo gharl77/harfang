@@ -28,7 +28,8 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
   jointes, brouillons automatiques, signatures, modèles à champs (`{prénom}`, `{objet}`…), « @ » pour mentionner et
   ajouter quelqu'un, annulation de l'envoi ; lire un message pendant qu'on écrit
 - **Règles** : classement automatique à plusieurs conditions et actions, aussi sur ce qui est déjà reçu ; expéditeurs bloqués et
-  approuvés ; réponse d'absence — par le serveur ou, s'il n'en offre pas, par Harfang
+  approuvés ; sous-adresses (vous+boutique@) à donner aux sites ; réponse d'absence — par le serveur ou, s'il n'en offre pas,
+  par Harfang
 - **Suivi** : rappel si personne ne répond, report d'un message, page des infolettres pour s'en défaire
 - **Recherche** : dossier courant ou partout, avec opérateurs (`de:` `à:` `objet:` `avant:` `après:`)
 - **Contacts** : le carnet d'adresses du serveur ou, s'il n'en a pas, celui que Harfang tient ; la fiche d'une personne d'un clic

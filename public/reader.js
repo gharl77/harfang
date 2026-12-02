@@ -24,6 +24,7 @@ import { findMoment } from './moment.js';
 import { plainText } from './plaintext.js';
 import { aloneOf, flowedOf, shapeOf, tidyName, unflow } from './parts.js';
 import { codeIn, fromHtml } from './notice.js';
+import { subIn, subRule } from './sousadresse.js';
 import { addCardFile, isCardFile, personCard } from './person.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
 import { editRule } from './settings.js';
@@ -272,6 +273,8 @@ function msgCard(e) {
     card.append(h('div.banner.is-junk', icon('junk', 16), h('span', t('Ce message est dans le courrier indésirable.')),
       h('button.linkbtn', { type: 'button', onclick: () => moveOne(e, role('inbox').id) }, t('Ce n’est pas un indésirable'))));
   }
+  const sub = subIn(e, S.identities.map((i) => i.email));
+  if (sub) card.append(subNote(sub));
   const bounce = bounceCard(e); // un avis de non-remise, dit en clair
   if (bounce) card.append(bounce);
   const asked = receiptAsk(e), back = receiptCard(e); // un accusé de lecture demandé, ou reçu
@@ -480,6 +483,12 @@ async function blockSender(e) {
 async function reportPhishing(e) {
   await setKeyword([e], '$phishing', true, { quiet: true });
   moveOne(e, role('junk').id);
+}
+// Reçu à une sous-adresse (vous+boutique@…) : on la montre, avec de quoi ranger — ou jeter — ce qui y arrive.
+function subNote(sub) {
+  return h('p.msg-note.subaddr', icon('at', 14), h('span', t('Reçu à'), ' ', h('strong', { translate: 'no' }, h('bdi', sub.address))),
+    rulesAvailable() && h('button.linkbtn', { type: 'button', onclick: () => editRule(settingsCtx(), subRule(sub.address, newId()), true) }, t('Ranger ce qui y arrive…')),
+    h('button.linkbtn', { type: 'button', onclick: () => copyText(sub.address, t('Adresse copiée : {0}', sub.address)) }, t('Copier')));
 }
 // ----- pièces jointes : aperçu sur place, téléchargement groupé -----
 const canPreview = (a) => /^(image\/(png|jpe?g|gif|webp|avif|bmp)|application\/pdf|text\/plain)$/.test(a.type || '');

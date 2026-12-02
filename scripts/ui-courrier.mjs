@@ -16,6 +16,7 @@ const MORE = HELP + `
   const receive = async (subject, o) => { await make({ subject, ...o }); refresh(); await show(subject); };
   const shut = async () => { $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); };
   const editorText = () => $('.comp-editor').textContent.replace(/\\u00a0/g, ' ');
+  const settings = async (tab) => { $$('.top-actions .ibtn')[1].click(); await until(() => dlg()); byText('.set-tab', tab).click(); await wait(300); };
   // Le presse-papiers d'un navigateur piloté ne s'ouvre pas : on note ce qui y serait allé.
   const clip = () => { window.copied = ''; navigator.clipboard.writeText = async (s) => { window.copied = s; }; };
 `;
@@ -114,5 +115,23 @@ try {
   ok(r?.pdf.body === '%PDF-1.4 x' && r.pdf.type === 'application/pdf' && /^inline/.test(r.pdf.disp) && r.notes.body === 'Bonjour' && /^attachment; filename\*=UTF-8''notes\.txt/.test(r.notes.disp)
     && /^attachment/.test(r.page.disp) && /sandbox/.test(r.page.csp) && !r.taken, '… servies avec les précautions des autres pièces (une page HTML n’est que téléchargée, sans script)', r && { pdf: r.pdf, notes: r.notes, page: r.page });
   ok(JSON.stringify(r?.rtf.names) === '["message.rtf"]' && /ne contient que le texte du message/.test(r.rtf.said) && r.rtf.file.body === RTF_PLAIN, '… sans pièce, le texte mis en forme par Outlook s’ouvre en « message.rtf »', r?.rtf);
+
+  // ----- sous-adresses -----
+  r = await step('sous-adresse', `
+    clip(); await receive('Votre commande', { ...text('Merci pour votre achat.'), to: [{ email: 'demo+boutique@exemple.test' }] });
+    const note = $('.subaddr')?.textContent || '';
+    byText('.subaddr .linkbtn', 'Copier').click(); await wait(150); const copied = window.copied;
+    byText('.subaddr .linkbtn', 'Ranger ce qui y arrive').click(); const d = await until(() => dlg()); await wait(200);
+    const asked = { cond: d?.querySelector('.cond input')?.value, field: d?.querySelector('.cond select')?.value, named: d?.querySelector('input[maxlength="80"]')?.value }; await closeAll();
+    await settings('Règles'); const box = await until(() => $('.subaddr-box'), 4000), input = box.querySelector('input'), out = box.querySelector('.subaddr-out');
+    const hint = [out.textContent, out.classList.contains('is-hint'), byText('.subaddr-box .btn', 'Copier').disabled];
+    type(input, 'Librairie Roy'); await wait(50); const made = out.textContent; byText('.subaddr-box .btn', 'Copier').click(); await wait(150); const copied2 = window.copied;
+    byText('.subaddr-box .btn', 'Ranger ce qui y arrive').click(); const d2 = await until(() => $$('dialog[open]').find((x) => x.querySelector('.cond'))); await wait(200);
+    const cond2 = d2?.querySelector('.cond input')?.value; await closeAll();
+    return { note, copied, asked, hint, made, copied2, cond2 };`);
+  ok(/Reçu à demo\+boutique@exemple\.test/.test(r?.note) && r.copied === 'demo+boutique@exemple.test' && r.asked.cond === 'demo+boutique@exemple.test' && r.asked.field === 'to' && r.asked.named === 'demo+boutique@exemple.test',
+    'un message reçu à une sous-adresse le dit, avec de quoi la copier et ranger ce qui y arrive', r);
+  ok(r?.hint[0] === 'demo+boutique@exemple.test' && r.hint[1] && r.hint[2] && r.made === 'demo+librairie-roy@exemple.test' && r.copied2 === r.made && r.cond2 === r.made,
+    '… et Réglages → Règles en fabrique une pour un site, à copier, avec sa règle', r);
 } catch (e) { crash(e); }
 await finish();

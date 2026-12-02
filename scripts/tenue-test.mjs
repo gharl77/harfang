@@ -22,6 +22,7 @@ import { boxWanted, buttons, codeIn, excerpt, fromHtml, fromWanted, notice, quie
 import { cleanLink } from '../public/liens.js';
 import { fieldOf, fillFields, firstName } from '../public/champs.js';
 import { rtfOf, unpackTnef } from '../public/tnef.js';
+import { makeSub, subIn, subOf, subRule, tagOf } from '../public/sousadresse.js';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
 import { createBook } from '../lib/carnet.js';
@@ -647,6 +648,15 @@ try {
     const names = [[{ name: 'Léa Fortin' }, 'Léa'], [{ name: 'Fortin, Léa' }, 'Léa'], [{ name: '"Roy, Olivier"' }, 'Olivier'], [{ name: 'lea@exemple.test' }, ''], [{ name: ' ' }, ''], [null, '']];
     const wrong = names.filter(([p, want]) => firstName(p) !== want);
     ok(!wrong.length && fieldOf(' Nom  complet ') === 'name' && fieldOf('heure') === 'time' && !fieldOf('prénom2'), '… le prénom d’une personne (« Fortin, Léa » se lit à l’envers ; rien pour une adresse seule)', wrong);
+  }
+  { // Sous-adresses
+    const mine = ['demo@exemple.test', 'Camille@Autre.test'];
+    const seen = ['demo+boutique@exemple.test', 'DEMO+X@Exemple.test', 'demo@exemple.test', 'autre+x@exemple.test', '+x@exemple.test', 'demo+@exemple.test', 'camille+a.b@autre.test'].map((x) => subOf(x, mine)?.address || '');
+    ok(seen.join() === 'demo+boutique@exemple.test,demo+x@exemple.test,,,,,camille+a.b@autre.test' && subIn({ to: [{ email: 'x@y.test' }], cc: [{ email: 'demo+lib@exemple.test' }] }, mine)?.tag === 'lib',
+      'sous-adresse : « vous+boutique@ » est reconnue comme l’une des vôtres (À ou Cc), pas une autre adresse', seen);
+    const rule = subRule('demo+lib@exemple.test', 'r1'), m = (to) => ({ from: [{ email: 'a@b.test' }], to: [{ email: to }], subject: '' });
+    ok(tagOf('Librairie Roy') === 'librairie-roy' && tagOf('  Épicerie   du coin!! ') === 'epicerie-du-coin' && tagOf('---') === '' && tagOf('a'.repeat(50)).length === 40 && makeSub('demo@exemple.test', 'x') === 'demo+x@exemple.test'
+      && ruleHolds(rule, m('Demo+Lib@exemple.test')) && !ruleHolds(rule, m('demo@exemple.test')), '… une nouvelle se fabrique d’un nom de site, sans accents ni espaces ; sa règle ne prend que ce qui y arrive', [tagOf('Librairie Roy'), tagOf('  Épicerie   du coin!! ')]);
   }
   { // winmail.dat
     const text = (x) => Buffer.from(x).toString('latin1');

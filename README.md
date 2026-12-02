@@ -27,7 +27,7 @@ database.
   signatures, templates with fields (`{first name}`, `{subject}`…), “@” to mention and add someone, undo send; read a
   message while writing another
 - **Rules**: automatic filing with several conditions and actions, also of what is already there; blocked and safe senders;
-  out-of-office reply — by the server or, if it offers none, by Harfang
+  sub-addresses (you+shop@) to give to sites; out-of-office reply — by the server or, if it offers none, by Harfang
 - **Following up**: a reminder if nobody replies, snoozing, a newsletters page to get rid of them
 - **Search**: current folder or everywhere, with operators (`from:` `to:` `subject:` `before:` `after:`)
 - **Contacts**: the server's address book or, if it has none, one kept by Harfang; a person's card with one click

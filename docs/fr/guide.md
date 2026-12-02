@@ -346,6 +346,12 @@ bloqués et approuvés : en tout temps si le compte est à l'écoute (voir [Plus
 pendant que Harfang est ouvert. Il ne touche qu'à ce qui arrive après la création d'une règle ; un message que vous remettez
 vous-même en place y reste.
 
+**Sous-adresses** : « vous+boutique@exemple.com » arrive chez « vous@exemple.com », si votre serveur les accepte (la plupart le
+font). Donnez-en une à chaque site : au bas de **Réglages → Règles**, tapez son nom, copiez l'adresse, et « Ranger ce qui y
+arrive… » ouvre l'éditeur avec la condition déjà remplie. Un message reçu à une sous-adresse le dit sous son en-tête (« Reçu à
+vous+boutique@… »), avec les mêmes boutons. Si elle se met à recevoir des pourriels, vous saurez qui l'a laissée filer, et une
+règle peut tout jeter.
+
 ## Réponse d'absence
 
 Dans **Réglages → Compte** : un objet, un texte, et les dates s'il y en a. Tant qu'elle répond, un bandeau au-dessus de la boîte de

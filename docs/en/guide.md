@@ -327,6 +327,11 @@ If your mail server has no rules (Gmail, iCloud, Outlook…), **Harfang applies 
 all times if the account is set to listen (see [Several mail accounts](#several-mail-accounts)), otherwise while Harfang is open. It
 only touches what arrives after a rule was created; a message you put back yourself stays there.
 
+**Sub-addresses**: “you+shop@example.com” reaches “you@example.com”, if your server accepts them (most do). Give one to each
+site: at the bottom of **Settings → Rules**, type its name, copy the address, and “File what arrives there…” opens the editor with
+the condition already filled in. A message received at a sub-address says so under its header (“Received at you+shop@…”), with
+the same buttons. If it starts getting spam, you will know who let it slip, and a rule can throw it all away.
+
 ## Out-of-office reply
 
 In **Settings → Account**: a subject, a text, and dates if any. As long as it answers, a banner above the inbox reminds you, and lets

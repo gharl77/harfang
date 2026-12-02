@@ -18,6 +18,7 @@ import { stepsSetting } from './etapes.js';
 import { keysSetting } from './cles.js';
 import { devicesSetting } from './appareils.js';
 import { newerLine } from './nouvelle.js';
+import { makeSub, subRule, tagOf } from './sousadresse.js';
 
 // Les sections des paramètres, pour la palette de commandes (Ctrl+K) : les mêmes que dans la fenêtre, et à la même condition.
 export function settingsTabs(ctx) {
@@ -298,6 +299,21 @@ export function openSettings(ctx) {
     loadRules().then(paint).catch((e) => box.replaceChildren(h('p.form-error', t(e.message))));
     return [box];
   }
+  // Sous-adresses : une adresse rien qu'à un site (vous+boutique@…), et la règle qui range ce qui y arrive.
+  function subMaker(paint) {
+    const mine = [...new Set((ctx.identities || []).map((i) => String(i.email || '').toLowerCase()).filter((x) => /^[^*\s@]+@[^\s@]+$/.test(x)))];
+    if (!mine.length) return null;
+    let base = mine[0];
+    const out = h('code.subaddr-out', { translate: 'no' });
+    const copy = h('button.btn', { type: 'button', onclick: () => copyText(out.textContent, t('Adresse copiée : {0}', out.textContent)) }, icon('copy', 16), h('span', t('Copier')));
+    const file = h('button.btn', { type: 'button', onclick: async () => { if (await editRule(ctx, subRule(out.textContent, newId()), true)) paint(); } }, icon('move', 16), h('span', t('Ranger ce qui y arrive…')));
+    const input = h('input.field', { type: 'text', maxlength: 60, placeholder: t('boutique, infolettre…'), 'aria-label': t('Pour quel site'), oninput: () => show() });
+    const show = () => { const tag = tagOf(input.value); out.textContent = makeSub(base, tag || t('boutique')); out.classList.toggle('is-hint', !tag); copy.disabled = file.disabled = !tag; };
+    const pick = mine.length > 1 && h('select.field', { 'aria-label': t('Votre adresse'), onchange: (e) => { base = e.target.value; show(); } }, mine.map((m) => h('option', { value: m }, m)));
+    show();
+    return h('div.setting.col.subaddr-box', h('span.setting-label', t('Sous-adresses'), h('small', t('Donnez à un site une adresse rien qu’à lui : elle arrive chez vous, si votre serveur accepte les sous-adresses (la plupart le font). Une règle range ce qui y arrive ; et si elle se met à recevoir des pourriels, vous saurez qui l’a laissée filer.'))),
+      h('div.subaddr-make', pick, input, out, copy, file));
+  }
   function moveRules() {
     if (!rulesAvailable()) return unavailable();
     const box = h('div.stack-lg', h('p.muted', t('Chargement…')));
@@ -316,7 +332,7 @@ export function openSettings(ctx) {
           h('span.flip', ibtn('chevDown', t('Monter'), () => act(() => shiftRule(r.id, -1)), { disabled: i === 0 })),
           ibtn('trash', t('Supprimer cette règle'), async () => {
             if (await confirmDialog(t('Supprimer la règle « {0} » ?', r.name), t('Les messages déjà classés ne bougent pas.'), t('Supprimer'))) act(() => deleteRule(r.id));
-          }))) : h('p.muted', t('Aucune règle. Créez-en une ici, ou depuis un message avec « … → Créer une règle ».'))));
+          }))) : h('p.muted', t('Aucune règle. Créez-en une ici, ou depuis un message avec « … → Créer une règle ».'))), subMaker(paint));
     };
     loadRules().then(paint).catch((e) => box.replaceChildren(h('p.form-error', t(e.message))));
     return [box];

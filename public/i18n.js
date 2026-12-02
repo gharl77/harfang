@@ -1088,6 +1088,10 @@ Object.assign(EN, {
 
 // Ce que font les autres : codes à usage unique, liens, champs des modèles, winmail.dat…
 Object.assign(EN, {
+  'Reçu à': 'Received at', 'Ranger ce qui y arrive…': 'File what arrives there…', 'Adresse copiée : {0}': 'Address copied: {0}',
+  'Sous-adresses': 'Sub-addresses', 'boutique, infolettre…': 'shop, newsletter…', 'Pour quel site': 'For which site', 'boutique': 'shop',
+  'Donnez à un site une adresse rien qu’à lui : elle arrive chez vous, si votre serveur accepte les sous-adresses (la plupart le font). Une règle range ce qui y arrive ; et si elle se met à recevoir des pourriels, vous saurez qui l’a laissée filer.':
+    'Give a site an address of its own: it reaches you, if your server accepts sub-addresses (most do). A rule files what arrives there; and if it starts getting spam, you will know who let it slip.',
   'Pièces de « {0} »': 'Attachments in “{0}”',
   'Ouverture de « {0} »…': 'Opening “{0}”…',
   'Une pièce n’a pas pu en être sortie (un message joint ou un objet).': 'One attachment could not be taken out of it (an attached message or an object).',
