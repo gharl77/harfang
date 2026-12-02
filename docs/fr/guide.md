@@ -451,7 +451,9 @@ pièces jointes ». Harfang s'ouvre alors même sans réseau — dans l'avion, d
   Choisissez-le sur un appareil qui est à vous, protégé par un code. Se déconnecter efface tout ; une session terminée efface
   les messages (ce qui attendait de partir reste pour votre retour). Sans nouvelles du serveur pendant trente jours, les messages
   gardés sont effacés. « Tout effacer » vide l'appareil sans attendre.
-- Il faut une adresse `https`. L'administrateur peut ne pas l'offrir (voir [`OFFLINE`](administration.md#configuration)).
+- Il faut une adresse `https`, et s'être connecté en cochant « Rester connecté sur cet appareil » : c'est dire que l'appareil est à
+  vous. Une connexion sans elle efface ce qui était gardé, une fois parti ce qui attendait. L'administrateur peut ne pas offrir ce
+  mode (voir [`OFFLINE`](administration.md#configuration)).
 
 ## Notifications
 

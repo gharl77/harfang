@@ -96,7 +96,7 @@ Harfang répond alors sur `http://<serveur>:8780`.
 | Étiquette | Contenu |
 |---|---|
 | `latest` | La dernière version publiée |
-| `2026.12.2` | Une version précise (format `année.mois.numéro`) |
+| `2026.12.3` | Une version précise (format `année.mois.numéro`) |
 | `test` | La branche de développement, pour essayer avant une version |
 
 ### Construire l'image soi-même
@@ -514,7 +514,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.2 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.3 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
@@ -605,7 +605,8 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
 - **Texte écrit hors ligne** : le navigateur en garde une copie jusqu'à ce que le serveur l'ait. Elle s'efface à la déconnexion.
 - **Mode hors ligne** (au choix de chaque personne, sur chaque appareil) : des messages et ce qui attend d'être envoyé sont gardés
   par le navigateur, sur l'appareil, sans chiffrement propre à Harfang ; ils sont à cette personne seulement. Se déconnecter les
-  efface ; une session terminée efface les messages ; trente jours sans nouvelles du serveur aussi. `OFFLINE=off` l'interdit.
+  efface ; une session terminée efface les messages ; trente jours sans nouvelles du serveur aussi. Il faut une session faite pour
+  durer (« Rester connecté ») : sur un appareil partagé, rien n'est gardé. `OFFLINE=off` l'interdit.
 - **Demandes refaites** : un navigateur refait parfois de lui-même une demande dont la connexion s'est fermée avant la réponse.
   Celles qui créent ou envoient portent un numéro : Harfang ne les fait qu'une fois, et rend la même réponse (gardée dix minutes,
   en mémoire).

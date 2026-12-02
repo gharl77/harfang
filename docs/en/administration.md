@@ -94,7 +94,7 @@ Harfang now answers on `http://<server>:8780`.
 | Tag | Content |
 |---|---|
 | `latest` | The latest published version |
-| `2026.12.2` | A specific version (`year.month.number` format) |
+| `2026.12.3` | A specific version (`year.month.number` format) |
 | `test` | The development branch, to try things before a release |
 
 ### Building the image yourself
@@ -500,7 +500,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.2 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.3 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
@@ -588,7 +588,8 @@ to the server log as `client.erreur-js`.
 - **Text written offline**: the browser keeps a copy of it until the server has it. It is erased on signing out.
 - **Offline mode** (each person's choice, on each device): messages and what is waiting to be sent are kept by the browser, on the
   device, without encryption of Harfang's own; they belong to that person only. Signing out erases them; a session that ends erases
-  the messages; so do thirty days without news from the server. `OFFLINE=off` forbids it.
+  the messages; so do thirty days without news from the server. It needs a session meant to last (“Stay signed in”): on a shared
+  device, nothing is kept. `OFFLINE=off` forbids it.
 - **Repeated requests**: a browser sometimes repeats by itself a request whose connection closed before the answer. Those that
   create or send carry a number: Harfang does them only once, and gives back the same answer (kept ten minutes, in memory).
 - **Subscribed calendars**: Harfang fetches these files itself; it refuses addresses of its own network (see `FEEDS_PRIVATE`), a

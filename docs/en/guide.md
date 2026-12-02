@@ -426,7 +426,9 @@ then opens even without a network — on a plane, in the subway — with your la
   device that is yours, protected by a passcode. Signing out erases everything; a session that ends erases the messages (what was
   waiting to leave stays for when you are back). With no news from the server for thirty days, the kept messages are erased.
   “Erase everything” empties the device at once.
-- It needs an `https` address. The administrator may not offer it (see [`OFFLINE`](administration.md#configuration)).
+- It needs an `https` address, and a sign-in with “Stay signed in on this device” ticked: that says the device is yours. A sign-in
+  without it erases what was kept, once what was waiting has left. The administrator may not offer this mode (see
+  [`OFFLINE`](administration.md#configuration)).
 
 ## Notifications
 

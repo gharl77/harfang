@@ -2,7 +2,7 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.3 — 1er décembre 2026
 
 Quatre chantiers : un agenda ouvert sur le reste, un vrai mode hors ligne, des messages qui passent d'un compte à l'autre, et
 « À faire ».
@@ -19,7 +19,7 @@ Quatre chantiers : un agenda ouvert sur le reste, un vrai mode hors ligne, des m
 
 - Harfang **s'ouvre sans réseau**, avec vos derniers messages et, si vous le voulez, leurs pièces jointes : on lit, on cherche, on range, on répond.
 - Ce qu'on envoie **attend sur l'appareil** et part au retour du réseau, Harfang ouvert ; un brouillon fermé rejoint les autres. « En attente du réseau » montre ce qui attend, qu'on peut reprendre.
-- Se déconnecter efface tout ; une session finie efface les messages ; trente jours sans nouvelles du serveur aussi. `OFFLINE=off` l'interdit.
+- Seulement avec « Rester connecté » : sur un appareil partagé, rien n'est gardé. Se déconnecter efface tout ; une session finie efface les messages ; trente jours sans nouvelles du serveur aussi. `OFFLINE=off` l'interdit.
 
 **D'un compte à l'autre**
 
@@ -36,7 +36,7 @@ Quatre chantiers : un agenda ouvert sur le reste, un vrai mode hors ligne, des m
 - **Un envoi ne part qu'une fois** : quand la connexion se ferme avant la réponse, le navigateur refait parfois de lui-même la demande. Harfang la reconnaît et rend la première réponse. C'était vrai en ligne aussi.
 - **Se déconnecter sans réseau** : la session se ferme sur le serveur dès son retour ; d'ici là, l'appareil n'ouvre plus rien.
 - Sans réseau, « Actualiser » ne dit plus « Courrier actualisé ». Un message très long dit qu'il n'est montré qu'en partie.
-- **Essais** : 401 parcours d'interface (38, plus 103 garde-fous, 30 sur le contenu, 37 sur les gestes, 46 sur le réseau et la rédaction, 40 sur la lecture, 30 sur l'agenda, 19 sur ce que Harfang tient lui-même, 28 sur plusieurs comptes, 30 sans réseau), 110 essais des comptes locaux, 100 d'IMAP, CardDAV et CalDAV, 51 de la recherche, 113 de la tenue.
+- **Essais** : 402 parcours d'interface (38, plus 103 garde-fous, 30 sur le contenu, 37 sur les gestes, 46 sur le réseau et la rédaction, 40 sur la lecture, 30 sur l'agenda, 19 sur ce que Harfang tient lui-même, 28 sur plusieurs comptes, 31 sans réseau), 110 essais des comptes locaux, 100 d'IMAP, CardDAV et CalDAV, 51 de la recherche, 113 de la tenue.
 
 Four projects: a calendar open to the rest, a real offline mode, messages that go from one account to another, and “To do”.
 
@@ -52,7 +52,7 @@ Four projects: a calendar open to the rest, a real offline mode, messages that g
 
 - Harfang **opens without a network**, with your latest messages and, if you want, their attachments: you read, search, file, reply.
 - What you send **waits on the device** and leaves when the network is back, while Harfang is open; a closed draft joins the others. “Waiting for the network” shows what is waiting, which you can take up again.
-- Signing out erases everything; a session that ends erases the messages; so do thirty days without news from the server. `OFFLINE=off` forbids it.
+- Only with “Stay signed in”: on a shared device, nothing is kept. Signing out erases everything; a session that ends erases the messages; so do thirty days without news from the server. `OFFLINE=off` forbids it.
 
 **From one account to another**
 
@@ -69,7 +69,7 @@ Four projects: a calendar open to the rest, a real offline mode, messages that g
 - **A message is sent only once**: when the connection closes before the answer, the browser sometimes repeats the request by itself. Harfang recognizes it and gives back the first answer. This was true online too.
 - **Signing out without a network**: the session is closed on the server as soon as it is back; until then, the device opens nothing.
 - Without a network, “Refresh” no longer says “Mail refreshed”. A very long message says it is only partly shown.
-- **Tests**: 401 interface flows (38, plus 103 safeguards, 30 on content, 37 on gestures, 46 on network and composing, 40 on reading, 30 on the calendar, 19 on what Harfang keeps itself, 28 on several accounts, 30 without a network), 110 local accounts tests, 100 IMAP, CardDAV and CalDAV tests, 51 search tests, 113 resilience tests.
+- **Tests**: 402 interface flows (38, plus 103 safeguards, 30 on content, 37 on gestures, 46 on network and composing, 40 on reading, 30 on the calendar, 19 on what Harfang keeps itself, 28 on several accounts, 31 without a network), 110 local accounts tests, 100 IMAP, CardDAV and CalDAV tests, 51 search tests, 113 resilience tests.
 
 ## 2026.12.2 — 1er décembre 2026
 
