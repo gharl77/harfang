@@ -19,6 +19,7 @@ message on the right.
 - [Searching](#searching)
 - [Writing](#writing)
 - [Follow-ups](#follow-ups)
+- [To do](#to-do)
 - [Junk and senders](#junk-and-senders)
 - [Rules](#rules)
 - [Out-of-office reply](#out-of-office-reply)
@@ -26,6 +27,7 @@ message on the right.
 - [Calendar](#calendar)
 - [Several mail accounts](#several-mail-accounts)
 - [On a phone](#on-a-phone)
+- [Offline](#offline)
 - [Notifications](#notifications)
 - [Settings](#settings)
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -90,6 +92,8 @@ The top bar acts on the open message, or on every checked message.
 | Read / Unread, Flag | Mark the message |
 | Pin | Keeps the message at the top of the list |
 | Categorize | Applies one or more colors |
+| To do | Gives the message a due date: today, tomorrow, a date and a time, or none (see [To do](#to-do)) |
+| To another account | In “Move”: the message goes to one of your other accounts (see [Several accounts](#several-mail-accounts)) |
 | Snooze | From the “⋯” or right-click menu: the message leaves the inbox and comes back, unread, at the time you choose. It stays at the top, under “Back from snooze”, until you file it (or three days after you read it). Meanwhile it waits in the “Snoozed” folder, which you can rename |
 
 An “Undo” banner appears after a move or a deletion.
@@ -109,6 +113,10 @@ An “Undo” banner appears after a move or a deletion.
 
 - **Folders**: right-click a folder (or its “⋯” button) to create a subfolder, rename, delete, mark all as
   read, empty, or add it to the **favorites** shown at the top.
+- **Export, import**: from the same menu, “Export (.mbox)” puts the whole folder in a file that mail programs can read
+  (Thunderbird, Apple Mail…). “Import messages…” takes an `.mbox` file (from Harfang, Thunderbird, Apple Mail, Google Takeout…) or
+  `.eml` messages: each keeps its date and its marks (read, flag), and those the folder already has are not repeated, so an
+  interrupted import can be resumed. It is followed above the list, stops with a button, and “Undo” removes what was just imported.
 
 ## Searching
 
@@ -208,6 +216,22 @@ a delivery failure does not count as a reply.
 postpones the reminder, **Forget** removes it. The choice is a keyword on the sent message: it holds on all your devices. (Not with
 Outlook.com or Exchange, which do not keep keywords.)
 
+## To do
+
+A message to deal with gets a due date, like Outlook's follow-up flags: the “To do” button of the bar, the “⋯” menu, a right-click,
+or the `T` key. Today, tomorrow, this week, next week, a date and time of your choice, or no due date.
+
+![The “To do” list](../images/en/a-faire.jpg)
+
+- The due date shows on the row and at the top of the message, in red once it has passed. “Done” removes it; “Undo” goes back.
+- The **To do** folder, top left, gathers those of every folder, most urgent first: overdue, today, tomorrow, this week, later, no
+  due date. Its number counts what is due today or overdue; the inbox reminds you too.
+- **The reminder**: on the day, at 9 a.m. (or at the time you chose), Harfang tells you, with a notification if the page is not in
+  front of you. With local accounts, a watched account notifies even when Harfang is closed.
+- The **calendar** shows due dates on their day; a click opens the message.
+- The due date is written on the message itself, on your server: it follows you from one device to another. (Not with Outlook.com
+  or Exchange, which do not keep these marks.)
+
 ## Junk and senders
 
 - **Junk** moves the message to Junk Email.
@@ -258,8 +282,8 @@ The buttons under “New message” switch between mail, contacts and calendar.
 
 Create, edit, delete, write to a contact, find one (without its accents if need be, by number or by company), import an address book
 in vCard format (`.vcf`) and export it. Cards already there are not repeated: an interrupted import can be resumed. A card can hold as
-many emails and phones as needed; the postal address, birthday, title and website of a card coming from elsewhere are shown. Editing
-it only changes what you touch: labels, photo and other details are kept.
+many emails and phones as needed; the postal address, title and website of a card coming from elsewhere are shown; the **birthday**
+can be entered, and shows in the calendar. Editing it only changes what you touch: labels, photo and other details are kept.
 
 If your mail server offers no address book (Gmail, Outlook…), **Harfang keeps one**, shared by those of your accounts that have none.
 
@@ -283,6 +307,20 @@ If your mail server offers no address book (Gmail, Outlook…), **Harfang keeps 
   someone else can be read, not edited.
 - **Join**: if the event, its place or its description holds the link of an online meeting (Teams, Zoom, Meet, Webex, Jitsi…), a
   button leads to it, as in the reminder.
+- **All your accounts together**: with several mail accounts, the calendar shows the calendars of each, in their colors; a new event
+  goes to the one you choose. The options button hides or shows each calendar.
+- **Subscribing to a calendar**: options button → “Subscribe to a calendar…”, then its address: an `.ics` file (holidays, school,
+  sports team), a `webcal://` link, or the page of a public Google calendar. Harfang reads it again by itself (every thirty minutes,
+  or what the calendar asks for) and keeps it: it still shows when its source does not answer. It can be read, not edited;
+  “Subscribed calendars…” renames them, changes their color, refreshes or removes them. A private Google calendar is shared through
+  its “secret address in iCal format”.
+- **Birthdays**: those of your contacts show every year, if they have a date of birth.
+- **Dragging**: in the week and the day, an event moves when dragged to another time or day, and grows when its bottom edge is
+  pulled; drawing on an empty slot creates an event that long. “Undo” goes back; if it has guests, Harfang offers to tell them.
+- **Searching**: the calendar's magnifier searches titles, places and descriptions, in every calendar, a year before and after.
+- **From a message**: a message's “⋯” menu → “Create an event”. The title, the date and time the text announces (“Tuesday,
+  December 8 at 2 pm”, “tomorrow at noon”, “mardi 8 décembre à 14 h”), a meeting link and the message are carried over; nothing is
+  saved before “Save”.
 
 ## Several mail accounts
 
@@ -311,6 +349,13 @@ accounts — as many as you like.
   answers, and the view refreshes on its own.
 
   ![All inboxes](../images/en/toutes-les-boites.jpg)
+- **From one account to another**: “Move” → “To another account…”, or drag messages onto an account's badge. Choose the account,
+  the folder, then move or copy. Each message keeps its date, its read state and its marks. When moved, the original goes to its
+  account's trash, only once it has arrived; “Undo” reverses everything. Several thousand messages go at once, with a line saying how
+  far along it is and a button to stop. (Moving a whole mailbox is done folder by folder, or by
+  [exporting and importing](#sorting-and-organizing).)
+
+  ![To another account](../images/en/passage.jpg)
 - **Notifications while Harfang is closed**: in **Settings → Mail accounts → Set up**, tick “Notify me of
   new mail on this account while Harfang is closed” for the accounts you want, then turn notifications on in
   **Settings → Notifications** on each device. This works for Gmail too.
@@ -347,15 +392,41 @@ action bar at the bottom.
 The phone's **Back button**, or the gesture, closes what is open, most recent first: a reply (kept in the drafts), the
 message, a search, a folder, the menu. Once everything is closed, it leaves Harfang.
 
-**Offline**: a banner says so, messages already read can be read again, and what you write is kept. What could not be done goes
-back to the way it was. Once the network is back, the list updates by itself. Opened without a network, or while its server
-restarts, Harfang waits and opens as soon as it can.
+**Without a network**: see [Offline](#offline). It is mostly useful on a phone.
 
 **Installing it like an app**: on iPhone, in Safari, Share button → *Add to Home Screen*. On Android,
 browser menu → *Install app*.
 
 **Sharing to Harfang** (Android, once installed): a photo, a file, a link or a text shared from another application opens a new
 message that holds it.
+
+## Offline
+
+Without a network, a banner says so, messages already read can be read again, and what you write is kept. What could not be done
+goes back to the way it was; once the network is back, everything updates by itself. Opened without a network, or while its server
+restarts, Harfang waits and opens as soon as it can.
+
+To go further, **Settings → Offline** offers to keep messages on this device: “Messages”, or “Messages and attachments”. Harfang
+then opens even without a network — on a plane, in the subway — with your latest messages.
+
+![Offline: the messages kept on the device, and a message waiting for the network](../images/en/hors-ligne.jpg)
+
+- **What is kept**: the latest 200 inbox messages and their conversations, the most recent drafts, sent items, archives,
+  favorites and open folder, what is to do, and the messages you just read; for your other accounts, their inbox. The messages'
+  images and, if you want, their attachments (up to 4 MB each). Harfang keeps it up to date while it is open; the section says how
+  many messages, how much room, and from when.
+- **Without a network**, you read, search what is kept, file, mark, delete, and write. A sent message waits on the device and
+  leaves when the network is back, **while Harfang is open**; a closed draft joins the others. “Waiting for the network”, above
+  the list and in the account menu, shows what is waiting: you can take it up again or delete it. What you filed is done on the
+  server when you are back.
+- **Only once**: if the network drops in the middle of a send, Harfang checks when it is back before trying again. A message is
+  never sent twice.
+- What concerns a whole folder (mark all as read, empty), the calendar, the contacts and external images need the network.
+- **Your privacy**: these messages are kept by the browser, on this device, without encryption of Harfang's own. Choose this on a
+  device that is yours, protected by a passcode. Signing out erases everything; a session that ends erases the messages (what was
+  waiting to leave stays for when you are back). With no news from the server for thirty days, the kept messages are erased.
+  “Erase everything” empties the device at once.
+- It needs an `https` address. The administrator may not offer it (see [`OFFLINE`](administration.md#configuration)).
 
 ## Notifications
 
@@ -413,6 +484,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | | Reading | Reading pane, order within a conversation, mark as read, external images, quoted text, senders without warnings |
 | Mail | Composing | Font, undo send, forgotten attachment, default reply, addresses on other sites, signature, templates |
 | | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
+| | Offline | Keep messages, and their attachments, on this device to open without a network; what is waiting for the network |
 | | Categories | Name of each color (not with Outlook.com or Exchange, which keep neither tags, pins nor snoozes) |
 | | Junk | Blocked and safe senders |
 | | Rules | Automatic filing, also of what is already there |
@@ -442,7 +514,8 @@ another: what you change on one adds to what you changed on the other. Pane widt
 specific to each device.
 
 **Signing out** stops this device's notifications and leaves nothing personal on it: no signature, template,
-learned address or attachment. If you are the one coming back, notifications resume. Another person signing in
+learned address, attachment or message kept for offline use. Without a network, the session is closed on the server as soon as it
+is back; until then, this device opens nothing. If you are the one coming back, notifications resume. Another person signing in
 with the same browser inherits nothing.
 
 The “Clear line” style is the light counterpart of the default style:
@@ -461,6 +534,7 @@ The “Clear line” style is the light counterpart of the default style:
 | `V` | Move |
 | `U` | Read / unread |
 | `S` | Flag |
+| `T` | To do |
 | `X` | Select |
 | `/` | Search |
 | `Ctrl` + `Enter` | Send |

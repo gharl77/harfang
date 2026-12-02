@@ -143,6 +143,9 @@ Everything is set through environment variables.
 | `BACKUP` | `off` to make no backup at night (see [Data and backup](#data-and-backup)). | — |
 | `ADDRESS_BOOK` | `off` so that Harfang does not keep an address book itself when the mail server offers none. | — |
 | `RULES` | `off` so that Harfang does not apply rules, blocked and safe senders and the out-of-office reply itself when the mail server offers none. | — |
+| `FEEDS` | `off` to forbid subscribing to a calendar by its address (`.ics`). | — |
+| `FEEDS_PRIVATE` | `on` to allow subscribing to an address on the local network (a home server, for instance). By default, Harfang refuses to fetch a calendar on its own network, redirections included: a booby-trapped address must not let it knock there. | — |
+| `OFFLINE` | `off` not to offer the [offline mode](guide.md#offline): no device keeps messages then, and what a device kept is erased the next time it opens. | — |
 
 Then **one** of the two groups below, depending on your mail server — or **neither**, to let each person
 sign in to Harfang and attach several mail accounts (see
@@ -465,6 +468,7 @@ The `/data` volume holds:
 | `identities/` | IMAP accounts only. One file per person: display name and sending address. |
 | `carnets/` | One file per person: the address book Harfang keeps for accounts that have none, in plain text (the names, addresses and phone numbers they put in it). Readable by the container's user only. |
 | `regles/` | One file per account whose rules Harfang applies: the rules, blocked and safe senders, the out-of-office reply and whom it was sent to. In plain text; readable by the container's user only. |
+| `agendas/` | One folder per person: the list of their subscribed calendars, and their latest content (public events, in clear). The nightly backup keeps the list, not the content, which is read again when needed. |
 | `envois.json` | IMAP accounts only, and only while filing a message that has just gone out: where its draft is. No content, no address. |
 | `vapid.json` | Local accounts only. The key pair that identifies this Harfang to the browsers' notification services. If it is lost, devices must turn notifications on again. |
 | `harfang.db` | Local accounts only. People, their mail accounts and the encrypted mail passwords. Back up its companion files `harfang.db-wal` and `harfang.db-shm` with it. |
@@ -525,6 +529,10 @@ Event names are in French. The main ones:
 | `ecoute.push` | Local accounts: a push service refused a notification for now; it is sent again later, or given up |
 | `ecoute.rappel-agenda` | Local accounts: a calendar reminder was sent to the devices |
 | `ecoute.relance` | Local accounts: a sent message got no reply, and the devices were told |
+| `ecoute.afaire` | Local accounts: the reminder of a “To do” message was sent to the devices |
+| `agendas.abonne`, `agendas.echec`, `agendas.lecture`, `agendas.illisibles`, `agendas.ecriture` | Subscribed calendars: a subscription added (server name only), a source that did not answer, unreadable content, a file of `agendas/` damaged or impossible to write |
+| `passage` | Local accounts: messages went from one account to another (how many, and how many failed) |
+| `export`, `export.interrompu` | A folder exported as `.mbox` (how many messages), or whose export was interrupted |
 | `regles.appliquees`, `regles.refus`, `regles.echec` | Rules applied by Harfang: to how many messages, what the server refused, or why they could not be applied |
 | `absence.reponse`, `absence.echec` | An out-of-office reply sent by Harfang, or that could not go out |
 | `carnet.illisible`, `carnet.ecriture`, `regles.illisibles`, `regles.ecriture` | A file of `carnets/` or `regles/` is damaged, or could not be written. A damaged file is never replaced: put it back from a backup |
@@ -578,6 +586,13 @@ to the server log as `client.erreur-js`.
 - **Held messages**: during the undo delay (one minute at most), Harfang keeps in memory what it needs to send the message.
   Nothing is written to disk.
 - **Text written offline**: the browser keeps a copy of it until the server has it. It is erased on signing out.
+- **Offline mode** (each person's choice, on each device): messages and what is waiting to be sent are kept by the browser, on the
+  device, without encryption of Harfang's own; they belong to that person only. Signing out erases them; a session that ends erases
+  the messages; so do thirty days without news from the server. `OFFLINE=off` forbids it.
+- **Repeated requests**: a browser sometimes repeats by itself a request whose connection closed before the answer. Those that
+  create or send carry a number: Harfang does them only once, and gives back the same answer (kept ten minutes, in memory).
+- **Subscribed calendars**: Harfang fetches these files itself; it refuses addresses of its own network (see `FEEDS_PRIVATE`), a
+  file over 5 MB or slower than 20 seconds, and does not keep their alarms.
 - **Container**: unprivileged user, read-only file system, no Linux capabilities.
 - **Headers**: strict content security policy, `X-Frame-Options: DENY`, `nosniff`, HSTS over HTTPS.
 

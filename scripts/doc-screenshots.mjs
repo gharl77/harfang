@@ -63,6 +63,31 @@ async function captureLocal(lang, browser) {
     await browser.shot(file('toutes-les-boites'));
     await browser.run(`document.querySelectorAll('.rail .acct')[1].click(); ${WAIT(1500)}`);
 
+    // « À faire » : une échéance demain, une aujourd'hui, une passée.
+    browser.at(`${lang} à faire`);
+    await browser.run(`const s = await (await fetch('/api/session')).json(), id = s.accounts[0].id, call = (methodCalls) => fetch('/api/a/' + id + '/jmap', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harfang': '1' }, body: JSON.stringify({ using: [], methodCalls }) }).then((r) => r.json());
+      const pad = (n) => String(n).padStart(2, '0'), day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()); };
+      const ids = (await call([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-inbox' }, sort: [{ property: 'receivedAt', isAscending: false }], limit: 8 }, 'q']])).methodResponses[0][1].ids;
+      await call([['Email/set', { accountId: 'a1', update: { [ids[0]]: { 'keywords/harfang-afaire': true, ['keywords/harfang-afaire-' + day(1)]: true }, [ids[2]]: { 'keywords/harfang-afaire': true, ['keywords/harfang-afaire-' + day(0) + 't1400']: true }, [ids[5]]: { 'keywords/harfang-afaire': true, ['keywords/harfang-afaire-' + day(-2)]: true }, [ids[7]]: { 'keywords/harfang-afaire': true } } }, 's']]);
+      document.querySelector('.top-actions .ibtn').click(); ${WAIT(1500)} document.querySelector('.folder.is-todo').click(); ${WAIT(1800)} document.querySelector('.rows .row')?.click(); ${WAIT(1300)}`);
+    await browser.shot(file('a-faire'));
+
+    // D'un compte à l'autre.
+    browser.at(`${lang} d’un compte à l’autre`);
+    await browser.run(`document.querySelector('.cmdbar .cmd[data-k="move"]').click(); ${WAIT(500)} [...document.querySelectorAll('.menu .menu-item')].find((x) => /${en ? 'another account' : 'autre compte'}/.test(x.textContent)).click(); ${WAIT(1500)}`);
+    await browser.shot(file('passage'));
+    await browser.run(CLOSE);
+
+    // Hors ligne : des messages gardés sur l'appareil, et un message qui attend le réseau.
+    browser.at(`${lang} hors ligne`);
+    await browser.run(`const u = document.querySelector('script[type=module]').src, m = await import(u.replace('app.js', 'horsligne.js')); await m.setOffline('mail'); document.querySelector('.nav [role=treeitem][data-f^="box:"]').click(); ${WAIT(1500)}`);
+    await browser.send('Network.enable');
+    await browser.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await browser.run(`dispatchEvent(new Event('offline')); ${WAIT(1800)} document.querySelector('.compose-btn').click(); ${WAIT(600)} const i = document.querySelector('[data-row=to] input'); i.focus(); i.value = 'lea@exemple.test'; i.dispatchEvent(new Event('input', { bubbles: true })); ${WAIT(100)} const s = document.querySelector('.comp-subject'); s.value = ${JSON.stringify(en ? 'From the plane' : 'Depuis l’avion')}; s.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.comp-editor').focus(); document.execCommand('insertText', false, ${JSON.stringify(en ? 'See you tomorrow!' : 'À demain !')}); document.querySelector('.comp-bar .btn.primary').click(); ${WAIT(1500)} document.querySelectorAll('.rows .row')[1]?.click(); ${WAIT(1500)}`);
+    await browser.shot(file('hors-ligne'));
+    await browser.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await browser.run(`${WAIT(6000)}`);
+
     browser.at(`${lang} ajout d’un compte`);
     await browser.run(`document.querySelector('.rail .acct.add').click(); ${WAIT(600)} const d = [...document.querySelectorAll('dialog[open]')].pop(); const s = d.querySelector('select'); s.value = 'gmail'; s.onchange(); d.querySelector('input.field').value = 'Gmail'; ${WAIT(300)}`);
     await browser.shot(file('ajout-compte'));

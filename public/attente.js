@@ -23,7 +23,8 @@ async function look() {
 }
 export const waiting = () => items.length;
 export const refreshWaiting = () => look().then(() => { if (S.started && S.view === 'mail') renderRows(); });
-onKept(() => { const before = JSON.stringify(items); look().then(() => { if (S.started && JSON.stringify(items) !== before) renderRows(); }); });
+// (Les pièces de ce qui attend peuvent être lourdes : on ne relit que quand cela change.)
+onKept((what) => { if (!what) return; const before = JSON.stringify(items); look().then(() => { if (S.started && JSON.stringify(items) !== before) renderRows(); }); });
 // En tête de la liste.
 export function waitingNote() {
   if (!items.length) return null;
@@ -41,13 +42,13 @@ export async function waitingDialog() {
       x.why && h('small.form-error', x.maybe ? t('Le serveur d’envoi l’a reçu, puis la connexion a été coupée : il est peut-être déjà parti.') : t(x.why))),
     h('span.acct-row-acts', h('button.btn', { type: 'button', onclick: () => { dlg().close(); edit(x.id).catch(fail); } }, t('Modifier')),
     x.why && x.kind === 'send' && h('button.btn', { type: 'button', onclick: async () => { if (x.maybe && !(await confirmDialog(t('Ce message est peut-être déjà parti'), t('Au premier essai, le serveur d’envoi l’a reçu en entier, puis la connexion a été coupée avant sa réponse. L’envoyer encore une fois ?'), t('Envoyer encore'), false))) return; await anew(x.id); await paint(); } }, t('Réessayer')),
-    h('button.btn', { type: 'button', onclick: async () => { if (await confirmDialog(t('Supprimer « {0} » ?', x.subject || t('(sans objet)')), t('Ce qui est gardé ici sera perdu : ce texte n’est nulle part ailleurs.'), t('Supprimer'))) { await db.delOut(x.id); told(); await paint(); } } }, t('Supprimer'))))) : [h('p.muted', t('Rien n’attend.'))]));
+    h('button.btn', { type: 'button', onclick: async () => { if (await confirmDialog(t('Supprimer « {0} » ?', x.subject || t('(sans objet)')), t('Ce qui est gardé ici sera perdu : ce texte n’est nulle part ailleurs.'), t('Supprimer'))) { await db.delOut(x.id); told('out'); await paint(); } } }, t('Supprimer'))))) : [h('p.muted', t('Rien n’attend.'))]));
     go.hidden = netDown() || !items.some((x) => !x.why);
   };
   const go = h('button.btn.primary', { type: 'button', hidden: true, onclick: async () => { go.disabled = true; await resume(); go.disabled = false; await paint(); } }, t('Envoyer maintenant'));
   const body = h('div.stackgap', h('p.muted', t('Ces messages sont gardés sur cet appareil. Ils partent d’eux-mêmes au retour du réseau, quand Harfang est ouvert.')), box, h('div', go));
   const dlg = () => body.closest('dialog');
-  const off = onKept(() => { if (body.isConnected) paint(); });
+  const off = onKept((what) => { if (what && body.isConnected) paint(); });
   await paint();
   await dialog({ title: t('En attente du réseau'), ok: t('Fermer'), cancel: null, body });
   off();
@@ -57,7 +58,7 @@ export async function waitingDialog() {
 export async function setAside(item) {
   await db.putOut(item);
   items = [...items.filter((x) => x.id !== item.id), lightly(item)];
-  told();
+  told('out');
   const undo = { label: t('Modifier'), fn: () => edit(item.id).catch(fail) };
   if (item.kind === 'draft') toast(t('Brouillon gardé sur cet appareil. Il rejoindra les autres au retour du réseau.'), { timeout: 9000, action: undo });
   else toast(item.holdUntil ? t('Hors ligne : l’envoi sera programmé au retour du réseau, Harfang ouvert.') : t('Hors ligne : votre message partira au retour du réseau, Harfang ouvert.'), { timeout: 9000, action: undo });
@@ -72,7 +73,9 @@ async function edit(id) {
     if (S.view !== 'mail') await setView('mail');
     const { atts, ...rest } = item.edit, back = atts.map((a) => (a.file && files.has(a.file) ? { name: a.name, type: a.type, size: a.size, file: fileOf(files.get(a.file)) } : a));
     // Un essai sans réponse a pu l'enregistrer : cette version-là est la sienne.
-    if (await composer.open({ mode: 'new', rescue: { ...rest, draftId: item.made || rest.draftId, atts: back } })) { await db.delOut(id); told(); }
+    // Les versions d'avant du brouillon s'en iront quand celle-ci sera enregistrée.
+    const draftId = item.made || rest.draftId, old = item.drop.filter((x) => x !== draftId);
+    if (await composer.open({ mode: 'new', rescue: { ...rest, draftId, old, atts: back } })) { await db.delOut(id); told('out'); }
   };
   if (acc && acc.id !== L.active?.id) await switchAccount(acc.id, open); else await open();
 }
@@ -160,7 +163,7 @@ async function sendOne(item) {
       // Refusé parce qu'il est déjà parti : le navigateur avait refait la demande.
       if (await inSent(item, run).catch(() => false)) return finish(item, run, {});
       // Refusé pour de bon : il est dans les brouillons du serveur, d'où on peut le corriger.
-      await db.delOut(item.id); told();
+      await db.delOut(item.id); told('out');
       const { base, made } = item;
       toast(`${t('Un message n’est pas parti : {0}', t(e.message))} ${t('Le message est resté dans les brouillons.')}`, { error: true, timeout: 15 * 60e3, action: { label: t('Ouvrir'), fn: () => { const acc = accountOf({ base }); if (acc && acc.id !== L.active?.id) switchAccount(acc.id, () => openDraft(made)); else openDraft(made); } } });
       return undefined;
@@ -178,7 +181,7 @@ async function find(item, run, box) {
 const inSent = async (item, run) => !!item.sentId && item.sentId !== item.box && !!(await find(item, run, item.sentId));
 async function finish(item, run, done) {
   await db.delOut(item.id);
-  told();
+  told('out');
   const A = { accountId: item.acc };
   if (item.kind === 'send') {
     const refused = Object.entries(done?.x?.created?.sub?.deliveryStatus || {}).filter(([, d]) => d?.delivered === 'no').map(([email]) => email), subject = item.email.subject || t('(sans objet)');

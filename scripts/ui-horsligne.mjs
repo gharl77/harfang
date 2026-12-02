@@ -48,7 +48,7 @@ const way = { server: null, socks: new Set(), dead: false, swallow: '', hit: 0,
 const A = 'http://127.0.0.1:18933/';
 // La page est en route : on attend qu'elle montre des messages.
 const opened = async (ms = 25000) => { for (const end = Date.now() + ms; Date.now() < end;) { const n = await browser.run(`return document.querySelectorAll('.rows .row:not(.skel)').length`).catch(() => 0); if (n > 3) return true; await sleep(300); } return false; };
-const load = async () => { await browser.send('Page.navigate', { url: A }); await sleep(600); return opened(); };
+const load = async () => { await browser.open(A, 600); return opened(); };
 const away = async () => { way.cut(); await step('coupure', `fetch('/healthz').catch(() => {}); dispatchEvent(new Event('offline')); await until(down, 6000); return 1;`); };
 const back = async () => { await way.open(); return step('retour', `await until(() => !down(), 30000); return 1;`); };
 const enter = async (more = '') => { await browser.run(more + `await fetch('/api/login', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'demo@exemple.test', password: 'demo', remember: true }) }); return 1;`); };
@@ -146,7 +146,7 @@ try {
   await way.open();
   // (Le message qui attend ne doit pas partir avant : la session finit pendant l'absence.)
   await browser.run(`document.cookie; await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } }); return 1;`).catch(() => {});
-  await browser.send('Page.navigate', { url: A }); await sleep(4000);
+  await browser.open(A, 4000);
   r = await step('session finie', `await until(() => $('input[name=password]'), 9000); return { login: !!$('input[name=password]'), ...(await kept()) };`);
   ok(r?.login && r.mails === 0, 'session finie : plus de courrier sur l’appareil', r);
   await enter(); await load();
@@ -169,7 +169,7 @@ try {
   await enter(); await load();
   await step('activer', `const m = await module('horsligne.js'); await m.setOffline('mail'); return 1;`);
   r = await step('une autre', `const { prefs, savePrefs } = await module('ui.js'); const a = await kept(); const p = JSON.parse(localStorage.getItem('harfang.prefs')); localStorage.setItem('harfang.prefs', JSON.stringify({ ...p, owner: 'quelqu-un-d-autre' })); return a.mails;`);
-  await browser.send('Page.navigate', { url: A }); await sleep(600); await opened();
+  await browser.open(A, 600); await opened();
   r = [r, await step('une autre', `await wait(1500); return { bases: (await indexedDB.databases()).map((d) => d.name), pref: JSON.parse(localStorage.getItem('harfang.prefs')).offline };`)];
   ok(r[0] > 20 && !r[1]?.bases.length && r[1].pref === '', 'une autre personne se connecte : la réserve de la première disparaît', r);
   await step('activer', `const m = await module('horsligne.js'); await m.setOffline('mail'); return 1;`);

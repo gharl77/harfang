@@ -23,10 +23,10 @@ export const alone = (name, fn) => (navigator.locks ? navigator.locks.request(na
 
 export const offlineAble = () => isSecureContext && 'serviceWorker' in navigator && !!globalThis.caches && !!globalThis.indexedDB;
 export const offline = () => !!prefs.offline && offlineAble();
-// De quoi repeindre ce qui en parle (réglages, bandeau, liste).
+// De quoi repeindre ce qui en parle (réglages, bandeau, liste). « what » : « out », ce qui attend de partir a changé ; « all », tout.
 const watchers = new Set();
 export const onKept = (fn) => { watchers.add(fn); return () => watchers.delete(fn); };
-export const told = () => { for (const fn of watchers) fn(); };
+export const told = (what = '') => { for (const fn of watchers) fn(what); };
 let freshAt = 0; // les messages gardés ont été relus à cette heure-là
 export const keptSince = () => freshAt;
 export const notKept = (e) => Object.assign(new Error('Hors ligne : ce message n’est pas gardé sur cet appareil.'), { net: true, unsure: e?.unsure });
@@ -290,7 +290,7 @@ export async function setOffline(kind) {
   const was = prefs.offline;
   prefs.offline = kind; savePrefs();
   room = null; own = null;
-  if (!kind) { states.clear(); lastAt.clear(); wideAt.clear(); freshAt = 0; await db.wipe(); told(); return; }
+  if (!kind) { states.clear(); lastAt.clear(); wideAt.clear(); freshAt = 0; await db.wipe(); told('all'); return; }
   if (was && was !== kind) await caches.delete(db.PIECES);
   navigator.storage?.persist?.().catch(() => {});
   await settle();
@@ -299,8 +299,8 @@ export async function setOffline(kind) {
   await stock({ force: true });
 }
 export async function offlineState() {
-  const [lights, todo, waiting] = await Promise.all([db.allLights(), db.todos(), db.outbox()]);
-  return { n: lights.length, size: lights.reduce((n, x) => n + x.s + (x.q || 0), 0), at: freshAt, changes: todo.reduce((n, x) => n + Object.keys(x.update).length + x.destroy.length, 0), waiting: waiting.length };
+  const [lights, todo, waiting] = await Promise.all([db.allLights(), db.todos(), db.outboxCount()]);
+  return { n: lights.length, size: lights.reduce((n, x) => n + x.s + (x.q || 0), 0), at: freshAt, changes: todo.reduce((n, x) => n + Object.keys(x.update).length + x.destroy.length, 0), waiting };
 }
 // La session est finie : plus de courrier ici tant que la personne n'est pas revenue.
 export async function sessionOver() { if (offlineAble() && prefs.offline) { states.clear(); await db.clearMails(); } }
@@ -318,7 +318,7 @@ export function resume() {
     // D'abord ce qui part : un message cité ou joint est encore où il était.
     try { n += (await sendFirst?.()) || 0; } catch (e) { trace.warn('hors ligne : envois en attente', e?.message); }
     try { n += (await alone('harfang-rattrapage', replayAll)) || 0; } catch (e) { trace.warn('hors ligne : changements en attente', e?.message); }
-    if (n) { states.clear(); told(); }
+    if (n) { states.clear(); told('all'); }
     return n;
   })().finally(() => { replaying = null; }));
 }

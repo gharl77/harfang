@@ -19,7 +19,8 @@ database.
 - **Reading**: grouped conversations, external images blocked by default, attachment preview, replies to
   invitations, one-click unsubscribe, a warning before a misleading link or a doubtful sender
 - **Organizing**: delete, archive, move (menu or drag and drop), junk, flag, pin, color categories, favorite
-  folders — on one message, many, or a whole folder, with undo
+  folders — on one message, many, or a whole folder, with undo; “To do” with due dates and reminders; from one account to
+  another; folder export and import (`.mbox`)
 - **Writing**: reply, reply all, forward, formatting, images in the text, attachments, automatic drafts,
   signatures, templates, undo send; read a message while writing another
 - **Rules**: automatic filing with several conditions and actions, also of what is already there; blocked and safe senders;
@@ -27,10 +28,12 @@ database.
 - **Following up**: a reminder if nobody replies, snoozing, a newsletters page to get rid of them
 - **Search**: current folder or everywhere, with operators (`from:` `to:` `subject:` `before:` `after:`)
 - **Contacts**: the server's address book or, if it has none, one kept by Harfang; a person's card with one click
-- **Calendar**: month, week and day hour by hour, repetitions, guests, online meetings, reminders ¹
+- **Calendar**: month, week and day hour by hour, repetitions, guests, online meetings, reminders ¹; all your accounts'
+  together, subscribed calendars (`.ics`), birthdays, drag to move, an event taken from a message
 - **Live**: new mail appears without reloading; notifications even when the app is closed, showing as much of the
   message as you choose, when you choose, from whom you choose ¹
-- **Unreliable network**: nothing you write is lost offline, and everything picks up by itself
+- **Offline**: nothing you write is lost, and everything picks up by itself; if you choose, the device keeps your latest
+  messages: Harfang opens without a network, and what you send leaves when it is back, only once
 - **On a phone**: full-screen layout, gestures, installable on the Home Screen
 - Settings that follow you from one device to another
 - **Several accounts**: optional local sign-in, with as many mail accounts per person as you like — each
@@ -114,9 +117,10 @@ Versions follow `year.month.number`; see the [changelog](CHANGELOG.md). The `mai
 
 ## Known limits
 
-Microsoft 365 and Outlook.com need a provider sign-in (OAuth), available with local accounts and not yet tried against Microsoft's real service. Recurring calendar events are shown but not edited. Replying to an invitation
-(accept or decline) is not offered. Rules go through a Sieve script named `harfang`; if another script is
-active, Harfang asks before replacing it.
+Microsoft 365 and Outlook.com need a provider sign-in (OAuth), available with local accounts and not yet tried against Microsoft's
+real service. Offline, what you send leaves when the network is back while Harfang is open: not in the background. Moving a whole
+mailbox is done folder by folder. Rules go through a Sieve script named `harfang`; if another script is active, Harfang asks before
+replacing it.
 
 ## License
 

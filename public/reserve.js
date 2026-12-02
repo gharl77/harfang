@@ -75,6 +75,7 @@ export const todos = () => tx('todo', 'readonly', (s) => done(s.getAll()));
 
 // ----- ce qui attend de partir -----
 export const outbox = () => tx('outbox', 'readonly', (s) => done(s.getAll()));
+export const outboxCount = () => tx('outbox', 'readonly', (s) => done(s.count()));
 export const putOut = (item) => tx('outbox', 'readwrite', (s) => done(s.put(item)));
 export const getOut = (id) => tx('outbox', 'readonly', (s) => done(s.get(id)));
 export const delOut = (id) => tx('outbox', 'readwrite', (s) => done(s.delete(id)));

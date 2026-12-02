@@ -20,7 +20,8 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
 - **Lecture** : conversations regroupées, images externes bloquées par défaut, aperçu des pièces jointes,
   réponse aux invitations, désabonnement en un clic, avertissement devant un lien trompeur ou un expéditeur douteux
 - **Organisation** : supprimer, archiver, déplacer (menu ou glisser-déposer), indésirable, indicateur,
-  épingler, catégories de couleur, dossiers favoris — sur un message, plusieurs ou tout un dossier, avec « Annuler »
+  épingler, catégories de couleur, dossiers favoris — sur un message, plusieurs ou tout un dossier, avec « Annuler » ;
+  « À faire » avec échéance et rappel ; d'un compte à l'autre ; exporter et importer un dossier (`.mbox`)
 - **Rédaction** : répondre, répondre à tous, transférer, mise en forme, images dans le texte, pièces
   jointes, brouillons automatiques, signatures, modèles, annulation de l'envoi ; lire un message pendant qu'on écrit
 - **Règles** : classement automatique à plusieurs conditions et actions, aussi sur ce qui est déjà reçu ; expéditeurs bloqués et
@@ -28,10 +29,12 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
 - **Suivi** : rappel si personne ne répond, report d'un message, page des infolettres pour s'en défaire
 - **Recherche** : dossier courant ou partout, avec opérateurs (`de:` `à:` `objet:` `avant:` `après:`)
 - **Contacts** : le carnet d'adresses du serveur ou, s'il n'en a pas, celui que Harfang tient ; la fiche d'une personne d'un clic
-- **Agenda** : mois, semaine et journée heure par heure, répétitions, invités, réunions en ligne, rappels ¹
+- **Agenda** : mois, semaine et journée heure par heure, répétitions, invités, réunions en ligne, rappels ¹ ; ceux de tous vos
+  comptes ensemble, agendas abonnés (`.ics`), anniversaires, glisser pour déplacer, un événement tiré d'un message
 - **En direct** : les nouveaux courriels arrivent sans recharger ; notifications même application fermée, qui
   montrent ce que vous voulez du message, quand vous voulez, de qui vous voulez ¹
-- **Réseau capricieux** : rien de ce que vous écrivez n'est perdu hors ligne, et tout reprend de soi-même
+- **Hors ligne** : rien de ce que vous écrivez n'est perdu, et tout reprend de soi-même ; au choix, l'appareil garde vos derniers
+  messages : Harfang s'ouvre sans réseau, et ce que vous envoyez part au retour, une seule fois
 - **Sur téléphone** : affichage plein écran, gestes, installation sur l'écran d'accueil
 - Des réglages qui vous suivent d'un appareil à l'autre
 - **Plusieurs comptes** : connexion locale facultative, avec autant de comptes de courriel par personne
@@ -119,9 +122,9 @@ propre image.
 ## Limites connues
 
 Microsoft 365 et Outlook.com demandent une connexion chez le fournisseur (OAuth), offerte avec les comptes
-locaux et pas encore essayée avec le vrai service de Microsoft. Les événements récurrents de l'agenda s'affichent mais ne se modifient pas.
-Répondre à une invitation (accepter ou refuser) n'est pas proposé. Les règles passent par un script Sieve
-nommé `harfang` ; s'il en existe un autre actif, Harfang demande avant de le remplacer.
+locaux et pas encore essayée avec le vrai service de Microsoft. Hors ligne, ce que vous envoyez part au retour du réseau tant que
+Harfang est ouvert : pas en arrière-plan. Déménager toute une boîte se fait dossier par dossier. Les règles passent par un script
+Sieve nommé `harfang` ; s'il en existe un autre actif, Harfang demande avant de le remplacer.
 
 ## Licence
 

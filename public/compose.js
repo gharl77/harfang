@@ -163,7 +163,7 @@ export function createComposer(ctx) {
       const own = new Set((rescue.pics || []).map((x) => x.blobId));
       for (const id of own) c.pics.set(id, { blobId: id });
       Object.assign(c, { mode: rescue.mode, to: rescue.to || [], cc: rescue.cc || [], bcc: rescue.bcc || [], subject: rescue.subject || '', html: sanitize(rescue.html || '', { images: 'hold', own }), atts: rescue.atts || [],
-        refs: rescue.refs || null, draftId: rescue.draftId || null, orig: rescue.origId ? { id: rescue.origId } : null, doubt: !!rescue.draftId, nudge: rescue.nudge > Date.now() ? rescue.nudge : 0 });
+        refs: rescue.refs || null, draftId: rescue.draftId || null, orig: rescue.origId ? { id: rescue.origId } : null, doubt: !!rescue.draftId, nudge: rescue.nudge > Date.now() ? rescue.nudge : 0, old: (rescue.old || []).filter(Boolean) });
       c.identityId = ids.find((i) => i.id === rescue.identityId)?.id || c.identityId;
     } else if (mode === 'new') {
       // Texte repris d'un autre compte : il arrive sans son ancienne signature, on met celle de ce compte.

@@ -147,6 +147,9 @@ Tout se règle par des variables d'environnement.
 | `BACKUP` | `off` pour ne pas faire de sauvegarde chaque nuit (voir [Données et sauvegarde](#données-et-sauvegarde)). | — |
 | `ADDRESS_BOOK` | `off` pour que Harfang ne tienne pas lui-même un carnet d'adresses quand le serveur de courriel n'en offre pas. | — |
 | `RULES` | `off` pour que Harfang n'applique pas lui-même les règles, les expéditeurs bloqués et approuvés et la réponse d'absence quand le serveur de courriel n'en offre pas. | — |
+| `FEEDS` | `off` pour ne pas permettre de s'abonner à un agenda par son adresse (`.ics`). | — |
+| `FEEDS_PRIVATE` | `on` pour permettre de s'abonner à une adresse du réseau local (un serveur de la maison, par exemple). Par défaut, Harfang refuse d'aller chercher un agenda sur son propre réseau, redirections comprises : une adresse piégée ne doit pas lui servir à y frapper. | — |
+| `OFFLINE` | `off` pour ne pas offrir le [mode hors ligne](guide.md#hors-ligne) : aucun appareil ne garde alors de messages, et ce qu'un appareil gardait s'efface à sa prochaine ouverture. | — |
 
 Puis **un seul** des deux groupes ci-dessous, selon votre serveur de courriel — ou **aucun**, pour que
 chaque personne se connecte à Harfang et y rattache plusieurs comptes de courriel (voir
@@ -478,6 +481,7 @@ Le volume `/data` contient :
 | `identities/` | Comptes IMAP seulement. Un fichier par personne : nom affiché et adresse d'envoi. |
 | `carnets/` | Un fichier par personne : le carnet d'adresses que Harfang tient pour les comptes qui n'en ont pas, en clair (les noms, adresses et téléphones qu'elle y a mis). Lisible du seul utilisateur du conteneur. |
 | `regles/` | Un fichier par compte dont Harfang applique les règles : les règles, les expéditeurs bloqués et approuvés, la réponse d'absence et à qui elle a été envoyée. En clair ; lisible du seul utilisateur du conteneur. |
+| `agendas/` | Un dossier par personne : la liste de ses agendas abonnés, et leur dernier contenu (des événements publics, en clair). La sauvegarde de la nuit garde la liste, pas le contenu, qui se relit au besoin. |
 | `envois.json` | Comptes IMAP seulement, et seulement le temps de ranger un message qui vient de partir : où est son brouillon. Aucun contenu, aucune adresse. |
 | `vapid.json` | Comptes locaux seulement. La paire de clés qui identifie ce Harfang auprès des services de notifications des navigateurs. Si elle est perdue, les appareils doivent réactiver les notifications. |
 | `harfang.db` | Comptes locaux seulement. Les personnes, leurs comptes de courriel et les mots de passe de courriel chiffrés. Sauvegardez avec elle ses fichiers compagnons `harfang.db-wal` et `harfang.db-shm`. |
@@ -539,6 +543,10 @@ Les principaux événements :
 | `ecoute.push` | Comptes locaux : un service de notifications en a refusé une pour l'instant ; elle repart plus tard, ou est abandonnée |
 | `ecoute.rappel-agenda` | Comptes locaux : un rappel d'agenda a été envoyé aux appareils |
 | `ecoute.relance` | Comptes locaux : un message envoyé est resté sans réponse, et l'appareil en est prévenu |
+| `ecoute.afaire` | Comptes locaux : le rappel d'un message « À faire » a été envoyé aux appareils |
+| `agendas.abonne`, `agendas.echec`, `agendas.lecture`, `agendas.illisibles`, `agendas.ecriture` | Agendas abonnés : un abonnement ajouté (le nom du serveur seulement), une source qui n'a pas répondu, un contenu illisible, un fichier de `agendas/` abîmé ou impossible à écrire |
+| `passage` | Comptes locaux : des messages sont passés d'un compte à l'autre (combien, et combien ont échoué) |
+| `export`, `export.interrompu` | Un dossier exporté en `.mbox` (combien de messages), ou dont l'exportation s'est interrompue |
 | `regles.appliquees`, `regles.refus`, `regles.echec` | Règles appliquées par Harfang : à combien de messages, ce que le serveur a refusé, ou pourquoi elles n'ont pas pu l'être |
 | `absence.reponse`, `absence.echec` | Réponse d'absence envoyée par Harfang, ou qui n'a pas pu partir |
 | `carnet.illisible`, `carnet.ecriture`, `regles.illisibles`, `regles.ecriture` | Un fichier de `carnets/` ou de `regles/` est abîmé, ou n'a pas pu être écrit. Un fichier abîmé n'est jamais remplacé : remettez-le d'une sauvegarde |
@@ -595,6 +603,14 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
 - **Envoi retenu** : pendant le délai d'annulation (une minute au plus), Harfang garde en mémoire de quoi envoyer le message.
   Rien n'est écrit sur le disque.
 - **Texte écrit hors ligne** : le navigateur en garde une copie jusqu'à ce que le serveur l'ait. Elle s'efface à la déconnexion.
+- **Mode hors ligne** (au choix de chaque personne, sur chaque appareil) : des messages et ce qui attend d'être envoyé sont gardés
+  par le navigateur, sur l'appareil, sans chiffrement propre à Harfang ; ils sont à cette personne seulement. Se déconnecter les
+  efface ; une session terminée efface les messages ; trente jours sans nouvelles du serveur aussi. `OFFLINE=off` l'interdit.
+- **Demandes refaites** : un navigateur refait parfois de lui-même une demande dont la connexion s'est fermée avant la réponse.
+  Celles qui créent ou envoient portent un numéro : Harfang ne les fait qu'une fois, et rend la même réponse (gardée dix minutes,
+  en mémoire).
+- **Agendas abonnés** : Harfang va lui-même chercher ces fichiers ; il refuse les adresses de son propre réseau (voir
+  `FEEDS_PRIVATE`), un fichier de plus de 5 Mo ou qui tarde plus de 20 secondes, et n'en garde pas les rappels.
 - **Conteneur** : utilisateur non privilégié, système de fichiers en lecture seule, aucune capacité Linux.
 - **En-têtes** : politique de sécurité du contenu stricte, `X-Frame-Options: DENY`, `nosniff`, HSTS en HTTPS.
 

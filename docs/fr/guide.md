@@ -20,6 +20,7 @@ centre, le message ouvert à droite.
 - [Rechercher](#rechercher)
 - [Écrire](#écrire)
 - [Relances](#relances)
+- [À faire](#à-faire)
 - [Indésirables et expéditeurs](#indésirables-et-expéditeurs)
 - [Règles](#règles)
 - [Réponse d'absence](#réponse-dabsence)
@@ -27,6 +28,7 @@ centre, le message ouvert à droite.
 - [Agenda](#agenda)
 - [Plusieurs comptes de courriel](#plusieurs-comptes-de-courriel)
 - [Sur téléphone](#sur-téléphone)
+- [Hors ligne](#hors-ligne)
 - [Notifications](#notifications)
 - [Réglages](#réglages)
 - [Raccourcis clavier](#raccourcis-clavier)
@@ -93,6 +95,8 @@ La barre du haut agit sur le message ouvert, ou sur tous les messages cochés.
 | Lu / Non lu, Indicateur | Marquent le message |
 | Épingler | Garde le message en tête de la liste |
 | Catégoriser | Applique une ou plusieurs couleurs |
+| À faire | Donne au message une échéance : aujourd'hui, demain, une date et une heure, ou sans échéance (voir [À faire](#à-faire)) |
+| Vers un autre compte | Dans « Déplacer » : le message passe dans un de vos autres comptes (voir [Plusieurs comptes](#plusieurs-comptes-de-courriel)) |
 | Reporter | Depuis le menu « ⋯ » ou le clic droit : le message quitte la boîte de réception et y revient, non lu, à l'heure choisie. Il y reste en tête, sous « De retour », jusqu'à ce que vous le classiez (ou trois jours après l'avoir lu). En attendant, il est dans le dossier « Reportés », que vous pouvez renommer |
 
 Un bandeau « Annuler » apparaît après un déplacement ou une suppression.
@@ -113,6 +117,11 @@ Un bandeau « Annuler » apparaît après un déplacement ou une suppression.
 
 - **Dossiers** : clic droit sur un dossier (ou son bouton « ⋯ ») pour créer un sous-dossier, renommer,
   supprimer, tout marquer comme lu, vider, ou l'ajouter aux **favoris** affichés en haut.
+- **Exporter, importer** : du même menu, « Exporter (.mbox) » met tout le dossier dans un fichier que les logiciels de courriel
+  savent lire (Thunderbird, Apple Mail…). « Importer des messages… » prend un fichier `.mbox` (de Harfang, Thunderbird, Apple Mail,
+  Google Takeout…) ou des messages `.eml` : chacun garde sa date et ses marques (lu, indicateur), et ceux que le dossier a déjà ne
+  sont pas répétés, ce qui permet de reprendre une importation interrompue. Elle se suit au-dessus de la liste, s'arrête d'un
+  bouton, et « Annuler » retire ce qui vient d'être importé.
 
 ## Rechercher
 
@@ -218,6 +227,25 @@ notification. Une réponse automatique d'absence ou un avis d'échec ne comptent
 tard** remet le rappel, **Oublier** l'enlève. Ce choix tient à un mot-clé du message envoyé : il vaut sur tous vos appareils. (Pas
 chez Outlook.com ni Exchange, qui ne gardent pas les mots-clés.)
 
+## À faire
+
+Un message à traiter reçoit une échéance, comme le suivi d'Outlook : bouton « À faire » de la barre, menu « ⋯ », clic droit,
+ou touche `T`. Aujourd'hui, demain, cette semaine, la semaine prochaine, une date et une heure de votre choix, ou sans
+échéance.
+
+![La liste « À faire »](../images/fr/a-faire.jpg)
+
+- L'échéance se voit sur la ligne et en tête du message, en rouge quand elle est passée. « Terminé » la retire ; « Annuler »
+  revient en arrière.
+- Le dossier **À faire**, en haut à gauche, réunit ceux de tous les dossiers, du plus pressé au moins pressé : en retard,
+  aujourd'hui, demain, cette semaine, plus tard, sans échéance. Son nombre compte ce qui est pour aujourd'hui ou en retard ; la
+  boîte de réception le rappelle aussi.
+- **Le rappel** : le jour venu, à 9 h (ou à l'heure choisie), Harfang le dit, par une notification si la page n'est pas sous les
+  yeux. Avec les comptes locaux, un compte à l'écoute prévient même quand Harfang est fermé.
+- L'**agenda** montre les échéances à leur date ; un clic ouvre le message.
+- L'échéance est notée sur le message lui-même, sur votre serveur : elle vous suit d'un appareil à l'autre. (Pas chez
+  Outlook.com ni Exchange, qui ne gardent pas ces marques.)
+
 ## Indésirables et expéditeurs
 
 - **Indésirable** déplace le message dans Courrier indésirable.
@@ -271,8 +299,8 @@ Les boutons sous « Nouveau message » passent du courriel aux contacts et à l'
 Créer, modifier, supprimer, écrire à un contact, le chercher (sans ses accents s'il le faut, par son numéro ou son entreprise),
 importer un carnet au format vCard (`.vcf`) et l'exporter. Les fiches déjà présentes ne sont pas répétées : un import interrompu se
 reprend. Une fiche peut avoir autant de courriels et de téléphones qu'il faut ; l'adresse postale, l'anniversaire, le titre et le
-site d'une fiche venue d'ailleurs s'affichent. La modifier ne change que ce que vous touchez : étiquettes, photo et autres détails
-sont gardés.
+site d'une fiche venue d'ailleurs s'affichent ; l'**anniversaire** se saisit, et paraît dans l'agenda. La modifier ne change que
+ce que vous touchez : étiquettes, photo et autres détails sont gardés.
 
 Si votre serveur de courriel n'offre pas de carnet (Gmail, Outlook…), **Harfang en tient un**, commun à ceux de vos comptes qui n'en
 ont pas.
@@ -298,6 +326,21 @@ ont pas.
   propose de prévenir. Un événement organisé par quelqu'un d'autre se lit, sans se modifier.
 - **Rejoindre** : si l'événement, son lieu ou sa description contient le lien d'une réunion en ligne (Teams, Zoom, Meet, Webex,
   Jitsi…), un bouton y mène, comme dans le rappel.
+- **Tous vos comptes ensemble** : avec plusieurs comptes de courriel, l'agenda montre les calendriers de chacun, à leur couleur ;
+  un nouvel événement va dans celui que vous choisissez. Le bouton d'options cache ou montre chaque calendrier.
+- **S'abonner à un agenda** : bouton d'options → « S'abonner à un agenda… », puis son adresse : un fichier `.ics` (jours fériés,
+  école, équipe sportive), un lien `webcal://`, ou la page d'un agenda Google public. Harfang le relit de lui-même (toutes les
+  trente minutes, ou ce que l'agenda demande) et le garde : il se voit encore quand sa source ne répond plus. Il se lit sans se
+  modifier ; « Agendas abonnés… » les renomme, change leur couleur, les relit ou les retire. Un agenda Google privé se partage par
+  son « adresse secrète au format iCal ».
+- **Anniversaires** : ceux de vos contacts paraissent chaque année, s'ils ont une date de naissance.
+- **Glisser** : dans la semaine et la journée, un événement se déplace en le glissant, vers une autre heure ou un autre jour, et
+  s'allonge en tirant son bas ; tracer sur une plage vide crée un événement de cette durée. « Annuler » revient en arrière ; s'il a
+  des invités, Harfang propose de les prévenir.
+- **Chercher** : la loupe de l'agenda cherche par titre, lieu ou description, dans tous les calendriers, une année avant et après.
+- **Depuis un message** : menu « ⋯ » d'un message → « Créer un événement ». Le titre, la date et l'heure que le texte annonce
+  (« mardi 8 décembre à 14 h », « demain à midi », « Dec 8 at 2:30 pm »), le lien d'une réunion et le message sont repris ; rien
+  n'est enregistré avant « Enregistrer ».
 
 ## Plusieurs comptes de courriel
 
@@ -329,6 +372,13 @@ y rattachez vos comptes de courriel — autant que vous voulez.
   tient à jour seule.
 
   ![Toutes les boîtes](../images/fr/toutes-les-boites.jpg)
+- **D'un compte à l'autre** : « Déplacer » → « Vers un autre compte… », ou glissez des messages sur la pastille d'un compte.
+  Choisissez le compte, le dossier, puis déplacer ou copier. Chaque message garde sa date, son état lu et ses marques. Déplacé,
+  l'original va à la corbeille de son compte, une fois seulement qu'il est arrivé ; « Annuler » défait tout. Plusieurs milliers de
+  messages passent d'un coup, avec une ligne qui dit où on en est et un bouton pour arrêter. (Déménager toute une boîte se fait
+  dossier par dossier, ou par [exportation et importation](#trier-et-organiser).)
+
+  ![Vers un autre compte](../images/fr/passage.jpg)
 - **Notifications quand Harfang est fermé** : dans **Réglages → Comptes de courriel → Régler**, cochez « Me
   prévenir des nouveaux courriels de ce compte quand Harfang est fermé » pour les comptes voulus, puis
   activez les notifications dans **Réglages → Notifications** sur chaque appareil. Cela vaut aussi pour Gmail.
@@ -366,15 +416,42 @@ barre d'actions en bas.
 Le **bouton Retour** du téléphone, ou le geste, referme ce qui est ouvert, du plus récent au plus ancien : une réponse (elle
 est gardée dans les brouillons), le message, une recherche, un dossier, le menu. Une fois tout refermé, il quitte Harfang.
 
-**Hors ligne** : un bandeau le dit, les messages déjà lus se relisent, et ce que vous écrivez est gardé. Ce qui n'a pas pu se faire
-reprend son aspect d'avant. Le réseau revenu, la liste se met à jour d'elle-même. Ouvert sans réseau, ou pendant que son serveur
-redémarre, Harfang attend et s'ouvre dès que possible.
+**Sans réseau** : voir [Hors ligne](#hors-ligne). C'est surtout utile au téléphone.
 
 **L'installer comme une application** : sur iPhone, dans Safari, bouton Partager → *Sur l'écran d'accueil*.
 Sur Android, menu du navigateur → *Installer l'application*.
 
 **Partager vers Harfang** (Android, une fois installé) : une photo, un fichier, un lien ou un texte partagé depuis une autre
 application ouvre un nouveau message qui le contient.
+
+## Hors ligne
+
+Sans réseau, un bandeau le dit, les messages déjà lus se relisent, et ce que vous écrivez est gardé. Ce qui n'a pas pu se faire
+reprend son aspect d'avant ; le réseau revenu, tout se remet à jour de lui-même. Ouvert sans réseau, ou pendant que son serveur
+redémarre, Harfang attend et s'ouvre dès que possible.
+
+Pour aller plus loin, **Réglages → Hors ligne** propose de garder des messages sur cet appareil : « Les messages », ou « Messages et
+pièces jointes ». Harfang s'ouvre alors même sans réseau — dans l'avion, dans le métro — avec vos derniers messages.
+
+![Hors ligne : les messages gardés sur l'appareil, et un message qui attend le réseau](../images/fr/hors-ligne.jpg)
+
+- **Ce qui est gardé** : les 200 derniers messages de la boîte de réception et leurs conversations, les plus récents des
+  brouillons, des envoyés, des archives, de vos favoris et du dossier ouvert, ce qui est à faire, et les messages que vous venez de
+  lire ; pour vos autres comptes, leur boîte de réception. Les images des messages, et si vous le voulez leurs pièces jointes
+  (jusqu'à 4 Mo chacune). Harfang le tient à jour tant qu'il est ouvert ; la section dit combien de messages, quelle place, et de
+  quand.
+- **Sans réseau**, on lit, on cherche parmi ce qui est gardé, on range, on marque, on supprime, et on écrit. Un message envoyé
+  attend sur l'appareil et part au retour du réseau, **Harfang ouvert** ; un brouillon fermé rejoint les autres. « En attente du
+  réseau », au-dessus de la liste et dans le menu du compte, montre ce qui attend : on le reprend ou on le supprime. Ce que vous
+  avez rangé se fait sur le serveur au retour.
+- **Une seule fois** : si le réseau lâche au milieu d'un envoi, Harfang vérifie au retour avant de recommencer. Un message ne part
+  pas deux fois.
+- Ce qui vise tout un dossier (tout marquer comme lu, vider), l'agenda, les contacts et les images externes demandent le réseau.
+- **Votre vie privée** : ces messages sont gardés par le navigateur, sur cet appareil, sans chiffrement propre à Harfang.
+  Choisissez-le sur un appareil qui est à vous, protégé par un code. Se déconnecter efface tout ; une session terminée efface
+  les messages (ce qui attendait de partir reste pour votre retour). Sans nouvelles du serveur pendant trente jours, les messages
+  gardés sont effacés. « Tout effacer » vide l'appareil sans attendre.
+- Il faut une adresse `https`. L'administrateur peut ne pas l'offrir (voir [`OFFLINE`](administration.md#configuration)).
 
 ## Notifications
 
@@ -435,6 +512,7 @@ affichées.
 | | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes, texte cité, expéditeurs sans avertissement |
 | Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles |
 | | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
+| | Hors ligne | Garder des messages, et leurs pièces jointes, sur cet appareil pour s'ouvrir sans réseau ; ce qui attend le réseau |
 | | Catégories | Nom de chaque couleur (pas chez Outlook.com ni Exchange, qui ne gardent ni étiquettes, ni épingles, ni reports) |
 | | Indésirables | Expéditeurs bloqués et approuvés |
 | | Règles | Classement automatique, aussi sur ce qui est déjà reçu |
@@ -465,7 +543,8 @@ l'autre : ce que vous changez sur l'un s'ajoute à ce que vous avez changé sur 
 style et les notifications restent propres à chaque appareil.
 
 **Se déconnecter** arrête les notifications de cet appareil et n'y laisse rien de personnel : ni signature, ni
-modèle, ni adresse apprise, ni pièce jointe. Si c'est vous qui revenez, les notifications reprennent. Une autre
+modèle, ni adresse apprise, ni pièce jointe, ni message gardé pour le hors ligne. Sans réseau, la session se ferme sur le serveur
+dès son retour ; d'ici là, cet appareil n'ouvre plus rien. Si c'est vous qui revenez, les notifications reprennent. Une autre
 personne qui se connecte sur le même navigateur n'hérite de rien.
 
 Le style « Ligne claire » est le pendant clair du style par défaut :
@@ -484,6 +563,7 @@ Le style « Ligne claire » est le pendant clair du style par défaut :
 | `V` | Déplacer |
 | `U` | Lu / non lu |
 | `S` | Indicateur |
+| `T` | À faire |
 | `X` | Sélectionner |
 | `/` | Rechercher |
 | `Ctrl` + `Entrée` | Envoyer |
