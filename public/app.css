@@ -1143,6 +1143,22 @@ select.field { appearance: none; -webkit-appearance: none; padding-inline-end: 3
 .room-bins { display: grid; gap: 6px; }
 .room-bin { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
 .room-bin-name { display: grid; }
+.files { display: grid; gap: 10px; }
+.files-list { display: grid; max-height: min(52vh, 480px); overflow: auto; border-block: 1px solid var(--border); }
+.files-list:empty { display: none; }
+.files-row { display: grid; grid-template-columns: 44px 1fr auto auto; align-items: center; gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+.files-row:last-child { border-bottom: 0; }
+.files-thumb, .files-ico { width: 44px; height: 44px; border-radius: 6px; }
+.files-thumb { object-fit: cover; background: var(--surface-2); }
+.files-ico { display: grid; place-items: center; background: var(--surface-2); color: var(--muted); }
+.files-row[data-kind=pdf] .files-ico { color: #d8453f; }
+.files-row[data-kind=doc] .files-ico { color: var(--accent); }
+.files-main { display: grid; min-width: 0; }
+.files-main > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-name { font-weight: 600; color: inherit; text-decoration: none; }
+.files-name:hover, .files-name:focus-visible { text-decoration: underline; }
+.files-more { display: flex; justify-content: center; }
+.files-more:has(> [hidden]) { display: none; }
 .resa { display: flex; gap: 12px; align-items: flex-start; margin: 0 16px 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
 .resa > .ico { flex: none; color: var(--accent); margin-top: 1px; }
 .resa-main { display: grid; gap: 2px; min-width: 0; flex: 1; overflow-wrap: anywhere; }

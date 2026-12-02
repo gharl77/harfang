@@ -26,6 +26,7 @@ import { closeReader, imagesAllowed, newest, openRow, refreshOpenThread, renderR
 import { setRelay } from './mailview.js';
 import { newslettersDialog } from './newsletters.js';
 import { makeRoom, roomWarning } from './place.js';
+import { filesDialog } from './fichiers.js';
 import { exportBox, importDialog } from './bulk.js';
 import { passRows, passable } from './passage.js';
 import { scheduledDialog } from './scheduled.js';
@@ -1652,6 +1653,7 @@ function buildShell() {
       S.session.maxDelayedSend > 0 && { label: t('Envois programmés'), icon: 'clock', fn: scheduledDialog },
       nudgeable() && { label: t('Relances') + (S.nudges ? ` (${S.nudges})` : ''), icon: 'bell', fn: nudgesDialog },
       role('inbox') && { label: t('Infolettres'), icon: 'list', fn: newslettersDialog },
+      { label: t('Pièces jointes'), icon: 'clip', fn: filesDialog },
       { label: t('Paramètres'), icon: 'settings', fn: () => openSettings() },
       { label: t('Raccourcis clavier'), icon: 'keyboard', fn: showShortcuts, hint: '?' },
       { label: t('Se déconnecter'), icon: 'logout', fn: logout },
@@ -1983,6 +1985,7 @@ function openCommands() {
     it(t('Recherche avancée'), 'search', advancedSearch, { group: G.app }),
     role('inbox') && it(t('Infolettres'), 'list', newslettersDialog, { group: G.app, words: t('désabonner') }),
     !S.session.viewing && it(t('Faire de la place'), 'trash', makeRoom, { group: G.app, words: t('espace stockage quota gros messages') }),
+    it(t('Toutes les pièces jointes'), 'clip', filesDialog, { group: G.app, words: t('fichiers documents photos PDF') }),
     S.session.maxDelayedSend > 0 && it(t('Envois programmés'), 'clock', scheduledDialog, { group: G.app }),
     nudgeable() && it(t('Relances'), 'bell', nudgesDialog, { group: G.app }),
     waiting() > 0 && it(t('En attente du réseau'), 'clock', waitingDialog, { group: G.app }),

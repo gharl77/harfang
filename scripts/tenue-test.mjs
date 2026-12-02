@@ -25,6 +25,7 @@ import { rtfOf, unpackTnef } from '../public/tnef.js';
 import { makeSub, subIn, subOf, subRule, tagOf } from '../public/sousadresse.js';
 import { cardsOf, jsonLdIn } from '../public/resa.js';
 import { createBimi, svgOf } from '../lib/bimi.js';
+import { isFile, kindOf } from '../public/genres.js';
 import { FLIGHT, PARCEL, PARCEL_HTML, TRIP_HTML, ld } from './dev/resa.mjs';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
@@ -660,6 +661,16 @@ try {
     const rule = subRule('demo+lib@exemple.test', 'r1'), m = (to) => ({ from: [{ email: 'a@b.test' }], to: [{ email: to }], subject: '' });
     ok(tagOf('Librairie Roy') === 'librairie-roy' && tagOf('  Épicerie   du coin!! ') === 'epicerie-du-coin' && tagOf('---') === '' && tagOf('a'.repeat(50)).length === 40 && makeSub('demo@exemple.test', 'x') === 'demo+x@exemple.test'
       && ruleHolds(rule, m('Demo+Lib@exemple.test')) && !ruleHolds(rule, m('demo@exemple.test')), '… une nouvelle se fabrique d’un nom de site, sans accents ni espaces ; sa règle ne prend que ce qui y arrive', [tagOf('Librairie Roy'), tagOf('  Épicerie   du coin!! ')]);
+  }
+  { // Genre des pièces jointes (Toutes les pièces jointes)
+    const of = (type, name) => kindOf({ type, name });
+    const kinds = [of('image/jpeg', 'IMG_2041.JPG'), of('application/octet-stream', 'photo.HEIC'), of('image/svg+xml', 'logo.svg'), of('application/pdf', 'x'), of('application/octet-stream', 'Relevé.PDF'),
+      of('application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'a.docx'), of('application/vnd.ms-excel', 'b.xls'), of('application/vnd.oasis.opendocument.presentation', 'c.odp'),
+      of('text/csv; charset=utf-8', 'd.csv'), of('', 'notes.txt'), of('application/zip', 'e.zip'), of('application/octet-stream', 'f.exe'), of('application/x-msdownload', 'rapport.pdf')];
+    ok(kinds.join() === 'image,image,other,pdf,pdf,doc,doc,doc,doc,doc,other,other,other', 'genre d’une pièce : image, PDF, document (texte, tableur, présentation) ; l’extension ne compte que pour un genre vague', kinds);
+    const files = [{ type: 'application/pdf', name: 'a.pdf', disposition: 'attachment' }, { type: 'image/png', cid: 'logo', disposition: 'inline', size: 4000 }, { type: 'image/jpeg', cid: 'p1', disposition: 'inline', size: 2e6 },
+      { type: 'text/calendar', name: 'invite.ics' }, { type: 'application/pgp-signature', name: 'signature.asc' }, { type: 'message/delivery-status' }, { type: 'image/png', cid: 'x', disposition: 'attachment', size: 10 }].map(isFile);
+    ok(files.join() === 'true,false,true,false,false,false,true', '… et ce qui compte comme un fichier : pas un logo dans le texte, une invitation, une signature, un avis de remise ; une photo dans le texte, oui', files);
   }
   { // Logos BIMI
     const LOGO = Buffer.from('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps" viewBox="0 0 10 10"><title>Exemple</title><circle cx="5" cy="5" r="4" fill="#c00"/></svg>');

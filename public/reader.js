@@ -318,7 +318,7 @@ function msgCard(e) {
   return card;
 }
 // L'adresse d'une pièce ; celle qui sort d'un winmail.dat porte son rang (voir tnef.js).
-const attUrl = (a, dl = false) => blobUrl(a.blobId, attName(a), a.type, dl) + (a.inner != null ? '&tnef=' + a.inner : '');
+export const attUrl = (a, dl = false) => blobUrl(a.blobId, attName(a), a.type, dl) + (a.inner != null ? '&tnef=' + a.inner : '');
 function attChip(a) {
   const name = attName(a);
   return h('div.att',
@@ -542,8 +542,8 @@ function subNote(sub) {
     h('button.linkbtn', { type: 'button', onclick: () => copyText(sub.address, t('Adresse copiée : {0}', sub.address)) }, t('Copier')));
 }
 // ----- pièces jointes : aperçu sur place, téléchargement groupé -----
-const canPreview = (a) => /^(image\/(png|jpe?g|gif|webp|avif|bmp)|application\/pdf|text\/plain)$/.test(a.type || '');
-function viewAttachment(a) {
+export const canPreview = (a) => /^(image\/(png|jpe?g|gif|webp|avif|bmp)|application\/pdf|text\/plain)$/.test(a.type || '');
+export function viewAttachment(a) {
   const name = attName(a);
   const url = attUrl(a);
   dialog({ title: name, ok: null, cancel: t('Fermer'), wide: true, body: h('div.viewer',

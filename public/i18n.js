@@ -1105,6 +1105,11 @@ Object.assign(EN, {
   'Ce qui arrive en nombre et ne se lit plus : désabonnez-vous, ou supprimez d’un coup tout ce qu’un expéditeur a envoyé.': 'What comes in bulk and no longer gets read: unsubscribe, or delete at once everything a sender sent.',
   'Les messages les plus lourds, la corbeille et les indésirables à vider, les infolettres.': 'The heaviest messages, the trash and junk to empty, the newsletters.',
   'Votre boîte est pleine à {0} %.': 'Your mailbox is {0}% full.', 'espace stockage quota gros messages': 'space storage quota large messages',
+  'Nom du fichier, expéditeur, objet…': 'File name, sender, subject…', 'Chercher dans les pièces jointes': 'Search attachments', 'Lesquelles': 'Which ones',
+  'Reçues et envoyées': 'Received and sent', 'Reçues': 'Received', 'Envoyées': 'Sent', 'Genre de fichier': 'File type', 'Images': 'Images', 'Documents': 'Documents', 'Autres': 'Others',
+  'Voir plus': 'See more', 'Aucune pièce jointe ne correspond.': 'No attachment matches.', 'Aucune pièce jointe trouvée.': 'No attachment found.',
+  'Aucun fichier de ce genre parmi les {0} trouvés.': 'No file of this type among the {0} found.', '{0} fichiers, dans les {1} messages les plus récents sur {2}.': '{0} files, in the {1} most recent messages of {2}.',
+  '{0} fichiers': '{0} files', '1 fichier': '1 file', 'Toutes les pièces jointes': 'All attachments', 'fichiers documents photos PDF': 'files documents photos PDF',
   'Reçu à': 'Received at', 'Ranger ce qui y arrive…': 'File what arrives there…', 'Adresse copiée : {0}': 'Address copied: {0}',
   'Sous-adresses': 'Sub-addresses', 'boutique, infolettre…': 'shop, newsletter…', 'Pour quel site': 'For which site', 'boutique': 'shop',
   'Donnez à un site une adresse rien qu’à lui : elle arrive chez vous, si votre serveur accepte les sous-adresses (la plupart le font). Une règle range ce qui y arrive ; et si elle se met à recevoir des pourriels, vous saurez qui l’a laissée filer.':

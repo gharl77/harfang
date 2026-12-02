@@ -254,7 +254,7 @@ function matches(e, f) {
   if (f.minSize != null && !(e.size >= f.minSize)) return false;
   if (f.maxSize != null && !(e.size < f.maxSize)) return false;
   if (f.text) {
-    const hay = [e.subject, e.text, ...[...e.from, ...(e.to || [])].flatMap((x) => [x.name, x.email])].join(' ').toLowerCase();
+    const hay = [e.subject, e.text, ...[...e.from, ...(e.to || [])].flatMap((x) => [x.name, x.email]), ...(e.attachments || []).map((a) => a.name || '')].join(' ').toLowerCase();
     if (!hay.includes(f.text.toLowerCase())) return false;
   }
   return true;

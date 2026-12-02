@@ -168,6 +168,10 @@ personne d'un appareil à l'autre, compte par compte.
 
   ![Les infolettres](../images/fr/infolettres.jpg)
 
+- **Pièces jointes** (menu du compte, ou la palette) : tous les fichiers reçus et envoyés, de tous les dossiers, les plus récents
+  d'abord, sans avoir à retrouver le message qui les porte. Par genre (images, PDF, documents, autres), reçus ou envoyés, et par
+  recherche (nom du fichier, expéditeur, objet). Un fichier s'ouvre sur place ou se télécharge ; « Ouvrir le message » mène au
+  message. Ni la corbeille, ni les indésirables, ni les brouillons ; ni les logos glissés dans le texte, ni les invitations.
 - **Faire de la place** (Réglages → Compte, sous « Espace utilisé », ou la palette, `Ctrl` + `K`) : les messages les plus lourds
   de tous les dossiers (plus de 2, 5, 10 ou 25 Mo), avec la pièce jointe qui pèse ; on coche, on met à la corbeille, avec
   « Annuler ». La corbeille et les indésirables se vident d'ici, et les infolettres sont à un clic. Une boîte pleine à 90 % le

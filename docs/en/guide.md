@@ -160,6 +160,10 @@ time. They follow the person from one device to another, account by account.
 
   ![Newsletters](../images/en/infolettres.jpg)
 
+- **Attachments** (account menu, or the palette): every file received and sent, from all folders, newest first, without having
+  to find the message that carries it. By type (images, PDF, documents, others), received or sent, and by search (file name,
+  sender, subject). A file opens in place or downloads; “Open the message” leads to the message. Not the trash, junk or
+  drafts; not the logos placed in the text, nor invitations.
 - **Make room** (Settings → Account, under “Storage used”, or the palette, `Ctrl` + `K`): the heaviest messages in all folders
   (over 2, 5, 10 or 25 MB), with the attachment that weighs the most; check them, move them to the trash, with “Undo”. The
   trash and junk are emptied from there, and the newsletters are one click away. A mailbox that is 90% full says so, once a

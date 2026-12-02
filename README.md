@@ -17,10 +17,10 @@ database.
 **Full documentation:** [user guide](docs/en/guide.md) · [administration guide](docs/en/administration.md)
 
 - **Reading**: grouped conversations, external images blocked except from people you know (and relayed by the
-  server), attachment preview (even inside a winmail.dat), replies to invitations, one-click unsubscribe, a warning
-  before a misleading link or a doubtful sender, one-time codes copied in one click (also from the notification),
-  links opened without their tracking parameters, reservation and parcel cards (flight, hotel, restaurant…) to add to the
-  calendar
+  server), attachment preview (even inside a winmail.dat), all attachments at a glance, replies to invitations, one-click
+  unsubscribe, a warning before a misleading link or a doubtful sender, one-time codes copied in one click (also from the
+  notification), links opened without their tracking parameters, reservation and parcel cards (flight, hotel,
+  restaurant…) to add to the calendar
 - **Organizing**: delete, archive, move (menu or drag and drop), junk, flag, pin, color categories, favorite
   folders — on one message, many, or a whole folder, with undo; “To do” with due dates and reminders; from one account to
   another; folder export and import (`.mbox`); making room (the largest messages, the trash to empty)

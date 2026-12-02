@@ -1,27 +1,20 @@
 // Faire de la place : l'espace utilisé, les messages les plus lourds de tout le compte, la corbeille et les indésirables
 // à vider, les infolettres. Rien ne part sans qu'on le demande, et ce qui va à la corbeille se reprend.
 import { S, boxName, emptyBox, fail, openById, refreshBoxes, role, syncSoon } from './app.js';
-import { CAP, bind, has, setEmails } from './jmap.js';
+import { CAP, bind, has, setEmails, settled } from './jmap.js';
 import { newslettersDialog } from './newsletters.js';
 import { confirmDialog, dialog, fmtSize, h, icon, shortDate, t, toast, undoLabel, who } from './ui.js';
 
-const MB = 1048576, SIZES = [2, 5, 10, 25], MOST = 60, WAIT = 400;
+const MB = 1048576, SIZES = [2, 5, 10, 25], MOST = 60;
 const PROPS = ['subject', 'from', 'to', 'receivedAt', 'size', 'mailboxIds', 'attachments'];
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Les messages d'au moins « min » octets, hors des dossiers « skip », les plus gros d'abord. Un serveur qui ne sait pas
 // trier par taille rend les plus récents : on trie ici ceux qu'il a donnés.
 export async function biggest(run, accountId, min, skip = [], { alive = () => true, tell = () => {} } = {}) {
   const filter = { minSize: min, ...(skip.length ? { inMailboxOtherThan: skip } : {}) };
-  const ask = async (sorted) => (await run([['Email/query', { accountId, filter, ...(sorted ? { sort: [{ property: 'size', isAscending: false }] } : {}), limit: sorted ? MOST : 500, calculateTotal: true }, 'q']])).q;
-  let sorted = true, q = null;
-  for (let turn = 0; ; turn++) {
-    try { q = await ask(sorted); } catch (e) { if (!sorted || e.type !== 'unsupportedSort') throw e; sorted = false; q = await ask(false); }
-    // Une recherche IMAP dans tous les dossiers se poursuit sur le serveur : on attend qu'elle aboutisse.
-    if (!q.searching || turn >= 80 || !alive()) break;
-    tell(q.searching);
-    await sleep(WAIT);
-  }
+  const ask = (sorted) => settled(run, { accountId, filter, ...(sorted ? { sort: [{ property: 'size', isAscending: false }] } : {}), limit: sorted ? MOST : 500, calculateTotal: true }, { alive, tell });
+  let q;
+  try { q = await ask(true); } catch (e) { if (e.type !== 'unsupportedSort') throw e; q = await ask(false); }
   if (!alive()) return { list: [], total: 0 };
   const list = q.ids.length ? (await run([['Email/get', { accountId, ids: q.ids, properties: PROPS, bodyProperties: ['name', 'size', 'type'] }, 'e']])).e.list : [];
   list.sort((x, y) => y.size - x.size);

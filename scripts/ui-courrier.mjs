@@ -192,6 +192,44 @@ try {
   ok(/Vider « Éléments supprimés » \?/.test(r?.asked) && r.emptied && r.calls.join() === 'Email/query trié,Email/query,Email/get' && r.sorted === 'b,a' && JSON.stringify(r.warn) === '[null,95,null,97]',
     '… « Vider » demande confirmation ; un serveur qui ne trie pas par taille est trié ici ; une boîte pleine à 90 % le dit, une fois par jour', r && { asked: r.asked, emptied: r.emptied, calls: r.calls, sorted: r.sorted, warn: r.warn });
 
+  // ----- toutes les pièces jointes -----
+  r = await step('toutes les pièces jointes', `
+    const jmap = await module('jmap.js');
+    const png = await new Promise((res) => { const c = document.createElement('canvas'); c.width = c.height = 8; c.getContext('2d').fillRect(0, 0, 8, 8); c.toBlob(res, 'image/png'); });
+    const file = async (name, type, data = 'x') => ({ blobId: (await jmap.upload(new File([data], name, { type }))).blobId, name, type, disposition: 'attachment' });
+    await make({ subject: 'Rapport annuel', ...text('Le voici.'), from: [{ name: 'Maude Gagnon', email: 'maude@exemple.test' }], attachments: [await file('rapport-2026.pdf', 'application/pdf', '%PDF-1.4 r')] }, 'm-proj');
+    await make({ subject: 'Photos de la fin de semaine', ...text('Quelques photos.'), attachments: [await file('chalet.png', 'image/png', png), { ...(await file('logo.png', 'image/png', png)), disposition: 'inline', cid: 'logo1' }] });
+    await make({ subject: 'Contrat signé', ...text('Ci-joint.'), from: [{ name: 'Camille Tremblay', email: 'demo@exemple.test' }], to: [{ name: 'Olivier Roy', email: 'olivier@exemple.test' }], attachments: [await file('contrat.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')] }, 'm-sent');
+    await make({ subject: 'Vieux scan', ...text('.'), attachments: [await file('scan-perdu.pdf', 'application/pdf')] }, 'm-trash');
+    refresh(); await wait(400);
+    $('.account').click(); (await item('Pièces jointes')).click();
+    const d = await until(() => $$('dialog[open]').find((x) => x.querySelector('.files')), 6000);
+    const names = () => [...d.querySelectorAll('.files-row .files-name')].map((x) => x.textContent);
+    const settle = async (want) => { await until(() => !/Recherche/.test(d.querySelector('.files > [role=status]').textContent) && want(names()), 8000); await wait(150); return names(); };
+    const all = await settle((l) => l.includes('contrat.docx'));
+    const first = d.querySelector('.files-row');
+    const looks = { said: first?.querySelector('small')?.textContent, thumb: !!d.querySelector('.files-row[data-kind=image] img.files-thumb'), status: d.querySelector('.files > [role=status]').textContent };
+    byText('.files-kinds .chipbtn', 'PDF').click(); await wait(100);
+    const pdf = names();
+    byText('.files-kinds .chipbtn', 'Tous').click();
+    const where = d.querySelector('.files select'); where.value = 'out'; where.dispatchEvent(new Event('change'));
+    const out = await settle((l) => l.length && !l.includes('rapport-2026.pdf'));
+    where.value = 'all'; where.dispatchEvent(new Event('change')); await settle((l) => l.includes('rapport-2026.pdf'));
+    type(d.querySelector('.files input[type=search]'), 'rapport-2026');
+    const found = await settle((l) => l.length && !l.includes('contrat.docx'));
+    byText('.files-row .files-name', 'rapport-2026.pdf').click();
+    const viewer = await until(() => dlg() !== d && dlg()?.querySelector('.viewer-frame'));
+    const view = [dlg()?.querySelector('h2')?.textContent, !!viewer]; dlg().close(); await wait(150);
+    byText('.files-row .files-name', 'rapport-2026.pdf').closest('.files-row').querySelector('.ibtn:last-child').click();
+    await until(() => ($('.rd-head h2')?.textContent || '').includes('Rapport annuel'), 6000);
+    const opened = [$('.rd-head h2')?.textContent, !$$('dialog[open]').length];
+    return { all, looks, pdf, out, found, view, opened };`);
+  ok(r?.all.includes('rapport-2026.pdf') && r.all.includes('chalet.png') && r.all.includes('contrat.docx') && !r.all.includes('logo.png') && !r.all.includes('scan-perdu.pdf') && !r.all.includes('invitation.ics') && r.looks.thumb,
+    'Pièces jointes : les fichiers de tous les dossiers, sans les logos du texte, les invitations ni la corbeille ; une image a son aperçu', r && { all: r.all, looks: r.looks });
+  ok(r?.pdf.length && r.pdf.every((x) => /\.pdf$/.test(x)) && r.pdf.includes('rapport-2026.pdf') && JSON.stringify(r.out) === '["contrat.docx"]' && JSON.stringify(r.found) === '["rapport-2026.pdf"]',
+    '… par genre (PDF), par sens (envoyées), et par recherche (le nom du fichier)', r && { pdf: r.pdf, out: r.out, found: r.found });
+  ok(r?.view[0] === 'rapport-2026.pdf' && r.view[1] && /Rapport annuel/.test(r.opened[0]) && r.opened[1], '… un fichier s’ouvre sur place, et « Ouvrir le message » mène au message', r && { view: r.view, opened: r.opened });
+
   // ----- réservations et colis -----
   r = await step('réservations', `
     await receive('Votre voyage à Paris', html(${JSON.stringify(TRIP_HTML)}));

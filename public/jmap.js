@@ -194,6 +194,16 @@ async function holdCall(base, request, seconds) {
     },
   };
 }
+// Une recherche IMAP dans plusieurs dossiers se poursuit sur le serveur (« searching ») : on la redemande jusqu'à ce qu'elle
+// aboutisse, en disant où elle en est.
+export async function settled(run, args, { alive = () => true, tell = () => {}, pause = 400, turns = 80 } = {}) {
+  for (let turn = 0; ; turn++) {
+    const { q } = await run([['Email/query', args, 'q']]);
+    if (!q.searching || turn >= turns || !alive()) return q;
+    tell(q.searching);
+    await new Promise((r) => setTimeout(r, pause));
+  }
+}
 // Modifie ou supprime autant de messages qu'il faut, par lots : bien des serveurs refusent plus de 500
 // messages par demande.
 const LOT = 250;
