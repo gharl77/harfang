@@ -322,8 +322,9 @@ If your mail server offers no address book (Gmail, Outlook…), **Harfang keeps 
 - **Subscribing to a calendar**: options button → “Subscribe to a calendar…”, then its address: an `.ics` file (holidays, school,
   sports team), a `webcal://` link, or the page of a public Google calendar. Harfang reads it again by itself (every thirty minutes,
   or what the calendar asks for) and keeps it: it still shows when its source does not answer. It can be read, not edited;
-  “Subscribed calendars…” renames them, changes their color, refreshes or removes them. A private Google calendar is shared through
-  its “secret address in iCal format”.
+  “Subscribed calendars…” renames them, changes their color, refreshes or removes them. A private Google calendar is followed
+  through its “secret address in iCal format”: in Google Calendar, Settings → the calendar → “Integrate calendar”. One-off events
+  more than two years old are left out; series stay.
 - **Birthdays**: those of your contacts show every year, if they have a date of birth.
 - **Dragging**: in the week and the day, an event moves when dragged to another time or day, and grows when its bottom edge is
   pulled; drawing on an empty slot creates an event that long. “Undo” goes back; if it has guests, Harfang offers to tell them.
@@ -341,8 +342,10 @@ accounts — as many as you like.
 
 - **Adding one**: the “+” badge, or **Settings → Mail accounts**. Choose the provider, give the account a
   **title** and a **badge color**, then enter its address and password. Gmail and iCloud ask for an app
-  password rather than your usual one. Outlook.com, Hotmail and Microsoft 365 send you to Microsoft to sign
-  in, if your administrator has set this up.
+  password rather than your usual one. The optional “Contacts (CardDAV)” and “Calendar (CalDAV)” fields
+  expect a server address (iCloud, Nextcloud…); Gmail has none. The address of a published calendar (`.ics`,
+  Google Calendar included) pasted there becomes a subscribed calendar. Outlook.com, Hotmail and Microsoft 365
+  send you to Microsoft to sign in, if your administrator has set this up.
 
   ![Adding a mail account](../images/en/ajout-compte.jpg)
 - **Switching**: the bar on the left shows one badge per account, with its title and its unread count. A

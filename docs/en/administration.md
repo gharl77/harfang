@@ -194,7 +194,7 @@ Personal settings (theme, signature, rules, etc.) are made in the application, b
 | Notifications when Harfang is closed | if the server offers Web Push (Stalwart does) | no |
 | Rules, blocked and safe senders | by the server, if it offers Sieve; otherwise by Harfang | by the server, if it offers ManageSieve (Dovecot, Cyrus, mailcow…); otherwise by Harfang (Gmail, iCloud…) |
 | Contacts | the server's, if it offers any; otherwise an address book kept by Harfang | those of a CardDAV address (iCloud, mailcow, Nextcloud, Radicale…); otherwise an address book kept by Harfang (Gmail…) |
-| Calendar | if the server offers one | if a CalDAV address is given (iCloud, mailcow, Nextcloud, Radicale… — not Gmail) |
+| Calendar | if the server offers one | if a CalDAV address is given (iCloud, mailcow, Nextcloud, Radicale… — not Gmail, whose calendar is followed as a subscribed calendar, through its iCal address) |
 | Out-of-office reply | by the server, if it offers one; otherwise by Harfang | by the server, if it offers ManageSieve; otherwise by Harfang |
 | Follow-ups (“if nobody replies”) | yes | if the server accepts keywords (Gmail, Dovecot… — not Outlook) |
 | Storage used | if the server reports it | if the server reports it |
@@ -533,7 +533,7 @@ Event names are in French. The main ones:
 | `ecoute.rappel-agenda` | Local accounts: a calendar reminder was sent to the devices |
 | `ecoute.relance` | Local accounts: a sent message got no reply, and the devices were told |
 | `ecoute.afaire` | Local accounts: the reminder of a “To do” message was sent to the devices |
-| `agendas.abonne`, `agendas.echec`, `agendas.lecture`, `agendas.illisibles`, `agendas.ecriture` | Subscribed calendars: a subscription added (server name only), a source that did not answer, unreadable content, a file of `agendas/` damaged or impossible to write |
+| `agendas.abonne`, `agendas.refus`, `agendas.echec`, `agendas.lecture`, `agendas.illisibles`, `agendas.ecriture`, `agendas.deplace`, `agendas.deplacement` | Subscribed calendars: a subscription added (server name only), a subscription refused and why, a source that did not answer, unreadable content, a file of `agendas/` damaged or impossible to write; the address of a published calendar found in an account's settings (CalDAV or CardDAV field) and turned into a subscription, or that could not be |
 | `passage` | Local accounts: messages went from one account to another (how many, and how many failed) |
 | `export`, `export.interrompu` | A folder exported as `.mbox` (how many messages), or whose export was interrupted |
 | `regles.appliquees`, `regles.refus`, `regles.echec` | Rules applied by Harfang: to how many messages, what the server refused, or why they could not be applied |
@@ -596,7 +596,9 @@ to the server log as `client.erreur-js`.
 - **Repeated requests**: a browser sometimes repeats by itself a request whose connection closed before the answer. Those that
   create or send carry a number: Harfang does them only once, and gives back the same answer (kept ten minutes, in memory).
 - **Subscribed calendars**: Harfang fetches these files itself; it refuses addresses of its own network (see `FEEDS_PRIVATE`), a
-  file over 5 MB or slower than 20 seconds, and does not keep their alarms.
+  file over 40 MB or slower than 30 seconds, and does not keep their alarms. It keeps series and the events of the last two
+  years, at most 8 MB per calendar: a Google calendar kept for ten years fits. Content that has not changed is neither rewritten
+  nor parsed again.
 - **Email images**: once shown, they go through the server (the `/api/img` relay, for signed-in people only). Only real images
   pass, recognized by their first bytes and not by what the other server says (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO; never SVG),
   of 10 MB at most, within 15 seconds, after five redirections at most, and never from an address of its own network (see

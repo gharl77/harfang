@@ -342,8 +342,9 @@ ont pas.
 - **S'abonner à un agenda** : bouton d'options → « S'abonner à un agenda… », puis son adresse : un fichier `.ics` (jours fériés,
   école, équipe sportive), un lien `webcal://`, ou la page d'un agenda Google public. Harfang le relit de lui-même (toutes les
   trente minutes, ou ce que l'agenda demande) et le garde : il se voit encore quand sa source ne répond plus. Il se lit sans se
-  modifier ; « Agendas abonnés… » les renomme, change leur couleur, les relit ou les retire. Un agenda Google privé se partage par
-  son « adresse secrète au format iCal ».
+  modifier ; « Agendas abonnés… » les renomme, change leur couleur, les relit ou les retire. Un agenda Google privé se suit par
+  son « adresse secrète au format iCal » : dans Google Agenda, Paramètres → l'agenda → « Intégrer l'agenda ». Les événements
+  uniques de plus de deux ans sont laissés de côté ; les séries restent.
 - **Anniversaires** : ceux de vos contacts paraissent chaque année, s'ils ont une date de naissance.
 - **Glisser** : dans la semaine et la journée, un événement se déplace en le glissant, vers une autre heure ou un autre jour, et
   s'allonge en tirant son bas ; tracer sur une plage vide crée un événement de cette durée. « Annuler » revient en arrière ; s'il a
@@ -363,6 +364,9 @@ y rattachez vos comptes de courriel — autant que vous voulez.
 - **En ajouter un** : la pastille « + », ou **Réglages → Comptes de courriel**. Choisissez le fournisseur,
   donnez au compte un **titre** et une **couleur de pastille**, puis saisissez son adresse et son mot de
   passe. Gmail et iCloud demandent un mot de passe d'application plutôt que votre mot de passe habituel.
+  Les champs facultatifs « Contacts (CardDAV) » et « Agenda (CalDAV) » attendent l'adresse d'un serveur
+  (iCloud, Nextcloud…) ; Gmail n'en a pas. L'adresse d'un agenda publié (`.ics`, Google Agenda compris)
+  collée là devient un agenda abonné.
   Outlook.com, Hotmail et Microsoft 365 vous envoient vous identifier chez Microsoft, si votre administrateur
   l'a prévu.
 

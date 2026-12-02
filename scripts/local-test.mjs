@@ -100,6 +100,19 @@ try {
     ok((await post('/api/transfer', { ...ask, to: jm.id }))[0] === 400 && (await post('/api/transfer', { ...ask, ids: Array(26).fill(inbox.id) }))[0] === 400, '… vers le même compte, ou trop d’un coup : refusé');
     [st, r] = await admin('POST', '/api/feeds', { url: `http://127.0.0.1:${PORT}/rien.ics` });
     ok(st === 422 && /propre réseau/.test(r.error) && (await admin('GET', '/api/feeds'))[1].feeds.length === 0, 'agenda abonné : une adresse du réseau de la maison est refusée', JSON.stringify(r));
+    // L'adresse secrète d'un Google Agenda collée dans le champ CalDAV d'un compte : refusée là (le mot de passe ne lui est pas présenté) ;
+    // laissée là par une version précédente, elle devient un agenda abonné au retour de la personne, sans être lue tout de suite.
+    const secretIcs = 'https://calendar.google.com/calendar/ical/x%40exemple.test/private-0123456789abcdef/basic.ics';
+    [st, r] = await admin('POST', '/api/accounts', { kind: 'imap', title: 'Gmail', imapHost: '127.0.0.1', username: 'x@exemple.test', password: 'x', calUrl: secretIcs });
+    ok(st === 422 && /agenda publié/.test(r.error), 'compte : une adresse d’agenda publié (.ics) n’est pas prise pour un serveur CalDAV', JSON.stringify(r));
+    const { DatabaseSync } = await import('node:sqlite'), db = new DatabaseSync(path.join(data, 'harfang.db')), owner = db.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").get().id;
+    db.prepare("INSERT INTO accounts (id, user_id, title, color, kind, config, secret, position, created) VALUES ('ancien-gmail', ?, 'Gmail', 'teal', 'imap', ?, x'00', 9, ?)")
+      .run(owner, JSON.stringify({ imapHost: '127.0.0.1', imapPort: 993, imapSecurity: '', smtpHost: '127.0.0.1', smtpPort: 587, smtpSecurity: '', username: 'x@exemple.test', name: '', email: '', cardUrl: '', calUrl: secretIcs }), Date.now());
+    db.close();
+    const after = (await admin('GET', '/api/session'))[1].accounts.find((a) => a.id === 'ancien-gmail'), adopted = (await admin('GET', '/api/feeds'))[1].feeds.find((f) => f.url === secretIcs);
+    ok(after?.calUrl === '' && adopted && !adopted.at && !adopted.error, '… laissée là par une version précédente, elle devient un agenda abonné, lu à la visite suivante de l’agenda', JSON.stringify([after, adopted]));
+    await admin('DELETE', '/api/accounts/ancien-gmail');
+    if (adopted) await admin('DELETE', `/api/feeds/${adopted.id}`);
     // Les images des courriels, par le serveur : offertes, jamais vers le réseau de la maison, jamais sans connexion.
     const img = '/api/img?u=' + encodeURIComponent(`http://127.0.0.1:${PORT}/healthz`), near = await admin.raw(img), stranger = await fetch(BASE + img);
     ok((await admin('GET', `/api/a/${jm.id}/session`))[1].relay === true && near.status === 403 && near.headers.get('x-content-type-options') === 'nosniff' && stranger.status === 401,

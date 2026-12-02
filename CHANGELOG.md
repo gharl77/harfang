@@ -13,6 +13,21 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - Une réponse montre les images citées par le serveur aussi ; le message envoyé garde leur adresse d'origine.
 - **Essais** : 19 parcours d'interface sur les images (aussi sous WebKit, le moteur de Safari), 11 essais de plus pour le relais (adresses de la maison, vraies images seulement, tailles, délais, redirections) et la liste des images permises.
 
+**Google Agenda et agendas abonnés**
+
+- **Votre Google Agenda s'ouvre** : l'adresse d'un agenda publié (`.ics`, Google Agenda compris) collée dans le champ « Agenda (CalDAV) » d'un compte ne pouvait pas marcher — ce champ attend un serveur CalDAV, et Gmail n'en a pas — et Harfang y envoyait le mot de passe du compte. Depuis la fenêtre du compte, elle devient maintenant un agenda abonné, et Harfang le dit ; celles déjà enregistrées le deviennent d'elles-mêmes à la prochaine ouverture de Harfang. Le serveur la refuse dans les réglages d'un compte.
+- **Des messages clairs avec Google** : une adresse que Google ne donne pas (agenda privé, adresse secrète inexacte) dit où trouver « l'adresse secrète au format iCal » ; un refus de Google sur CalDAV dit de s'abonner plutôt.
+- **Les gros agendas passent** : un agenda tenu depuis des années (Google en donne tout l'historique) était refusé au-delà de 5 Mo. Harfang lit maintenant jusqu'à 40 Mo et garde les séries et les deux dernières années : un agenda de dix ans et 20 000 événements (17 Mo) tient en 4,4 Mo, se lit trois fois plus vite et prend quatre fois moins de mémoire.
+- **Moins de travail pour rien** : un agenda qui n'a pas changé n'est ni réécrit ni relu (Google change un horodatage à chaque lecture), et ceux qui sont gardés en mémoire ont une limite (60 agendas, 24 Mo).
+- Le nom et la couleur d'un agenda devenu abonné viennent de son contenu, tant que vous ne les avez pas changés.
+
+**Tenue**
+
+- **Une fuite corrigée en mode IMAP** : une demande qui dépendait d'une autre déjà en échec (l'agenda d'un compte qui n'en a pas, par exemple) laissait derrière elle une minuterie qui ne s'arrêtait jamais ; il s'en ajoutait une toutes les dix minutes par compte, chacune avec une erreur au journal.
+- Les rappels d'agenda ne redemandent plus à un serveur qui a déjà dit non, et suivent les changements faits aux réglages d'un compte sans attendre un redémarrage.
+- Un message montré pendant qu'une fenêtre de compte est ouverte ne disparaît plus avec elle.
+- **Essais** : 7 de plus pour les agendas (gros, trop gros, Google qui ne change pas, adresses d'agendas publiés) et la fuite, 2 pour le passage d'une adresse vers les agendas abonnés, et 2 parcours d'interface (l'adresse d'un agenda Google mise dans le champ CalDAV d'un compte, les messages d'une fenêtre de compte).
+
 **Images in emails**
 
 - **No more asking for people you know**: by default, images show by themselves when the message comes from your address book, from someone you wrote to or from an approved sender. For others, the banner still asks. Settings → Reading → External images: “From people I know, otherwise ask” (new, the default), “Always ask”, “Always show”. “Ask” becomes this new choice once; to always be asked, choose “Always ask” again.
@@ -21,6 +36,21 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Through the Harfang server**, as with Gmail, Fastmail or Proton: the sender sees the server, not your device or your browser, nor where you are reading from (unless you are where the server is). They can still tell that the message was opened. Only real images pass (no SVG), of 10 MB at most, never from an address on the local network; nothing is fetched before the message is opened. `IMAGE_PROXY=off` lets each device fetch them itself; `IMAGE_PROXY_PRIVATE=on` allows images from the local network.
 - A reply shows quoted images through the server too; the message you send keeps their original address.
 - **Tests**: 19 interface flows on images (also under WebKit, Safari's engine), 11 more tests for the relay (home addresses, real images only, sizes, delays, redirections) and the list of images always allowed.
+
+**Google Calendar and subscribed calendars**
+
+- **Your Google Calendar opens**: the address of a published calendar (`.ics`, Google Calendar included) pasted into an account's “Calendar (CalDAV)” field could not work — that field expects a CalDAV server, and Gmail has none — and Harfang sent the account's password to it. From the account window, it now becomes a subscribed calendar, and Harfang says so; those already saved become one by themselves the next time Harfang opens. The server refuses it in an account's settings.
+- **Clear messages with Google**: an address Google does not give out (private calendar, inexact secret address) says where to find the “secret address in iCal format”; a refusal from Google over CalDAV says to subscribe instead.
+- **Large calendars get through**: a calendar kept for years (Google gives its whole history) was refused above 5 MB. Harfang now reads up to 40 MB and keeps series and the last two years: a ten-year calendar with 20,000 events (17 MB) fits in 4.4 MB, is read three times faster and takes four times less memory.
+- **Less work for nothing**: a calendar that has not changed is neither rewritten nor parsed again (Google changes a timestamp on every read), and those kept in memory have a limit (60 calendars, 24 MB).
+- The name and color of a calendar that became a subscription come from its content, as long as you have not changed them.
+
+**Resilience**
+
+- **A leak fixed in IMAP mode**: a request that depended on another one that had already failed (the calendar of an account that has none, for instance) left behind a timer that never stopped; one more was added every ten minutes per account, each with an error in the log.
+- Calendar reminders no longer ask again a server that already said no, and follow changes made to an account's settings without waiting for a restart.
+- A message shown while an account window is open no longer disappears with it.
+- **Tests**: 7 more for calendars (large, too large, Google not changing, published calendar addresses) and the leak, 2 for moving an address to subscribed calendars, and 2 interface flows (a Google calendar address put in an account's CalDAV field, the messages of an account window).
 
 ## 2026.12.3 — 1er décembre 2026
 

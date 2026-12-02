@@ -167,3 +167,15 @@ export function bareEvent(text) {
   const uid = events[0]?.uid || '';
   return { uid, lines: [...zones, ...events.filter((e, i) => !i || (uid && e.uid === uid))].flatMap((b) => b.lines) };
 }
+// L'adresse d'un agenda publié (un fichier .ics, ou la page d'un agenda Google), et non celle d'un serveur CalDAV : elle se lit comme un
+// abonnement, sans identifiants.
+export function publishedAt(text) {
+  const s = String(text || '').trim();
+  if (!s) return false;
+  if (/^webcals?:/i.test(s)) return true;
+  let u;
+  try { u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(s) ? s : 'https://' + s); } catch { return false; }
+  const host = u.hostname.toLowerCase(), at = u.pathname;
+  return /\.(?:ics|ical|ifb)$/i.test(at) || (/(^|\.)icloud\.com$/.test(host) && at.startsWith('/published/'))
+    || (host === 'calendar.google.com' && (at.startsWith('/calendar/ical/') || (/^\/calendar\/(?:u\/\d+\/?)?(?:embed|r|render)?\/?$/.test(at) && (u.searchParams.has('src') || u.searchParams.has('cid')))));
+}

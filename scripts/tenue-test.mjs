@@ -22,7 +22,7 @@ import { icsToJs, jsToIcs } from '../lib/dav.js';
 import { createBook } from '../lib/carnet.js';
 import { meetingIn, meetingOf } from '../public/meet.js';
 import { choiceOf, occurrences, ruleFrom, ruleText, spread, zoneLines } from '../public/recur.js';
-import { ruleOf, wallToUtc, zonesIn } from '../public/ical.js';
+import { publishedAt, ruleOf, wallToUtc, zonesIn } from '../public/ical.js';
 import { inviteIcs, replyMime } from '../public/rsvp.js';
 import { isAnswer, nudgeAt, nudgeWords, reviewNudges } from '../public/relance.js';
 import { decide, ruleHolds } from '../public/ruleset.js';
@@ -33,7 +33,8 @@ import { aloneOf, isAside, shapeOf, tidyMail } from '../public/parts.js';
 import { offersFile } from '../public/offers.js';
 import { addChanges, answer, fits, joined } from '../public/sansreseau.js';
 import { createOnce } from '../lib/une-fois.js';
-import { createFeeds, inside, tidyUrl } from '../lib/agendas.js';
+import { createFeeds, inside, tidyUrl, trimFeed } from '../lib/agendas.js';
+import { createImapBackend } from '../lib/imap.js';
 import { createRelay, sniff } from '../lib/relais.js';
 import { cardToJs, jsToCard } from '../lib/dav.js';
 import { findMoment } from '../public/moment.js';
@@ -250,8 +251,18 @@ try {
     ok(['10.1.2.3', '127.0.0.1', '192.168.1.1', '169.254.169.254', '::1', '::ffff:10.0.0.1', '::ffff:a00:1', 'fe80::1%en0', 'fd00::1', '0.0.0.0', '100.64.1.1'].every(inside) && !['8.8.8.8', '2607:f8b0::1', '172.32.0.1', '::ffff:8.8.8.8'].some(inside), 'agenda abonné : les adresses de la maison sont reconnues, même déguisées');
     ok(tidyUrl('webcal://x.test/a.ics')?.href === 'https://x.test/a.ics' && /calendar\/ical\/fr\.canadian%23holiday%40group\.v\.calendar\.google\.com\/public\/basic\.ics$/.test(tidyUrl('https://calendar.google.com/calendar/embed?src=fr.canadian%23holiday%40group.v.calendar.google.com&ctz=America%2FToronto')?.href) && !tidyUrl('ftp://x/a') && !tidyUrl('https://moi:secret@x.test/a.ics'), '… les adresses qu’on colle d’ordinaire (webcal, page d’un agenda Google) mènent au fichier');
     const two = (n) => String(n).padStart(2, '0'), d = new Date(), ymd = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}`;
-    let hits = 0, broken = false;
-    const feedSrv = http.createServer((q, s) => { hits++; if (q.url === '/loin') { s.writeHead(302, { Location: '/a.ics' }); return s.end(); } if (q.url === '/page') { s.writeHead(200); return s.end('<html>'); } if (broken) { s.writeHead(500); return s.end(); }
+    let hits = 0, broken = false, moreEvents = false;
+    // Dix ans d'historique (Google donne tout) : 30 000 vieux événements uniques, une série commencée il y a longtemps, un rendez-vous ; et un
+    // agenda vraiment trop gros, fait d'événements à venir.
+    const one = (uid, start, end) => ['BEGIN:VEVENT', 'UID:' + uid, 'DTSTAMP:20261201T000000Z', 'SUMMARY:Réunion d’équipe ' + 'x'.repeat(250), 'DTSTART:' + start, 'DTEND:' + end, 'END:VEVENT'];
+    const big = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'X-WR-CALNAME:Dix ans', ...Array.from({ length: 30000 }, (_, i) => one('vieux-' + i, `2012${two(1 + (i % 12))}${two(1 + (i % 28))}T140000Z`, `2012${two(1 + (i % 12))}${two(1 + (i % 28))}T150000Z`)).flat(),
+      'BEGIN:VEVENT', 'UID:serie', 'SUMMARY:Cours', 'DTSTART:20100104T180000Z', 'DTEND:20100104T190000Z', 'RRULE:FREQ=DAILY', 'END:VEVENT', 'BEGIN:VEVENT', 'UID:bientot', 'SUMMARY:Rendez-vous', `DTSTART;VALUE=DATE:${ymd}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    const huge = ['BEGIN:VCALENDAR', 'VERSION:2.0', ...Array.from({ length: 25000 }, (_, i) => one('futur-' + i, `${d.getFullYear() + 1}${two(1 + (i % 12))}${two(1 + (i % 28))}T140000Z`, `${d.getFullYear() + 1}${two(1 + (i % 12))}${two(1 + (i % 28))}T150000Z`)).flat(), 'END:VCALENDAR'].join('\r\n');
+    const feedSrv = http.createServer((q, s) => { hits++; if (q.url === '/loin') { s.writeHead(302, { Location: '/a.ics' }); return s.end(); } if (q.url === '/page') { s.writeHead(200); return s.end('<html>'); }
+      if (q.url === '/gros.ics' || q.url === '/enorme.ics') { s.writeHead(200, { 'Content-Type': 'text/calendar' }); return s.end(q.url === '/gros.ics' ? big : huge); }
+      // Comme Google : pas de date de modification, et l'heure d'écriture de chaque événement change à chaque lecture.
+      if (q.url === '/google.ics') { s.writeHead(200, { 'Content-Type': 'text/calendar' }); return s.end(['BEGIN:VCALENDAR', 'VERSION:2.0', 'X-WR-CALNAME:Google', ...[...Array(moreEvents ? 3 : 2).keys()].flatMap((i) => ['BEGIN:VEVENT', 'UID:g' + i, 'DTSTAMP:' + new Date().toISOString().replace(/[-:]|\.\d+/g, ''), `DTSTART;VALUE=DATE:${ymd}`, 'SUMMARY:Rencontre ' + i, 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n')); }
+      if (broken) { s.writeHead(500); return s.end(); }
       s.writeHead(200, { 'Content-Type': 'text/calendar' }); return s.end(['BEGIN:VCALENDAR', 'VERSION:2.0', 'X-WR-CALNAME:Fériés', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'BEGIN:VEVENT', 'UID:n', 'DTSTAMP:20261201T000000Z', 'SUMMARY:Congé', `DTSTART;VALUE=DATE:${ymd}`, 'BEGIN:VALARM', 'TRIGGER:-PT1H', 'ACTION:DISPLAY', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')); });
     await new Promise((go) => feedSrv.listen(0, '127.0.0.1', go));
     const U = 'http://127.0.0.1:' + feedSrv.address().port, fdir = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-agendas-')), why = async (fn) => { try { await fn(); return 'accepté'; } catch (e) { return `${e.status} ${e.message}`; } };
@@ -265,6 +276,28 @@ try {
     broken = true;
     const again = await feeds.again('p', f.id);
     ok(/500/.test(again.error) && (await feeds.events('p', new Date(Date.now() - 86400e3).toISOString(), new Date(Date.now() + 86400e3).toISOString())).events.length === 1, '… sa source en panne : ce qu’on en avait reste');
+    const g = await feeds.add('p', { url: U + '/gros.ics' }), stored = fs.readdirSync(path.join(fdir, 'agendas'), { recursive: true }).find((x) => String(x).endsWith(g.id + '.ics'));
+    const kept = fs.statSync(path.join(fdir, 'agendas', stored)).size;
+    ok(big.length > 1.1e7 && g.count === 2 && g.name === 'Dix ans' && kept < 5e4, '… un agenda de dix ans est accepté, sans ses vieux événements uniques : la série et le rendez-vous restent', [big.length, g, kept]);
+    ok(/^413 .*trop gros/.test(await why(() => feeds.add('p', { url: U + '/enorme.ics' }))), '… un agenda vraiment trop gros, même sans son passé, est refusé');
+    const gg = await feeds.add('p', { url: U + '/google.ics' }), gfile = path.join(fdir, 'agendas', fs.readdirSync(path.join(fdir, 'agendas'), { recursive: true }).find((x) => String(x).endsWith(gg.id + '.ics')));
+    const at1 = fs.statSync(gfile).mtimeMs;
+    await new Promise((go) => setTimeout(go, 40));
+    const same = await feeds.again('p', gg.id), at2 = fs.statSync(gfile).mtimeMs;
+    moreEvents = true;
+    await new Promise((go) => setTimeout(go, 40));
+    const changed = await feeds.again('p', gg.id), at3 = fs.statSync(gfile).mtimeMs, three = (await feeds.events('p', new Date(Date.now() - 86400e3).toISOString(), new Date(Date.now() + 86400e3).toISOString())).events.filter((e) => /^Rencontre/.test(e.title)).length;
+    ok(gg.count === 2 && !same.error && at2 === at1 && !changed.error && at3 > at1 && three === 3 && !('sum' in same), '… un agenda dont seule l’heure d’écriture change (Google) n’est ni réécrit ni relu ; un vrai changement l’est', [at1, at2, at3, three, same]);
+    broken = false;
+    const moved = feeds.adopt('p', { url: U + '/a.ics' }), twice = feeds.adopt('p', { url: U + '/a.ics' });
+    const later = await feeds.events('p', new Date(Date.now() - 86400e3).toISOString(), new Date(Date.now() + 86400e3).toISOString()), mine = later.feeds.find((x) => x.id === moved?.id);
+    ok(moved?.name === '127.0.0.1' && twice === null && mine?.name === 'Fériés' && mine.at > 0 && !('auto' in mine), '… une adresse reprise du champ CalDAV d’un compte est lue à la visite suivante de l’agenda, et prend le nom que le fichier se donne', [moved, mine]);
+    const year = (y, rest = '') => ['BEGIN:VEVENT', 'UID:' + y + rest, `DTSTART;TZID=America/Toronto:${y}0101T100000`, `DTEND;TZID=America/Toronto:${y}0101T110000`, rest, 'END:VEVENT'].filter(Boolean);
+    const trimmed = trimFeed(['BEGIN:VCALENDAR', 'BEGIN:VTIMEZONE', 'TZID:America/Toronto', 'END:VTIMEZONE', ...year(2015), ...year(2015, 'RRULE:FREQ=YEARLY'), ...year(2026), ...year(2015, 'RECURRENCE-ID:20150108T100000'), ...year(2026, 'RECURRENCE-ID:20150115T100000'),
+      'BEGIN:VEVENT', 'UID:plie', 'DTSTART;TZID=America/Argentina/ComodRivadavia', ' :20140301T100000', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'), Date.parse('2026-12-02'));
+    ok([...trimmed.matchAll(/UID:(\S+)/g)].map((m) => m[1]).join(' ') === '2015RRULE:FREQ=YEARLY 2026 2026RECURRENCE-ID:20150115T100000 plie' && /VTIMEZONE/.test(trimmed), '… restent les séries, les fuseaux, ce qui est récent ou déplacé vers aujourd’hui, et, dans le doute, une ligne pliée', trimmed);
+    ok(['webcal://p12-caldav.icloud.com/published/2/abc', 'https://calendar.google.com/calendar/ical/x%40gmail.com/private-0123/basic.ics', 'calendar.google.com/calendar/embed?src=x%40gmail.com', 'https://calendar.google.com/calendar/u/0?cid=eEBnbWFpbC5jb20', 'https://outlook.office365.com/owa/calendar/a/b/calendar.ics'].every(publishedAt)
+      && !['https://caldav.icloud.com', 'https://apidata.googleusercontent.com/caldav/v2/x%40gmail.com/events', 'https://mail.example.com/dav/', '', 'pas une adresse ::'].some(publishedAt), '… un agenda publié (.ics, Google) est reconnu ; un serveur CalDAV ne l’est pas');
     feeds.forget('p');
     ok(!fs.readdirSync(path.join(fdir, 'agendas')).length, '… une personne retirée n’en laisse rien');
     feedSrv.close(); fs.rmSync(fdir, { recursive: true, force: true });
@@ -442,6 +475,22 @@ try {
   ok(refused instanceof Error && refused.clear && !/AUTHENTICATE/.test(seen), 'service de règles sans chiffrement : le mot de passe n’est pas envoyé', String(refused));
   ok(await open('none') === 'ouvert' && /AUTHENTICATE/.test(seen), '… sauf si on l’a voulu (SIEVE_SECURITY=none)');
   sieve.close();
+
+  // Un appel qui renvoie à un précédent en échec (l'agenda d'un compte injoignable, puis ses événements) : refusé, sans laisser derrière
+  // lui une minuterie qui, cinq minutes plus tard, couperait la connexion et se plaindrait sans que personne l'écoute (vu en vrai).
+  {
+    class Refus extends Error { constructor(s, m) { super(m); this.status = s; } }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-reference-'));
+    const back = createImapBackend({ env: { IMAP_HOST: '127.0.0.1', IMAP_PORT: '9', SMTP_HOST: '127.0.0.1' }, log: () => {}, mask: (v) => v, HttpError: Refus, dataDir: dir, version: 'essai', track: () => {} });
+    const timers = () => process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length, before = timers();
+    const ref = (tag, name) => ({ accountId: 'a', '#ids': { resultOf: tag, name, path: '/ids' } }), types = [];
+    for (const calls of [[['CalendarEvent/query', { accountId: 'a' }, 'q'], ['CalendarEvent/get', ref('q', 'CalendarEvent/query'), 'e']], [['Email/get', ref('zz', 'Email/query'), 'g']]]) {
+      types.push(...(await back.jmap('u@x', 'p', { methodCalls: calls })).methodResponses.map((x) => x[1].type));
+    }
+    await new Promise((go) => setTimeout(go, 50));
+    ok(types.join() === 'unknownMethod,invalidResultReference,invalidResultReference' && timers() === before, 'IMAP : un appel qui renvoie à un précédent en échec est refusé, sans minuterie oubliée derrière', [types, timers() - before]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 
   // ===================================================================================================
   // Envois (IMAP et SMTP)

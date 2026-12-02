@@ -1,9 +1,10 @@
 // Mode comptes locaux : la personne se connecte à Harfang, puis passe d'un compte de courriel à l'autre.
 // Barre de comptes (pastilles), ajout et réglage d'un compte, profil, administration.
-import { h, t, icon, toast, confirmDialog, copyText, fullDate, shortDate, who, undoLabel, prefs, keepFocus, dayToUtc, fmtSize, locale } from './ui.js';
+import { h, t, icon, toast, dialog, placeToasts, confirmDialog, copyText, fullDate, shortDate, who, undoLabel, prefs, keepFocus, dayToUtc, fmtSize, locale } from './ui.js';
 import { api, jmap, ref, setEmails } from './jmap.js';
 import { currentEndpoint } from './push.js';
 import { qrSvg } from './qr.js';
+import { publishedAt } from './ical.js';
 
 export const COLORS = { gold: '#f0b840', coral: '#f0997b', teal: '#5dcaa5', purple: '#afa9ec', green: '#97c459', blue: '#85b7eb', pink: '#ed93b1', gray: '#b4b2a9' };
 const COLOR_NAMES = { gold: 'Or', coral: 'Corail', teal: 'Turquoise', purple: 'Violet', green: 'Vert', blue: 'Bleu', pink: 'Rose', gray: 'Gris' };
@@ -275,7 +276,8 @@ function modal(title, body, okLabel, onOk, extra = []) {
     try { await onOk(); dlg.close(); } catch (ex) { err.textContent = t(ex.message); ok.disabled = false; }
   } }, h('h2', title), h('div.dlg-body', body, err),
   h('div.dlg-actions', extra, h('button.btn', { type: 'button', onclick: () => dlg.close() }, t('Annuler')), ok));
-  const dlg = h('dialog.dlg', { 'aria-label': title, onclose: () => dlg.remove() }, form);
+  // Les messages montrés pendant qu'elle est ouverte lui survivent, comme avec dialog().
+  const dlg = h('dialog.dlg', { 'aria-label': title, onclose: () => { placeToasts(dlg); dlg.remove(); } }, form);
   document.body.append(dlg);
   dlg.showModal();
   return dlg;
@@ -337,7 +339,19 @@ export function accountDialog(existing = null, after = () => location.reload()) 
     if (!(await confirmDialog(t('Retirer « {0} » de Harfang ?', existing.title), t('Les courriels restent sur le serveur de courriel ; seul le lien avec Harfang est retiré.'), t('Retirer')))) return;
     try { await api(`/api/accounts/${existing.id}`, { method: 'DELETE' }); location.reload(); } catch (e) { fail(e); }
   } }, t('Retirer ce compte'));
+  // Une adresse d'agenda publié (.ics, Google Agenda) n'est pas celle d'un serveur CalDAV : Harfang s'y abonne, comme depuis l'agenda.
+  // Il le dit dans une fenêtre, pas un message passager : la page se recharge aussitôt le compte enregistré.
+  const subscribeInstead = async () => {
+    let n = 0;
+    for (const field of [calUrl, cardUrl]) {
+      if (!publishedAt(field.value)) continue;
+      await api('/api/feeds', { method: 'POST', body: JSON.stringify({ url: field.value.trim() }) }).catch((e) => { if (!(e.status === 409 && /déjà abonné/.test(e.message))) throw e; });
+      field.value = ''; n++;
+    }
+    if (n) await dialog({ title: t('Agendas abonnés'), cancel: null, body: h('p', t('C’est l’adresse d’un agenda publié : Harfang s’y est abonné (Agenda → Agendas abonnés).')) });
+  };
   modal(existing ? t('Régler le compte') : t('Ajouter un compte de courriel'), body, existing ? t('Enregistrer') : t('Ajouter'), async () => {
+    if (existing ? existing.kind === 'imap' && !existing.oauth : all.find((x) => x[0] === preset.value)?.[2]?.kind === 'imap') await subscribeInstead();
     if (existing) {
       const b = { title: title.value, color: color.value, ...(pass.value ? { password: pass.value } : {}), ...(existing.kind === 'imap' ? { name: name.value, email: email.value } : {}),
         ...(existing.kind === 'imap' && !existing.oauth && (cardUrl.value !== (existing.cardUrl || '') || calUrl.value !== (existing.calUrl || '')) ? { cardUrl: cardUrl.value, calUrl: calUrl.value } : {}), ...(watch.checked !== !!existing.watch ? { watch: watch.checked } : {}) };

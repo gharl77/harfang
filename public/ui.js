@@ -298,7 +298,7 @@ export function ibtn(name, label, onclick, extra = {}) {
 // ---------- messages éphémères ----------
 let toastHost;
 // Une fenêtre ouverte passe devant toute la page, et la rend inerte : les avis s'y placent, pour se lire et se cliquer.
-function placeToasts(except = null) {
+export function placeToasts(except = null) {
   const top = [...document.querySelectorAll('dialog[open]')].filter((d) => d !== except).pop() || document.body;
   if (toastHost && toastHost.parentElement !== top) top.append(toastHost);
 }

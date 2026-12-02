@@ -268,7 +268,10 @@ Object.assign(EN, {
 });
 Object.assign(EN, {
   'Contacts (CardDAV), facultatif': 'Contacts (CardDAV), optional', 'Agenda (CalDAV), facultatif': 'Calendar (CalDAV), optional', 'Adresse de contacts ou d’agenda invalide': 'Invalid contacts or calendar address',
-  'Le serveur de contacts et d’agenda refuse ces identifiants': 'The contacts and calendar server refuses these credentials', 'Élément introuvable': 'Item not found',
+  'Le serveur de contacts et d’agenda refuse ces identifiants': 'The contacts and calendar server refuses these credentials',
+  'Google refuse ces identifiants pour son agenda ou ses contacts. Pour voir votre Google Agenda ici, abonnez-vous plutôt à son « Adresse secrète au format iCal » (Agenda → Agendas abonnés).': 'Google refuses these credentials for its calendar or contacts. To see your Google Calendar here, subscribe to its “Secret address in iCal format” instead (Calendar → Subscribed calendars).',
+  'C’est l’adresse d’un agenda publié (.ics) : elle s’ajoute dans l’agenda, « Agendas abonnés », et non dans les réglages du compte.': 'This is the address of a published calendar (.ics): add it in the calendar, under “Subscribed calendars”, not in the account settings.',
+  'C’est l’adresse d’un agenda publié : Harfang s’y est abonné (Agenda → Agendas abonnés).': 'This is the address of a published calendar: Harfang subscribed to it (Calendar → Subscribed calendars).', 'Élément introuvable': 'Item not found',
   'Aucun carnet d’adresses sur le serveur': 'No address book on the server', 'Aucun calendrier sur le serveur': 'No calendar on the server',
   'Cet élément a été modifié ailleurs entre-temps : rechargez et recommencez': 'This item was changed elsewhere in the meantime: reload and try again',
   'Une occurrence d’un événement récurrent se modifie dans votre application d’agenda': 'An occurrence of a recurring event is edited in your calendar application',
@@ -680,6 +683,7 @@ Object.assign(EN, {
   'Ce serveur renvoie vers une adresse illisible': 'This server redirects to an unreadable address',
   'Cette adresse n’est pas publique : elle demande un mot de passe': 'This address is not public: it asks for a password',
   'Il n’y a pas d’agenda à cette adresse': 'There is no calendar at this address',
+  'Google ne donne pas cet agenda à cette adresse. S’il n’est pas public, copiez plutôt son adresse secrète : dans Google Agenda, Paramètres → l’agenda → « Intégrer l’agenda » → « Adresse secrète au format iCal ».': 'Google does not give out this calendar at this address. If it is not public, copy its secret address instead: in Google Calendar, Settings → the calendar → “Integrate calendar” → “Secret address in iCal format”.',
   'Cette adresse ne mène pas à un agenda (.ics)': 'This address does not lead to a calendar (.ics)',
   'Ce serveur renvoie sans fin d’une adresse à l’autre': 'This server redirects endlessly from one address to another',
   'Dates invalides': 'Invalid dates',

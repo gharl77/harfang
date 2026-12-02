@@ -198,7 +198,7 @@ Les réglages personnels (thème, signature, règles, etc.) se font dans l'appli
 | Notifications quand Harfang est fermé | si le serveur offre Web Push (c'est le cas de Stalwart) | non |
 | Règles, expéditeurs bloqués et approuvés | par le serveur, s'il offre Sieve ; sinon, par Harfang | par le serveur, s'il offre ManageSieve (Dovecot, Cyrus, mailcow…) ; sinon, par Harfang (Gmail, iCloud…) |
 | Contacts | ceux du serveur, s'il en offre ; sinon, un carnet tenu par Harfang | ceux d'une adresse CardDAV (iCloud, mailcow, Nextcloud, Radicale…) ; sinon, un carnet tenu par Harfang (Gmail…) |
-| Agenda | si le serveur l'offre | si une adresse CalDAV est indiquée (iCloud, mailcow, Nextcloud, Radicale… — pas Gmail) |
+| Agenda | si le serveur l'offre | si une adresse CalDAV est indiquée (iCloud, mailcow, Nextcloud, Radicale… — pas Gmail, dont l'agenda se suit en agenda abonné, par son adresse iCal) |
 | Réponse automatique d'absence | par le serveur, s'il l'offre ; sinon, par Harfang | par le serveur, s'il offre ManageSieve ; sinon, par Harfang |
 | Relances (« si personne ne répond ») | oui | si le serveur accepte les mots-clés (Gmail, Dovecot… — pas Outlook) |
 | Espace utilisé | si le serveur l'indique | si le serveur l'indique |
@@ -547,7 +547,7 @@ Les principaux événements :
 | `ecoute.rappel-agenda` | Comptes locaux : un rappel d'agenda a été envoyé aux appareils |
 | `ecoute.relance` | Comptes locaux : un message envoyé est resté sans réponse, et l'appareil en est prévenu |
 | `ecoute.afaire` | Comptes locaux : le rappel d'un message « À faire » a été envoyé aux appareils |
-| `agendas.abonne`, `agendas.echec`, `agendas.lecture`, `agendas.illisibles`, `agendas.ecriture` | Agendas abonnés : un abonnement ajouté (le nom du serveur seulement), une source qui n'a pas répondu, un contenu illisible, un fichier de `agendas/` abîmé ou impossible à écrire |
+| `agendas.abonne`, `agendas.refus`, `agendas.echec`, `agendas.lecture`, `agendas.illisibles`, `agendas.ecriture`, `agendas.deplace`, `agendas.deplacement` | Agendas abonnés : un abonnement ajouté (le nom du serveur seulement), un abonnement refusé et pourquoi, une source qui n'a pas répondu, un contenu illisible, un fichier de `agendas/` abîmé ou impossible à écrire ; l'adresse d'un agenda publié trouvée dans les réglages d'un compte (champ CalDAV ou CardDAV) et changée en abonnement, ou qui n'a pas pu l'être |
 | `passage` | Comptes locaux : des messages sont passés d'un compte à l'autre (combien, et combien ont échoué) |
 | `export`, `export.interrompu` | Un dossier exporté en `.mbox` (combien de messages), ou dont l'exportation s'est interrompue |
 | `regles.appliquees`, `regles.refus`, `regles.echec` | Règles appliquées par Harfang : à combien de messages, ce que le serveur a refusé, ou pourquoi elles n'ont pas pu l'être |
@@ -614,7 +614,9 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
   Celles qui créent ou envoient portent un numéro : Harfang ne les fait qu'une fois, et rend la même réponse (gardée dix minutes,
   en mémoire).
 - **Agendas abonnés** : Harfang va lui-même chercher ces fichiers ; il refuse les adresses de son propre réseau (voir
-  `FEEDS_PRIVATE`), un fichier de plus de 5 Mo ou qui tarde plus de 20 secondes, et n'en garde pas les rappels.
+  `FEEDS_PRIVATE`), un fichier de plus de 40 Mo ou qui tarde plus de 30 secondes, et n'en garde pas les rappels. Il garde les
+  séries et les événements des deux dernières années, au plus 8 Mo par agenda : un agenda Google tenu depuis dix ans y tient.
+  Un contenu qui n'a pas changé n'est ni réécrit ni relu.
 - **Images des courriels** : affichées, elles passent par le serveur (le relais `/api/img`, réservé aux personnes connectées).
   Ne passent que de vraies images, reconnues à leurs premiers octets et non à ce qu'en dit l'autre serveur (PNG, JPEG, GIF,
   WebP, AVIF, BMP, ICO ; jamais de SVG), de 10 Mo au plus, en 15 secondes au plus, après cinq redirections au plus, et

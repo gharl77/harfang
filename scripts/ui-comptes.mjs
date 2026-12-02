@@ -1,10 +1,11 @@
 // Plusieurs comptes ensemble, dans un vrai navigateur : « À faire » ; un message qui passe d'un compte à l'autre ; un dossier exporté, puis
 // importé ailleurs ; l'agenda de tous les comptes, ceux auxquels on s'abonne, les anniversaires, glisser, chercher, un événement depuis un
-// message ; et tous ces comptes sans réseau.
+// message ; tous ces comptes sans réseau ; l'adresse d'un agenda publié mise dans le champ CalDAV d'un compte.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
 import http from 'node:http';
 import net from 'node:net';
 import { pilot, HELP, PREFS, sleep } from './dev/pilote.mjs';
+import { fauxImap } from './dev/faux-imap.mjs';
 
 const { browser, start, up, tmp, ok, step: raw, crash, finish } = await pilot(9348);
 const MORE = HELP + `
@@ -144,6 +145,23 @@ try {
   second.kill(); await sleep(400);
   r = await step('panne', `clearToasts(); await goto('Maison'); row('Bibliothèque').click(); await wait(600); cmd('move').click(); (await menuItem(/autre compte/)).click(); await until(() => dlg()); const s = dlg().querySelectorAll('select'); s[0].selectedIndex = [...s[0].options].findIndex((o) => o.textContent.startsWith('Travail')); s[0].dispatchEvent(new Event('change', { bubbles: true })); await wait(1500); if (!dlg().querySelector('.form-error')?.textContent) dlg().querySelector('form').requestSubmit(); await until(() => dlg()?.querySelector('.form-error')?.textContent || said().some((x) => /Travail|injoignable|répond/.test(x)), 30000); const t = dlg()?.querySelector('.form-error')?.textContent || said().join(' | '); await closeAll(); await agenda(); await until(() => seen(/Réunion maison/).length, 9000); return { t, m: seen(/Réunion maison/).length };`);
   ok(r?.t && r.m === 1, 'un compte en panne : on le dit, et l’agenda montre les autres', r);
+
+  // ----- l'adresse d'un agenda publié (Google Agenda…) collée dans le champ CalDAV d'un compte IMAP -----
+  const imap = await fauxImap({ boxes: [['INBOX'], ['Sent', '\\Sent'], ['Drafts', '\\Drafts'], ['Trash', '\\Trash']] });
+  r = await step('agenda publié', `clearToasts(); await api('/api/accounts', { kind: 'imap', title: 'Gmail', color: 'purple', imapHost: '127.0.0.1', imapPort: ${imap.port}, imapSecurity: 'none', smtpHost: '127.0.0.1', smtpPort: 9, smtpSecurity: 'none', username: 'demo@exemple.test', password: 'demo' });
+    const a = (await api('/api/session', null, 'GET')).accounts.find((x) => x.title === 'Gmail'); let back = 0; (await module('local.js')).accountDialog(a, () => { back++; });
+    await until(() => dlg()); const f = [...dlg().querySelectorAll('label.stack')].find((l) => /Agenda \\(CalDAV\\)/.test(l.textContent))?.querySelector('input');
+    f.value = 'http://127.0.0.1:18929/agenda-google.ics'; f.dispatchEvent(new Event('input', { bubbles: true })); dlg().querySelector('form').requestSubmit();
+    const info = await until(() => dlg()?.getAttribute('aria-label') === 'Agendas abonnés' && dlg(), 8000); const t = info?.textContent, early = back; info?.querySelector('form').requestSubmit();
+    await until(() => !dlg(), 8000); await wait(200);
+    const s = (await api('/api/session', null, 'GET')).accounts.find((x) => x.title === 'Gmail'), l = (await api('/api/feeds', null, 'GET')).feeds;
+    return { back, early, t, cal: s.calUrl, feed: l.find((x) => /agenda-google/.test(x.url))?.name };`);
+  ok(r?.back === 1 && r.early === 0 && /s’y est abonné/.test(r.t) && !r.cal && r.feed === 'École du quartier', 'l’adresse d’un agenda publié, mise dans le champ CalDAV d’un compte, en fait un agenda abonné, et c’est dit avant que la page se recharge', r);
+  r = await step('message gardé', `clearToasts(); const a = (await api('/api/session', null, 'GET')).accounts.find((x) => x.title === 'Gmail'); (await module('local.js')).accountDialog(a, () => {}); await until(() => dlg());
+    (await module('ui.js')).toast('Un message passager'); const inside = !!dlg().querySelector('.toast'); [...dlg().querySelectorAll('button')].find((b) => b.textContent === 'Annuler').click(); await until(() => !dlg()); await wait(100);
+    return { inside, after: said().join() };`);
+  ok(r?.inside && /Un message passager/.test(r.after), 'un message montré pendant la fenêtre d’un compte lui survit', r);
+  imap.close();
 } catch (e) { crash(e); }
 feed.close(); feed.closeAllConnections?.();
 
