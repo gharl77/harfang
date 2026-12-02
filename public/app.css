@@ -1122,6 +1122,14 @@ select.field { appearance: none; -webkit-appearance: none; padding-inline-end: 3
 .msg-note { display: flex; align-items: center; gap: 8px; margin: 0 16px 12px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .msg-note > .ico, .msg-note > .spin { flex: none; }
 .subaddr { flex-wrap: wrap; row-gap: 2px; }
+.resa { display: flex; gap: 12px; align-items: flex-start; margin: 0 16px 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.resa > .ico { flex: none; color: var(--accent); margin-top: 1px; }
+.resa-main { display: grid; gap: 2px; min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.resa-main .muted { font-size: 13px; }
+.resa-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.resa-acts:not(:empty) { margin-top: 6px; }
+.resa-off { color: var(--danger); font-weight: 600; font-size: 13px; }
+.resa.is-cancelled strong { text-decoration: line-through; }
 .subaddr-make { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .subaddr-make .field { width: auto; min-width: 0; max-width: none; flex: 1 1 160px; }
 .subaddr-out { padding: 6px 10px; border-radius: 8px; background: var(--surface-2); overflow-wrap: anywhere; }

@@ -23,6 +23,8 @@ import { cleanLink } from '../public/liens.js';
 import { fieldOf, fillFields, firstName } from '../public/champs.js';
 import { rtfOf, unpackTnef } from '../public/tnef.js';
 import { makeSub, subIn, subOf, subRule, tagOf } from '../public/sousadresse.js';
+import { cardsOf, jsonLdIn } from '../public/resa.js';
+import { FLIGHT, PARCEL, PARCEL_HTML, TRIP_HTML, ld } from './dev/resa.mjs';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
 import { createBook } from '../lib/carnet.js';
@@ -657,6 +659,19 @@ try {
     const rule = subRule('demo+lib@exemple.test', 'r1'), m = (to) => ({ from: [{ email: 'a@b.test' }], to: [{ email: to }], subject: '' });
     ok(tagOf('Librairie Roy') === 'librairie-roy' && tagOf('  Épicerie   du coin!! ') === 'epicerie-du-coin' && tagOf('---') === '' && tagOf('a'.repeat(50)).length === 40 && makeSub('demo@exemple.test', 'x') === 'demo+x@exemple.test'
       && ruleHolds(rule, m('Demo+Lib@exemple.test')) && !ruleHolds(rule, m('demo@exemple.test')), '… une nouvelle se fabrique d’un nom de site, sans accents ni espaces ; sa règle ne prend que ce qui y arrive', [tagOf('Librairie Roy'), tagOf('  Épicerie   du coin!! ')]);
+  }
+  { // Réservations et colis (schema.org)
+    const all = cardsOf([...jsonLdIn(TRIP_HTML), ...jsonLdIn(PARCEL_HTML)]), [flight, hotel, parcel] = all;
+    ok(all.length === 3 && flight.kind === 'flight' && flight.name === 'AC 870' && flight.from === 'YUL' && flight.to === 'CDG' && flight.start === '2027-03-14T18:30:00-04:00' && flight.end === '2027-03-15T07:45:00+01:00' && flight.ref === 'RXJ34P'
+      && hotel.kind === 'hotel' && hotel.allDay && hotel.start === '2027-03-15' && hotel.end === '2027-03-18' && /12 rue des Lilas, Paris/.test(hotel.where)
+      && parcel.kind === 'parcel' && parcel.tracking === '1Z999AA10123456784' && parcel.carrier === 'UPS' && parcel.url === PARCEL.trackingUrl && parcel.start === '2027-03-10' && parcel.name === 'Le Petit Prince',
+      'réservations (schema.org) : un vol, un hôtel et un colis lus du message, même écrits en entités ou dans un commentaire', all);
+    const odd = cardsOf(jsonLdIn([
+      ld({ '@context': 'https://schema.org', '@graph': [{ '@type': 'MusicEvent', name: 'Grand concert', startDate: '2027-07-01T20:00', location: { '@type': 'Place', name: 'Centre Bell' } }, { '@type': 'Organization', name: 'Billets inc.' }] }),
+      ld({ ...FLIGHT, reservationStatus: 'http://schema.org/ReservationCancelled', reservationNumber: 'ZZZ' }), ld(FLIGHT), ld(FLIGHT), '<script type="application/ld+json">{ pas du JSON }</script>',
+      ld({ ...PARCEL, trackingUrl: 'javascript:alert(1)' }), ld({ '@type': 'FlightReservation', reservationFor: { '@type': 'Flight', departureTime: 'demain' } })].join('')));
+    ok(odd.length === 5 && odd[0].kind === 'event' && odd[0].start === '2027-07-01T20:00' && odd[0].where === 'Centre Bell' && odd[1].cancelled && odd[2].ref === 'RXJ34P' && odd[3].url === '' && odd[4].start === '',
+      '… un spectacle dans un @graph, une réservation annulée ; un doublon, du JSON mal écrit, un lien de suivi qui n’est pas une page web, une date illisible sont écartés', odd);
   }
   { // winmail.dat
     const text = (x) => Buffer.from(x).toString('latin1');

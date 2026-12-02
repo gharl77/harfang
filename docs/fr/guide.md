@@ -94,6 +94,11 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
 - **Code à usage unique** : quand un message donne un code à recopier (validation, connexion, mot de passe oublié), Harfang le
   montre au-dessus du message avec **Copier le code**. Les autres codes (promo, postal, client, de suivi, d'erreur) ne sont pas
   pris pour tels, et un message douteux ou indésirable n'en propose pas. Le message, lui, n'est pas modifié.
+- **Réservations et colis** : quand un message décrit un vol, un hôtel, une table au restaurant, un spectacle, une voiture de
+  location, un train ou un colis à la façon que lit Gmail (schema.org), une carte le résume au-dessus du message : les heures
+  sont celles du lieu (l'arrivée d'un vol, à l'heure d'arrivée), le numéro de réservation se copie, **Ajouter à l'agenda** ouvre
+  un événement déjà rempli, et **Suivre le colis** mène au transporteur. Une réservation annulée est barrée. Un message douteux ou
+  indésirable n'en a pas.
 - **Liens** : une adresse de courriel ouvre la rédaction de Harfang ; un lien vers une autre partie du message y mène. Un lien vers
   une page web s'ouvre sans ses paramètres de suivi (`utm_source`, `fbclid`, `gclid`…), et sans le détour par Google, Facebook ou
   YouTube quand l'adresse visée y est écrite : le site ne sait pas de quelle infolettre vous venez. Le message, lui, garde ses liens,

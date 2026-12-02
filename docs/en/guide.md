@@ -91,6 +91,10 @@ the others expand with a click on their header.
 - **One-time code**: when a message gives a code to type in (verification, sign-in, forgotten password), Harfang shows it
   above the message with **Copy code**. Other codes (promo, postal, customer, tracking, error) are not taken for one, and a
   doubtful or junk message offers none. The message itself is not changed.
+- **Reservations and parcels**: when a message describes a flight, a hotel, a restaurant table, a show, a rental car, a train or a
+  parcel the way Gmail reads it (schema.org), a card sums it up above the message: times are local to the place (a flight's
+  arrival, in arrival time), the reservation number can be copied, **Add to calendar** opens an event already filled in, and
+  **Track the parcel** leads to the carrier. A cancelled reservation is struck out. A doubtful or junk message has none.
 - **Links**: an email address opens Harfang's editor; a link to another part of the message leads there. A link to a web page
   opens without its tracking parameters (`utm_source`, `fbclid`, `gclid`…), and without the detour through Google, Facebook or
   YouTube when the target address is written in it: the site does not learn which newsletter you came from. The message itself

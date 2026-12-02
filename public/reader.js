@@ -25,6 +25,7 @@ import { plainText } from './plaintext.js';
 import { aloneOf, flowedOf, shapeOf, tidyName, unflow } from './parts.js';
 import { codeIn, fromHtml } from './notice.js';
 import { subIn, subRule } from './sousadresse.js';
+import { cardsOf, jsonLdIn, microdataIn } from './resa.js';
 import { addCardFile, isCardFile, personCard } from './person.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
 import { editRule } from './settings.js';
@@ -288,6 +289,7 @@ function msgCard(e) {
   }
   const code = !odd.length && !isJunk(e) && !shape.sealed ? codeOf(e) : '';
   if (code) card.append(codeCard(code));
+  for (const c of !odd.length && !isJunk(e) && !shape.sealed ? resaOf(e) : []) card.append(resaCard(c, e));
   const ics = (e.attachments || []).find((a) => a.type === 'text/calendar' || /\.ics$/i.test(a.name || ''));
   if (ics) card.append(inviteCard(ics, e));
   const atts = filesOf(e, body), note = (...kids) => card.append(h('p.msg-note', kids));
@@ -483,6 +485,50 @@ async function blockSender(e) {
 async function reportPhishing(e) {
   await setKeyword([e], '$phishing', true, { quiet: true });
   moveOne(e, role('junk').id);
+}
+// Une réservation ou un colis que le message décrit pour les machines (schema.org, voir resa.js) : une carte au-dessus de lui.
+const resas = new WeakMap();
+function resaOf(e) {
+  if (resas.has(e)) return resas.get(e);
+  const html = (e.htmlBody || []).filter((p) => p.type === 'text/html').map((p) => e.bodyValues?.[p.partId]?.value || '').join('\n');
+  let found = [];
+  if (/application\/ld\+json/i.test(html)) found = jsonLdIn(html);
+  if (!found.length && /itemtype\s*=\s*["']?https?:\/\/schema\.org/i.test(html)) found = microdataIn(new DOMParser().parseFromString(html.slice(0, 1_000_000), 'text/html'));
+  const cards = cardsOf(found);
+  resas.set(e, cards);
+  return cards;
+}
+const RESA_ICON = { flight: 'plane', hotel: 'bed', food: 'utensils', event: 'ticket', car: 'car', train: 'train', bus: 'train', parcel: 'parcel' };
+// L'heure du lieu, telle qu'écrite (l'arrivée d'un vol se lit à l'heure d'arrivée) ; l'instant, pour l'agenda.
+const wall = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(s || ''); return m ? new Date(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null; };
+const instant = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? wall(s) : new Date(s));
+const resaTitle = (c) => ({ flight: t('Vol {0}', c.name), train: t('Train {0}', c.name), bus: t('Autobus {0}', c.name), car: t('Location de voiture : {0}', c.name), parcel: t('Colis : {0}', c.name || c.carrier) })[c.kind] ?? c.name;
+function resaCard(c, e) {
+  const fmt = (s, o) => { const d = wall(s); return d ? new Intl.DateTimeFormat(locale(), o).format(d) : ''; };
+  const day = { dateStyle: 'full' }, at = { dateStyle: 'full', timeStyle: 'short' }, hour = { timeStyle: 'short' };
+  let span = '';
+  if (c.kind === 'parcel') span = c.start ? t('Livraison prévue : {0}', fmt(c.start, day)) : '';
+  else if (c.allDay) span = [fmt(c.start, day), fmt(c.end, day)].filter(Boolean).join(' → ');
+  else if (c.start) span = fmt(c.start, at) + (c.end ? ' → ' + fmt(c.end, c.end.slice(0, 10) === c.start.slice(0, 10) ? hour : at) : '');
+  const route = c.from && c.to ? `${c.from} → ${c.to}` : '', about = [resaTitle(c), route, c.party ? t('{0} personnes', c.party) : ''].filter(Boolean).join(' · ');
+  const ref = c.kind === 'parcel' ? c.tracking : c.ref, copy = (v) => h('button.linkbtn', { type: 'button', onclick: () => copyText(v, t('Copié : {0}', v)) }, t('Copier'));
+  return h('div.resa', { class: c.cancelled ? 'is-cancelled' : '' }, icon(RESA_ICON[c.kind] || 'calendar', 20),
+    h('div.resa-main',
+      h('strong', { translate: 'no' }, about), c.cancelled && h('span.resa-off', t('Annulée')),
+      span && h('span.muted', span), !route && c.where && c.kind !== 'parcel' && h('span.muted', c.where),
+      ref && h('span.muted', c.kind === 'parcel' ? t('N° de suivi : {0}', ref) + (c.carrier ? ` (${c.carrier})` : '') : t('Réservation : {0}', ref), ' ', copy(ref)),
+      h('div.resa-acts',
+        has(CAP.calendars) && c.kind !== 'parcel' && !c.cancelled && wall(c.start) && h('button.btn', { type: 'button', onclick: () => addResa(c, e) }, icon('plus', 16), h('span', t('Ajouter à l’agenda'))),
+        c.kind === 'parcel' && c.url && h('a.btn', { href: c.url, target: '_blank', rel: 'noopener noreferrer', title: c.url }, icon('link', 16), h('span', t('Suivre le colis'))))));
+}
+async function addResa(c, e) {
+  const route = ['flight', 'train', 'bus'].includes(c.kind) && c.from && c.to ? `${c.from} → ${c.to}` : '', from = e.from?.[0];
+  const start = c.allDay ? wall(c.start) : instant(c.start), end = c.allDay ? wall(c.end) || start : c.end ? instant(c.end) : c.kind === 'food' ? new Date(start.getTime() + 2 * 3600e3) : null;
+  const description = [c.ref && t('Réservation : {0}', c.ref), t('D’après un message de {0}, {1}.', from ? who(from) : t('(expéditeur inconnu)'), fullDate(e.receivedAt))].filter(Boolean).join('\n');
+  try {
+    const done = await makeEvent(moduleCtx(), start, { title: [resaTitle(c), route].filter(Boolean).join(' : '), allDay: !!c.allDay, end: end && !Number.isNaN(end.getTime()) ? end : null, place: c.where || '', description });
+    if (!done) toast(t('Aucun calendrier sur le serveur'), { error: true });
+  } catch (err) { fail(err); }
 }
 // Reçu à une sous-adresse (vous+boutique@…) : on la montre, avec de quoi ranger — ou jeter — ce qui y arrive.
 function subNote(sub) {

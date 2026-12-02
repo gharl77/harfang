@@ -3,6 +3,7 @@
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
 import { pilot, HELP, PREFS } from './dev/pilote.mjs';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
+import { MICRO_HTML, PARCEL_HTML, TRIP_HTML } from './dev/resa.mjs';
 
 const { browser, start, up, tmp, ok, step: raw, crash, finish } = await pilot(9353);
 const MORE = HELP + `
@@ -133,5 +134,24 @@ try {
     'un message reçu à une sous-adresse le dit, avec de quoi la copier et ranger ce qui y arrive', r);
   ok(r?.hint[0] === 'demo+boutique@exemple.test' && r.hint[1] && r.hint[2] && r.made === 'demo+librairie-roy@exemple.test' && r.copied2 === r.made && r.cond2 === r.made,
     '… et Réglages → Règles en fabrique une pour un site, à copier, avec sa règle', r);
+
+  // ----- réservations et colis -----
+  r = await step('réservations', `
+    await receive('Votre voyage à Paris', html(${JSON.stringify(TRIP_HTML)}));
+    await until(() => $$('.resa').length === 2);
+    const cards = $$('.resa').map((c) => c.innerText.replace(/\\s+/g, ' '));
+    byText('.resa .btn', 'Ajouter à l’agenda').click();
+    const d = await until(() => $$('dialog[open]').find((x) => x.querySelector('input[type=date]')), 6000); await wait(300);
+    const fields = d ? [...d.querySelectorAll('input.field')].map((x) => x.value) : []; await closeAll();
+    await receive('Votre colis est expédié', html(${JSON.stringify(PARCEL_HTML)}));
+    const parcel = await until(() => $('.resa')), track = parcel && [parcel.innerText.replace(/\\s+/g, ' '), parcel.querySelector('a.btn')?.getAttribute('href'), !!parcel.querySelector('.resa-acts .btn:not(a)')];
+    await receive('Votre table chez Léo', html(${JSON.stringify(MICRO_HTML)}));
+    const food = (await until(() => $('.resa')))?.innerText.replace(/\\s+/g, ' ');
+    return { cards, fields, track, food };`);
+  ok(/Vol AC 870 · YUL → CDG/.test(r?.cards[0]) && /18(:| h )30/.test(r.cards[0]) && /07(:| h )45/.test(r.cards[0]) && /Réservation : RXJ34P/.test(r.cards[0])
+    && /Hôtel du Parc/.test(r.cards[1]) && /12 rue des Lilas, Paris/.test(r.cards[1]) && /Réservation : H-77/.test(r.cards[1]), 'un voyage décrit pour les machines (schema.org) : une carte par réservation, aux heures du lieu', r?.cards);
+  ok(r?.fields.includes('Vol AC 870 : YUL → CDG') && r.fields.includes('Montréal-Trudeau'), '… « Ajouter à l’agenda » ouvre un événement déjà rempli', r?.fields);
+  ok(/Colis : Le Petit Prince/.test(r?.track?.[0]) && /N° de suivi : 1Z999AA10123456784 \(UPS\)/.test(r.track[0]) && /Livraison prévue/.test(r.track[0]) && r.track[1] === 'https://suivi.exemple.test/1Z999AA10123456784' && !r.track[2]
+    && /Chez Léo · 4 personnes/.test(r.food) && /Réservation : T-55/.test(r.food) && /4 rue Saint-Paul, Québec/.test(r.food), '… un colis à suivre, et une table décrite en microdonnées', r && { track: r.track, food: r.food });
 } catch (e) { crash(e); }
 await finish();

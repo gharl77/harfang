@@ -1088,6 +1088,9 @@ Object.assign(EN, {
 
 // Ce que font les autres : codes à usage unique, liens, champs des modèles, winmail.dat…
 Object.assign(EN, {
+  'Vol {0}': 'Flight {0}', 'Train {0}': 'Train {0}', 'Autobus {0}': 'Bus {0}', 'Location de voiture : {0}': 'Car rental: {0}', 'Colis : {0}': 'Parcel: {0}',
+  'Livraison prévue : {0}': 'Expected delivery: {0}', '{0} personnes': '{0} people', 'Réservation : {0}': 'Reservation: {0}', 'N° de suivi : {0}': 'Tracking number: {0}',
+  'Suivre le colis': 'Track the parcel', 'Annulée': 'Cancelled', 'Copié : {0}': 'Copied: {0}',
   'Reçu à': 'Received at', 'Ranger ce qui y arrive…': 'File what arrives there…', 'Adresse copiée : {0}': 'Address copied: {0}',
   'Sous-adresses': 'Sub-addresses', 'boutique, infolettre…': 'shop, newsletter…', 'Pour quel site': 'For which site', 'boutique': 'shop',
   'Donnez à un site une adresse rien qu’à lui : elle arrive chez vous, si votre serveur accepte les sous-adresses (la plupart le font). Une règle range ce qui y arrive ; et si elle se met à recevoir des pourriels, vous saurez qui l’a laissée filer.':
