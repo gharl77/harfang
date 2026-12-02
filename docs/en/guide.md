@@ -91,6 +91,9 @@ the others expand with a click on their header.
 - **One-time code**: when a message gives a code to type in (verification, sign-in, forgotten password), Harfang shows it
   above the message with **Copy code**. Other codes (promo, postal, customer, tracking, error) are not taken for one, and a
   doubtful or junk message offers none. The message itself is not changed.
+- **Verified sender**: when the sender's domain signed the message (DMARC), that domain shows next to their name (“✓ bank.com”):
+  that is what to look at, not the display name, which can be anything. A brand that protects its name can also publish its
+  logo (BIMI): it then replaces the initials. Settings → Reading → “Verified senders’ logos” turns them off.
 - **Reservations and parcels**: when a message describes a flight, a hotel, a restaurant table, a show, a rental car, a train or a
   parcel the way Gmail reads it (schema.org), a card sums it up above the message: times are local to the place (a flight's
   arrival, in arrival time), the reservation number can be copied, **Add to calendar** opens an event already filled in, and
@@ -630,7 +633,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 |---|---|---|
 | Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover, quick steps |
-| | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, requested read receipts, quoted text, opened links (without tracking parameters), senders without warnings, ignored conversations |
+| | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, requested read receipts, quoted text, opened links (without tracking parameters), verified senders’ logos, senders without warnings, ignored conversations |
 | Mail | Composing | Font, undo send, forgotten attachment, default reply, addresses on other sites, signature, templates and their fields |
 | | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
 | | Offline | Keep messages, and their attachments, on this device to open without a network; what is waiting for the network |

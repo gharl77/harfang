@@ -29,7 +29,7 @@ import { cardsOf, jsonLdIn, microdataIn } from './resa.js';
 import { addCardFile, isCardFile, personCard } from './person.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
 import { editRule } from './settings.js';
-import { confirmDialog, copyText, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, lang, locale, menu, prefs, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
+import { confirmDialog, copyText, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, lang, locale, menu, prefs, putPhoto, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
 
 // ---------- lecture ----------
 // Les images externes d'un message : à montrer d'emblée, ou à demander. « why » dit pourquoi l'on demande : 'junk' (il est dans
@@ -250,10 +250,15 @@ function msgCard(e) {
   // Seul ce message est redessiné : les autres gardent leur contenu et leur place.
   const redraw = () => { if (card.isConnected && S.thread) card.replaceWith(msgCard(e)); else renderThread(); };
   const imp = importanceOf(e);
+  // Un message dont le domaine de l'expéditeur a signé l'envoi (DMARC) : ce domaine se lit à côté du nom, et son logo (BIMI),
+  // s'il en publie un, remplace les initiales. Une photo du carnet passe devant.
+  const domain = authOf(e[AUTH]) === 'pass' ? (from?.email || '').split('@')[1]?.toLowerCase() || '' : '', avatarEl = face(from, 'lg');
+  if (domain && S.session.bimi && prefs.bimi !== 'off' && !avatarEl.classList.contains('has-photo')) putPhoto(avatarEl, '/api/bimi?d=' + encodeURIComponent(domain));
   const head = h('header.msg-head', { onclick: toggle, class: multi ? 'is-toggle' : '' },
-    face(from, 'lg'),
+    avatarEl,
     h('div.msg-who',
-      h('div.msg-from', open && from?.email ? h('button.msg-name', { type: 'button', title: t('Voir qui c’est'), onclick: (ev) => personCard(ev.currentTarget, from) }, h('strong', h('bdi', who(from)))) : h('strong', h('bdi', who(from) || t('(expéditeur inconnu)'))), open && from?.name && h('span.muted', who(from) === from.email && from.name !== from.email ? t('se présente comme « {0} »', from.name) : `<${from.email}>`)),
+      h('div.msg-from', open && from?.email ? h('button.msg-name', { type: 'button', title: t('Voir qui c’est'), onclick: (ev) => personCard(ev.currentTarget, from) }, h('strong', h('bdi', who(from)))) : h('strong', h('bdi', who(from) || t('(expéditeur inconnu)'))), open && from?.name && h('span.muted', who(from) === from.email && from.name !== from.email ? t('se présente comme « {0} »', from.name) : `<${from.email}>`),
+        open && domain && h('span.auth-ok', { title: t('Ce message vient bien de {0} : ce domaine a signé son envoi (DMARC).', domain) }, icon('check', 12), h('bdi', domain))),
       open ? h('div.msg-to', recipientList(e), e[UNSUB]?.length > 0 && h('button.linkbtn.unsub', { type: 'button', onclick: () => unsubscribe(e) }, t('Se désabonner')))
         : h('div.msg-prev', e.preview || '')),
     h('div.msg-meta',

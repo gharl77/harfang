@@ -148,6 +148,7 @@ Everything is set through environment variables.
 | `FEEDS_PRIVATE` | `on` to allow subscribing to an address on the local network (a home server, for instance). By default, Harfang refuses to fetch a calendar on its own network, redirections included: a booby-trapped address must not let it knock there. | — |
 | `OFFLINE` | `off` not to offer the [offline mode](guide.md#offline): no device keeps messages then, and what a device kept is erased the next time it opens. | — |
 | `IMAGE_PROXY` | `off` to let each device fetch email images itself, instead of having them go through the Harfang server (see [Security](#security)). The sender then sees the device's address and browser. | — |
+| `BIMI` | `off` not to look up verified senders' logos (see [Security](#security)). | — |
 | `IMAGE_PROXY_PRIVATE` | `on` to allow images from an address on the local network. By default, the image relay refuses addresses of its own network, redirections included: an email must not be able to use it to knock on a door from the inside. | — |
 
 Then **one** of the two groups below, depending on your mail server — or **neither**, to let each person
@@ -631,6 +632,12 @@ to the server log as `client.erreur-js`.
   person, 32 in all, 3,000 per person per ten minutes; the browser keeps an image for a week. Nothing is kept on the server,
   and nothing is fetched when a message arrives: only when someone opens it. The server must be able to reach the Web (HTTP
   and HTTPS); otherwise, `IMAGE_PROXY=off`.
+- **Senders' logos (BIMI)**: for a message whose domain signed it (DMARC), the server reads in DNS whether that domain protects
+  its name (`p=quarantine` or `p=reject`, on all its mail) and publishes a logo (`default._bimi`); it fetches it the same way as
+  the image relay (never an address of its own network), over HTTPS only. Only an SVG of 32 KB at most gets through, without
+  scripts, without anything pointing elsewhere; it is served with a policy that stops anything from running in it. Once a day
+  per domain, kept in memory only: the sender may learn that their domain interests this server, not who opened what. Brand
+  certificates (VMC) are not checked. `BIMI=off` turns it off.
 - **Container**: unprivileged user, read-only file system, no Linux capabilities.
 - **Headers**: strict content security policy, `X-Frame-Options: DENY`, `nosniff`, HSTS over HTTPS.
 

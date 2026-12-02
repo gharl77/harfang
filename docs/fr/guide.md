@@ -94,6 +94,10 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
 - **Code à usage unique** : quand un message donne un code à recopier (validation, connexion, mot de passe oublié), Harfang le
   montre au-dessus du message avec **Copier le code**. Les autres codes (promo, postal, client, de suivi, d'erreur) ne sont pas
   pris pour tels, et un message douteux ou indésirable n'en propose pas. Le message, lui, n'est pas modifié.
+- **Expéditeur vérifié** : quand le domaine de l'expéditeur a signé l'envoi (DMARC), ce domaine se lit à côté de son nom
+  (« ✓ banque.com ») : c'est lui qu'il faut regarder, pas le nom affiché, qui peut être n'importe quoi. Une marque qui protège
+  son nom peut aussi publier son logo (BIMI) : il remplace alors ses initiales. Réglages → Lecture → « Logos des expéditeurs
+  vérifiés » s'en passe.
 - **Réservations et colis** : quand un message décrit un vol, un hôtel, une table au restaurant, un spectacle, une voiture de
   location, un train ou un colis à la façon que lit Gmail (schema.org), une carte le résume au-dessus du message : les heures
   sont celles du lieu (l'arrivée d'un vol, à l'heure d'arrivée), le numéro de réservation se copie, **Ajouter à l'agenda** ouvre
@@ -666,7 +670,7 @@ affichées.
 |---|---|---|
 | Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol, étapes rapides |
-| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, liens ouverts (sans paramètres de suivi), expéditeurs sans avertissement, conversations ignorées |
+| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, liens ouverts (sans paramètres de suivi), logos des expéditeurs vérifiés, expéditeurs sans avertissement, conversations ignorées |
 | Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles et leurs champs |
 | | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
 | | Hors ligne | Garder des messages, et leurs pièces jointes, sur cet appareil pour s'ouvrir sans réseau ; ce qui attend le réseau |

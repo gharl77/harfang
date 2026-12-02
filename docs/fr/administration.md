@@ -152,6 +152,7 @@ Tout se règle par des variables d'environnement.
 | `FEEDS_PRIVATE` | `on` pour permettre de s'abonner à une adresse du réseau local (un serveur de la maison, par exemple). Par défaut, Harfang refuse d'aller chercher un agenda sur son propre réseau, redirections comprises : une adresse piégée ne doit pas lui servir à y frapper. | — |
 | `OFFLINE` | `off` pour ne pas offrir le [mode hors ligne](guide.md#hors-ligne) : aucun appareil ne garde alors de messages, et ce qu'un appareil gardait s'efface à sa prochaine ouverture. | — |
 | `IMAGE_PROXY` | `off` pour que chaque appareil aille chercher lui-même les images des courriels, au lieu de les faire passer par le serveur Harfang (voir [Sécurité](#sécurité)). L'expéditeur voit alors l'adresse et le navigateur de l'appareil. | — |
+| `BIMI` | `off` pour ne pas chercher les logos des expéditeurs vérifiés (voir [Sécurité](#sécurité)). | — |
 | `IMAGE_PROXY_PRIVATE` | `on` pour permettre les images d'une adresse du réseau local. Par défaut, le relais d'images refuse les adresses de son propre réseau, redirections comprises : un courriel ne doit pas pouvoir s'en servir pour frapper à une porte de l'intérieur. | — |
 
 Puis **un seul** des deux groupes ci-dessous, selon votre serveur de courriel — ou **aucun**, pour que
@@ -651,6 +652,12 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
   témoin, ni « Referer ». Huit images à la fois par personne, 32 en tout, 3 000 par personne par dix minutes ; le
   navigateur garde une image une semaine. Rien n'est gardé sur le serveur, et rien n'est demandé à l'arrivée d'un message :
   seulement quand quelqu'un l'ouvre. Le serveur doit pouvoir sortir sur le Web (HTTP et HTTPS) ; sinon, `IMAGE_PROXY=off`.
+- **Logos des expéditeurs (BIMI)** : pour un message dont le domaine a signé l'envoi (DMARC), le serveur lit dans les DNS si ce
+  domaine protège son nom (`p=quarantine` ou `p=reject`, sur tout son courrier) et publie un logo (`default._bimi`) ; il va le
+  chercher par le même chemin que le relais d'images (jamais une adresse de son réseau), en HTTPS seulement. Ne passe qu'un SVG
+  de 32 Ko au plus, sans script, sans rien qui pointe ailleurs ; il est servi avec une politique qui empêche tout de s'y
+  exécuter. Une fois par jour et par domaine, gardé en mémoire seulement : l'expéditeur peut savoir que son domaine intéresse ce
+  serveur, pas qui a ouvert quoi. Les certificats de marque (VMC) ne sont pas vérifiés. `BIMI=off` s'en passe.
 - **Conteneur** : utilisateur non privilégié, système de fichiers en lecture seule, aucune capacité Linux.
 - **En-têtes** : politique de sécurité du contenu stricte, `X-Frame-Options: DENY`, `nosniff`, HSTS en HTTPS.
 

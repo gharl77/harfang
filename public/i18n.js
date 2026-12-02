@@ -1091,6 +1091,10 @@ Object.assign(EN, {
   'Vol {0}': 'Flight {0}', 'Train {0}': 'Train {0}', 'Autobus {0}': 'Bus {0}', 'Location de voiture : {0}': 'Car rental: {0}', 'Colis : {0}': 'Parcel: {0}',
   'Livraison prévue : {0}': 'Expected delivery: {0}', '{0} personnes': '{0} people', 'Réservation : {0}': 'Reservation: {0}', 'N° de suivi : {0}': 'Tracking number: {0}',
   'Suivre le colis': 'Track the parcel', 'Annulée': 'Cancelled', 'Copié : {0}': 'Copied: {0}',
+  'Ce message vient bien de {0} : ce domaine a signé son envoi (DMARC).': 'This message really comes from {0}: that domain signed it (DMARC).',
+  'Logos des expéditeurs vérifiés': 'Verified senders’ logos', 'Les montrer': 'Show them', 'Garder les initiales': 'Keep the initials',
+  'Une marque qui protège son nom peut publier son logo (BIMI) : il remplace les initiales, pour un message qu’elle a bien signé. Le serveur Harfang le cherche, une fois par jour.':
+    'A brand that protects its name can publish its logo (BIMI): it replaces the initials, for a message it really signed. The Harfang server looks it up, once a day.',
   'Reçu à': 'Received at', 'Ranger ce qui y arrive…': 'File what arrives there…', 'Adresse copiée : {0}': 'Address copied: {0}',
   'Sous-adresses': 'Sub-addresses', 'boutique, infolettre…': 'shop, newsletter…', 'Pour quel site': 'For which site', 'boutique': 'shop',
   'Donnez à un site une adresse rien qu’à lui : elle arrive chez vous, si votre serveur accepte les sous-adresses (la plupart le font). Une règle range ce qui y arrive ; et si elle se met à recevoir des pourriels, vous saurez qui l’a laissée filer.':

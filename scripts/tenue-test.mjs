@@ -24,6 +24,7 @@ import { fieldOf, fillFields, firstName } from '../public/champs.js';
 import { rtfOf, unpackTnef } from '../public/tnef.js';
 import { makeSub, subIn, subOf, subRule, tagOf } from '../public/sousadresse.js';
 import { cardsOf, jsonLdIn } from '../public/resa.js';
+import { createBimi, svgOf } from '../lib/bimi.js';
 import { FLIGHT, PARCEL, PARCEL_HTML, TRIP_HTML, ld } from './dev/resa.mjs';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
@@ -659,6 +660,29 @@ try {
     const rule = subRule('demo+lib@exemple.test', 'r1'), m = (to) => ({ from: [{ email: 'a@b.test' }], to: [{ email: to }], subject: '' });
     ok(tagOf('Librairie Roy') === 'librairie-roy' && tagOf('  Épicerie   du coin!! ') === 'epicerie-du-coin' && tagOf('---') === '' && tagOf('a'.repeat(50)).length === 40 && makeSub('demo@exemple.test', 'x') === 'demo+x@exemple.test'
       && ruleHolds(rule, m('Demo+Lib@exemple.test')) && !ruleHolds(rule, m('demo@exemple.test')), '… une nouvelle se fabrique d’un nom de site, sans accents ni espaces ; sa règle ne prend que ce qui y arrive', [tagOf('Librairie Roy'), tagOf('  Épicerie   du coin!! ')]);
+  }
+  { // Logos BIMI
+    const LOGO = Buffer.from('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps" viewBox="0 0 10 10"><title>Exemple</title><circle cx="5" cy="5" r="4" fill="#c00"/></svg>');
+    const table = {
+      '_dmarc.exemple.test': [['v=DMARC1; p=reject; rua=mailto:x@exemple.test']], 'default._bimi.exemple.test': [['v=BIMI1; l=https://logo.exemple.test/', 'logo.svg; a=;']],
+      '_dmarc.laxiste.test': [['v=DMARC1; p=none']], 'default._bimi.laxiste.test': [['v=BIMI1; l=https://logo.laxiste.test/l.svg']],
+      '_dmarc.parent.test': [['v=DMARC1; p=quarantine']], 'default._bimi.parent.test': [['v=BIMI1; l=https://logo.parent.test/l.svg']],
+      '_dmarc.script.test': [['v=DMARC1; p=reject']], 'default._bimi.script.test': [['v=BIMI1; l=https://logo.script.test/l.svg']],
+      '_dmarc.http.test': [['v=DMARC1; p=reject']], 'default._bimi.http.test': [['v=BIMI1; l=http://logo.http.test/l.svg']],
+      '_dmarc.moitie.test': [['v=DMARC1; p=reject; pct=50']], 'default._bimi.moitie.test': [['v=BIMI1; l=https://logo.exemple.test/logo.svg']],
+    };
+    let asked = 0;
+    const fetched = [], files = { 'https://logo.exemple.test/logo.svg': LOGO, 'https://logo.parent.test/l.svg': LOGO, 'https://logo.script.test/l.svg': Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>') };
+    const resolver = { resolveTxt: async (name) => { asked++; if (table[name]) return table[name]; throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' }); } };
+    const fetchBytes = async (u, check) => { fetched.push(String(u)); const data = files[String(u)]; if (!data) throw new Error('absent'); const type = check(data); if (!type) throw new Error('pas une image'); return { type, data }; };
+    const bimi = createBimi({ fetchBytes, resolver, env: {} });
+    const got = await Promise.all(['exemple.test', 'EXEMPLE.test', 'laxiste.test', 'mail.parent.test', 'script.test', 'http.test', 'moitie.test', 'inconnu.test', 'pas un domaine'].map((d) => bimi.logoOf(d)));
+    ok(got[0]?.type === 'image/svg+xml' && got[0] === got[1] && !got[2] && got[3]?.data.equals(LOGO) && !got[4] && !got[5] && !got[6] && !got[7] && !got[8] && fetched.filter((x) => x.includes('exemple.test')).length === 1,
+      'logo BIMI : publié par un domaine qui protège son nom (ou son parent), cherché une seule fois ; pas pour DMARC à « none » ou partiel, un logo qui contient du code, une adresse http, un domaine sans logo', got.map((x) => x?.type || null));
+    const before = asked;
+    await bimi.logoOf('exemple.test'); await bimi.logoOf('inconnu.test');
+    ok(asked === before && createBimi({ fetchBytes, resolver, env: { BIMI: 'off' } }).off && !svgOf(Buffer.from('<svg><a href="https://x.test">x</a></svg>')) && !!svgOf(Buffer.from('<svg><use href="#a"/></svg>'))
+      && !svgOf(Buffer.from('<html><svg></svg></html>')) && !svgOf(Buffer.from('<svg onload="x()"></svg>')), '… gardé en mémoire (sans redemander aux DNS) ; BIMI=off s’en passe ; un SVG qui pointe ailleurs ou qui agit n’est pas un logo', { asked, before });
   }
   { // Réservations et colis (schema.org)
     const all = cardsOf([...jsonLdIn(TRIP_HTML), ...jsonLdIn(PARCEL_HTML)]), [flight, hotel, parcel] = all;

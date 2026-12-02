@@ -144,6 +144,8 @@ export function openSettings(ctx) {
           t('L’historique repris sous une réponse. Rien n’est retiré du message.')),
         field(t('Liens ouverts'), select('cleanLinks', [['on', t('Sans leurs paramètres de suivi')], ['off', t('Tels quels')]]),
           t('Un lien perd ce qui dit d’où vous venez (utm_source, fbclid…), et le détour d’un service qui note le clic (Google, Facebook…). Le message n’est pas modifié.')),
+        ctx.session.bimi && field(t('Logos des expéditeurs vérifiés'), select('bimi', [['on', t('Les montrer')], ['off', t('Garder les initiales')]]),
+          t('Une marque qui protège son nom peut publier son logo (BIMI) : il remplace les initiales, pour un message qu’elle a bien signé. Le serveur Harfang le cherche, une fois par jour.')),
         trusted(),
         ignoredList(),
       ];

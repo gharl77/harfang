@@ -135,6 +135,20 @@ try {
   ok(r?.hint[0] === 'demo+boutique@exemple.test' && r.hint[1] && r.hint[2] && r.made === 'demo+librairie-roy@exemple.test' && r.copied2 === r.made && r.cond2 === r.made,
     '… et Réglages → Règles en fabrique une pour un site, à copier, avec sa règle', r);
 
+  // ----- expéditeur vérifié -----
+  r = await step('expéditeur vérifié', `
+    const signed = 'mx.exemple.test; spf=pass smtp.mailfrom=banque.exemple; dkim=pass header.d=banque.exemple; dmarc=pass header.from=banque.exemple';
+    await receive('Votre relevé', { ...text('Votre relevé est prêt.'), from: [{ name: 'Banque', email: 'avis@banque.exemple' }], 'header:Authentication-Results': signed });
+    const chip = $('.auth-ok'), said = [chip?.textContent, chip?.title], asked = performance.getEntriesByType('resource').some((x) => x.name.includes('/api/bimi?d=banque.exemple'));
+    await receive('Sans signature', { ...text('Bonjour.'), from: [{ name: 'Inconnu', email: 'x@ailleurs.exemple' }] });
+    const none = !$('.auth-ok') && !performance.getEntriesByType('resource').some((x) => x.name.includes('/api/bimi?d=ailleurs'));
+    const ui = await module('ui.js'); ui.prefs.bimi = 'off'; ui.savePrefs(); await show('Votre relevé');
+    const off = [$('.auth-ok')?.textContent, !!$('.msg-head .avatar img')]; ui.prefs.bimi = 'on'; ui.savePrefs();
+    const logo = await fetch('/api/bimi?d=pas%20un%20domaine'), info = await (await fetch('/api/session')).json().catch(() => ({}));
+    return { said, asked, none, off, status: logo.status, bimi: info.bimi };`);
+  ok(r?.said[0] === 'banque.exemple' && /vient bien de banque\.exemple/.test(r.said[1]) && r.asked && r.none, 'un message signé par le domaine de l’expéditeur (DMARC) le dit à côté du nom, et son logo (BIMI) est demandé ; pas un autre', r);
+  ok(r?.off[0] === 'banque.exemple' && !r.off[1] && r.status === 404, '… « Garder les initiales » ne demande pas de logo ; une demande mal faite n’a rien', r);
+
   // ----- réservations et colis -----
   r = await step('réservations', `
     await receive('Votre voyage à Paris', html(${JSON.stringify(TRIP_HTML)}));

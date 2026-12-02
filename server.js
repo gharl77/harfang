@@ -14,6 +14,7 @@ import { tidyName } from './public/parts.js';
 import { unpackTnef } from './public/tnef.js';
 import { createFeeds } from './lib/agendas.js';
 import { createRelay } from './lib/relais.js';
+import { createBimi } from './lib/bimi.js';
 import { CONTACTS, createBook } from './lib/carnet.js';
 import { createHolds } from './lib/holds.js';
 import { exportBox } from './lib/passage.js';
@@ -268,6 +269,7 @@ const rules = createRules({ dataDir: DATA_DIR, log, mask, HttpError });
 const feeds = createFeeds({ dataDir: DATA_DIR, log, mask, HttpError, key: KEY });
 // Les images des courriels passent par le serveur (voir lib/relais.js) ; IMAGE_PROXY=off les laisse aller directement à l'appareil.
 const relay = createRelay({ log, HttpError });
+const bimi = createBimi({ fetchBytes: relay.fetchBytes, log });
 async function handleFeeds(req, res, url, p, person, allowed = null) {
   if (feeds.off) throw new HttpError(404, 'Introuvable');
   if (p === '/api/feeds' && req.method === 'GET') return json(res, 200, { feeds: feeds.list(person) });
@@ -282,7 +284,7 @@ async function handleFeeds(req, res, url, p, person, allowed = null) {
 }
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
-  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), ...(relay.off ? {} : { relay: true }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
+  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), ...(relay.off ? {} : { relay: true }), ...(bimi.off ? {} : { bimi: true }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
   ...(s.shared?.length ? { shared: s.shared } : {}), ...(versions.newer() ? { newer: versions.newer() } : {}),
 });
 
@@ -546,6 +548,7 @@ async function handleApi(req, res, url) {
   }
   if (p.startsWith('/api/feeds')) return handleFeeds(req, res, url, p, auth.u);
   if (p === '/api/img') return relay.serve(req, res, url, auth.u);
+  if (p === '/api/bimi') return bimi.serve(req, res, url);
   const creds = imap ? credsOf(auth.a) : null;
   const s = imap ? await imap.session(...creds) : await jmapSession(auth.a);
   return handleMail(req, res, url, p, { auth, creds, s, imap, userKey: auth.u, person: auth.u });
