@@ -29,6 +29,7 @@ import { cardsOf, jsonLdIn, microdataIn } from './resa.js';
 import { addCardFile, isCardFile, personCard } from './person.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
 import { quickReply } from './rapide.js';
+import { canReact, pickReaction, reactsRow, shownOf } from './reagir.js';
 import { editRule } from './settings.js';
 import { confirmDialog, copyText, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, lang, locale, menu, prefs, putPhoto, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
 
@@ -91,7 +92,7 @@ export async function openRow(row) {
     const emails = await readThread(row);
     if (token !== S.readToken) return;
     const keep = S.thread?.row.id === row.id ? S.thread.expanded : null;
-    const last = newest(emails);
+    const last = newest(shownOf(emails)); // pas une réaction (voir reagir.js)
     S.thread = { row, emails, key: memberKey(row), expanded: keep || new Set(emails.filter((e) => e === last || !e.keywords.$seen).map((e) => e.id)) };
     renderReader(); renderCmd();
     const unseen = emails.filter((e) => !e.keywords.$seen);
@@ -204,20 +205,21 @@ export function renderThread() {
   const scroller = els.reader.querySelector('.rd-scroll');
   const top = scroller?.dataset.row === row.id ? scroller.scrollTop : 0;
   // La réponse rapide suit le plus récent message : au bas de la conversation, ou sous le premier si le plus récent est en haut.
-  const cards = emails.map(msgCard), quick = quickReply(newest(emails), row.id);
+  // Une réaction ne se montre pas comme un message, mais sous celui auquel elle répond (voir reagir.js).
+  const shown = shownOf(emails), cards = shown.map(msgCard), quick = quickReply(newest(shown), row.id);
   if (quick) cards.splice(prefs.convOrder === 'oldest' ? cards.length : 1, 0, quick);
   const next = h('div.rd-scroll', { 'data-row': row.id }, cards);
   keepFocus(els.reader, () => els.reader.replaceChildren(threadHead(), next));
   next.scrollTop = top;
 }
 function threadHead() {
-  const { emails } = S.thread;
+  const { emails } = S.thread, shown = shownOf(emails), count = shown.length, top = newest(shown); // une réaction n'en est pas l'objet
   const flagged = emails.some((e) => e.keywords.$flagged);
   return h('div.rd-head',
     ibtn('back', t('Retour à la liste'), closeReader, { class: 'only-mobile' }),
-    h('h2', { title: newest(emails).subject || null }, newest(emails).subject || t('(sans objet)')),
+    h('h2', { title: top.subject || null }, top.subject || t('(sans objet)')),
     CATS.filter(([key]) => emails.some((m) => m.keywords[catKw(key)])).map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
-    emails.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', emails.length) }, String(emails.length)), todoHead(emails),
+    count > 1 && h('span.pill', { title: t('{0} messages dans la conversation', count) }, String(count)), todoHead(emails),
     ibtn('flag', flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), () => setKeyword(flagged ? emails : [emails[0]], '$flagged', !flagged), { class: flagged ? 'flagged' : '', 'data-f': 'rd-flag', 'aria-pressed': String(flagged) }));
 }
 // Un indicateur ou une catégorie ne change que l'en-tête : les messages, eux, ne sont pas rechargés, et la
@@ -243,7 +245,7 @@ function recipientList(e) {
   });
 }
 function msgCard(e) {
-  const multi = S.thread.emails.length > 1;
+  const multi = shownOf(S.thread.emails).length > 1;
   const open = S.thread.expanded.has(e.id);
   const from = e.from?.[0];
   const toggle = (ev) => {
@@ -272,6 +274,7 @@ function msgCard(e) {
         ibtn('reply', t('Répondre'), () => compose('reply', e)),
         ibtn('replyAll', t('Répondre à tous'), () => compose('replyAll', e)),
         ibtn('forward', t('Transférer'), () => compose('forward', e)),
+        canReact(e) && ibtn('smile', t('Réagir'), (ev) => pickReaction(e, ev.currentTarget, redraw), { class: 'msg-react' }),
         ibtn('more', t('Autres actions'), (ev) => msgMenu(e, ev.currentTarget, card)))));
   const card = h('article.msg', { class: open ? 'is-open' : '', 'data-id': e.id }, head);
   if (!open) return card;
@@ -319,6 +322,8 @@ function msgCard(e) {
       atts.length > 1 && h('button.linkbtn', { type: 'button', onclick: () => downloadAll(atts) }, t('Tout télécharger ({0})', atts.length))));
     for (const a of atts) if (isTnef(a)) card.append(tnefCard(a));
   }
+  const reacts = reactsRow(e, S.thread.emails, { card: redraw, thread: renderThread });
+  if (reacts) card.append(reacts);
   return card;
 }
 // L'adresse d'une pièce ; celle qui sort d'un winmail.dat porte son rang (voir tnef.js).
@@ -744,6 +749,6 @@ async function deleteOne(e) {
 function afterOne(e) {
   if (!S.thread) return sync();
   S.thread.emails = S.thread.emails.filter((x) => x.id !== e.id);
-  if (S.thread.emails.length) { S.thread.expanded.add(newest(S.thread.emails).id); renderThread(); } else closeReader();
+  if (S.thread.emails.length) { S.thread.expanded.add(newest(shownOf(S.thread.emails)).id); renderThread(); } else closeReader();
   sync();
 }

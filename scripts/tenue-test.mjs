@@ -27,6 +27,8 @@ import { cardsOf, jsonLdIn } from '../public/resa.js';
 import { createBimi, svgOf } from '../lib/bimi.js';
 import { isFile, kindOf } from '../public/genres.js';
 import { newSenders } from '../public/tri.js';
+import { REACTION, audience, gather, oneEmoji, parseReaction, reactable, reactionPart, reactsTo } from '../public/reaction.js';
+import { reactionMime } from '../public/rsvp.js';
 import { FLIGHT, PARCEL, PARCEL_HTML, TRIP_HTML, ld } from './dev/resa.mjs';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
@@ -662,6 +664,34 @@ try {
     const rule = subRule('demo+lib@exemple.test', 'r1'), m = (to) => ({ from: [{ email: 'a@b.test' }], to: [{ email: to }], subject: '' });
     ok(tagOf('Librairie Roy') === 'librairie-roy' && tagOf('  Épicerie   du coin!! ') === 'epicerie-du-coin' && tagOf('---') === '' && tagOf('a'.repeat(50)).length === 40 && makeSub('demo@exemple.test', 'x') === 'demo+x@exemple.test'
       && ruleHolds(rule, m('Demo+Lib@exemple.test')) && !ruleHolds(rule, m('demo@exemple.test')), '… une nouvelle se fabrique d’un nom de site, sans accents ni espaces ; sa règle ne prend que ce qui y arrive', [tagOf('Librairie Roy'), tagOf('  Épicerie   du coin!! ')]);
+  }
+  { // Réactions (le format de Gmail)
+    const P = (x) => parseReaction(JSON.stringify(x));
+    const valid = [P({ version: 1, emoji: '👍' }), P({ emoji: '👨‍👩‍👧', version: 1 }), P({ version: 1, emoji: '🇨🇦' }), P({ version: 1, emoji: '👍🏽' }), P({ version: 1, emoji: '❤️' }), P({ version: 1, emoji: '1️⃣' }), P({ version: 1, emoji: '❤' })];
+    const invalid = [P({ version: '1', emoji: '👍' }), P({ version: 2, emoji: '👍' }), P({ emoji: '👍' }), P({ version: 1 }), P({ version: 1, emoji: '' }), P({ version: 1, emoji: 'A' }), P({ version: 1, emoji: '👍👍' }),
+      P({ version: 1, emoji: '👍 ' }), parseReaction('{"version":1,"emoji":"👍",}'), parseReaction('{"version":1,"emoji":"👍"'), parseReaction('[1]'), parseReaction(null)];
+    ok(valid.every(Boolean) && invalid.every((x) => x === null) && !oneEmoji('ab') && oneEmoji('🎉'),
+      'réactions : un seul emoji (teint de peau, drapeau, famille, touche), version 1 en nombre ; pas une lettre, deux emoji, une version en texte ou un JSON mal écrit', { valid, invalid });
+    const me = 'moi@exemple.test', o = { messageId: ['m1@x'], from: [{ email: 'maude@exemple.test' }], to: [{ email: me }], keywords: {} };
+    const many = Array.from({ length: 21 }, (_, i) => ({ email: `p${i}@x.test` }));
+    const can = [reactable(o, { mine: [me] }), reactable({ ...o, to: [{ email: 'autre@x.test' }] }, { mine: [me] }), reactable(o, { mine: [me], list: true }), reactable({ ...o, cc: many }, { mine: [me] }),
+      reactable(o, { mine: [me], given: 20 }), reactable({ ...o, from: [{ email: me }] }, { mine: [me] }), reactable({ ...o, messageId: null }, { mine: [me] }), reactable({ ...o, keywords: { $draft: true } }, { mine: [me] })];
+    const aud = audience({ from: [{ name: 'Maude', email: 'maude@exemple.test' }], replyTo: [{ email: 'Maude@Exemple.test' }], to: [{ email: me }, { email: 'olivier@exemple.test' }], cc: [{ email: 'maude@exemple.test' }] }, [me]);
+    ok(JSON.stringify(can) === '[true,false,false,false,false,false,false,false]' && JSON.stringify(aud) === '{"to":[{"name":"","email":"Maude@Exemple.test"}],"cc":[{"name":"","email":"olivier@exemple.test"}]}',
+      '… on réagit à un message reçu en À ou Cc, pas d’une liste, pas à plus de 20 personnes, pas plus de 20 fois, pas au sien ; la réaction va à tous, sans soi, une fois chacun', { can, aud });
+    const part = (emoji) => ({ type: REACTION, blobId: emoji, disposition: null });
+    const thread = [o, { id: 'r1', from: [{ name: 'Olivier', email: 'olivier@exemple.test' }], inReplyTo: ['m1@x'], attachments: [part('😂')], receivedAt: '2' },
+      { id: 'r2', from: [{ name: 'Léa', email: 'lea@exemple.test' }], inReplyTo: ['m1@x'], attachments: [part('😂')], receivedAt: '3' }, { id: 'r3', from: [{ email: me }], inReplyTo: ['m1@x'], attachments: [part('👍')], receivedAt: '4' },
+      { id: 'r4', from: [{ email: 'lea@exemple.test' }], inReplyTo: ['m1@x'], attachments: [part('😂')], receivedAt: '5' }, { id: 'r5', from: [{ email: 'x@x.test' }], inReplyTo: ['m1@x', 'm2@x'], attachments: [part('🎉')], receivedAt: '6' },
+      { id: 'r6', from: [{ email: 'y@x.test' }], inReplyTo: ['m1@x'], attachments: [{ ...part('🎉'), disposition: 'attachment' }], receivedAt: '7' }];
+    const g = gather(o, thread, (m) => reactionPart(m)?.blobId, [me]).map((x) => `${x.emoji}${x.people.length}${x.mine ? '*' : ''}`).join();
+    ok(g === '😂2,👍1*' && reactsTo(thread[5]) === '' && !reactionPart(thread[6]), '… regroupées par emoji, une personne une fois, la sienne marquée ; pas une réaction à deux messages, ni une pièce jointe', g);
+    const raw = reactionMime({ from: { name: 'Camille Tremblay', email: me }, to: [{ name: 'Maude', email: 'maude@exemple.test' }], cc: [{ email: 'olivier@exemple.test' }], subject: 'RE: Photos du chalet', emoji: '👍',
+      text: '👍', html: '<p>👍</p>', inReplyTo: 'm1@x', references: ['m0@x'] });
+    const head = raw.split('\r\n\r\n')[0], cut = /boundary="([^"]+)"/.exec(head)?.[1], parts = raw.split('--' + cut).slice(1, -1).map((p) => p.trim().split('\r\n\r\n'));
+    const types = parts.map((p) => /Content-Type: ([^;\r\n]+)/.exec(p[0])?.[1]), json = parts[1] && JSON.parse(Buffer.from(parts[1][1].replace(/\s+/g, ''), 'base64').toString('utf8'));
+    ok(types.join() === `text/plain,${REACTION},text/html` && json?.version === 1 && json.emoji === '👍' && /^In-Reply-To: <m1@x>$/m.test(head) && /^References: <m0@x>\r\n <m1@x>$/m.test(head) && /^Cc: olivier@exemple\.test$/m.test(head) && /multipart\/alternative/.test(head),
+      '… le courriel d’une réaction : texte, partie de réaction, puis HTML ; In-Reply-To unique, References, Cc', { types, json, head });
   }
   { // Nouveaux expéditeurs à trier
     const at = (min) => new Date(Date.UTC(2026, 11, 2, 12, min)).toISOString();

@@ -427,8 +427,13 @@ const methods = {
       const one = (s) => { const m = /^(?:"?(.*?)"?\s*)?<([^>]+)>$/.exec(word(s).trim()); return m ? { name: m[1] || null, email: m[2] } : { name: null, email: s.trim() }; };
       const cal = /^Content-Type: (text\/calendar[^\r\n]*)[\s\S]*?\r?\n\r?\n([\s\S]*?)\r?\n--/m.exec(raw), data = cal && Buffer.from(cal[2], 'base64');
       const body = raw.slice(raw.search(/\r?\n\r?\n/)).trim(), kind = /^text\/(html|plain)/i.exec(get('Content-Type').trim())?.[1]?.toLowerCase(), mid = get('Message-ID').replace(/[<>\s]/g, '');
+      // Une réaction (le format de Gmail) : sa partie, et la conversation du message auquel elle répond.
+      const rx = /^Content-Type: text\/vnd\.google\.email-reaction\+json[^\r\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n([\s\S]*?)\r?\n--/im.exec(raw), react = rx && Buffer.from(rx[1].replace(/\s+/g, ''), 'base64');
+      const irt = get('In-Reply-To').replace(/[<>\s]/g, ''), thread = irt ? [...emails.values()].find((x) => x.messageId?.[0] === irt)?.threadId : undefined;
       const e = addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords || {}, from: [one(get('From'))], to: [one(get('To'))], subject: word(get('Subject')), inReplyTo: [get('In-Reply-To').replace(/[<>]/g, '')], html: kind === 'html' ? body : null, text: kind === 'plain' ? body : 'réponse', ...(mid ? { messageId: [mid] } : {}), ...(o.receivedAt ? { receivedAt: o.receivedAt } : {}),
-        attachments: data ? [{ blobId: addBlob('text/calendar', data), name: cal[1], type: 'text/calendar', size: data.length, cid: null, disposition: 'inline' }] : [] });
+        ...(react && thread ? { threadId: thread } : {}), ...(get('Cc') ? { cc: get('Cc').split(/,\s*/).map(one) } : {}),
+        attachments: [...(data ? [{ blobId: addBlob('text/calendar', data), name: cal[1], type: 'text/calendar', size: data.length, cid: null, disposition: 'inline' }] : []),
+          ...(react ? [{ blobId: addBlob('text/vnd.google.email-reaction+json', react), name: null, type: 'text/vnd.google.email-reaction+json', size: react.length, cid: null, disposition: null }] : [])] });
       created[k] = { id: e.id, blobId: e.blobId, threadId: e.threadId, size: e.size };
     }
     bump();

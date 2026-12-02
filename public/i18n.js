@@ -1123,6 +1123,9 @@ Object.assign(EN, {
   'Répondre à {0}…': 'Reply to {0}…', 'Réponse rapide à {0}': 'Quick reply to {0}', 'Continuer dans la rédaction': 'Continue in the editor',
   'Ouvrir dans une nouvelle fenêtre': 'Open in a new window', 'Sans réseau, le message reste ici.': 'Without a network, the message stays here.',
   'Le navigateur a empêché la nouvelle fenêtre de s’ouvrir.': 'The browser prevented the new window from opening.',
+  'Réagir': 'React', 'Réactions': 'Reactions', 'vous': 'you', '{0} : {1}': '{0}: {1}', 'Réaction envoyée : {0}': 'Reaction sent: {0}',
+  '{0} a réagi à votre message « {1} ».': '{0} reacted to your message “{1}”.', 'J’aime': 'Like', 'Cœur': 'Heart', 'Rire': 'Laugh', 'Surprise': 'Surprise',
+  'Tristesse': 'Sad', 'Merci': 'Thanks', 'Fête': 'Party', 'Bravo': 'Clap',
   'Reçu à': 'Received at', 'Ranger ce qui y arrive…': 'File what arrives there…', 'Adresse copiée : {0}': 'Address copied: {0}',
   'Sous-adresses': 'Sub-addresses', 'boutique, infolettre…': 'shop, newsletter…', 'Pour quel site': 'For which site', 'boutique': 'shop',
   'Donnez à un site une adresse rien qu’à lui : elle arrive chez vous, si votre serveur accepte les sous-adresses (la plupart le font). Une règle range ce qui y arrive ; et si elle se met à recevoir des pourriels, vous saurez qui l’a laissée filer.':

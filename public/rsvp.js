@@ -2,6 +2,7 @@
 // comme de n'importe quel agenda, qui note alors la réponse de lui-même.
 import { icsLine, icsParam, icsText, unfold } from './ical.js';
 import { calendarLines, calendarText, foldIcs as fold, peopleLines } from './icswrite.js';
+import { REACTION } from './reaction.js';
 
 export const ANSWERS = { accepted: 'ACCEPTED', tentative: 'TENTATIVE', declined: 'DECLINED' };
 const addrOf = (p) => String(p?.value || '').trim().replace(/^mailto:/i, '');
@@ -78,6 +79,17 @@ export function mdnMime({ from, to, subject, text, messageId = '', now = new Dat
     ...(id ? [`In-Reply-To: ${id}`, `References: ${id}`] : []), 'MIME-Version: 1.0', `Content-Type: multipart/report; report-type=disposition-notification; boundary="${cut}"`, '',
     `--${cut}`, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', lines76(text), '',
     `--${cut}`, 'Content-Type: message/disposition-notification', '', ...report, '', `--${cut}--`, ''].join('\r\n');
+}
+// Une réaction d'un emoji (le format de Gmail, voir reaction.js) : un texte, la partie que lisent les logiciels qui la
+// comprennent, puis une version HTML — l'ordre que recommande Gmail, certains logiciels ne montrant que la première partie,
+// d'autres la dernière. « inReplyTo » : le message auquel elle réagit, un seul.
+export function reactionMime({ from, to, cc = [], subject, emoji, text, html, inReplyTo, references = [], now = new Date() }) {
+  const mark = [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join(''), cut = 'harfang-' + mark, house = from.email.split('@').pop().replace(/[^\w.-]/g, '') || 'harfang.invalid';
+  const ok = (x) => /^[^\s<>]+$/.test(x || ''), refs = [...new Set([...references, inReplyTo].filter(ok))].slice(-20).map((x) => `<${x}>`).join('\r\n ');
+  const part = (type, body) => [`--${cut}`, `Content-Type: ${type}; charset=utf-8`, 'Content-Transfer-Encoding: base64', '', lines76(body), ''];
+  return [`From: ${person(from)}`, `To: ${[].concat(to).map(person).join(',\r\n ')}`, ...(cc.length ? [`Cc: ${cc.map(person).join(',\r\n ')}`] : []), `Subject: ${word(subject.replace(/[\r\n]+/g, ' '))}`,
+    `Date: ${dateLine(now)}`, `Message-ID: <${mark}@${house}>`, ...(ok(inReplyTo) ? [`In-Reply-To: <${inReplyTo}>`] : []), ...(refs ? [`References: ${refs}`] : []), 'MIME-Version: 1.0',
+    `Content-Type: multipart/alternative; boundary="${cut}"`, '', ...part('text/plain', text), ...part(REACTION, JSON.stringify({ version: 1, emoji })), ...part('text/html', html), `--${cut}--`, ''].join('\r\n');
 }
 // « to » : une personne, ou plusieurs.
 export function replyMime({ from, to, subject, text, ics, method = 'REPLY', inReplyTo = [], now = new Date() }) {

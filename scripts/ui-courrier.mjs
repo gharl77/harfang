@@ -315,6 +315,45 @@ try {
   ok(r?.shownUp?.[0] && r.shownUp[1] === 'RE: Samedi au lac' && r.shownUp[2] && r.more?.[0] === 'Je regarde ça demain.',
     '… ce qui l’empêche de partir l’ouvre dans la rédaction, texte compris ; « Continuer dans la rédaction » aussi, le curseur à sa suite', r && { shownUp: r.shownUp, more: r.more });
 
+  // ----- réactions -----
+  r = await step('réactions', `
+    const jmapMod = await module('jmap.js'), REACTION = 'text/vnd.google.email-reaction+json';
+    const part = async (o) => ({ blobId: (await jmapMod.upload(new File([JSON.stringify(o)], 'r.json', { type: REACTION }))).blobId, type: REACTION, name: null, disposition: null });
+    const maude = [{ name: 'Maude Gagnon', email: 'maude@exemple.test' }], me = [{ name: 'Camille Tremblay', email: 'demo@exemple.test' }];
+    const cardOf = (name) => $$('.rd-scroll > .msg').find((x) => (x.querySelector('.msg-from')?.textContent || '').includes(name));
+    const chips = () => $$('.reacts .react', cardOf('Maude Gagnon')).map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join();
+    await make({ subject: 'Photos du chalet', ...text('Voici les photos.'), from: maude, to: me, cc: [{ name: 'Olivier Roy', email: 'olivier@exemple.test' }], messageId: ['photos-chalet@exemple.test'] });
+    await make({ subject: 'RE: Photos du chalet', ...text('😂 Olivier a réagi.'), from: [{ name: 'Olivier Roy', email: 'olivier@exemple.test' }], to: me, inReplyTo: ['photos-chalet@exemple.test'], attachments: [await part({ version: 1, emoji: '😂' })] });
+    // Pas valable (une version en texte) : elle se lit comme un message.
+    await make({ subject: 'RE: Photos du chalet', ...text('Réaction bizarre'), from: [{ name: 'Léa Fortin', email: 'lea@exemple.test' }], to: me, inReplyTo: ['photos-chalet@exemple.test'], attachments: [await part({ version: '1', emoji: '🎉' })] });
+    refresh(); await show('Photos du chalet');
+    await until(() => $$('.rd-scroll > .msg').length === 2 && cardOf('Maude Gagnon')?.querySelector('.reacts .react'), 8000);
+    const cards = $$('.rd-scroll > .msg').map((x) => x.querySelector('.msg-from')?.textContent.trim()), chip = cardOf('Maude Gagnon')?.querySelector('.reacts .react');
+    const seen = [chip?.textContent, chip?.title, $('.rd-head .pill')?.textContent || '', !!$$('.att-name').find((x) => /json|sans nom/i.test(x.textContent)), !!cardOf('Léa Fortin')?.querySelector('.reacts .react')];
+    clearToasts();
+    cardOf('Maude Gagnon').querySelector('.msg-react').click();
+    const picks = await until(() => $$('.react-pick').length && $$('.react-pick'));
+    picks.find((b) => b.textContent === '👍').click();
+    const mine = await until(() => chips().includes('👍*') && chips(), 4000);
+    await until(() => /Réaction envoyée : 👍/.test(toasts()), 6000);
+    const sent = (await jm([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-sent', subject: 'RE: Photos du chalet' } }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['to', 'cc', 'inReplyTo', 'attachments'] }, 'e']]))[1][1].list[0];
+    const att = sent?.attachments?.find((a) => a.type === REACTION), json = att && JSON.parse(await jmapMod.blobText(att.blobId));
+    // Revenue du serveur, la sienne reste marquée ; elle ne se montre pas comme un message.
+    refresh(); await wait(900); await show('Photos du chalet');
+    const after = await until(() => chips().includes('👍*') && chips(), 6000), shownAfter = $$('.rd-scroll > .msg').length;
+    // Une infolettre, un message reçu en copie cachée : pas de quoi réagir.
+    const can = () => !!$$('.msg-actions .ibtn').find((b) => b.getAttribute('aria-label') === 'Réagir');
+    await receive('Nouvelles de la quincaillerie', { ...text('Promotions'), from: [{ name: 'Quincaillerie', email: 'info@quincaillerie.test' }], to: me, 'header:List-Unsubscribe:asURLs': ['https://quincaillerie.test/desabo'] });
+    const news = can();
+    await receive('Souper vendredi', { ...text('On apporte quoi ?'), from: [{ name: 'Léa Fortin', email: 'lea@exemple.test' }], to: [{ name: 'Les amis', email: 'amis@exemple.test' }] });
+    const hidden = can();
+    return { cards, seen, mine, sent: sent && [sent.to.map((a) => a.email).join(), (sent.cc || []).map((a) => a.email).join(), (sent.inReplyTo || []).join()], json, after, shownAfter, news, hidden };`);
+  ok(r?.cards?.length === 2 && /Maude Gagnon/.test(r.cards.join()) && /Léa Fortin/.test(r.cards.join()) && /^😂/.test(r.seen[0]) && /Olivier Roy/.test(r.seen[1]) && r.seen[2] === '2' && !r.seen[3] && !r.seen[4],
+    'réactions : celle d’Olivier se lit sous le message de Maude (« 😂 », son nom), pas comme un message de plus ; une réaction mal écrite reste un message', r && { cards: r.cards, seen: r.seen });
+  ok(/👍\*/.test(r?.mine || '') && r.sent?.[0] === 'maude@exemple.test' && r.sent[1] === 'olivier@exemple.test' && r.sent[2] === 'photos-chalet@exemple.test' && r.json?.version === 1 && r.json.emoji === '👍'
+    && /😂/.test(r.after || '') && /👍\*/.test(r.after || '') && r.shownAfter === 2 && r.news === false && r.hidden === false,
+    '… « Réagir » : 👍 part à tous en réponse au message (le format de Gmail), se lit tout de suite et reste marqué comme le sien ; rien à une infolettre ni à un message reçu en copie cachée', r && { mine: r.mine, sent: r.sent, json: r.json, after: r.after, shownAfter: r.shownAfter, news: r.news, hidden: r.hidden });
+
   // ----- réservations et colis -----
   r = await step('réservations', `
     await receive('Votre voyage à Paris', html(${JSON.stringify(TRIP_HTML)}));

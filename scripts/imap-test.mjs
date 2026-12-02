@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { seed } from './dev/seed-imap.mjs';
+import { reactionMime } from '../public/rsvp.js';
+import { REACTION } from '../public/reaction.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const IMAP = Number(process.env.IMAP_TEST_PORT) || 11143, SINK = IMAP + 1000 - 118; // 11143 → 12025
@@ -386,6 +388,9 @@ try {
     nested('Signature jointe', 'Content-Type: application/pkcs7-signature; name=smime.p7s\nContent-Disposition: attachment; filename=smime.p7s'),
     nested('Voix dans le texte', 'Content-Type: audio/amr; name=voix.amr\nContent-Disposition: inline; filename=voix.amr'),
     aged('Markdown', 'Content-Type: text/markdown; charset=utf-8\nContent-Transfer-Encoding: 8bit', U8('# Été\n\n* un'))];
+  // Une réaction d'un emoji, au format de Gmail.
+  mails.push(reactionMime({ from: { name: 'Maude', email: 'maude@exemple.test' }, to: [{ email: 'demo@exemple.test' }], subject: 'RE: Photos du chalet', emoji: '👍', text: '👍\r\n\r\nMaude a réagi.\r\n',
+    html: '<p>👍</p><p>Maude a réagi.</p>', inReplyTo: 'photos@exemple.test' }));
   const put2 = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false });
   await put2.connect();
   for (const m of mails) await put2.append('INBOX', m);
@@ -401,6 +406,9 @@ try {
   ok(found(/^Nom brut$/)?.attachments[0]?.name === 'résumé.pdf', 'nom de pièce écrit en octets bruts', JSON.stringify(found(/^Nom brut$/)?.attachments));
   ok(found(/^Courriel joint$/)?.attachments[0]?.name === 'Devis été 1 2.eml', 'un courriel joint prend le nom de son objet', JSON.stringify(found(/^Courriel joint$/)?.attachments));
   const clip = (re) => found(re)?.hasAttachment;
+  const rx = found(/^RE: Photos du chalet$/), rxPart = rx?.attachments?.[0];
+  ok(rx?.attachments?.length === 1 && rxPart.type === REACTION && rxPart.disposition == null && rx.hasAttachment === false && rx.inReplyTo?.join() === 'photos@exemple.test'
+    && rx.textBody?.length === 1 && rx.htmlBody?.length === 1 && /👍/.test(textOf(rx)), 'réaction (le format de Gmail) : sa partie se lit à part, sans trombone ; le texte reste pour les autres', JSON.stringify(rx && { attachments: rx.attachments, hasAttachment: rx.hasAttachment, inReplyTo: rx.inReplyTo }));
   ok(clip(/^Courriel joint$/) === true && clip(/^Signature jointe$/) === false && clip(/^Voix dans le texte$/) === true && clip(/^Markdown$/) === false && /^# Été \* un/.test(found(/^Markdown$/)?.preview || ''), 'trombone : pas pour une signature, mais pour un son placé dans le texte ; aperçu d’un texte d’un autre genre', JSON.stringify([clip(/^Signature jointe$/), clip(/^Voix dans le texte$/), clip(/^Markdown$/), found(/^Markdown$/)?.preview]));
   {
   // Un en-tête répété, tous ses exemplaires, dans l'ordre : celui du dessus vient du serveur.

@@ -23,8 +23,9 @@ export function textOf(bytes) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }
 }
 
-// Les pièces qui ne servent qu'aux logiciels : une autre version du même texte (AMP, montre), une signature, une annonce de chiffrement.
-export const isAside = (a) => /^(?:text\/(?:x-amp-html|watch-html)|application\/(?:pgp-signature|(?:x-)?pkcs7-signature|pgp-encrypted))$/i.test(a?.type || '');
+// Les pièces qui ne servent qu'aux logiciels : une autre version du même texte (AMP, montre), une réaction (voir reaction.js),
+// une signature, une annonce de chiffrement.
+export const isAside = (a) => /^(?:text\/(?:x-amp-html|watch-html|vnd\.google\.email-reaction\+json)|application\/(?:pgp-signature|(?:x-)?pkcs7-signature|pgp-encrypted))$/i.test(a?.type || '');
 // Un courriel dont tout le texte est d'un autre genre (« text/markdown », « text/enriched »…) : il se lit tel quel.
 export function aloneOf({ textBody, htmlBody, attachments }) {
   if (textBody?.length || htmlBody?.length) return null;

@@ -254,6 +254,12 @@ passent par le serveur Harfang dans la rédaction aussi ; le message envoyé gar
 - **Dans sa propre fenêtre** : sur ordinateur, le bouton « Ouvrir dans une nouvelle fenêtre » de la rédaction l'enregistre,
   puis la reprend dans une fenêtre à part, à placer à côté de Harfang. Le titre de la fenêtre est l'objet du message ; elle se
   ferme d'elle-même quand le message est envoyé (après « Annuler l'envoi », s'il y en a un) ou fermé.
+- **Réagir d'un emoji** : le bouton en forme de sourire, à côté de « Transférer », propose 👍 ❤️ 😂 😮 😢 🙏 🎉 👏. La
+  réaction part tout de suite, à tous, comme chez Gmail : ceux qui lisent leur courriel dans Gmail (ou Harfang) la voient
+  sous leur message ; les autres reçoivent un court message « … a réagi à votre message ». Les réactions qu'on vous envoie se
+  lisent de même, sous le message, avec qui les a envoyées : elles n'encombrent pas la conversation. Un clic sur la réaction
+  d'un autre la reprend à votre compte. Comme chez Gmail, pas de réaction à une infolettre, à un message reçu en copie
+  cachée ou envoyé à plus de 20 personnes.
 
 - **Plusieurs identités** : changer « De » change aussi la signature, tant que vous n'y avez pas touché. Si votre serveur
   donne à une identité une adresse de réponse ou une copie cachée, elles sont suivies ; la copie cachée se voit dans Cci,

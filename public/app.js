@@ -28,6 +28,7 @@ import { newslettersDialog } from './newsletters.js';
 import { makeRoom, roomWarning } from './place.js';
 import { filesDialog } from './fichiers.js';
 import { screenDialog, screenNote, screening, setScreening, sweepScreen } from './trier.js';
+import { shownOf } from './reagir.js';
 import { exportBox, importDialog } from './bulk.js';
 import { passRows, passable } from './passage.js';
 import { scheduledDialog } from './scheduled.js';
@@ -65,10 +66,10 @@ export const CATS = [['red', 'Rouge', '#d8453f'], ['orange', 'Orange', '#d9822b'
 export { catKw };
 export const catName = (key) => prefs.catNames[key] || t(CATS.find((c) => c[0] === key)?.[1] || key);
 export const catColor = (key) => CATS.find((c) => c[0] === key)?.[2] || '#888';
-export const UNSUB = 'header:List-Unsubscribe:asURLs', AUTH = 'header:Authentication-Results:all';
+export const UNSUB = 'header:List-Unsubscribe:asURLs', AUTH = 'header:Authentication-Results:all', LIST_ID = 'header:List-Id:asText';
 // Ces en-têtes (désabonnement, authentification, importance, accusé de lecture) sont un plus : un serveur qui les refuse donne
 // le message sans eux. « run » reçoit la liste des propriétés à demander.
-const HEADS = [UNSUB, AUTH, IMPORTANCE, PRIORITY, RECEIPT];
+const HEADS = [UNSUB, AUTH, IMPORTANCE, PRIORITY, RECEIPT, LIST_ID];
 export async function withHeads(run, props = FULL_PROPS) {
   try { return await run(S.headersOk ? [...props, ...HEADS] : props); }
   catch (err) { if (!S.headersOk || err.auth || err.net || err.type === 'requestTooLarge') throw err; S.headersOk = false; return run(props); }
@@ -1196,7 +1197,7 @@ export function compose(mode, email, more = {}) {
   if (S.view !== 'mail') setView('mail');
   if (mode === 'new') return composer.open({ mode, ...more });
   if (mode === 'replyDefault') mode = prefs.replyAll === 'on' ? 'replyAll' : 'reply';
-  const target = email || (S.thread && newest(S.thread.emails));
+  const target = email || (S.thread && newest(shownOf(S.thread.emails)));
   if (target) return composer.open({ mode, email: target, ...more });
 }
 

@@ -240,6 +240,11 @@ the message you send keeps their original address.
 - **In its own window**: on a computer, the editor's “Open in a new window” button saves it, then picks it up in a separate
   window, to place next to Harfang. The window's title is the message's subject; it closes by itself once the message is sent
   (after “Undo send”, if there is one) or closed.
+- **React with an emoji**: the smiley button, next to “Forward”, offers 👍 ❤️ 😂 😮 😢 🙏 🎉 👏. The reaction goes at once,
+  to everyone, as in Gmail: people who read their mail in Gmail (or Harfang) see it under their message; others receive a
+  short “… reacted to your message” email. Reactions sent to you read the same way, under the message, with who sent them:
+  they do not clutter the conversation. Clicking someone else's reaction adds yours. As in Gmail, there is no reaction to a
+  newsletter, to a message you received as a blind copy, or to one sent to more than 20 people.
 
 - **Several identities**: changing “From” also changes the signature, as long as you have not edited it. If your server
   gives an identity a reply address or a blind copy, they are followed; the blind copy shows in Bcc, where it can be
