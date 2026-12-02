@@ -161,10 +161,10 @@ try {
     const d = await until(() => $$('dialog[open]').find((x) => x.querySelector('.room')), 6000);
     const lines = () => [...d.querySelectorAll('.room-row')].map((x) => x.innerText.replace(/\\s+/g, ' '));
     await until(() => d.querySelectorAll('.room-row').length === 2 && /utilisés sur/.test(d.querySelector('.room-gauge').textContent), 9000);
-    const first = { rows: lines(), status: d.querySelector('.room-part [role=status]').textContent, bins: [...d.querySelectorAll('.room-bin')].map((x) => x.innerText.replace(/\\s+/g, ' ')) };
+    const first = { rows: lines(), status: d.querySelector('.room-part [role=status]').textContent, bins: [...d.querySelectorAll('.room-bin')].map((x) => x.innerText.replace(/\\s+/g, ' ')), who: [...d.querySelectorAll('.room-sender')].map((x) => x.innerText.replace(/\\s+/g, ' ')) };
     byText('.room-sizes .chipbtn', 'Plus de 10 Mo').click();
     await until(() => d.querySelectorAll('.room-row').length === 1, 6000);
-    const ten = lines(), before = d.querySelector('.room-bin[data-role=trash]').innerText.replace(/\\s+/g, ' ');
+    const ten = lines(), before = d.querySelector('.room-bin[data-role=trash]').innerText.replace(/\\s+/g, ' '), whoGone = d.querySelector('.room-who').closest('section').hidden;
     clearToasts(); d.querySelector('.room-row input[type=checkbox]').click();
     const label = d.querySelector('.room-acts .btn.danger').textContent; d.querySelector('.room-acts .btn.danger').click();
     await until(() => !d.querySelector('.room-row') && /Aucun message de plus de 10 Mo/.test(d.querySelector('.room-part [role=status]').textContent), 6000);
@@ -179,17 +179,17 @@ try {
     const emptied = await until(() => /Vide/.test(d.querySelector('.room-bin[data-role=trash]').innerText) && d.querySelector('.room-bin[data-role=trash] .btn').disabled, 8000);
     await closeAll();
     // Un serveur qui ne sait pas trier par taille : on trie ici ce qu'il rend. Une boîte presque pleine le dit, une fois par jour.
-    const calls = [], fake = async (c) => { const [name, args] = c[0]; calls.push(name + (args.sort ? ' trié' : '')); if (name === 'Email/query') { if (args.sort) throw Object.assign(new Error('tri'), { type: 'unsupportedSort' }); return { q: { ids: ['a', 'b'], total: 2 } }; } return { e: { list: [{ id: 'a', size: 6e6 }, { id: 'b', size: 9e6 }] } }; };
+    const calls = [], fake = async (c) => { const [name, args] = c[0]; calls.push(name + (args.sort ? ' trié' : '')); if (name === 'Email/query') { if (args.sort) throw Object.assign(new Error('tri'), { type: 'unsupportedSort' }); return { q: { ids: ['a', 'b'], total: 2 } }; } return { [c[0][2]]: { list: [{ id: 'a', size: 6e6 }, { id: 'b', size: 9e6 }] } }; };
     const sorted = (await place.biggest(fake, 'a1', 5e6)).list.map((e) => e.id).join();
     const kept = new Map(), store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) }, full = (used) => async () => ({ q: { list: [{ resourceType: 'octets', used, hardLimit: 100 }] } });
     const warn = [await place.roomWarning(full(50), 'a1', { store }), await place.roomWarning(full(95), 'a1', { store }), await place.roomWarning(full(95), 'a1', { store }), await place.roomWarning(full(97), 'a1', { store, now: Date.now() + 86400e3 })];
-    return { offered, first, ten, label, moved, said, before, after, back, asked, emptied: !!emptied, calls, sorted, warn };`);
+    return { offered, first, ten, whoGone, label, moved, said, before, after, back, asked, emptied: !!emptied, calls, sorted, warn };`);
   ok(r?.offered && r.first.rows.length === 2 && /^Vacances en vidéo.*Vacances en vidéo\.mp4 12,0 Mo.*12,0 Mo$/.test(r.first.rows[0]) && /Plans du chalet.*Chalet/.test(r.first.rows[1])
-    && /2 messages de plus de 5 Mo : 19,0 Mo/.test(r.first.status) && r.first.bins.some((x) => /Éléments supprimés/.test(x)) && r.first.bins.some((x) => /Courrier indésirable 1 message/.test(x)),
-    'Faire de la place : les plus gros messages de tous les dossiers (pas ceux de la corbeille), la pièce qui pèse, la corbeille et les indésirables', r && { offered: r.offered, ...r.first });
-  ok(r?.ten.length === 1 && /Mettre à la corbeille : 12,0 Mo/.test(r.label) && r.moved === 'm-trash' && /Message mis à la corbeille/.test(r.said) && r.after && r.after !== r.before && r.back === 'm-inbox',
-    '… un seuil plus haut, puis à la corbeille ce qu’on coche (le compte de la corbeille suit) ; « Annuler » le remet où il était', r && { ten: r.ten, label: r.label, moved: r.moved, said: r.said, before: r.before, after: r.after, back: r.back });
-  ok(/Vider « Éléments supprimés » \?/.test(r?.asked) && r.emptied && r.calls.join() === 'Email/query trié,Email/query,Email/get' && r.sorted === 'b,a' && JSON.stringify(r.warn) === '[null,95,null,97]',
+    && /2 messages de plus de 5 Mo : 19,0 Mo/.test(r.first.status) && r.first.bins.some((x) => /Éléments supprimés/.test(x)) && r.first.bins.some((x) => /Courrier indésirable 1 message/.test(x)) && r.first.who.length === 1 && /Collègue 2 messages, 19,0 Mo Supprimer…/.test(r.first.who[0]),
+    'Faire de la place : les plus gros messages de tous les dossiers (pas ceux de la corbeille), la pièce qui pèse, qui en envoie le plus, la corbeille et les indésirables', r && { offered: r.offered, ...r.first });
+  ok(r?.ten.length === 1 && r.whoGone && /Mettre à la corbeille : 12,0 Mo/.test(r.label) && r.moved === 'm-trash' && /Message mis à la corbeille/.test(r.said) && r.after && r.after !== r.before && r.back === 'm-inbox',
+    '… un seuil plus haut, puis à la corbeille ce qu’on coche (le compte de la corbeille suit) ; « Annuler » le remet où il était', r && { ten: r.ten, whoGone: r.whoGone, label: r.label, moved: r.moved, said: r.said, before: r.before, after: r.after, back: r.back });
+  ok(/Vider « Éléments supprimés » \?/.test(r?.asked) && r.emptied && r.calls.join() === 'Email/query trié,Email/query,Email/get,Email/get' && r.sorted === 'b,a' && JSON.stringify(r.warn) === '[null,95,null,97]',
     '… « Vider » demande confirmation ; un serveur qui ne trie pas par taille est trié ici ; une boîte pleine à 90 % le dit, une fois par jour', r && { asked: r.asked, emptied: r.emptied, calls: r.calls, sorted: r.sorted, warn: r.warn });
 
   // ----- toutes les pièces jointes -----

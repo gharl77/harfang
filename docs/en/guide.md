@@ -165,8 +165,8 @@ time. They follow the person from one device to another, account by account.
   sender, subject). A file opens in place or downloads; “Open the message” leads to the message. Not the trash, junk or
   drafts; not the logos placed in the text, nor invitations.
 - **Make room** (Settings → Account, under “Storage used”, or the palette, `Ctrl` + `K`): the heaviest messages in all folders
-  (over 2, 5, 10 or 25 MB), with the attachment that weighs the most; check them, move them to the trash, with “Undo”. The
-  trash and junk are emptied from there, and the newsletters are one click away. A mailbox that is 90% full says so, once a
+  (over 2, 5, 10 or 25 MB), with the attachment that weighs the most; check them, move them to the trash, with “Undo”.
+  Below, those who send the most of these large messages, to delete at once. The trash and junk are emptied from there, and the newsletters are one click away. A mailbox that is 90% full says so, once a
   day, with a way to fix it.
 
 - **Folders**: right-click a folder (or its “⋯” button) to create a subfolder, rename, delete, mark all as

@@ -174,7 +174,8 @@ personne d'un appareil à l'autre, compte par compte.
   message. Ni la corbeille, ni les indésirables, ni les brouillons ; ni les logos glissés dans le texte, ni les invitations.
 - **Faire de la place** (Réglages → Compte, sous « Espace utilisé », ou la palette, `Ctrl` + `K`) : les messages les plus lourds
   de tous les dossiers (plus de 2, 5, 10 ou 25 Mo), avec la pièce jointe qui pèse ; on coche, on met à la corbeille, avec
-  « Annuler ». La corbeille et les indésirables se vident d'ici, et les infolettres sont à un clic. Une boîte pleine à 90 % le
+  « Annuler ». Dessous, ceux qui envoient le plus de ces gros messages, à supprimer d'un coup. La corbeille et les
+  indésirables se vident d'ici, et les infolettres sont à un clic. Une boîte pleine à 90 % le
   dit, une fois par jour, avec de quoi y remédier.
 
 - **Dossiers** : clic droit sur un dossier (ou son bouton « ⋯ ») pour créer un sous-dossier, renommer,
