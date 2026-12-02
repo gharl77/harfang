@@ -561,17 +561,28 @@ try {
     const pill = row('En deux endroits').querySelector('.pill')?.textContent || ''; row('En deux endroits').click(); await until(() => $('.msg iframe.mailframe')); await wait(400); return { pill, cards: $$('.reader .msg').length };`);
   ok(r && !r.pill && r.cards === 1, 'un message visible dans deux dossiers ne compte qu’une fois dans sa conversation', r);
   // ----- deux personnes, l'une après l'autre, sur le même navigateur -----
-  const signin = async (name) => { await browser.run(`await fetch('/api/login', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: '${name}', password: 'demo', remember: true }) });`); await browser.open('http://127.0.0.1:18867/', 2500); };
+  // Ces appels partent de la page ouverte, qui se recharge d'elle-même dès qu'une autre personne est connectée ou que sa session
+  // est fermée (c'est voulu) : l'appel peut être coupé en route. On le refait alors depuis la page rechargée.
+  const fromPage = (js) => browser.run(js).catch(async () => { await sleep(2000); await browser.run(js); });
+  // De même, juste après un changement de personne, la page peut encore se recharger une fois pendant l'étape suivante : elle
+  // est alors refaite, une fois, et le journal le dit.
+  const afterSwitch = (label, body) => step(label, body).catch(async (e) => {
+    if (!/navigated or closed|a changé pendant/.test(e?.message || '')) throw e;
+    console.log(`  note : la page s’est rechargée pendant « ${label} » ; étape refaite`);
+    await sleep(2500);
+    return step(label, body);
+  });
+  const signin = async (name) => { await fromPage(`await fetch('/api/login', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: '${name}', password: 'demo', remember: true }) });`); await browser.open('http://127.0.0.1:18867/', 2500); };
   await signin('alice@exemple.test');
-  await step('première personne', `await until(() => rows() > 8); const ui = await module('ui.js'); ui.prefs.signatures.principale = 'Signature de Alice'; ui.prefs.templates = [{ name: 'Modèle de Alice', html: 'secret' }]; ui.savePrefs(); await wait(3200);`);
-  await browser.run(`await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } });`); // session terminée autrement que par le bouton
+  await afterSwitch('première personne', `await until(() => rows() > 8); const ui = await module('ui.js'); ui.prefs.signatures.principale = 'Signature de Alice'; ui.prefs.templates = [{ name: 'Modèle de Alice', html: 'secret' }]; ui.savePrefs(); await wait(3200);`);
+  await fromPage(`await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } });`); // session terminée autrement que par le bouton
   imap.box('INBOX').rows = [];
   await signin('bruno@exemple.test');
-  r = await step('autre personne ensuite', `await until(() => $('.compose-btn')); await wait(1800); $('.compose-btn').click(); await until(() => $('.comp-editor')); const ui = await module('ui.js');
+  r = await afterSwitch('autre personne ensuite', `await until(() => $('.compose-btn')); await wait(1800); $('.compose-btn').click(); await until(() => $('.comp-editor')); const ui = await module('ui.js');
     const out = { signature: $('.comp-editor').textContent.trim(), suggestions: $$('#harfang-contacts option').length, modeles: ui.prefs.templates.length, serveur: JSON.stringify((await api('/api/prefs', null, 'GET')).prefs || {}), theme: ui.prefs.theme }; $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); await api('/api/logout'); return out;`);
   ok(r && !r.signature && !r.suggestions && !r.modeles && !/Alice/.test(r.serveur) && r.theme === 'dark', 'une autre personne, sur le même navigateur, n’hérite ni de la signature, ni des modèles, ni des correspondants', r);
   await signin('alice@exemple.test');
-  r = await step('la première revient', `await until(() => $('.compose-btn')); await wait(800); const ui = await module('ui.js'); return { signature: ui.prefs.signatures.principale, modeles: ui.prefs.templates.map((x) => x.name).join() };`);
+  r = await afterSwitch('la première revient', `await until(() => $('.compose-btn')); await wait(800); const ui = await module('ui.js'); return { signature: ui.prefs.signatures.principale, modeles: ui.prefs.templates.map((x) => x.name).join() };`);
   ok(r?.signature === 'Signature de Alice' && r.modeles === 'Modèle de Alice', '… et la première retrouve les siens', r);
   await rawReload('autre personne, autre onglet', `
     await api('/api/login', { username: 'bruno@exemple.test', password: 'demo', remember: true }); // dans un autre onglet

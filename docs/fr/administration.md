@@ -773,8 +773,9 @@ sur ce que seul Chrome sait imiter ; ailleurs, ce qui en dépend (réseau coupé
 disant. Une suite se joue aussi seule : `NAVIGATEUR=webkit node scripts/ui-lecture.mjs`. WebKit suit le fuseau horaire du poste,
 et les essais attendent celui de Toronto.
 
-La CI fait tout cela à chaque poussée, sur plusieurs postes à la fois : le serveur, l'interface en quatre parts de durée égale
-(`node scripts/dev/series.mjs 2/4` rejoue la deuxième) et Safari, en trois parts, sur des Mac ; l'image ne se construit que si tout réussit.
+La CI fait tout cela à chaque poussée, sur plusieurs postes à la fois : le serveur et l'interface en quatre parts de durée égale
+(`node scripts/dev/series.mjs 2/4` rejoue la deuxième) ; l'image ne se construit que si tout réussit. Safari se joue à côté, sur
+un Mac (le parcours « Safari ») : il ne retient pas l'image, car les Mac de GitHub sont parfois tous pris.
 
 Le code est rangé pour que chaque fichier ait un seul sujet : `server.js` sert les pages et relaie le
 courriel ; `lib/` contient la traduction IMAP/SMTP (`imap.js`, `search.js`, `threads.js`, `mime.js`, `sieve.js`,

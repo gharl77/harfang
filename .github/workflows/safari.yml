@@ -1,0 +1,41 @@
+name: Safari
+
+on:
+  push:
+    branches: [main, dev]
+    paths-ignore: ['**.md', 'compose.yaml']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Une nouvelle poussée sur la même branche rend la précédente inutile.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Les parcours de l'interface dans WebKit, le moteur de Safari (iPhone, iPad, Mac) ; ce que seul Chrome permet y est sauté,
+# en le disant. À part de l'image (docker.yml) : les Mac de GitHub sont parfois tous pris, et l'image n'a pas à les attendre.
+# Un seul Mac, pour en demander le moins possible.
+jobs:
+  safari:
+    name: Interface (Safari)
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Bibliothèques
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      # WebKit suit le fuseau horaire du système ; les essais attendent celui de Toronto, comme dans Chrome.
+      - name: Fuseau horaire
+        run: |
+          sudo systemsetup -settimezone America/Toronto >/dev/null 2>&1 || true
+          sudo ln -sf /usr/share/zoneinfo/America/Toronto /etc/localtime
+          date
+      - name: Tests de l'interface dans WebKit
+        run: npm run test:safari

@@ -750,8 +750,9 @@ can imitate; elsewhere, what depends on it (a cut network, granted notifications
 also be played alone: `NAVIGATEUR=webkit node scripts/ui-lecture.mjs`. WebKit follows the machine's time zone, and the tests
 expect Toronto's.
 
-The CI does all of this on every push, on several machines at once: the server, the interface in four parts of equal length
-(`node scripts/dev/series.mjs 2/4` plays the second one again) and Safari, in three parts, on Macs; the image is built only if everything passes.
+The CI does all of this on every push, on several machines at once: the server and the interface in four parts of equal length
+(`node scripts/dev/series.mjs 2/4` plays the second one again); the image is built only if everything passes. Safari is played
+alongside, on a Mac (the “Safari” workflow): it does not hold the image back, since GitHub's Macs are sometimes all taken.
 
 The code is organized so that each file has one subject: `server.js` serves the pages and relays mail;
 `lib/` holds the IMAP/SMTP translation (`imap.js`, `search.js`, `threads.js`, `mime.js`, `sieve.js`, `dav.js`), local

@@ -47,10 +47,12 @@ export async function pilot(port) {
   const browser = ENGINE === 'webkit' ? await launchWebKit() : await launchChrome(port);
   // Un poste lent se comporte autrement : UI_SLOW=6 ralentit le processeur six fois, comme chez GitHub.
   if (ENGINE === 'chrome' && Number(process.env.UI_SLOW) > 1) await browser.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.UI_SLOW) });
-  const step = async (label, body, help = HELP) => { browser.at(label); return browser.run(help + body); };
+  // La dernière étape lancée : une suite qui s'arrête en route dit où (utile quand cela n'arrive que dans la CI).
+  let last = '';
+  const step = async (label, body, help = HELP) => { last = label; browser.at(label); return browser.run(help + body); };
   // Pour une action qui recharge la page : on la déclenche, puis on laisse la nouvelle page s'installer.
-  const stepThenReload = async (label, body, ms = 2500, help = HELP) => { browser.at(label); await browser.run(help + body).catch(() => {}); await sleep(ms); };
-  const crash = (e) => { failed++; console.error('ERREUR', e); };
+  const stepThenReload = async (label, body, ms = 2500, help = HELP) => { last = label; browser.at(label); await browser.run(help + body).catch(() => {}); await sleep(ms); };
+  const crash = (e) => { failed++; console.error(`ERREUR après ${passed + failed - 1} contrôles${last ? `, à l'étape « ${last} » ou juste après` : ''} :`, e); };
   const finish = async () => {
     ok(problems.length === 0, 'aucune erreur JavaScript pendant le parcours', problems.slice(0, 6).join('\n'));
     await browser.close();
