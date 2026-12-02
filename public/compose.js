@@ -1,5 +1,7 @@
 // Rédaction : nouveau message, réponse, transfert, reprise d'un brouillon.
-import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss, undoLabel, prefsRoom } from './ui.js';
+import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, locale, signatureFor, fontCss, undoLabel, prefsRoom } from './ui.js';
+import { FIELD, FIELD_NAMES, fieldOf, fillFields, firstName } from './champs.js';
+import { mentions } from './mention.js';
 import { bind, upload, blobOf, blobUrl, mailPath, ref } from './jmap.js';
 import { attName, bodyOf, filesOf, relaying, sanitize } from './mailview.js';
 import { richTools } from './richtext.js';
@@ -224,6 +226,7 @@ export function createComposer(ctx) {
   // La rédaction quitte l'écran.
   function leave() {
     const docked = c.dock;
+    c.mentionsOff?.();
     c = null;
     document.body.classList.remove('comp-float', 'comp-mini');
     ctx.closed(docked);
@@ -356,8 +359,15 @@ export function createComposer(ctx) {
       ondrop: (e) => { const f = [...(e.dataTransfer?.files || [])]; if (f.some(isImage)) { e.preventDefault(); e.stopPropagation(); editor.focus(); placeFiles(f); } else if (!f.length) setTimeout(adoptImages); } });
     c.editor = editor;
     editor.style.cssText = fontCss();
+    // « @Léa » : la personne est écrite et ajoutée aux destinataires, si elle n'y est pas déjà.
+    c.mentionsOff = mentions(editor, { people: () => ctx.contacts(), pick: (p) => {
+      const k = p.email.toLowerCase();
+      if (![...c.to, ...c.cc, ...c.bcc].some((x) => x.email.toLowerCase() === k)) { c.to.push({ name: p.name || '', email: p.email }); c.fields.to.paint(); }
+      touch();
+    } });
     const tplMenu = (e) => menu(e.currentTarget, [
       ...prefs.templates.map((tp) => ({ label: tp.name, icon: 'template', fn: () => useTemplate(tp) })),
+      prefs.templates.length ? { title: t('Champs remplis à l’insertion : {0}', FIELD_NAMES[lang() === 'fr' ? 'fr' : 'en'].map((x) => `{${x}}`).join(' ')) } : null,
       prefs.templates.length ? '-' : null,
       { label: t('Enregistrer comme modèle…'), icon: 'plus', fn: async () => {
         const name = await promptDialog(t('Nouveau modèle'), t('Nom du modèle'));
@@ -377,9 +387,32 @@ export function createComposer(ctx) {
       if (kept && !lost && html.length - tp.html.length < prefsRoom()) { prefs.templates = prefs.templates.map((x) => (x.name === tp.name ? { ...x, html } : x)); savePrefs(); }
       if (c !== cur) return;
       if (lost) toast(t('Une image du texte n’a pas pu être reprise.'), { error: true });
+      const filled = fillFields(html, fieldValues());
       editor.focus();
-      document.execCommand('insertHTML', false, sanitize(html, { images: 'show' }));
+      document.execCommand('insertHTML', false, sanitize(filled.html, { images: 'show' }));
       touch();
+      if (!filled.left.length) return;
+      // Ce qui reste à remplir : le premier champ est choisi, on tape par-dessus.
+      const walk = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(), done = false; n && !done; n = walk.nextNode()) {
+        for (const m of n.data.matchAll(FIELD)) {
+          if (!fieldOf(m[1])) continue;
+          const r = document.createRange();
+          r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+          getSelection().removeAllRanges(); getSelection().addRange(r);
+          done = true;
+          break;
+        }
+      }
+      toast(t('À remplir : {0}', [...new Set(filled.left)].join(' ')));
+    };
+    // Les valeurs des champs : le premier destinataire (son nom, sinon celui du carnet), l'objet sans « RE : », l'expéditeur, l'heure.
+    const fieldValues = () => {
+      const a = c.to[0] || c.cc[0], card = a && ctx.contacts().find((x) => x.email.toLowerCase() === a.email.toLowerCase());
+      const person = a ? { name: a.name || card?.name || '', email: a.email } : null, me = ctx.identities().find((i) => i.id === c.identityId), now = new Date();
+      const said = (o) => new Intl.DateTimeFormat(locale(), o).format(now);
+      return { first: firstName(person), name: person?.name || '', email: person?.email || '', subject: c.subject.replace(/^(\s*(re|ré|rép|tr|fw|fwd|aw|wg)\s*:\s*)+/i, '').trim(),
+        date: said({ dateStyle: 'long' }), day: said({ weekday: 'long' }), time: said({ timeStyle: 'short' }), me: me?.name || '' };
     };
     const row = (label, f, key, extra) => h('div.comp-row', { hidden: key !== 'to' && !c[key].length, 'data-row': key }, h('span.comp-label', label), f.box, extra);
     const reveal = (key) => h('button.linkbtn', { type: 'button', onclick: (e) => { el.querySelector(`[data-row=${key}]`).hidden = false; fields[key].input.focus(); e.currentTarget.remove(); } }, key === 'cc' ? t('Cc') : t('Cci'));

@@ -234,7 +234,12 @@ the message you send keeps their original address.
 - **Refused address** (IMAP server): if the sending server refuses one address among others, the message goes
   to the others. A notice names the refused address and stays on screen; “Details” gives the reason.
 - **Templates**: save a text you reuse often, then insert it with one click, images included, on all your
-  devices.
+  devices. Written in a template, `{first name}`, `{name}`, `{email}`, `{subject}`, `{date}`, `{day}`, `{time}` and
+  `{me}` are filled in when you insert it, from the first recipient and the subject; what has no value yet stays
+  written, already selected: type over it. The French names (`{prénom}`, `{objet}`…) work too.
+- **Mention someone**: in the text, type “@” then the first letters of a name, and pick from the list (arrows, Enter).
+  The person is written (“@Léa Fortin”, a link to their address) and added to the recipients if they were not there.
+  Escape leaves the “@” as it is.
 - **Message options** (the composer's “⋯” button): **high** or **low importance**, which Outlook and most mail apps show;
   and **request a read receipt**. What you chose is recalled under the recipients, removed with one click, and kept with the
   draft. A receipt is never guaranteed: the recipient chooses whether to send it.
@@ -614,7 +619,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover, quick steps |
 | | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, requested read receipts, quoted text, opened links (without tracking parameters), senders without warnings, ignored conversations |
-| Mail | Composing | Font, undo send, forgotten attachment, default reply, addresses on other sites, signature, templates |
+| Mail | Composing | Font, undo send, forgotten attachment, default reply, addresses on other sites, signature, templates and their fields |
 | | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
 | | Offline | Keep messages, and their attachments, on this device to open without a network; what is waiting for the network |
 | | Categories | Name of each color (not with Outlook.com or Exchange, which keep neither tags, pins nor snoozes) |

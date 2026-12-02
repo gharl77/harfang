@@ -13,6 +13,8 @@ const MORE = HELP + `
   const refresh = () => $('.top-actions .ibtn').click();
   const show = async (subject) => { (await until(() => row(subject), 9000)).click(); await until(() => ($('.rd-head h2')?.textContent || '').includes(subject) && $('.msg-actions .ibtn')); await wait(400); };
   const receive = async (subject, o) => { await make({ subject, ...o }); refresh(); await show(subject); };
+  const shut = async () => { $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); };
+  const editorText = () => $('.comp-editor').textContent.replace(/\\u00a0/g, ' ');
   // Le presse-papiers d'un navigateur piloté ne s'ouvre pas : on note ce qui y serait allé.
   const clip = () => { window.copied = ''; navigator.clipboard.writeText = async (s) => { window.copied = s; }; };
 `;
@@ -63,5 +65,30 @@ try {
   ok(r?.on.seen[0] === 'https://librairie.test/livre?id=42' && r.on.seen[1] === 'https://librairie.test/auteur?nom=Roy', 'un lien ouvert depuis un message perd ses paramètres de suivi, et le détour par Google', r?.on);
   ok(r?.on.after[0] === 'https://librairie.test/livre?id=42&utm_source=infolettre&fbclid=abc' && /^https:\/\/www\.google\.com\/url/.test(r.on.after[1]), '… le message, lui, garde les siens', r?.on);
   ok(r?.off.seen[0] === 'https://librairie.test/livre?id=42&utm_source=infolettre&fbclid=abc', '… et « Tels quels » les ouvre comme ils sont', r?.off);
+
+  // ----- champs d'un modèle, @mention -----
+  r = await step('champs d’un modèle', `
+    const ui = await module('ui.js'); ui.prefs.templates = [{ name: 'Merci', html: '<p>Bonjour {prénom},</p><p>Merci pour {Objet}. Le {date}, {moi}.</p><p>{inconnu} {heure}</p>' }]; ui.savePrefs();
+    const use = async () => { $('.comp-editor').focus(); byText('.comp-tools button', 'Modèles').click(); const hint = (await until(() => $('.menu .menu-title')))?.textContent; (await item('Merci')).click(); await until(() => /Bonjour/.test(editorText())); await wait(200); return hint; };
+    clearToasts(); $('.compose-btn').click(); await until(() => $('.comp-editor')); type($('.comp-subject'), 'RE: le souper');
+    const i = $('[data-row=to] input'); i.focus(); i.value = 'lea@exemple.test;'; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(150);
+    const hint = await use(), filled = editorText(), quiet = toasts(); await shut();
+    clearToasts(); $('.compose-btn').click(); await until(() => $('.comp-editor')); await use();
+    const chosen = String(getSelection()), said = toasts(); document.execCommand('insertText', false, 'Zoé'); const typed = editorText(); await shut();
+    ui.prefs.templates = []; ui.savePrefs();
+    return { hint, filled, quiet, chosen, said, typed };`);
+  ok(/\{prénom\}.*\{date\}.*\{moi\}/.test(r?.hint || '') && /Bonjour Léa,/.test(r?.filled || '') && /Merci pour le souper\. Le \d{1,2}\S* \S+ 20\d\d, Camille Tremblay\./.test(r.filled) && /\{inconnu\} \d/.test(r.filled) && !/À remplir/.test(r.quiet), 'modèle : {prénom}, {objet}, {date} et {moi} remplis à l’insertion ; un champ inconnu reste tel quel', r);
+  ok(r?.chosen === '{prénom}' && /À remplir\s:\s\{prénom\}/.test(r.said) && /Bonjour Zoé,/.test(r.typed), '… sans destinataire, {prénom} reste à remplir, déjà choisi : on tape par-dessus', r);
+  r = await step('mention', `
+    $('.compose-btn').click(); await until(() => $('.comp-editor')); const ed = $('.comp-editor'); ed.focus();
+    document.execCommand('insertText', false, 'Merci @Lé'); const list = await until(() => $('.mention-list')); const shown = list ? $$('.mention-item', list).map((x) => x.textContent) : [];
+    key('Enter'); await wait(150);
+    const link = ed.querySelector('a[href^="mailto:"]'), to = $$('[data-row=to] .chip').map((x) => x.textContent);
+    document.execCommand('insertText', false, 'et @Ma'); await until(() => $('.mention-list')); key('Escape'); await wait(100);
+    const gone = !$('.mention-list'), plainAt = /@Ma$/.test(editorText()); document.execCommand('insertText', false, ' a@b.test'); await wait(100); const mail = !$('.mention-list');
+    document.execCommand('insertText', false, ' @Ol'); const again = !!(await until(() => $('.mention-list'))); await shut(); const away = !$('.mention-list');
+    return { shown, link: link && [link.getAttribute('href'), link.textContent], to, gone, plainAt, mail, again, away };`);
+  ok(r?.shown.some((x) => /Léa Fortin/.test(x)) && r.link?.[0] === 'mailto:lea@exemple.test' && r.link[1] === '@Léa Fortin' && r.to.some((x) => /Léa Fortin/.test(x)), '« @Lé » : la personne choisie est écrite et ajoutée aux destinataires', r);
+  ok(r?.gone && r.plainAt && r.mail && r.again && r.away, '… Échap laisse le « @ » tel quel, une adresse tapée n’ouvre pas la liste, et la liste part avec la fenêtre', r);
 } catch (e) { crash(e); }
 await finish();

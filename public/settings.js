@@ -177,7 +177,7 @@ export function openSettings(ctx) {
         // Les liens « mailto: » des autres sites : le navigateur demande lui-même son accord.
         isSecureContext && navigator.registerProtocolHandler && field(t('Adresses des autres sites'), h('button.btn', { type: 'button', onclick: () => { try { navigator.registerProtocolHandler('mailto', location.origin + '/?mailto=%s'); toast(t('Votre navigateur vous demande maintenant son accord. S’il ne demande rien, c’est déjà fait, ou refusé dans ses réglages.'), { timeout: 9000 }); } catch (e) { fail(e); } } }, t('Les ouvrir avec Harfang')), t('Cliquer une adresse de courriel, ailleurs sur le Web, ouvrira un nouveau message ici.')),
         ...sigs,
-        h('div.setting.col', h('span.setting-label', t('Modèles de réponses')), tplList),
+        h('div.setting.col', h('span.setting-label', t('Modèles de réponses'), h('small', t('Écrits dans un modèle, {prénom}, {nom}, {objet}, {date}, {heure} et {moi} se remplissent quand on l’insère.'))), tplList),
       ];
     }],
     offline: [t('Hors ligne'), 'cloudOff', () => away()],

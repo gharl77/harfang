@@ -24,7 +24,8 @@ database.
   folders — on one message, many, or a whole folder, with undo; “To do” with due dates and reminders; from one account to
   another; folder export and import (`.mbox`)
 - **Writing**: reply, reply all, forward, formatting, images in the text, attachments, automatic drafts,
-  signatures, templates, undo send; read a message while writing another
+  signatures, templates with fields (`{first name}`, `{subject}`…), “@” to mention and add someone, undo send; read a
+  message while writing another
 - **Rules**: automatic filing with several conditions and actions, also of what is already there; blocked and safe senders;
   out-of-office reply — by the server or, if it offers none, by Harfang
 - **Following up**: a reminder if nobody replies, snoozing, a newsletters page to get rid of them

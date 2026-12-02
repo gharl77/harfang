@@ -20,6 +20,7 @@ import { pieces } from '../public/find.js';
 import { inviteOf } from '../public/rsvp.js';
 import { boxWanted, buttons, codeIn, excerpt, fromHtml, fromWanted, notice, quietNow } from '../public/notice.js';
 import { cleanLink } from '../public/liens.js';
+import { fieldOf, fillFields, firstName } from '../public/champs.js';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
 import { createBook } from '../lib/carnet.js';
 import { meetingIn, meetingOf } from '../public/meet.js';
@@ -637,6 +638,14 @@ try {
   const off = LINKS.filter(([a, b]) => cleanLink(a) !== b), moved = SAME.filter((a) => cleanLink(a) !== a);
   ok(!off.length, 'lien ouvert : sans paramètres de suivi (utm_, fbclid, gclid…), ni détour par Google, Facebook ou YouTube ; le reste tel qu’écrit', off.map(([a]) => a + ' → ' + cleanLink(a)));
   ok(!moved.length, '… mais un lien sans suivi ne bouge pas, ni les détours de sécurité (Safe Links), ni ce qui n’est pas une page web', moved.map((a) => a + ' → ' + cleanLink(a)));
+  { // Les champs d'un modèle
+    const a = fillFields('<p title="{prénom}">Bonjour {Prénom}, {objet} : {inconnu} {nom}.</p><p>{First Name} — {my name}, {PRENOM}</p>', { first: 'Léa', subject: '<b>souper</b> & vin', name: '', me: 'Camille' });
+    ok(a.html === '<p title="{prénom}">Bonjour Léa, &lt;b&gt;souper&lt;/b&gt; &amp; vin : {inconnu} {nom}.</p><p>Léa — Camille, Léa</p>' && a.left.join() === '{nom}',
+      'modèle : {prénom}, {objet}, {first name}, {my name} remplis (sans accents ni majuscules à respecter, valeurs échappées) ; les balises ne sont pas touchées ; un champ sans valeur est rendu à remplir, un inconnu reste tel quel', a);
+    const names = [[{ name: 'Léa Fortin' }, 'Léa'], [{ name: 'Fortin, Léa' }, 'Léa'], [{ name: '"Roy, Olivier"' }, 'Olivier'], [{ name: 'lea@exemple.test' }, ''], [{ name: ' ' }, ''], [null, '']];
+    const wrong = names.filter(([p, want]) => firstName(p) !== want);
+    ok(!wrong.length && fieldOf(' Nom  complet ') === 'name' && fieldOf('heure') === 'time' && !fieldOf('prénom2'), '… le prénom d’une personne (« Fortin, Léa » se lit à l’envers ; rien pour une adresse seule)', wrong);
+  }
 
   {
   // Quand, de qui, de quels dossiers

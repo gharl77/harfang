@@ -246,7 +246,13 @@ passent par le serveur Harfang dans la rédaction aussi ; le message envoyé gar
 - **Adresse refusée** (serveur IMAP) : si le serveur d'envoi refuse une adresse parmi d'autres, le message part
   aux autres. Un avis nomme l'adresse refusée et reste affiché ; « Détails » donne la raison.
 - **Modèles** : enregistrez un texte que vous réutilisez souvent, puis insérez-le d'un clic, images comprises,
-  sur tous vos appareils.
+  sur tous vos appareils. Écrits dans un modèle, `{prénom}`, `{nom}`, `{courriel}`, `{objet}`, `{date}`, `{jour}`,
+  `{heure}` et `{moi}` se remplissent quand on l'insère, d'après le premier destinataire et l'objet ; ce qui n'a pas
+  encore de valeur reste écrit, déjà choisi : tapez par-dessus. Les noms anglais (`{first name}`, `{subject}`…) marchent
+  aussi.
+- **Mentionner quelqu'un** : dans le texte, tapez « @ » puis les premières lettres d'un nom, et choisissez dans la liste
+  (flèches, Entrée). La personne est écrite (« @Léa Fortin », un lien vers son adresse) et ajoutée aux destinataires si
+  elle n'y était pas. Échap laisse le « @ » tel quel.
 - **Options du message** (le bouton « ⋯ » de la rédaction) : **importance haute** ou **basse**, que Outlook et la plupart des
   logiciels montrent ; et **demander un accusé de lecture**. Ce qui est choisi se rappelle sous les destinataires, se retire
   d'un clic, et reste avec le brouillon. Un accusé n'est jamais garanti : le destinataire choisit de l'envoyer ou non.
@@ -647,7 +653,7 @@ affichées.
 | Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol, étapes rapides |
 | | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, liens ouverts (sans paramètres de suivi), expéditeurs sans avertissement, conversations ignorées |
-| Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles |
+| Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles et leurs champs |
 | | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
 | | Hors ligne | Garder des messages, et leurs pièces jointes, sur cet appareil pour s'ouvrir sans réseau ; ce qui attend le réseau |
 | | Catégories | Nom de chaque couleur (pas chez Outlook.com ni Exchange, qui ne gardent ni étiquettes, ni épingles, ni reports) |

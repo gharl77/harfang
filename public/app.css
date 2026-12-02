@@ -1135,6 +1135,11 @@ select.field { appearance: none; -webkit-appearance: none; padding-inline-end: 3
 .banner.is-receipt { color: var(--text); }
 .banner.is-receipt > .ico { color: var(--accent); }
 .banner.is-receipt .muted { font-weight: 400; }
+/* « @ » dans la rédaction : la liste des contacts, sous ce qu'on tape. */
+.mention-list { position: fixed; z-index: 60; max-height: 260px; overflow: auto; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.mention-item { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+.mention-item small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.mention-item[aria-selected="true"], .mention-item:hover { background: var(--selected); }
 /* Un code à usage unique : lisible d'un coup d'œil, chiffre par chiffre. */
 .banner.is-code { color: var(--text); }
 .banner.is-code > .ico { color: var(--accent); }

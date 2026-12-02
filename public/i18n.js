@@ -1088,6 +1088,9 @@ Object.assign(EN, {
 
 // Les codes à usage unique.
 Object.assign(EN, {
+  'Champs remplis à l’insertion : {0}': 'Fields filled in when inserted: {0}', 'À remplir : {0}': 'To fill in: {0}',
+  'Écrits dans un modèle, {prénom}, {nom}, {objet}, {date}, {heure} et {moi} se remplissent quand on l’insère.':
+    'Written in a template, {first name}, {name}, {subject}, {date}, {time} and {me} are filled in when it is inserted.',
   'Liens ouverts': 'Opened links', 'Sans leurs paramètres de suivi': 'Without their tracking parameters', 'Tels quels': 'As they are',
   'Un lien perd ce qui dit d’où vous venez (utm_source, fbclid…), et le détour d’un service qui note le clic (Google, Facebook…). Le message n’est pas modifié.':
     'A link loses what says where you come from (utm_source, fbclid…), and the detour through a service that records the click (Google, Facebook…). The message is not changed.',

@@ -24,7 +24,8 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
   épingler, catégories de couleur, dossiers favoris — sur un message, plusieurs ou tout un dossier, avec « Annuler » ;
   « À faire » avec échéance et rappel ; d'un compte à l'autre ; exporter et importer un dossier (`.mbox`)
 - **Rédaction** : répondre, répondre à tous, transférer, mise en forme, images dans le texte, pièces
-  jointes, brouillons automatiques, signatures, modèles, annulation de l'envoi ; lire un message pendant qu'on écrit
+  jointes, brouillons automatiques, signatures, modèles à champs (`{prénom}`, `{objet}`…), « @ » pour mentionner et
+  ajouter quelqu'un, annulation de l'envoi ; lire un message pendant qu'on écrit
 - **Règles** : classement automatique à plusieurs conditions et actions, aussi sur ce qui est déjà reçu ; expéditeurs bloqués et
   approuvés ; réponse d'absence — par le serveur ou, s'il n'en offre pas, par Harfang
 - **Suivi** : rappel si personne ne répond, report d'un message, page des infolettres pour s'en défaire
