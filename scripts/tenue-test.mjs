@@ -21,6 +21,8 @@ import { inviteOf } from '../public/rsvp.js';
 import { boxWanted, buttons, codeIn, excerpt, fromHtml, fromWanted, notice, quietNow } from '../public/notice.js';
 import { cleanLink } from '../public/liens.js';
 import { fieldOf, fillFields, firstName } from '../public/champs.js';
+import { rtfOf, unpackTnef } from '../public/tnef.js';
+import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
 import { createBook } from '../lib/carnet.js';
 import { meetingIn, meetingOf } from '../public/meet.js';
@@ -645,6 +647,27 @@ try {
     const names = [[{ name: 'Léa Fortin' }, 'Léa'], [{ name: 'Fortin, Léa' }, 'Léa'], [{ name: '"Roy, Olivier"' }, 'Olivier'], [{ name: 'lea@exemple.test' }, ''], [{ name: ' ' }, ''], [null, '']];
     const wrong = names.filter(([p, want]) => firstName(p) !== want);
     ok(!wrong.length && fieldOf(' Nom  complet ') === 'name' && fieldOf('heure') === 'time' && !fieldOf('prénom2'), '… le prénom d’une personne (« Fortin, Léa » se lit à l’envers ; rien pour une adresse seule)', wrong);
+  }
+  { // winmail.dat
+    const text = (x) => Buffer.from(x).toString('latin1');
+    const all = unpackTnef(makeTnef({ codepage: 1251, rtf: RTF_SAMPLE, files: [
+      { name: 'Résumé – 2026.pdf', title: 'RESUME~1.PDF', data: '%PDF-1.4 x', type: 'application/pdf' },
+      { name: 'notes.txt', long: false, data: 'Bonjour' },
+      { name: 'Image', method: 6, data: 'ole' },
+      { name: 'x', titleBytes: Buffer.from([0xee, 0xf2, 0xf7, 0xb8, 0xf2, 0x2e, 0x74, 0x78, 0x74]), long: false, data: 'cyr' },
+      { name: 'vide.bin' },
+    ] }));
+    const seen = all?.files.map((f) => [f.name, f.type, Buffer.from(f.data).toString()]);
+    ok(JSON.stringify(seen) === JSON.stringify([['Résumé – 2026.pdf', 'application/pdf', '%PDF-1.4 x'], ['notes.txt', 'text/plain', 'Bonjour'], ['отчёт.txt', 'text/plain', 'cyr']]) && all.skipped === 2,
+      'winmail.dat : ses pièces en sortent, avec leur nom long, leur type et l’alphabet d’Outlook ; un objet OLE ou une pièce vide sont comptés à part', all);
+    const only = unpackTnef(makeTnef({ rtf: RTF_SAMPLE }))?.files, bare = unpackTnef(makeTnef({})), head = Buffer.alloc(16);
+    head.writeUInt32LE(18, 0); head.writeUInt32LE(6, 4); head.write('MELA', 8, 'latin1');
+    const mela = rtfOf(Buffer.concat([head, Buffer.from('{\\rtf}', 'latin1')]));
+    ok(only?.length === 1 && only[0].name === 'message.rtf' && text(only[0].data) === RTF_PLAIN && text(mela || []) === '{\\rtf}' && bare?.files.length === 0 && !bare.skipped,
+      '… sans pièce, le texte mis en forme devient « message.rtf » (compressé : l’exemple de Microsoft ; ou non) ; sans rien, rien', { only, mela, bare });
+    const one = makeTnef({ files: [{ name: 'a.txt', data: 'abc' }] }), cut = [10, 40, one.length - 3].map((n) => unpackTnef(one.subarray(0, n)));
+    ok(unpackTnef(Buffer.from('PK\x03\x04 un zip')) === null && cut[0]?.files.length === 0 && cut[1]?.files.length === 0 && cut[2]?.files[0]?.name === 'a.txt',
+      '… un autre fichier n’est pas pris pour un winmail.dat, et un winmail.dat tronqué rend ce qui a pu en être lu', cut);
   }
 
   {

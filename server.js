@@ -11,6 +11,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { applyOps } from './public/merge.js';
 import { tidyName } from './public/parts.js';
+import { unpackTnef } from './public/tnef.js';
 import { createFeeds } from './lib/agendas.js';
 import { createRelay } from './lib/relais.js';
 import { CONTACTS, createBook } from './lib/carnet.js';
@@ -755,7 +756,8 @@ async function handleMail(req, res, url, p, ctx) {
     // autre personne, la réponse est non. L'étiquette porte la personne : celle d'une autre ne vaut rien.
     // Un script de règles, lui, change sans changer d'identifiant (serveur IMAP) : il n'est jamais gardé.
     const script = blobId.startsWith('sieve~'), acc = accOf();
-    const etag = `"${crypto.createHmac('sha256', KEY).update(JSON.stringify([userKey, acc, blobId, type, rawName, url.searchParams.has('dl')])).digest('base64url').slice(0, 27)}"`;
+    const inner = url.searchParams.get('tnef');
+    const etag = `"${crypto.createHmac('sha256', KEY).update(JSON.stringify([userKey, acc, blobId, type, rawName, url.searchParams.has('dl'), inner])).digest('base64url').slice(0, 27)}"`;
     if (!script && req.headers['if-none-match'] === etag) { res.writeHead(304, { ETag: etag, 'Cache-Control': 'private, no-cache' }); return res.end(); }
     let r = null, data = null;
     if (imap) data = await imap.blob(...creds, blobId);
@@ -767,6 +769,23 @@ async function handleMail(req, res, url, p, ctx) {
       r = await upstream(target, { headers: { Authorization: auth.a } }, { ms: READ_MS, gone: res }).finally(done);
       upstreamFailed(r);
       if (!r.ok) throw new HttpError(r.status === 404 ? 404 : 502, 'Pièce introuvable');
+    }
+    // Une pièce enfermée dans un winmail.dat (Outlook, voir tnef.js) : « tnef=list » rend la liste, « tnef=N » la Nᵉ pièce, servie
+    // comme les autres. Le fichier est lu en entier, jusqu'à 50 Mo.
+    if (inner !== null) {
+      const most = 50 * 1024 * 1024;
+      if (!data && Number(r.headers.get('content-length') || 0) > most) throw new HttpError(413, 'Fichier trop gros pour être ouvert ici');
+      if (!data) { data = Buffer.from(await r.arrayBuffer()); r = null; }
+      if (data.length > most) throw new HttpError(413, 'Fichier trop gros pour être ouvert ici');
+      const got = unpackTnef(data);
+      if (!got) throw new HttpError(422, 'Ce fichier winmail.dat ne se lit pas');
+      if (inner === 'list') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        return res.end(JSON.stringify({ files: got.files.map((f) => ({ name: f.name, type: f.type, size: f.data.length, ...(f.body ? { body: true } : {}) })), skipped: got.skipped }));
+      }
+      const f = /^\d{1,4}$/.test(inner) ? got.files[Number(inner)] : null;
+      if (!f) throw new HttpError(404, 'Pièce introuvable');
+      data = Buffer.from(f.data.buffer, f.data.byteOffset, f.data.length);
     }
     // Jamais de HTML ni de script servi depuis notre origine : tout ce qui n'est pas
     // une image ou un PDF est proposé en téléchargement, et isolé par une CSP.

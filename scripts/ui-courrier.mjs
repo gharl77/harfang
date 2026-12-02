@@ -2,6 +2,7 @@
 // réservations, expéditeurs vérifiés, faire de la place, pièces jointes, nouveaux expéditeurs, réponse rapide, réactions.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
 import { pilot, HELP, PREFS } from './dev/pilote.mjs';
+import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
 
 const { browser, start, up, tmp, ok, step: raw, crash, finish } = await pilot(9353);
 const MORE = HELP + `
@@ -90,5 +91,28 @@ try {
     return { shown, link: link && [link.getAttribute('href'), link.textContent], to, gone, plainAt, mail, again, away };`);
   ok(r?.shown.some((x) => /Léa Fortin/.test(x)) && r.link?.[0] === 'mailto:lea@exemple.test' && r.link[1] === '@Léa Fortin' && r.to.some((x) => /Léa Fortin/.test(x)), '« @Lé » : la personne choisie est écrite et ajoutée aux destinataires', r);
   ok(r?.gone && r.plainAt && r.mail && r.again && r.away, '… Échap laisse le « @ » tel quel, une adresse tapée n’ouvre pas la liste, et la liste part avec la fenêtre', r);
+
+  // ----- winmail.dat -----
+  const WINMAIL = makeTnef({ rtf: RTF_SAMPLE, files: [{ name: 'Résumé – 2026.pdf', data: '%PDF-1.4 x', type: 'application/pdf' }, { name: 'notes.txt', data: 'Bonjour' },
+    { name: 'page.html', data: '<script>parent.pris = 1</script>' }, { name: 'Image', method: 6, data: 'ole' }] }).toString('base64');
+  const RTF_ONLY = makeTnef({ rtf: RTF_SAMPLE }).toString('base64');
+  r = await step('winmail.dat', `
+    const jmap = await module('jmap.js');
+    const attach = async (b64) => { const up = await jmap.upload(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'winmail.dat', { type: 'application/ms-tnef' })); return [{ blobId: up.blobId, name: 'winmail.dat', type: 'application/ms-tnef', disposition: 'attachment' }]; };
+    const head = async (url) => { const res = await fetch(url); return { body: await res.text(), type: res.headers.get('content-type'), disp: res.headers.get('content-disposition'), csp: res.headers.get('content-security-policy') || '' }; };
+    await receive('Rapport de Maude', { ...text('Voir la pièce jointe.'), attachments: await attach('${WINMAIL}') });
+    await until(() => $$('.atts.is-inner .att').length);
+    const outer = $$('.atts:not(.is-inner) .att-name').map((x) => x.textContent), inner = $$('.atts.is-inner .att-name').map((x) => x.textContent);
+    const said = $('.atts.is-inner .att-from').textContent, all = !!byText('.atts.is-inner .linkbtn', 'Tout télécharger (3)');
+    const chips = $$('.atts.is-inner .att'), pdf = await head(chips[0].querySelector('.att-open').href), notes = await head(chips[1].querySelector('a.ibtn').href), page = await head(chips[2].querySelector('.att-open').href);
+    await receive('Texte d’Outlook', { ...text('Bonjour.'), attachments: await attach('${RTF_ONLY}') });
+    await until(() => $$('.atts.is-inner .att').length);
+    const rtf = { names: $$('.atts.is-inner .att-name').map((x) => x.textContent), said: $('.atts.is-inner .att-from').textContent, file: await head($('.atts.is-inner a.ibtn').href) };
+    return { outer, inner, said, all, pdf, notes, page, rtf, taken: window.pris };`);
+  ok(r?.outer.includes('winmail.dat') && JSON.stringify(r.inner) === JSON.stringify(['Résumé – 2026.pdf', 'notes.txt', 'page.html']) && /Dans « winmail\.dat », envoyé par Outlook\s?:.*Une pièce n’a pas pu en être sortie/.test(r.said) && r.all,
+    'winmail.dat : les pièces qu’il enferme s’ouvrent comme les autres, et lui reste là ; ce qui n’a pas pu en sortir est dit', r);
+  ok(r?.pdf.body === '%PDF-1.4 x' && r.pdf.type === 'application/pdf' && /^inline/.test(r.pdf.disp) && r.notes.body === 'Bonjour' && /^attachment; filename\*=UTF-8''notes\.txt/.test(r.notes.disp)
+    && /^attachment/.test(r.page.disp) && /sandbox/.test(r.page.csp) && !r.taken, '… servies avec les précautions des autres pièces (une page HTML n’est que téléchargée, sans script)', r && { pdf: r.pdf, notes: r.notes, page: r.page });
+  ok(JSON.stringify(r?.rtf.names) === '["message.rtf"]' && /ne contient que le texte du message/.test(r.rtf.said) && r.rtf.file.body === RTF_PLAIN, '… sans pièce, le texte mis en forme par Outlook s’ouvre en « message.rtf »', r?.rtf);
 } catch (e) { crash(e); }
 await finish();

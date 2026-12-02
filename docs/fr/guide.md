@@ -57,6 +57,9 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
   L'administrateur peut s'en passer : les images viennent alors directement à l'appareil.
 - **Pièces jointes** : un clic ouvre un aperçu pour les images, les PDF et le texte ; la flèche télécharge
   le fichier. « Tout télécharger » apparaît quand il y en a plusieurs.
+- **winmail.dat** : ce fichier, qu'Outlook joint quand il garde pour lui la mise en forme, enferme les vraies pièces
+  jointes. Harfang les en sort : elles paraissent juste dessous, et s'ouvrent comme les autres. S'il n'y en a pas, le
+  texte mis en forme s'ouvre en « message.rtf ». Un message joint ou un objet incrusté n'en sortent pas : Harfang le dit.
 - **Se désabonner** : le lien apparaît à côté des destinataires quand l'infolettre le permet. Pour voir toutes vos infolettres à la
   fois, voir [Trier et organiser](#trier-et-organiser).
 - **La fiche d'une personne** : un clic sur un nom, expéditeur ou destinataire, montre son adresse et dit si vous la connaissez. On

@@ -18,8 +18,9 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
 [guide d'administration](docs/fr/administration.md)
 
 - **Lecture** : conversations regroupées, images externes bloquées sauf pour les gens que vous connaissez (et
-  relayées par le serveur), aperçu des pièces jointes, réponse aux invitations, désabonnement en un clic,
-  avertissement devant un lien trompeur ou un expéditeur douteux
+  relayées par le serveur), aperçu des pièces jointes (même enfermées dans un winmail.dat), réponse aux invitations,
+  désabonnement en un clic, avertissement devant un lien trompeur ou un expéditeur douteux, codes à usage unique copiés
+  d'un geste (aussi depuis la notification), liens ouverts sans leurs paramètres de suivi
 - **Organisation** : supprimer, archiver, déplacer (menu ou glisser-déposer), indésirable, indicateur,
   épingler, catégories de couleur, dossiers favoris — sur un message, plusieurs ou tout un dossier, avec « Annuler » ;
   « À faire » avec échéance et rappel ; d'un compte à l'autre ; exporter et importer un dossier (`.mbox`)

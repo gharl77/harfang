@@ -1086,8 +1086,16 @@ Object.assign(EN, {
   'Cet appareil n’est plus connecté': 'This device is no longer signed in', 'Pour cet appareil-ci, utilisez « Se déconnecter »': 'For this device, use “Sign out”',
 });
 
-// Les codes à usage unique.
+// Ce que font les autres : codes à usage unique, liens, champs des modèles, winmail.dat…
 Object.assign(EN, {
+  'Pièces de « {0} »': 'Attachments in “{0}”',
+  'Ouverture de « {0} »…': 'Opening “{0}”…',
+  'Une pièce n’a pas pu en être sortie (un message joint ou un objet).': 'One attachment could not be taken out of it (an attached message or an object).',
+  '{0} pièces n’ont pas pu en être sorties (des messages joints ou des objets).': '{0} attachments could not be taken out of it (attached messages or objects).',
+  '« {0} » ne contient que la mise en forme du message, faite par Outlook.': '“{0}” only holds the message formatting, made by Outlook.',
+  '« {0} » ne contient que le texte du message, mis en forme par Outlook :': '“{0}” only holds the message text, formatted by Outlook:',
+  'Dans « {0} », envoyé par Outlook :': 'In “{0}”, sent by Outlook:',
+  '« {0} » n’a pas pu être ouvert ici : téléchargez-le pour l’ouvrir dans Outlook.': '“{0}” could not be opened here: download it to open it in Outlook.',
   'Champs remplis à l’insertion : {0}': 'Fields filled in when inserted: {0}', 'À remplir : {0}': 'To fill in: {0}',
   'Écrits dans un modèle, {prénom}, {nom}, {objet}, {date}, {heure} et {moi} se remplissent quand on l’insère.':
     'Written in a template, {first name}, {name}, {subject}, {date}, {time} and {me} are filled in when it is inserted.',

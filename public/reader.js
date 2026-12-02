@@ -301,17 +301,46 @@ function msgCard(e) {
   if (shape.signed) note(icon('shield', 14), t('Message signé ({0}). Harfang ne vérifie pas cette signature.', shape.signed));
   if (Object.values(e.bodyValues || {}).some((v) => v?.isTruncated)) note(t('Ce message est très long : seul le début est affiché.'));
   if (atts.length) {
-    card.append(h('div.atts', { 'aria-label': t('Pièces jointes') }, atts.map((a) => {
-      const name = attName(a);
-      return h('div.att',
-        h('a.att-open', { href: blobUrl(a.blobId, name, a.type), target: '_blank', rel: 'noopener', title: t('Ouvrir « {0} »', name),
-          onclick: (ev) => { if (canPreview(a) && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); viewAttachment(a); } } },
-          icon(a.type?.startsWith('image/') ? 'image' : 'draft', 18), h('span.att-name', name), h('span.muted', fmtSize(a.size || 0))),
-        isCardFile(a) && has(CAP.contacts) && ibtn('userPlus', t('Ajouter aux contacts'), () => addCardFile(a)),
-        h('a.ibtn', { href: blobUrl(a.blobId, name, a.type, true), download: name, title: t('Télécharger « {0} »', name), 'aria-label': t('Télécharger « {0} »', name) }, icon('download', 16)));
-    }), atts.length > 1 && h('button.linkbtn', { type: 'button', onclick: () => downloadAll(atts) }, t('Tout télécharger ({0})', atts.length))));
+    card.append(h('div.atts', { 'aria-label': t('Pièces jointes') }, atts.map(attChip),
+      atts.length > 1 && h('button.linkbtn', { type: 'button', onclick: () => downloadAll(atts) }, t('Tout télécharger ({0})', atts.length))));
+    for (const a of atts) if (isTnef(a)) card.append(tnefCard(a));
   }
   return card;
+}
+// L'adresse d'une pièce ; celle qui sort d'un winmail.dat porte son rang (voir tnef.js).
+const attUrl = (a, dl = false) => blobUrl(a.blobId, attName(a), a.type, dl) + (a.inner != null ? '&tnef=' + a.inner : '');
+function attChip(a) {
+  const name = attName(a);
+  return h('div.att',
+    h('a.att-open', { href: attUrl(a), target: '_blank', rel: 'noopener', title: t('Ouvrir « {0} »', name),
+      onclick: (ev) => { if (canPreview(a) && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); viewAttachment(a); } } },
+      icon(a.type?.startsWith('image/') ? 'image' : 'draft', 18), h('span.att-name', name), h('span.muted', fmtSize(a.size || 0))),
+    a.inner == null && isCardFile(a) && has(CAP.contacts) && ibtn('userPlus', t('Ajouter aux contacts'), () => addCardFile(a)),
+    h('a.ibtn', { href: attUrl(a, true), download: name, title: t('Télécharger « {0} »', name), 'aria-label': t('Télécharger « {0} »', name) }, icon('download', 16)));
+}
+// winmail.dat : ce qu'Outlook joint quand il garde pour lui la mise en forme. Les pièces qu'il enferme, sorties par le serveur,
+// s'ouvrent comme les autres ; le fichier lui-même reste là, tel qu'il est arrivé.
+const TNEF = /^application\/(?:vnd\.)?ms-tnef$/i;
+const isTnef = (a) => a.inner == null && (TNEF.test(a.type || '') || /^winmail\.dat$/i.test(a.name || ''));
+const inside = new Map();
+function tnefCard(a) {
+  const name = attName(a), key = attUrl(a), box = h('div.atts.is-inner', { 'aria-label': t('Pièces de « {0} »', name) }, h('p.att-from.muted', t('Ouverture de « {0} »…', name)));
+  let got = inside.get(key);
+  if (!got) {
+    got = fetch(key + '&tnef=list', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))));
+    inside.set(key, got);
+    if (inside.size > 40) inside.delete(inside.keys().next().value);
+    got.catch(() => inside.delete(key));
+  }
+  got.then(({ files = [], skipped = 0 }) => {
+    const kids = files.map((f, i) => ({ blobId: a.blobId, name: f.name, type: f.type, size: f.size, inner: i }));
+    const lost = !skipped ? '' : ' ' + (skipped === 1 ? t('Une pièce n’a pas pu en être sortie (un message joint ou un objet).') : t('{0} pièces n’ont pas pu en être sorties (des messages joints ou des objets).', skipped));
+    const said = !kids.length ? t('« {0} » ne contient que la mise en forme du message, faite par Outlook.', name)
+      : files[0].body ? t('« {0} » ne contient que le texte du message, mis en forme par Outlook :', name) : t('Dans « {0} », envoyé par Outlook :', name);
+    box.replaceChildren(h('p.att-from.muted', said + lost), ...kids.map(attChip),
+      kids.length > 1 && h('button.linkbtn', { type: 'button', onclick: () => downloadAll(kids) }, t('Tout télécharger ({0})', kids.length)));
+  }).catch(() => box.replaceChildren(h('p.att-from.muted', t('« {0} » n’a pas pu être ouvert ici : téléchargez-le pour l’ouvrir dans Outlook.', name))));
+  return box;
 }
 // Le code à usage unique que donne un message (validation, connexion), à copier d'un geste. Le message lui-même reste tel quel ; un
 // message douteux ou indésirable n'en propose pas.
@@ -456,15 +485,15 @@ async function reportPhishing(e) {
 const canPreview = (a) => /^(image\/(png|jpe?g|gif|webp|avif|bmp)|application\/pdf|text\/plain)$/.test(a.type || '');
 function viewAttachment(a) {
   const name = attName(a);
-  const url = blobUrl(a.blobId, name, a.type);
+  const url = attUrl(a);
   dialog({ title: name, ok: null, cancel: t('Fermer'), wide: true, body: h('div.viewer',
     a.type.startsWith('image/') ? h('img.viewer-img', { src: url, alt: name }) : h('iframe.viewer-frame', { src: url, title: name }),
-    h('div', h('a.btn', { href: blobUrl(a.blobId, name, a.type, true), download: name }, icon('download', 16), t('Télécharger')))) });
+    h('div', h('a.btn', { href: attUrl(a, true), download: name }, icon('download', 16), t('Télécharger')))) });
 }
 async function downloadAll(atts) {
   for (const a of atts) {
     const name = attName(a);
-    const link = h('a', { href: blobUrl(a.blobId, name, a.type, true), download: name, hidden: true });
+    const link = h('a', { href: attUrl(a, true), download: name, hidden: true });
     document.body.append(link); link.click(); link.remove();
     await new Promise((r) => setTimeout(r, 450));
   }

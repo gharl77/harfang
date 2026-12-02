@@ -55,6 +55,9 @@ the others expand with a click on their header.
   off: images then come straight to the device.
 - **Attachments**: a click opens a preview for images, PDFs and text; the arrow downloads the file.
   “Download all” appears when there are several.
+- **winmail.dat**: this file, which Outlook attaches when it keeps the formatting to itself, holds the real
+  attachments. Harfang takes them out: they show right below, and open like the others. If there are none, the
+  formatted text opens as “message.rtf”. An attached message or an embedded object do not come out: Harfang says so.
 - **Unsubscribe**: the link appears next to the recipients when the newsletter allows it. To see all your newsletters at once, see
   [Sorting and organizing](#sorting-and-organizing).
 - **A person's card**: clicking a name, sender or recipient, shows their address and says whether you know them. You can write to

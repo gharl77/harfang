@@ -514,6 +514,8 @@ body.reading .main[data-pane="off"] .list { display: none; }
 .unsub { margin-inline-start: 10px; font-size: 12.5px; }
 .push-state { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 13px; margin-top: -6px; }
 .atts > .linkbtn { align-self: center; }
+.atts.is-inner { margin-top: -6px; }
+.att-from { flex-basis: 100%; margin: 0; font-size: 13px; }
 .cal-modes { display: flex; gap: 6px; }
 /* La semaine et la journée, heure par heure. */
 .mod:not(.is-month) > .cal-grid, .mod.is-month > .cal-time { display: none; }
