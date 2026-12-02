@@ -36,7 +36,22 @@ function readLine(line) {
   const types = params.filter(([k]) => !k || k === 'TYPE').flatMap(([, v]) => v.toUpperCase().split(','));
   const charset = params.find(([k]) => k === 'CHARSET')?.[1] || '';
   const coded = params.some(([k, v]) => (!k || k === 'ENCODING') && /^quoted-printable$/i.test(v));
-  return { key: m[1].toUpperCase(), types, value: coded ? decodeQp(m[3], charset) : m[3] };
+  return { key: m[1].toUpperCase(), types, params: m[2].toUpperCase(), value: coded ? decodeQp(m[3], charset) : m[3] };
+}
+// La photo d'une fiche : jointe (« data: », ou en base64 avec son type, vCard 2.1 et 3.0), ou une adresse du Web, gardée sans
+// être chargée.
+const IMAGE = { JPEG: 'image/jpeg', JPG: 'image/jpeg', PNG: 'image/png', GIF: 'image/gif', WEBP: 'image/webp' };
+const MAGIC = [['/9j/', 'image/jpeg'], ['iVBORw0KGgo', 'image/png'], ['R0lGOD', 'image/gif'], ['UklGR', 'image/webp']];
+const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
+export function photoMedia(params, value) {
+  const v = String(value || '').trim(), p = String(params || '').toUpperCase(), media = (uri, mediaType) => ({ '@type': 'Media', kind: 'photo', uri, ...(mediaType ? { mediaType } : {}) });
+  const data = /^data:(image\/(?:jpeg|png|gif|webp));base64,([\s\S]*)$/i.exec(v);
+  if (data) { const b = data[2].replace(/\s+/g, ''); return B64.test(b) ? media(`data:${data[1].toLowerCase()};base64,${b}`, data[1].toLowerCase()) : null; }
+  if (/^https?:\/\/\S+$/i.test(v)) return v.length <= 4000 ? media(v) : null;
+  if (!/(?:^|;)(?:ENCODING=)?(?:B|BASE64)(?=;|$)/.test(p)) return null;
+  const b = v.replace(/\s+/g, ''), said = /(?:^|;|,)(?:TYPE=)?"?(?:IMAGE\/)?(JPEG|JPG|PNG|GIF|WEBP)"?(?=;|,|$)/.exec(p)?.[1];
+  const type = B64.test(b) && (MAGIC.find(([s]) => b.startsWith(s))?.[1] || IMAGE[said]);
+  return type ? media(`data:${type};base64,${b}`, type) : null;
 }
 const fields = (v) => v.split(/(?<!\\);/).map(unesc);
 const contexts = (types) => { const c = { ...(types.includes('HOME') ? { private: true } : {}), ...(types.includes('WORK') ? { work: true } : {}) }; return Object.keys(c).length ? { contexts: c } : {}; };
@@ -59,19 +74,21 @@ export function extra(key, raw, value, have = {}) {
   if (key === 'NICKNAME') return { nicknames: next(have.nicknames, 'k', { '@type': 'Nickname', name: value.split(',')[0].trim() }) };
   return {};
 }
-// Les personnes d'un fichier. Les groupes d'adresses n'en sont pas.
+// Les fiches d'un fichier : des personnes, et des groupes (vCard 4, ou à la façon d'Apple), qui citent leurs membres par le
+// numéro de leur fiche.
 export function readCards(text) {
   const out = [];
   let c = null, depth = 0;
   for (const line of unfoldCards(text)) {
-    if (/^BEGIN:VCARD\s*$/i.test(line)) { if (c) { depth++; continue; } c = { full: '', name: null, emails: [], phones: [], org: '', note: '', more: {}, group: false }; depth = 0; continue; }
+    if (/^BEGIN:VCARD\s*$/i.test(line)) { if (c) { depth++; continue; } c = { full: '', name: null, emails: [], phones: [], org: '', note: '', more: {}, group: false, uid: '', photo: null, members: {} }; depth = 0; continue; }
     if (!c) continue;
     if (/^END:VCARD\s*$/i.test(line)) {
       if (depth) { depth--; continue; }
-      const full = c.full || (c.name?.components || []).map((x) => x.value).join(' ') || c.org || c.emails[0]?.address || c.phones[0]?.number;
-      if (full && !c.group) out.push({ '@type': 'Card', version: '1.0', kind: 'individual', name: { full, ...(c.name || {}) },
+      const full = c.full || (c.name?.components || []).map((x) => x.value).join(' ') || (c.group ? '' : c.org || c.emails[0]?.address || c.phones[0]?.number);
+      if (full) out.push({ '@type': 'Card', version: '1.0', kind: c.group ? 'group' : 'individual', ...(c.uid ? { uid: c.uid } : {}), name: { full, ...(c.name || {}) },
         ...(c.emails.length ? { emails: keyed(c.emails, 'e') } : {}), ...(c.phones.length ? { phones: keyed(c.phones, 'p') } : {}),
-        ...(c.org ? { organizations: { o1: { name: c.org } } } : {}), ...(c.note ? { notes: { n1: { note: c.note } } } : {}), ...c.more });
+        ...(c.org ? { organizations: { o1: { name: c.org } } } : {}), ...(c.note ? { notes: { n1: { note: c.note } } } : {}),
+        ...(c.photo ? { media: { p1: c.photo } } : {}), ...(c.group && Object.keys(c.members).length ? { members: c.members } : {}), ...c.more });
       c = null;
       continue;
     }
@@ -89,16 +106,21 @@ export function readCards(text) {
     else if (p.key === 'ORG') c.org ||= fields(p.value)[0];
     else if (p.key === 'NOTE') c.note = c.note ? c.note + '\n' + value : value;
     else if ((p.key === 'KIND' || p.key === 'X-ADDRESSBOOKSERVER-KIND') && /^group$/i.test(value)) c.group = true;
+    else if (p.key === 'MEMBER' || p.key === 'X-ADDRESSBOOKSERVER-MEMBER') { if (Object.keys(c.members).length < 5000) c.members[p.value.trim()] = true; }
+    else if (p.key === 'UID') c.uid ||= value.trim().slice(0, 300);
+    else if (p.key === 'PHOTO') c.photo ||= photoMedia(p.params, p.value);
     else Object.assign(c.more, extra(p.key, p.value, value, c.more));
   }
   return out;
 }
-// Deux fiches au même nom, aux mêmes adresses et aux mêmes numéros n'en font qu'une.
+// Deux fiches au même nom, aux mêmes adresses et aux mêmes numéros n'en font qu'une ; deux groupes, au même nom et aux mêmes membres.
 export const cardKey = (c) => JSON.stringify([plain(c.name?.full || (c.name?.components || []).map((x) => x.value).join(' ')).trim(),
-  Object.values(c.emails || {}).map((e) => String(e.address || '').toLowerCase()).sort(), Object.values(c.phones || {}).map((p) => String(p.number || '').replace(/\D/g, '')).sort()]);
+  Object.values(c.emails || {}).map((e) => String(e.address || '').toLowerCase()).sort(), Object.values(c.phones || {}).map((p) => String(p.number || '').replace(/\D/g, '')).sort(),
+  ...(c.kind === 'group' ? [Object.keys(c.members || {}).filter((k) => c.members[k]).map((k) => k.trim().replace(/^urn:uuid:/i, '').toLowerCase()).sort()] : [])]);
 // Des fiches en un fichier que tout logiciel sait lire (vCard 3.0).
 const esc = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
 function fold(line) {
+  if (/^[\x20-\x7e]*$/.test(line)) return line.length <= 73 ? line : [line.slice(0, 73), ...(line.slice(73).match(/.{1,72}/g) || [])].join('\r\n ');
   const out = [], enc = new TextEncoder();
   let cur = '', size = 0;
   for (const ch of line) { const n = enc.encode(ch).length; if (size + n > 73) { out.push(cur); cur = ' '; size = 1; } cur += ch; size += n; }
@@ -110,7 +132,12 @@ export function writeCards(cards) {
   return cards.map((c) => {
     const part = (kind) => (c.name?.components || []).find((x) => x.kind === kind)?.value || '', full = c.name?.full || (c.name?.components || []).map((x) => x.value).join(' ') || vals(c.emails)[0]?.address || '';
     const five = c.name?.components?.length ? ['surname', 'given', 'given2', 'title', 'credential'].map(part) : [full, '', '', '', ''], birth = vals(c.anniversaries).find((x) => x.kind === 'birth')?.date;
-    return ['BEGIN:VCARD', 'VERSION:3.0', 'PRODID:-//Harfang//FR', ...(c.uid ? ['UID:' + esc(c.uid)] : []), 'FN:' + esc(full), 'N:' + five.map(esc).join(';'),
+    // Un groupe s'écrit des deux façons : vCard 4 et Apple. Ses membres, par le numéro de leur fiche.
+    const group = c.kind === 'group', members = Object.keys(c.members || {}).filter((k) => c.members[k]).map((k) => (/^[a-z][\w+.-]*:/i.test(k) ? k : 'urn:uuid:' + k));
+    const photo = vals(c.media).find((m) => m && (m.kind || 'photo') === 'photo' && m.uri)?.uri || '', inline = /^data:image\/([\w.+-]+);base64,(.+)$/i.exec(photo);
+    return ['BEGIN:VCARD', 'VERSION:3.0', 'PRODID:-//Harfang//FR', ...(c.uid ? ['UID:' + esc(c.uid)] : []), 'FN:' + esc(full), 'N:' + (group ? ['', '', '', '', ''] : five).map(esc).join(';'),
+      ...(group ? ['KIND:group', 'X-ADDRESSBOOKSERVER-KIND:group', ...members.flatMap((m) => ['MEMBER:' + m, 'X-ADDRESSBOOKSERVER-MEMBER:' + m])] : []),
+      ...(inline ? [`PHOTO;ENCODING=b;TYPE=${inline[1].toUpperCase()}:${inline[2]}`] : /^https?:\/\//i.test(photo) ? ['PHOTO;VALUE=uri:' + photo] : []),
       ...vals(c.nicknames).filter((x) => x.name).map((x) => 'NICKNAME:' + esc(x.name)),
       ...vals(c.emails).filter((x) => x.address).map((x) => 'EMAIL' + kinds(x, ['INTERNET']) + ':' + esc(x.address)), ...vals(c.phones).filter((x) => x.number).map((x) => 'TEL' + kinds(x) + ':' + esc(x.number)),
       ...vals(c.organizations).filter((x) => x.name).slice(0, 1).map((x) => 'ORG:' + esc(x.name)), ...vals(c.titles).filter((x) => x.name).slice(0, 1).map((x) => 'TITLE:' + esc(x.name)),

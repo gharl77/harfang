@@ -185,7 +185,7 @@ const cards = new Map();
 const events = new Map();
 const durMs = (d) => { const m = /P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/.exec(d || 'PT1H'); return ((+m[1] || 0) * 1440 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 60e3; };
 (() => {
-  const card = (full, email, phone, org) => { const id = nid('c'); cards.set(id, { id, '@type': 'Card', version: '1.0', kind: 'individual', addressBookIds: { ab1: true },
+  const card = (full, email, phone, org) => { const id = nid('c'); cards.set(id, { id, uid: 'urn:uuid:mock-' + id, '@type': 'Card', version: '1.0', kind: 'individual', addressBookIds: { ab1: true },
     name: { full }, emails: { e1: { address: email } }, ...(phone ? { phones: { p1: { number: phone } } } : {}), ...(org ? { organizations: { o1: { name: org } } } : {}) }); };
   const en = process.env.MOCK_LANG === 'en';
   card('Maude Gagnon', 'maude@exemple.test', '418 555-0142'); card('Olivier Roy', 'olivier@exemple.test', '514 555-0188', en ? 'Roy Woodworking' : 'Menuiserie Roy'); card('Léa Fortin', 'lea@exemple.test');
@@ -364,10 +364,11 @@ const methods = {
   // ----- carnet d'adresses -----
   'AddressBook/get': () => ({ accountId: ACC, state: '1', notFound: [], list: [{ id: 'ab1', name: 'Contacts', isDefault: true }] }),
   'ContactCard/query': (a) => { const at = a.position || 0; return { accountId: ACC, queryState: '1', position: at, ids: [...cards.keys()].slice(at, at + (a.limit || 1e9)) }; },
-  'ContactCard/get': (a) => ({ accountId: ACC, state: '1', notFound: [], list: (a.ids || [...cards.keys()]).map((id) => cards.get(id)).filter(Boolean) }),
+  'ContactCard/get': (a) => ({ accountId: ACC, state: '1', notFound: [], list: (a.ids || [...cards.keys()]).map((id) => cards.get(id)).filter(Boolean)
+    .map((c) => (a.properties ? Object.fromEntries(Object.entries(c).filter(([k]) => k === 'id' || a.properties.includes(k))) : c)) }),
   'ContactCard/set': (a) => {
     const created = {}, updated = {}, destroyed = [];
-    for (const [k, o] of Object.entries(a.create || {})) { const id = nid('c'); cards.set(id, { ...o, id }); created[k] = { id }; }
+    for (const [k, o] of Object.entries(a.create || {})) { const id = nid('c'); cards.set(id, { ...o, id, uid: o.uid || 'urn:uuid:mock-' + id }); created[k] = { id }; }
     for (const [id, u] of Object.entries(a.update || {})) { patch(cards.get(id), u); updated[id] = null; }
     for (const id of a.destroy || []) { cards.delete(id); destroyed.push(id); }
     return { accountId: ACC, created, updated, destroyed };

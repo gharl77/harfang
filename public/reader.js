@@ -1,5 +1,5 @@
 // Volet de lecture : ouverture d'une conversation, affichage des messages, actions sur un message.
-import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, knownAddr, knownAs, moduleCtx, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique, withHeads } from './app.js';
+import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, face, fail, isDark, isJunk, junkPatch, knownAddr, knownAs, moduleCtx, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique, withHeads } from './app.js';
 import { authOf, imageHouse, listedFor, oddLinks } from './alerts.js';
 import { bounceCard } from './bounce.js';
 import { importanceOf } from './mdn.js';
@@ -26,7 +26,7 @@ import { aloneOf, flowedOf, shapeOf, tidyName, unflow } from './parts.js';
 import { addCardFile, isCardFile, personCard } from './person.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
 import { editRule } from './settings.js';
-import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, lang, locale, menu, prefs, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
+import { confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, lang, locale, menu, prefs, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
 
 // ---------- lecture ----------
 // Les images externes d'un message : à montrer d'emblée, ou à demander. « why » dit pourquoi l'on demande : 'junk' (il est dans
@@ -248,7 +248,7 @@ function msgCard(e) {
   const redraw = () => { if (card.isConnected && S.thread) card.replaceWith(msgCard(e)); else renderThread(); };
   const imp = importanceOf(e);
   const head = h('header.msg-head', { onclick: toggle, class: multi ? 'is-toggle' : '' },
-    avatar(from, 'lg'),
+    face(from, 'lg'),
     h('div.msg-who',
       h('div.msg-from', open && from?.email ? h('button.msg-name', { type: 'button', title: t('Voir qui c’est'), onclick: (ev) => personCard(ev.currentTarget, from) }, h('strong', h('bdi', who(from)))) : h('strong', h('bdi', who(from) || t('(expéditeur inconnu)'))), open && from?.name && h('span.muted', who(from) === from.email && from.name !== from.email ? t('se présente comme « {0} »', from.name) : `<${from.email}>`)),
       open ? h('div.msg-to', recipientList(e), e[UNSUB]?.length > 0 && h('button.linkbtn.unsub', { type: 'button', onclick: () => unsubscribe(e) }, t('Se désabonner')))

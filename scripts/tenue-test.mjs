@@ -40,6 +40,8 @@ import { createFeeds, inside, tidyUrl, trimFeed } from '../lib/agendas.js';
 import { createImapBackend } from '../lib/imap.js';
 import { createRelay, sniff } from '../lib/relais.js';
 import { cardToJs, jsToCard } from '../lib/dav.js';
+import { cardKey, photoMedia, readCards, writeCards } from '../public/vcard.js';
+import { duplicates, holds, keeperOf, membersOf, mergeCards, newUid, peopleOf, photoOf, regroup, withPhoto } from '../public/fiches.js';
 import { findMoment } from '../public/moment.js';
 import { mboxEntry, splitter, tidyMessage } from '../public/mbox.js';
 import { dueGroup, dueNow, dueOf, todoWords } from '../public/afaire.js';
@@ -477,6 +479,55 @@ try {
     const c3 = card('3.0', ['BDAY;VALUE=date:1985-04-12']), j3 = cardToJs(c3, 'i', 'b'), c4 = card('4.0', ['BDAY:--0412']), j4 = cardToJs(c4, 'i', 'b');
     const set = jsToCard({ ...j3, anniversaries: { b1: { kind: 'birth', date: { year: 1990, month: 2, day: 3 } } } }, c3).text, gone = jsToCard({ ...j3, anniversaries: null }, c3).text;
     ok(Object.values(j3.anniversaries || {})[0]?.date?.year === 1985 && Object.values(j4.anniversaries || {})[0]?.date?.month === 4 && /BDAY.*1990-?02-?03/.test(set) && !/BDAY/.test(gone) && /PHOTO:x/.test(set), 'l’anniversaire d’un contact se lit et s’écrit (vCard 3 et 4), le reste de la fiche intact', [j3.anniversaries, set.match(/BDAY.*/)?.[0]]);
+    {
+      // Photos des fiches (dans leur bloc : leurs noms ne gênent pas ceux d'à côté)
+      const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+      const pm = [photoMedia(';ENCODING=B;TYPE=PNG', PNG1), photoMedia(';PNG;BASE64', PNG1), photoMedia(';ENCODING=BASE64', '/9j/4AAQ'), photoMedia('', 'data:image/png;base64,' + PNG1.slice(0, 40) + '\n ' + PNG1.slice(40)),
+        photoMedia(';VALUE=URI', 'https://exemple.test/a.jpg'), photoMedia(';ENCODING=B;TYPE=JPEG', 'pas une image !'), photoMedia('', 'javascript:alert(1)'), photoMedia('', 'data:image/svg+xml;base64,PHN2Zz4=')];
+      ok(pm[0]?.uri === 'data:image/png;base64,' + PNG1 && pm[1]?.mediaType === 'image/png' && pm[2]?.uri === 'data:image/jpeg;base64,/9j/4AAQ' && pm[3]?.uri === 'data:image/png;base64,' + PNG1
+        && pm[4]?.uri === 'https://exemple.test/a.jpg' && pm.slice(5).every((x) => x === null), 'photo d’une fiche : jointe en base64 (vCard 2.1, 3.0) ou en « data: » (4.0) ; type deviné au besoin ; une image qui n’en est pas une, ou un SVG, refusés', pm.map((x) => x?.uri?.slice(0, 30) ?? null));
+      ok(photoOf({ media: { m: pm[4] } }) === null && photoOf({ media: { m: { kind: 'photo', blobId: 'B1', mediaType: 'image/png' } } })?.blobId === 'B1' && photoOf({ media: { m: { kind: 'logo', uri: pm[0].uri } } }) === null && photoOf({ media: { m: pm[0] } })?.uri === pm[0].uri,
+        '… une photo sur le Web n’est jamais chargée (le site saurait qu’on regarde la fiche) ; un logo n’est pas une photo');
+      const swapped = withPhoto({ l: { kind: 'logo', uri: 'x' }, p1: { kind: 'photo', uri: 'vieille' } }, 'data:image/jpeg;base64,AAAA');
+      ok(swapped.l?.kind === 'logo' && Object.values(swapped).filter((m) => m.kind === 'photo').map((m) => m.uri + ' ' + m.mediaType).join() === 'data:image/jpeg;base64,AAAA image/jpeg' && withPhoto({ p1: { kind: 'photo', uri: 'x' } }, '') === null
+        && /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(newUid()), '… changer ou retirer la photo laisse le reste ; une nouvelle fiche reçoit un numéro (UUID)', swapped);
+      // Groupes : vCard 4 et Apple, dans un fichier
+      const vcf = ['BEGIN:VCARD', 'VERSION:3.0', 'UID:AAA-111', 'FN:Paul Voisin', 'EMAIL:paul@voisins.test', 'PHOTO;ENCODING=b;TYPE=PNG:iVBORw0KGgo' + 'A'.repeat(3000), 'END:VCARD',
+        'BEGIN:VCARD', 'VERSION:4.0', 'UID:urn:uuid:bbb-222', 'FN:Rita Voisine', 'EMAIL:rita@voisins.test', 'END:VCARD',
+        'BEGIN:VCARD', 'VERSION:3.0', 'UID:G1', 'FN:Voisins', 'N:Voisins;;;;', 'X-ADDRESSBOOKSERVER-KIND:group', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:aaa-111', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:BBB-222', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:perdu', 'END:VCARD',
+        'BEGIN:VCARD', 'VERSION:4.0', 'KIND:group', 'FN:Tous', 'MEMBER:urn:uuid:G1', 'MEMBER:mailto:cousin@ailleurs.test', 'END:VCARD', ''].join('\r\n');
+      const book = readCards(vcf), [paul, rita, voisins, tous] = book, back = readCards(writeCards(book));
+      ok(book.length === 4 && paul.uid === 'AAA-111' && paul.media?.p1?.uri?.length === 3033 && voisins.kind === 'group' && Object.keys(voisins.members).length === 3 && tous.kind === 'group' && tous.members['mailto:cousin@ailleurs.test']
+        && membersOf(voisins, book).map((m) => m.card?.name.full).join() === 'Paul Voisin,Rita Voisine' && holds(voisins, rita) && !holds(voisins, { uid: 'zzz' })
+        && peopleOf(tous, book).map((p) => p.email).join() === 'cousin@ailleurs.test,paul@voisins.test,rita@voisins.test', 'groupes : à la façon d’Apple ou de vCard 4 ; un membre se retrouve par son numéro (majuscules, « urn:uuid: ») ou son adresse ; un groupe dans le groupe se déplie ; un membre disparu est ignoré',
+        [book.map((c) => c.kind + ':' + c.name.full), membersOf(voisins, book).map((m) => m.key), peopleOf(tous, book)]);
+      ok(back.length === 4 && JSON.stringify(back.map(cardKey)) === JSON.stringify(book.map(cardKey)) && back[0].media?.p1?.uri === paul.media.p1.uri && back[0].uid === 'AAA-111' && back[2].members['urn:uuid:BBB-222'] && writeCards(book).split('\r\n').every((l) => l.length <= 75),
+        '… et un fichier exporté se relit pareil : groupes, membres, numéros et photo (lignes repliées à 75 octets)', back.map((c) => [c.name.full, Object.keys(c.members || {})]));
+      // Groupes et photos sur un serveur CardDAV : seules les lignes qui changent sont récrites
+      const apple = ['BEGIN:VCARD', 'VERSION:3.0', 'UID:G1', 'FN:Voisins', 'N:Voisins;;;;', 'X-ADDRESSBOOKSERVER-KIND:group', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:aaa-111', 'X-AUTRE:gardé', 'END:VCARD', ''].join('\r\n');
+      const jg = cardToJs(apple, 'g', 'b'), grown = jsToCard({ ...jg, members: { ...jg.members, 'urn:uuid:ccc-333': true } }, apple).text, still = jsToCard(jg, apple).text, count = (s, re) => (s.match(re) || []).length;
+      const fresh = jsToCard({ kind: 'group', uid: 'urn:uuid:1234', name: { full: 'Nouveau' }, members: { 'urn:uuid:aaa-111': true } }).text;
+      ok(jg.kind === 'group' && jg.uid === 'G1' && Object.keys(jg.members).join() === 'urn:uuid:aaa-111' && count(grown, /X-ADDRESSBOOKSERVER-MEMBER:/g) === 2 && /MEMBER:urn:uuid:ccc-333/.test(grown) && count(grown, /X-ADDRESSBOOKSERVER-KIND:group/g) === 1 && /X-AUTRE:gardé/.test(grown)
+        && count(still, /X-ADDRESSBOOKSERVER-MEMBER:/g) === 1 && count(still, /KIND:group/g) === 1 && /UID:urn:uuid:1234/.test(fresh) && /X-ADDRESSBOOKSERVER-KIND:group/.test(fresh) && /MEMBER:urn:uuid:aaa-111/.test(fresh),
+        'CardDAV : un groupe se lit et s’écrit à la façon de sa fiche ; un membre ajouté s’ajoute, le reste ne bouge pas ; une nouvelle fiche garde son numéro', [grown, fresh]);
+      const p3 = ['BEGIN:VCARD', 'VERSION:3.0', 'UID:u2', 'FN:Léa', 'PHOTO;VALUE=uri:https://exemple.test/vieille.jpg', 'END:VCARD', ''].join('\r\n'), jp = cardToJs(p3, 'i', 'b');
+      const p4 = ['BEGIN:VCARD', 'VERSION:4.0', 'UID:u3', 'FN:Léa', 'END:VCARD', ''].join('\r\n'), jpg = 'data:image/jpeg;base64,/9j/AAAA';
+      const put = jsToCard({ ...jp, media: withPhoto(jp.media, jpg) }, p3).text, off = jsToCard({ ...jp, media: withPhoto(jp.media, '') }, p3).text, same = jsToCard(jp, p3).text, put4 = jsToCard({ ...cardToJs(p4, 'i', 'b'), media: withPhoto(null, jpg) }, p4).text;
+      ok(photoOf(jp) === null && /PHOTO;ENCODING=b;TYPE=JPEG:\/9j\/AAAA/.test(put) && !/vieille/.test(put) && !/PHOTO/.test(off) && count(same, /PHOTO;VALUE=uri:https:\/\/exemple\.test\/vieille\.jpg/g) === 1 && /PHOTO:data:image\/jpeg;base64,\/9j\/AAAA/.test(put4)
+        && cardToJs(put, 'i', 'b').media?.p1?.uri === jpg, '… une photo s’ajoute, se change ou s’enlève (vCard 3 en base64, vCard 4 en « data: ») ; inchangée, sa ligne reste telle quelle', [put, put4]);
+      // Doublons
+      const A = { id: 'a', uid: 'urn:uuid:A', name: { full: 'Léa Fortin' }, emails: { e1: { address: 'lea@exemple.test' } }, media: { p1: pm[0] }, updated: '2026-01-01T00:00:00Z' };
+      const B = { id: 'b', uid: 'urn:uuid:B', name: { full: 'Fortin, Léa' }, emails: { e1: { address: 'LEA@exemple.test' } }, phones: { p1: { number: '+1 418 555-0199' } }, notes: { n1: { note: 'Rencontrée au chalet' } }, titles: { t1: { name: 'Menuisière' } } };
+      const C = { id: 'c', name: { full: 'L. F.' }, phones: { p1: { number: '(418) 555-0199' } }, notes: { n1: { note: 'Voisine de Maude' } } };
+      const D = { id: 'd', uid: 'urn:uuid:D', name: { full: 'Maude Gagnon' }, emails: { e1: { address: 'maude@exemple.test' } } };
+      const E = { id: 'e', name: { full: 'Bo' }, phones: { p1: { number: '555' } } }, F = { id: 'f', name: { full: 'Bo' }, phones: { p1: { number: '555' } } };
+      const G = { id: 'g', kind: 'group', uid: 'urn:uuid:G', name: { full: 'Famille' }, members: { 'urn:uuid:A': true, 'mailto:lea@exemple.test': true, 'urn:uuid:D': true, 'mailto:cousin@ailleurs.test': true } };
+      const dups = duplicates([A, B, C, D, E, F, G]), m = mergeCards(dups[0]?.cards || [A]), moved = regroup([G], [m]);
+      ok(dups.length === 1 && dups[0].cards.map((c) => c.id).sort().join() === 'a,b,c' && dups[0].reasons.join() === 'email,phone,name' && keeperOf(dups[0].cards) === B,
+        'doublons : même adresse (majuscules ou non), même numéro (écrit autrement), même nom (dans l’autre ordre, sans accents) ; un nom ou un numéro trop court ne prouve rien ; un groupe n’est pas un doublon', dups.map((d) => [d.cards.map((c) => c.id), d.reasons]));
+      ok(m.keep === B && m.gone.map((c) => c.id).join() === 'c,a' && Object.values(m.patch.emails || {}).map((e) => e.address).join() === 'lea@exemple.test' && !m.patch.phones && m.patch.notes?.n1?.note === 'Rencontrée au chalet\n\nVoisine de Maude' && m.patch.media?.p1?.uri === pm[0].uri && !m.patch.name
+        && JSON.stringify(Object.keys(moved.g?.members || {})) === JSON.stringify(['urn:uuid:B', 'urn:uuid:D', 'mailto:cousin@ailleurs.test']), '… la fusion garde la fiche la plus remplie, y ajoute ce qui manque (adresse en minuscules, notes bout à bout, photo) ; les groupes citent ensuite la fiche gardée, une seule fois', [m.patch, moved]);
+    }
     // Une date dans un message
     const base = new Date(2026, 11, 1, 9, 0), at = (text) => { const m = findMoment(text, base); return m ? `${m.start.getMonth() + 1}-${m.start.getDate()} ${m.allDay ? 'jour' : m.start.getHours() + ':' + String(m.start.getMinutes()).padStart(2, '0')}` : 'rien'; };
     const said = [['Rendez-vous mardi 8 décembre à 14 h 30', '12-8 14:30'], ['on se voit demain à midi ?', '12-2 12:00'], ['Meeting on December 8th at 2:30 pm', '12-8 14:30'], ['Facture de 14 h de travail', 'rien'], ['Merci !\n\nLe lun. 30 nov. 2026 à 10:12, Léa a écrit :\n> réunion le 8 décembre à 14 h', 'rien'], ['Réunion le 1er février 2027', '2-1 jour']].map(([t, want]) => [at(t), want]);

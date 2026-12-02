@@ -289,6 +289,8 @@ const ICONS = {
   print: P('M7 9V4h10v5') + '<rect x="4" y="9" width="16" height="8" rx="2"/>' + P('M7 15h10v5H7z'),
   table: '<rect x="3" y="4" width="18" height="16" rx="2"/>' + P('M3 10h18M3 15h18M9 10v10M15 10v10'),
   bolt: P('M13 3 5 13.5h6.5L10.5 21 19 10.5h-6.5z'),
+  merge: P('M6 3v4c0 3 6 4 6 8v6M18 3v4c0 3-6 4-6 8') + P('m8 17 4 4 4-4'),
+  org: P('M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16') + P('M15 9h3a2 2 0 0 1 2 2v10M2 21h20M8 7h3M8 11h3M8 15h3'),
 };
 export function icon(name, size = 18) {
   const span = document.createElement('span');
@@ -463,8 +465,21 @@ export function initials(a) {
 export function avatar(a, size = '') {
   let hue = 0;
   for (const c of (a?.email || who(a) || '?').toLowerCase()) hue = (hue * 31 + c.charCodeAt(0)) % 360;
-  return h('span.avatar', { class: size, style: `--hue:${hue}`, 'aria-hidden': 'true' }, initials(a));
+  const el = h('span.avatar', { class: size, style: `--hue:${hue}`, 'aria-hidden': 'true' }, initials(a));
+  if (a?.photo) putPhoto(el, a.photo);
+  return el;
 }
+// La photo d'une fiche par-dessus les initiales ; si elle ne se charge pas, les initiales restent.
+export function putPhoto(el, url) {
+  if (!el || !url) return;
+  el.querySelector(':scope > img')?.remove();
+  const img = h('img', { src: url, alt: '', decoding: 'async', draggable: 'false' });
+  img.addEventListener('error', () => { img.remove(); el.classList.remove('has-photo'); });
+  el.classList.add('has-photo');
+  el.append(img);
+}
+// Un groupe de personnes.
+export const groupAvatar = (size = '') => h('span.avatar.is-group', { class: size, 'aria-hidden': 'true' }, icon('users', size === 'xl' ? 30 : 18));
 // Une date saisie (« 2026-11-29 ») commence à minuit, heure locale ; le serveur veut un instant universel.
 export const dayToUtc = (day) => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d).toISOString().slice(0, 19) + 'Z'; };
 // Redessine un panneau sans faire perdre sa place au clavier : l'élément équivalent retrouve le curseur.

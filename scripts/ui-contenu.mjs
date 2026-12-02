@@ -188,7 +188,7 @@ try {
     const first = await bring(vcf), second = await bring(vcf), third = await bring(Uint8Array.from('BEGIN:VCARD\\r\\nVERSION:2.1\\r\\nFN:Th\\u00e9r\\u00e8se D\\u00f4\\r\\nEND:VCARD\\r\\n', (c) => c.charCodeAt(0))); await until(() => $$('.c-row').length > 1000, 9000);
     const list = (await jm([['ContactCard/query', { accountId: 'a1', position: 1200 }, 'q'], ['ContactCard/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'ContactCard/query', path: '/ids' } }, 'c']]))[1][1].list.filter((c) => !/^Personne/.test(c.name.full));
     return { first, second, third, names: list.map((c) => c.name.full), rene: list.find((c) => /René/.test(c.name.full)), zoe: list.find((c) => /Zoé/.test(c.name.full)) };`);
-  ok(/2 contacts importés/.test(r?.first || '') && /déjà dans votre carnet/.test(r.second) && /1 contact importé/.test(r.third) && r.names.filter((x) => /René|Zoé|Thérèse|équipe/.test(x)).join() === 'René Lévesque,Zoé Côté,Thérèse Dô', 'importer un carnet : accents lus, groupes écartés, rien en double la seconde fois', r);
+  ok(/3 contacts importés/.test(r?.first || '') && /déjà dans votre carnet/.test(r.second) && /1 contact importé/.test(r.third) && r.names.filter((x) => /René|Zoé|Thérèse|équipe/.test(x)).join() === 'René Lévesque,Zoé Côté,Une équipe,Thérèse Dô', 'importer un carnet : accents lus, groupes gardés, rien en double la seconde fois', r);
   ok(r?.rene?.name.components?.map((x) => x.value).join() === 'M.,René,Lévesque' && r.rene.phones.p1.features?.mobile && r.rene.notes.n1.note === 'Une note qui se poursuit plus loin' && r.zoe?.phones.p1.number === '+1-418-555-0199' && r.zoe.emails.e1.contexts?.work, '… prénom, nom, usages et notes rangés à leur place', r);
 
   r = await step('suggestions', `

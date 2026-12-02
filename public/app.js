@@ -12,6 +12,8 @@ import { openSettings as openSettingsDialog, settingsTabs } from './settings.js'
 import { openPalette } from './palette.js';
 import { newStep, runStep, stepByKey, stepItems, stepKeyHint, stepsHere, stepsMenu } from './etapes.js';
 import { mountContacts } from './contacts.js';
+import { cardName, isGroup, peopleOf } from './fiches.js';
+import { photoInto } from './photos.js';
 import { applyChoices, pushSupported, enablePush, disablePush, reportPush, rules, setBadge, setKnownPeople, showHere, shownNotices } from './push.js';
 import { ZONE, readAlarms, reminded, tellAlarm, watchReminders } from './reminders.js';
 import { boxWanted, fromWanted, notice, quietNow } from './notice.js';
@@ -79,6 +81,7 @@ export const S = {
   calm: null,        // messages dont on a masqué l'avertissement (voir reader.js)
   read: new Map(),   // conversations déjà lues depuis l'ouverture de la page (voir reader.js)
   cards: new Map(),  // adresse → { id, name } : les fiches du carnet
+  groups: [],        // les groupes du carnet : { id, name, people : [{ name, email }] }
   away: null,        // la réponse d'absence, si elle répond en ce moment
   nudges: 0,         // messages envoyés restés sans réponse, l'heure du rappel passée
   todo: false,       // la liste montre ce qui est à faire, de tous les dossiers
@@ -116,11 +119,24 @@ function loadContacts() {
 // Les fiches du carnet : leurs adresses servent de suggestions, et l'on sait qui y est.
 export const cardOf = (email) => S.cards.get(String(email || '').toLowerCase());
 export function noteCard(c) {
+  if (isGroup(c)) return;
   const name = c.name?.full || (c.name?.components || []).map((x) => x.value).join(' '), list = Object.values(c.emails || {}).map((e) => e.address).filter(Boolean);
   for (const email of list) S.cards.set(email.toLowerCase(), { id: c.id, name });
   remember(list.map((email) => ({ name, email })));
 }
-const noteCards = (cards) => { S.cards = new Map(); cards.forEach(noteCard); };
+// Les groupes servent aussi à écrire : leur nom, dans « À », devient l'adresse de chacun. Les lignes déjà dessinées montrent
+// ensuite la photo de qui est dans le carnet.
+const noteCards = (cards) => {
+  S.cards = new Map(); cards.forEach(noteCard);
+  S.groups = cards.filter(isGroup).map((g) => ({ id: g.id, name: cardName(g), people: peopleOf(g, cards) })).filter((g) => g.name);
+  if (S.rows.length) renderRows();
+};
+// L'avatar d'une personne : sa photo, si elle est dans le carnet et en a une.
+export function face(a, size = '') {
+  const el = avatar(a, size), card = cardOf(a?.email);
+  if (card && has(CAP.contacts) && document.documentElement.dataset.avatars !== 'off') photoInto(el, S.acc, card.id);
+  return el;
+}
 export const openContact = (id) => setView('contacts', false, { select: id });
 export function searchFrom(email) {
   S.searchAll = true;
@@ -712,7 +728,8 @@ const marked = (text) => { const list = searchTerms(); return list.length ? piec
 const names = (o) => Object.keys(o).sort();
 function lineOf(row) {
   const e = row.email, first = !S.openId && row === S.rows[0], open = S.openId === row.id && !S.sel.size;
-  const one = kept(row.id, JSON.stringify([e.subject, e.preview, e.receivedAt, e.hasAttachment, e.from, e.to, names(e.keywords), names(e.mailboxIds), row.members.map((m) => JSON.stringify([m.id, names(m.keywords), names(m.mailboxIds)])).sort(), S.sel.has(row.id), open, first]),
+  const card = cardOf(((outgoing() ? e.to : e.from) || [])[0]?.email)?.id || ''; // la fiche de qui paraît : sa photo
+  const one = kept(row.id, JSON.stringify([e.subject, e.preview, e.receivedAt, e.hasAttachment, e.from, e.to, names(e.keywords), names(e.mailboxIds), row.members.map((m) => JSON.stringify([m.id, names(m.keywords), names(m.mailboxIds)])).sort(), S.sel.has(row.id), open, first, card]),
     () => { const box = { row }; return { box, el: rowEl(box) }; });
   one.box.row = row;
   return one.el;
@@ -804,7 +821,7 @@ function rowEl(box) {
     ondragend: () => { S.dragging = null; document.body.classList.remove('dragging'); },
   },
   h('div.row-lead',
-    avatar(person[0]),
+    face(person[0]),
     h('input.check.row-check', { type: 'checkbox', checked, tabIndex: -1, 'aria-label': t('Sélectionner « {0} », de {1}', e.subject || t('(sans objet)'), name), onclick: (ev) => ev.stopPropagation(), onchange: () => toggleSel(now()) })),
   h('div.row-main',
     h('div.row-l1',
@@ -1295,7 +1312,7 @@ export async function switchAccount(id, then) {
   L.active = acc; L.allOn = false;
   setAccount(id); scopePrefs(mailPath('/prefs'));
   Object.assign(S, { pos: 0, cat: null, view: 'mail', headersOk: true, identities: [], boxes: new Map(), boxId: null, filter: 'all', search: '', searchAll: false,
-    rows: [], nudges: 0, todo: false, due: null, total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map(), cards: new Map(), away: null });
+    rows: [], nudges: 0, todo: false, due: null, total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map(), cards: new Map(), groups: [], away: null });
   S.listToken++; S.readToken++;
   if (els.nav) renderOpening(acc);
   try {
@@ -1612,7 +1629,7 @@ export async function start(gen = S.gen) {
     fromAccounts, canWait: offline, wait: setAside,
     get host() { return els.compose; },
     accountId: () => S.acc, identities: () => S.identities, role, maxUpload: () => S.session.maxSizeUpload, maxDelay: () => S.session.maxDelayedSend || 0, canNudge: nudgeable, nudged: nudgeSoon,
-    contacts: contactList,
+    contacts: contactList, groups: () => S.groups,
     remember, imagesAllowed, known: knownAddr, phone: () => mobile.matches || low.matches,
     opened: () => { document.body.classList.add('reading'); renderCmd(); },
     // Rangée, elle rend le volet ; reprise en grand, elle le reprend.
@@ -1674,7 +1691,7 @@ export async function start(gen = S.gen) {
   setTimeout(() => { if (gen === S.gen) refreshAway(); }, 1200);
   setTimeout(() => { if (gen === S.gen) sweepIgnored(); }, 3000); // ce qui est arrivé, Harfang fermé, dans une conversation ignorée
   // Les adresses du carnet du serveur servent de suggestions dès la rédaction.
-  if (has(CAP.contacts)) allCards(bind(), S.acc, ['name', 'emails']).then((list) => { if (gen === S.gen) noteCards(list); }).catch(() => {});
+  if (has(CAP.contacts)) allCards(bind(), S.acc, ['name', 'emails', 'uid', 'kind', 'members']).then((list) => { if (gen === S.gen) noteCards(list); }).catch(() => {});
   setTimeout(() => { if (gen === S.gen) learnSent().catch(() => {}); }, 4000);
   setKnownPeople(() => [...contacts.keys()].slice(-PEOPLE));
   // Le travailleur de service : pour les notifications, et pour la page qui paraît hors ligne.

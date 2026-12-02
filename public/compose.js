@@ -274,10 +274,15 @@ export function createComposer(ctx) {
 
   // Le navigateur propose les adresses de cette liste. Un gros carnet n'y tient pas : on y met ce qui répond à la frappe.
   const SUGGESTED = 400;
+  // Les groupes du carnet aussi : choisi, un groupe devient l'adresse de chacun de ses membres.
+  const groups = () => (ctx.groups?.() || []).filter((g) => g.people.length);
+  const groupLabel = (g) => t('{0} (groupe de {1})', g.name, g.people.length);
+  const groupOf = (text) => { const v = plain(text).trim(); return v ? groups().find((g) => plain(groupLabel(g)) === v || plain(g.name) === v) || null : null; };
   function suggest(typed = '') {
     const all = ctx.contacts(), q = plain(typed).trim(), list = c.suggestions;
     if (!list || (list.childElementCount && all.length <= SUGGESTED)) return;
-    list.replaceChildren(...all.filter((a) => !q || plain(`${a.name} ${a.email}`).includes(q)).slice(0, q ? 60 : SUGGESTED).map((a) => h('option', { value: fmtAddr(a) })));
+    list.replaceChildren(...groups().filter((g) => !q || plain(g.name).includes(q)).slice(0, 30).map((g) => h('option', { value: groupLabel(g) })),
+      ...all.filter((a) => !q || plain(`${a.name} ${a.email}`).includes(q)).slice(0, q ? 60 : SUGGESTED).map((a) => h('option', { value: fmtAddr(a) })));
   }
   // L'adresse d'un inconnu se lit : son nom, il a pu l'emprunter. S'il manque de place, le domaine reste.
   const addressOf = (email) => { const at = email.lastIndexOf('@'); return h('small.chip-at', h('span', email.slice(0, at)), h('b', h('bdi', email.slice(at)))); };
@@ -291,6 +296,13 @@ export function createComposer(ctx) {
         h('button', { type: 'button', 'aria-label': t('Retirer {0}', who(a)), onclick: () => { arr.splice(i, 1); paint(); touch(); input.focus(); } }, icon('x', 12)))));
     };
     const commit = () => {
+      const group = groupOf(input.value);
+      if (group) {
+        const have = new Set(arr.map((a) => a.email.toLowerCase()));
+        arr.push(...group.people.filter((p) => !have.has(p.email.toLowerCase()) && have.add(p.email.toLowerCase())));
+        input.value = ''; input.classList.remove('is-bad'); paint(); touch();
+        return true;
+      }
       const { ok, bad } = parseAddrs(input.value);
       if (ok.length) { arr.push(...ok); paint(); touch(); }
       input.value = bad.join('; ');
@@ -304,7 +316,7 @@ export function createComposer(ctx) {
       else if (e.key === 'Enter') e.preventDefault();
       else if (e.key === 'Backspace' && !input.value && arr.length) { arr.pop(); paint(); touch(); }
     });
-    input.addEventListener('input', () => { suggest(input.value); input.classList.remove('is-bad'); if (/<[^<>\s]+@[^<>\s]+>\s*$/.test(input.value) || (/[,;]\s*$/.test(input.value) && whole())) commit(); });
+    input.addEventListener('input', () => { suggest(input.value); input.classList.remove('is-bad'); if (/<[^<>\s]+@[^<>\s]+>\s*$/.test(input.value) || (/[,;]\s*$/.test(input.value) && whole()) || (/\)$/.test(input.value) && groupOf(input.value))) commit(); });
     input.addEventListener('blur', commit);
     // Un champ d'une ligne colle bout à bout les lignes d'une colonne : on lit donc ce qui est collé avant lui.
     input.addEventListener('paste', (e) => {

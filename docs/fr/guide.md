@@ -345,7 +345,19 @@ Créer, modifier, supprimer, écrire à un contact, le chercher (sans ses accent
 importer un carnet au format vCard (`.vcf`) et l'exporter. Les fiches déjà présentes ne sont pas répétées : un import interrompu se
 reprend. Une fiche peut avoir autant de courriels et de téléphones qu'il faut ; l'adresse postale, l'anniversaire, le titre et le
 site d'une fiche venue d'ailleurs s'affichent ; l'**anniversaire** se saisit, et paraît dans l'agenda. La modifier ne change que
-ce que vous touchez : étiquettes, photo et autres détails sont gardés.
+ce que vous touchez : étiquettes et autres détails sont gardés.
+
+- **Photo** : « Ajouter une photo », dans la fenêtre « Modifier » d'une fiche. Elle est recadrée au centre et réduite (256 × 256)
+  avant d'être enregistrée, puis se montre à la place des initiales : dans le carnet, la liste des messages et le message ouvert.
+  Une photo qui n'est qu'une adresse du Web n'est jamais chargée : le site saurait que vous regardez la fiche, et quand.
+- **Groupes** : « Nouveau groupe… », dans le bouton « Plus d'actions » du carnet, réunit des contacts choisis par leur nom et des
+  adresses d'ailleurs. **Écrire au groupe** (sur sa fiche), ou son nom tapé dans « À », fait de chacun de ses membres un
+  destinataire. Le bouton « Groupes » d'une fiche l'ajoute à un groupe ou l'en retire. Les groupes d'Apple (iCloud, Contacts de
+  macOS) et de vCard 4 s'importent et s'exportent avec le carnet. Sur un serveur CardDAV, un groupe est une fiche de groupe, comme
+  chez Apple : une application qui ne connaît pas les groupes le montre comme une fiche ordinaire.
+- **Fusionner les doublons** (bouton « Plus d'actions ») : Harfang trouve les fiches d'une même personne (même adresse, même
+  numéro, même nom écrit autrement) et montre celle qui restera ; vous cochez les paquets à fusionner. Rien n'est perdu : adresses,
+  numéros, notes, photo et groupes passent à la fiche gardée.
 
 Si votre serveur de courriel n'offre pas de carnet (Gmail, Outlook…), **Harfang en tient un**, commun à ceux de vos comptes qui n'en
 ont pas.

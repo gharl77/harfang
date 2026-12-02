@@ -710,7 +710,7 @@ undoing, searching, switching accounts, the settings, the phone layout. A second
 without effect; a third one (`scripts/ui-contenu.mjs`) covers what people read and write: colors, texts,
 attachments, invitations, contacts; a fourth one (`scripts/ui-gestes.mjs`), malicious messages, quoting, the calendar, the
 Back button, snoozing and notifications; then the network and composing (`scripts/ui-reseau.mjs`), reading (`scripts/ui-lecture.mjs`),
-the calendar, its repetitions and its guests (`scripts/ui-agenda.mjs`), and what Harfang keeps itself: address book, rules,
+the calendar, its repetitions and its guests (`scripts/ui-agenda.mjs`), and what Harfang keeps itself: address book (photos, groups, duplicates), rules,
 out-of-office reply, follow-ups, newsletters, sharing (`scripts/ui-outils.mjs`). Set `CHROME` to the browser's path if it is not found;
 `UI_SLOW=6` imitates a slow machine. `npm test` also proofreads every file: syntax, unknown names, texts without a translation.
 

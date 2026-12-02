@@ -1,6 +1,7 @@
 // Ce que Harfang fait pour les comptes dont le serveur ne le fait pas, et les outils de la boîte, dans un vrai navigateur : le carnet
 // d'adresses, la fiche de l'expéditeur, les règles et la réponse d'absence tenues par Harfang, une règle appliquée à l'existant, les
-// relances, les infolettres, les adresses « mailto: » d'ailleurs, le partage d'un téléphone.
+// relances, les infolettres, les adresses « mailto: » d'ailleurs, le partage d'un téléphone ; les photos, les groupes et les doublons
+// du carnet.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
 import fs from 'node:fs';
 import { pilot, HELP, PREFS, sleep } from './dev/pilote.mjs';
@@ -20,6 +21,12 @@ const MORE = HELP + `
   const accountMenu = async (label) => { $('.account').click(); (await item(label)).click(); };
   const settings = async (tab) => { $$('.top-actions .ibtn')[1].click(); await until(() => dlg()); byText('.set-tab', tab).click(); await wait(300); };
   const person = async (n = 0, sel = '.msg-from .msg-name') => { $$(sel)[n].click(); await until(() => $('.menu')); };
+  const view = async (name) => { $$('.mods button, .nav button, .rail button').find((b) => b.getAttribute('aria-label') === name || b.title === name || b.textContent.trim() === name).click(); await wait(400); };
+  const cards = async () => (await jm([['ContactCard/query', {}, 'q'], ['ContactCard/get', { '#ids': { resultOf: 'q', name: 'ContactCard/query', path: '/ids' } }, 'c']]))[1][1].list;
+  const pressEnter = (el) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  const picture = async (w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, w / 2, h); g.fillStyle = '#36c'; g.fillRect(w / 2, 0, w / 2, h); return new Promise((r) => cv.toBlob(r, 'image/png')); };
+  const noise = async (w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'), im = g.createImageData(w, h); for (let i = 0; i < im.data.length; i++) im.data[i] = i % 4 === 3 ? 255 : Math.random() * 256; g.putImageData(im, 0, 0); return new Promise((r) => cv.toBlob(r, 'image/png')); };
+  const sizeOf = async (src) => { const img = new Image(); img.src = src; await img.decode().catch(() => {}); return img.width + 'x' + img.height; };
 `;
 const step = (label, body) => raw(label, body, MORE);
 async function open(port, mock, env = {}, data = tmp('harfang-outils-')) {
@@ -44,6 +51,16 @@ try {
   ok(fs.readdirSync(data + '/carnets').length === 1 && (fs.statSync(`${data}/carnets/${fs.readdirSync(data + '/carnets')[0]}`).mode & 0o777) === 0o600, '… dans un fichier lisible de Harfang seul');
   r = await step('vcf reçu', `const up = await (await fetch('/api/upload', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'text/vcard' }, body: ${JSON.stringify(VCF.replaceAll('Marie', 'Anne').replaceAll('marie', 'anne'))} })).json(); await make({ subject: 'Ma carte', attachments: [{ blobId: up.blobId, name: 'anne.vcf', type: 'text/vcard' }] }); $$('.module')[0].click(); await refresh(); await until(() => row('Ma carte'), 8000); row('Ma carte').click(); const plus = await until(() => $('.att [aria-label="Ajouter aux contacts"], .atts [aria-label="Ajouter aux contacts"]'), 6000); clearToasts(); plus.click(); const d = await until(() => dlg(), 4000), champs = $$('input', d).map((i) => i.value).join(); d.querySelector('form').requestSubmit(); await until(() => /Contact enregistré/.test(toasts()), 5000); const n = (await jm([['ContactCard/query', {}, 'q']]))[0][1].ids.length; return { champs, n };`);
   ok(r?.n === 3 && /anne@x\.test/.test(r.champs),'une carte reçue en pièce jointe s’ajoute aux contacts', r);
+  r = await step('carnet de Harfang : photo et groupe', `
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const made = (await jm([['ContactCard/set', { create: { p: { '@type': 'Card', version: '1.0', kind: 'individual', uid: 'urn:uuid:photo-1', name: { full: 'Zed Photo' }, emails: { e1: { address: 'zed@x.test' } }, media: { p1: { '@type': 'Media', kind: 'photo', uri: png, mediaType: 'image/png' } } },
+      g: { '@type': 'Card', version: '1.0', kind: 'group', name: { full: 'Équipe' }, members: { 'urn:uuid:photo-1': true, 'mailto:autre@x.test': true } } } }, 's']]))[0][1];
+    await view('Courriel'); await view('Contacts'); await until(() => byText('.c-row', 'Équipe'), 6000);
+    const ligne = byText('.c-row', 'Équipe').textContent, photo = !!(await until(() => byText('.c-row', 'Zed Photo')?.querySelector('.avatar img'), 4000));
+    const seule = (await jm([['ContactCard/get', { ids: [made.created.p.id], properties: ['media'] }, 'c']]))[0][1].list[0];
+    await view('Courriel'); await wait(300);
+    return { ligne, photo, uid: made.created.p.uid, seule: Object.keys(seule).sort().join() };`);
+  ok(r?.ligne === 'ÉquipeGroupe · 2 membres' && r.photo && r.uid === 'urn:uuid:photo-1' && r.seule === 'id,media', 'le carnet de Harfang garde photos et groupes, et rend la photo seule quand on ne demande qu’elle', r);
   // ----- règles -----
   r = await step('règle', `await make({ subject: 'Avant la règle' }); await settings('Règles'); (await until(() => byText('.btn', 'Nouvelle règle'), 4000)).click(); await wait(300); const aide = byText('.set-pane', 'Harfang les applique lui-même') != null; const d = dlg(); type(d.querySelector('input[maxlength="80"]'), 'Collègues'); type(d.querySelector('.cond input'), 'Collègue'); const s = d.querySelector('.stack.thin select'); s.value = 'm-proj'; s.dispatchEvent(new Event('change')); d.querySelector('form').requestSubmit(); await until(() => /enregistrée/.test(toasts()), 5000); await wait(300); await closeAll(); const id = await make({ subject: 'Après la règle' }); for (let i = 0; i < 20 && /inbox/.test(await boxOf(id)); i++) await refresh(400); return { aide, apres: await boxOf(id), avant: await where('Avant la règle'), id };`);
   ok(r?.aide && r.apres === 'm-proj' && r.avant === 'm-inbox', 'une règle tenue par Harfang classe ce qui arrive, pas ce qui était là', r);
@@ -202,6 +219,81 @@ try {
   await open(18914, 18913);
   r = await step('serveur complet', `await until(() => rows() > 3); const s = await (await fetch('/api/session')).json(); await settings('Règles'); await until(() => byText('.btn', 'Nouvelle règle'), 4000); const dit = $('.set-pane').innerText; await closeAll(); return { own: !!s.ownBook, regles: s.caps.filter((c) => /harfang:rules/.test(c)).length, dit };`);
   ok(r && !r.own && r.regles === 0 && !/Harfang les applique lui-même/.test(r.dit), 'un serveur qui tient carnet et règles garde les siens', r);
+  // ----- photos, groupes, doublons -----
+  r = await step('photo', `
+    const avant = !(await until(() => row('Compte rendu de la réunion du comité'), 6000)).querySelector('.avatar img');
+    clearToasts(); await view('Contacts'); await until(() => byText('.c-row', 'Léa Fortin'), 6000);
+    byText('.c-row', 'Léa Fortin').click(); await until(() => $('.c-head h2')?.textContent === 'Léa Fortin');
+    $$('.c-actions .ibtn').find((b) => b.getAttribute('aria-label') === 'Modifier').click();
+    const d = await until(() => dlg()?.querySelector('.c-photo') && dlg(), 4000), boutons = () => [...d.querySelectorAll('.c-photo-acts button')].filter((b) => !b.hidden).map((b) => b.textContent).join();
+    const vide = boutons(), dt = new DataTransfer(); dt.items.add(new File([await picture(600, 400)], 'lea.png', { type: 'image/png' }));
+    const input = d.querySelector('.c-photo input[type=file]'); input.files = dt.files; input.dispatchEvent(new Event('change'));
+    await until(() => d.querySelector('.c-photo .avatar img'), 4000); const pleine = boutons();
+    d.querySelector('form').requestSubmit(); await until(() => !d.isConnected, 5000);
+    await until(() => byText('.c-row', 'Léa Fortin')?.querySelector('.avatar img'), 5000);
+    const uri = Object.values((await cards()).find((c) => c.name.full === 'Léa Fortin').media || {})[0]?.uri || '';
+    return { avant, vide, pleine, tete: !!$('.c-head .avatar img'), type: uri.slice(0, 23), taille: await sizeOf(uri), ko: Math.round(uri.length / 1024) };`);
+  ok(r?.avant && r.vide === 'Ajouter une photo' && r.pleine === 'Changer la photo,Retirer la photo' && r.tete && r.type === 'data:image/jpeg;base64,' && r.taille === '256x256' && r.ko < 60, 'une photo s’ajoute à une fiche : réduite (256 × 256, JPEG) et montrée dans le carnet', r);
+  r = await step('photo dans le courrier', `
+    await make({ subject: 'Photo de Léa', from: [{ name: 'Léa Fortin', email: 'lea@exemple.test' }] });
+    await view('Courriel'); await refresh(); await until(() => row('Photo de Léa'), 6000);
+    const neuve = !!(await until(() => row('Photo de Léa').querySelector('.avatar img'), 4000)), vieilles = ['Compte rendu de la réunion du comité', 'Invitation : Rencontre du comité'].map((s) => !!row(s)?.querySelector('.avatar img'));
+    row('Photo de Léa').click(); const lue = !!(await until(() => $('.msg.is-open .msg-head .avatar img'), 4000)); const autre = !!row('Plan de la terrasse')?.querySelector('.avatar img');
+    return { neuve, vieilles, lue, autre };`);
+  ok(r?.neuve && r.vieilles.join() === 'true,true' && r.lue && !r.autre, '… et partout où la personne paraît : liste (même les lignes déjà dessinées), message ouvert ; les autres gardent leurs initiales', r);
+  r = await step('groupe', `
+    await view('Contacts'); await until(() => byText('.c-row', 'Léa Fortin'), 6000); clearToasts();
+    $('.mod-bar .ibtn[aria-label="Plus d’actions"]').click(); (await item('Nouveau groupe')).click();
+    const d = await until(() => dlg()?.querySelector('.g-members') && dlg(), 4000);
+    type(d.querySelector('input:not([list])'), 'Famille');
+    const add = d.querySelector('input[list]');
+    type(add, 'Léa Fortin <lea@exemple.test>'); await wait(50);
+    type(add, 'Maude Gagnon'); pressEnter(add); await wait(50);
+    type(add, 'cousin@ailleurs.test'); pressEnter(add); await wait(50);
+    const puces = [...d.querySelectorAll('.g-members .chip > span')].map((x) => x.textContent).join();
+    d.querySelector('form').requestSubmit(); await until(() => !d.isConnected, 5000); await until(() => $('.c-head h2')?.textContent === 'Famille', 5000);
+    return { puces, ligne: byText('.c-row', 'Famille')?.textContent, membres: $$('.c-member .c-member-main > :first-child').map((x) => x.textContent).join(), avis: toasts() };`);
+  ok(r?.puces === 'Léa Fortin,Maude Gagnon,cousin@ailleurs.test' && r.ligne === 'FamilleGroupe · 3 membres' && r.membres === 'cousin@ailleurs.test,Léa Fortin,Maude Gagnon' && /Groupe « Famille » créé/.test(r.avis), 'un groupe se crée : des contacts choisis par leur nom, et une adresse d’ailleurs', r);
+  r = await step('écrire au groupe', `
+    byText('.c-actions button', 'Écrire au groupe').click(); await until(() => $('.composer') && $$('.composer .recips .chip').length, 6000);
+    const a = $$('.composer .recips .chip').map((c) => c.textContent).join(); await closeAll();
+    (await module('app.js')).compose('new'); const i = await until(() => $('.comp-fields .recips input'), 4000); await wait(200);
+    const liste = [...$('#harfang-contacts').options].map((o) => o.value).filter((v) => /groupe/.test(v)).join();
+    type(i, 'famille'); pressEnter(i); await wait(100);
+    const tape = $$('.composer .recips .chip').map((c) => c.textContent).join();
+    $$('.comp-bar .ibtn').find((b) => /Supprimer/.test(b.title)).click(); await wait(300); dlg()?.querySelector('form').requestSubmit(); await until(() => !$('.composer'), 5000);
+    return { a, liste, tape };`);
+  ok(r?.a === 'cousin@ailleurs.test,Léa Fortin,Maude Gagnon' && r.liste === 'Famille (groupe de 3)' && r.tape === r.a, '« Écrire au groupe », ou son nom tapé dans « À » : chacun de ses membres devient destinataire', r);
+  r = await step('groupes d’une fiche', `
+    await view('Contacts'); await until(() => byText('.c-row', 'Olivier Roy'), 6000); clearToasts();
+    byText('.c-row', 'Olivier Roy').click(); await until(() => $('.c-head h2')?.textContent === 'Olivier Roy');
+    $$('.c-actions .ibtn').find((b) => b.getAttribute('aria-label') === 'Groupes').click(); await until(() => $('.menu'));
+    const menu = $$('.menu .menu-item').map((b) => b.textContent + ':' + b.getAttribute('aria-checked')).join();
+    (await item('Famille')).click(); await until(() => /fait maintenant partie/.test(toasts()), 5000); await until(() => $('.c-tags'), 4000);
+    return { menu, etiquettes: $$('.c-tags .c-tag').map((x) => x.textContent).join(), avis: toasts() };`);
+  ok(r?.menu === 'Famille:false,Nouveau groupe…:null' && r.etiquettes === 'Famille' && /Olivier Roy fait maintenant partie de « Famille »/.test(r.avis), 'une fiche montre ses groupes ; on l’y ajoute de sa fiche', r);
+  r = await step('doublons', `
+    await jm([['ContactCard/set', { create: { a: { '@type': 'Card', version: '1.0', kind: 'individual', name: { full: 'Fortin, Léa' }, phones: { p1: { number: '418 555-0199' } }, notes: { n1: { note: 'Rencontrée au chalet' } } },
+      b: { '@type': 'Card', version: '1.0', kind: 'individual', name: { full: 'Léa F.' }, emails: { e1: { address: 'LEA@exemple.test' } }, titles: { t1: { name: 'Menuisière' } } } } }, 's']]);
+    await view('Courriel'); await view('Contacts'); await until(() => byText('.c-row', 'Fortin, Léa'), 6000); clearToasts();
+    $('.mod-bar .ibtn[aria-label="Plus d’actions"]').click(); (await item('Fusionner les doublons')).click();
+    const d = await until(() => dlg()?.querySelector('.dup-list') && dlg(), 4000), paquets = [...d.querySelectorAll('.dup')].map((x) => x.innerText.replace(/\\n+/g, ' / '));
+    d.querySelector('form').requestSubmit(); await until(() => !d.isConnected, 6000); await until(() => /fusionné/.test(toasts()), 5000); await wait(300);
+    const all = await cards(), lea = all.filter((c) => /L[ée]a/.test(c.name.full)), fam = all.find((c) => c.name.full === 'Famille');
+    return { paquets, avis: toasts(), lea: lea.map((c) => [c.name.full, Object.values(c.emails || {}).map((e) => e.address).join(), Object.values(c.phones || {}).map((p) => p.number).join(), Object.values(c.notes || {}).map((n) => n.note).join(), Object.values(c.titles || {}).map((x) => x.name).join(), !!c.media, c.uid]), fam: Object.keys(fam?.members || {}) };`);
+  ok(r?.paquets?.length === 1 && /même courriel · même nom/.test(r.paquets[0]) && /Léa F\. · LEA@exemple\.test/.test(r.paquets[0]) && /1 doublon fusionné/.test(r.avis) && r.lea.length === 1
+    && JSON.stringify(r.lea[0].slice(1, 6)) === JSON.stringify(['lea@exemple.test', '418 555-0199', 'Rencontrée au chalet', 'Menuisière', true]) && r.fam.length === 4 && r.fam.includes(r.lea[0][6]), 'trois fiches de la même personne n’en font plus qu’une : rien de perdu, photo et groupes compris', r);
+  r = await step('import d’un groupe', `
+    clearToasts(); const big = await noise(400, 300), b64 = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result.split(',')[1]); fr.readAsDataURL(big); });
+    const lignes = ['BEGIN:VCARD', 'VERSION:3.0', 'UID:AAA-111', 'FN:Paul Voisin', 'N:Voisin;Paul;;;', 'EMAIL:paul@voisins.test', 'PHOTO;ENCODING=b;TYPE=PNG:' + b64, 'END:VCARD',
+      'BEGIN:VCARD', 'VERSION:3.0', 'UID:BBB-222', 'FN:Rita Voisine', 'EMAIL:rita@voisins.test', 'END:VCARD',
+      'BEGIN:VCARD', 'VERSION:3.0', 'UID:GGG-1', 'FN:Voisins', 'N:Voisins;;;;', 'X-ADDRESSBOOKSERVER-KIND:group', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:aaa-111', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:BBB-222', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:perdu', 'END:VCARD'];
+    const dt = new DataTransfer(); dt.items.add(new File([lignes.join('\\r\\n')], 'voisins.vcf', { type: 'text/vcard' })); const i = $('.mod-bar input[type=file]'); i.files = dt.files; i.dispatchEvent(new Event('change'));
+    await until(() => /importé/.test(toasts()), 8000); await until(() => byText('.c-row', 'Voisins'), 5000);
+    byText('.c-row', 'Voisins').click(); await until(() => $('.c-head h2')?.textContent === 'Voisins');
+    const paul = (await cards()).find((c) => c.name.full === 'Paul Voisin'), uri = Object.values(paul.media || {})[0]?.uri || '';
+    return { avis: toasts(), membres: $$('.c-member .c-member-main > :first-child').map((x) => x.textContent).join(), uid: paul.uid, photo: uri.slice(0, 23) + ' ' + await sizeOf(uri) };`);
+  ok(/3 contacts importés/.test(r?.avis || '') && r.membres === 'Paul Voisin,Rita Voisine' && r.uid === 'AAA-111' && r.photo === 'data:image/jpeg;base64, 256x256', 'un carnet d’Apple s’importe avec ses groupes (membres retrouvés, un membre disparu ignoré) ; une grosse photo est réduite', r);
 } catch (e) { crash(e); }
 
 await finish();

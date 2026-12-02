@@ -731,7 +731,7 @@ laissé une fonction sans effet ; une troisième (`scripts/ui-contenu.mjs`) port
 couleurs, textes, pièces, invitations, contacts ; une quatrième (`scripts/ui-gestes.mjs`), sur les courriels piégés, la
 citation, l'agenda, le bouton Retour, les reports et les notifications ; puis le réseau et la rédaction (`scripts/ui-reseau.mjs`), la
 lecture (`scripts/ui-lecture.mjs`), l'agenda, ses répétitions et ses invités (`scripts/ui-agenda.mjs`), et ce que Harfang tient
-lui-même : carnet, règles, absence, relances, infolettres, partage (`scripts/ui-outils.mjs`). Indiquez le chemin du navigateur dans
+lui-même : carnet (photos, groupes, doublons), règles, absence, relances, infolettres, partage (`scripts/ui-outils.mjs`). Indiquez le chemin du navigateur dans
 `CHROME` s'il n'est pas trouvé ; `UI_SLOW=6` imite un poste lent. `npm test` relit aussi tous les fichiers : syntaxe, noms inconnus,
 textes sans traduction.
 

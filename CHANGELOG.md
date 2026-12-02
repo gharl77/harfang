@@ -52,6 +52,14 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - Dans le texte d'un message, `Ctrl+K` insère un lien, comme dans un traitement de texte.
 - **Essais** : 3 parcours d'interface (étape créée d'un modèle puis lancée par son raccourci, « Répondre et supprimer » au clic droit, palette : actions, dossiers, réglages, recherche et lien dans la rédaction).
 
+**Contacts**
+
+- **Des photos** : « Ajouter une photo » dans une fiche ; recadrée au centre et réduite (256 × 256, JPEG) avant d'être enregistrée, elle se montre à la place des initiales dans le carnet, la liste des messages et le message ouvert, demandée seulement pour les fiches qui se montrent. Une photo qui n'est qu'une adresse du Web n'est jamais chargée (le site saurait qu'on regarde la fiche) ; une photo importée trop lourde est réduite elle aussi.
+- **Des groupes** : « Nouveau groupe… » (bouton « Plus d'actions » du carnet), avec des contacts choisis par leur nom et des adresses d'ailleurs. **Écrire au groupe** depuis sa fiche, ou son nom tapé dans « À » : chacun de ses membres devient destinataire. Une fiche montre ses groupes, et s'y ajoute ou s'en retire de son bouton « Groupes ».
+- Importer un carnet **garde ses groupes** (ils étaient écartés) : ceux d'Apple (iCloud, Contacts de macOS) et de vCard 4, membres retrouvés par le numéro de leur fiche ; l'export les écrit des deux façons. Sur un serveur CardDAV, un groupe s'écrit à la façon de sa fiche (un nouveau, à la façon d'Apple), et seules les lignes qui changent sont récrites.
+- **Fusionner les doublons** : Harfang trouve les fiches de la même personne (même adresse, même numéro, même nom dans un autre ordre ou sans accents), montre laquelle restera et y réunit le reste : adresses, numéros, notes bout à bout, photo, groupes. Les paquets se choisissent un à un.
+- **Essais** : 9 de plus (photos en vCard 2.1, 3.0 et 4.0, groupes d'Apple et de vCard 4, aller-retour d'un fichier, lignes CardDAV, doublons et fusion) et 8 parcours d'interface (photo ajoutée puis montrée partout, même dans les lignes déjà dessinées ; groupe créé ; écrire au groupe ; groupes d'une fiche ; fusion ; import d'un carnet d'Apple ; carnet tenu par Harfang).
+
 **Messages revenus**
 
 - **Les avis de non-remise en clair** : au-dessus d'un message revenu (« Undelivered Mail », « Delivery Status Notification »), à qui il n'a pas été remis et pourquoi, en français ou en anglais (adresse inexistante, domaine, boîte pleine ou fermée, message trop gros, refus faute de SPF, DKIM ou DMARC, filtre du destinataire…), avec la réponse exacte du serveur à déplier. Gmail, Microsoft, Postfix et les autres (RFC 3464 et 6533). L'avis lui-même n'est pas touché.
@@ -113,6 +121,14 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Command palette** (`Ctrl+K`, `⌘K` on a Mac): go to a folder, act on the open message, run a quick step, open a section of the settings, change style or account, in a few letters, regardless of accents and capitals; otherwise, search for that text in your mail. Usable with the keyboard and screen readers.
 - In the text of a message, `Ctrl+K` inserts a link, as in a word processor.
 - **Tests**: 3 interface flows (step created from a model then run by its shortcut, “Reply and delete” on right-click, palette: actions, folders, settings, search and link in the editor).
+
+**Contacts**
+
+- **Photos**: “Add a photo” in a card; cropped to the center and reduced (256 × 256, JPEG) before being saved, it shows in place of the initials in the address book, the message list and the open message, fetched only for the cards that show. A photo that is only a web address is never loaded (the site would know someone is looking at the card); an imported photo that is too heavy is reduced too.
+- **Groups**: “New group…” (the address book's “More actions” button), with contacts chosen by name and addresses from elsewhere. **Write to the group** from its card, or its name typed in “To”: each of its members becomes a recipient. A card shows its groups, and is added to or removed from them with its “Groups” button.
+- Importing an address book **keeps its groups** (they used to be left out): Apple's (iCloud, macOS Contacts) and vCard 4's, members found by the number of their card; exporting writes them both ways. On a CardDAV server, a group is written the way its card already is (a new one, Apple's way), and only the lines that change are rewritten.
+- **Merge duplicates**: Harfang finds the cards of the same person (same address, same number, same name in another order or without accents), shows which one will remain and gathers the rest into it: addresses, numbers, notes end to end, photo, groups. Sets are chosen one by one.
+- **Tests**: 9 more (photos in vCard 2.1, 3.0 and 4.0, Apple and vCard 4 groups, a file round trip, CardDAV lines, duplicates and merging) and 8 interface flows (photo added then shown everywhere, even in rows already drawn; group created; writing to the group; a card's groups; merging; importing an Apple address book; Harfang's own address book).
 
 **Returned messages**
 

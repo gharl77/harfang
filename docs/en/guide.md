@@ -326,7 +326,19 @@ The buttons under “New message” switch between mail, contacts and calendar.
 Create, edit, delete, write to a contact, find one (without its accents if need be, by number or by company), import an address book
 in vCard format (`.vcf`) and export it. Cards already there are not repeated: an interrupted import can be resumed. A card can hold as
 many emails and phones as needed; the postal address, title and website of a card coming from elsewhere are shown; the **birthday**
-can be entered, and shows in the calendar. Editing it only changes what you touch: labels, photo and other details are kept.
+can be entered, and shows in the calendar. Editing it only changes what you touch: labels and other details are kept.
+
+- **Photo**: “Add a photo”, in a card's “Edit” window. It is cropped to the center and reduced (256 × 256) before being saved, then
+  shows in place of the initials: in the address book, the message list and the open message. A photo that is only a web address is
+  never loaded: the site would know you are looking at the card, and when.
+- **Groups**: “New group…”, in the address book's “More actions” button, gathers contacts chosen by name and addresses from
+  elsewhere. **Write to the group** (on its card), or its name typed in “To”, makes each of its members a recipient. A card's
+  “Groups” button adds it to a group or removes it. Apple groups (iCloud, macOS Contacts) and vCard 4 groups are imported and
+  exported with the address book. On a CardDAV server, a group is a group card, as at Apple: an application that does not know
+  groups shows it as an ordinary card.
+- **Merge duplicates** (“More actions” button): Harfang finds the cards of the same person (same address, same number, same name
+  written another way) and shows the one that will remain; you tick the sets to merge. Nothing is lost: addresses, numbers, notes,
+  photo and groups move to the card kept.
 
 If your mail server offers no address book (Gmail, Outlook…), **Harfang keeps one**, shared by those of your accounts that have none.
 
