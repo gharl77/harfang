@@ -232,6 +232,15 @@ the message you send keeps their original address.
 
   ![Reading a message while writing another](../images/en/lire-en-ecrivant.jpg)
 
+- **Quick reply**: under the most recent message of a conversation, “Reply to…” waits for a few words; **Send** (or `Ctrl` +
+  `Enter`) sends them without leaving the conversation. The reply goes like any other: your signature, the message quoted
+  below, “Undo send”. “Reply all” can be ticked when there are other recipients; the “Continue in the editor” arrow moves
+  there, with the text already written. If something stops it (an attachment announced but missing, for instance), the editor
+  opens by itself. What you type stays there until it is sent.
+- **In its own window**: on a computer, the editor's “Open in a new window” button saves it, then picks it up in a separate
+  window, to place next to Harfang. The window's title is the message's subject; it closes by itself once the message is sent
+  (after “Undo send”, if there is one) or closed.
+
 - **Several identities**: changing “From” also changes the signature, as long as you have not edited it. If your server
   gives an identity a reply address or a blind copy, they are followed; the blind copy shows in Bcc, where it can be
   removed.

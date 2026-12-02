@@ -94,6 +94,10 @@ export const S = {
 };
 export const els = {};
 export let composer;
+// Une fenêtre de rédaction (voir « popOut » dans compose.js) : le brouillon qu'elle reprend, seul, sur toute la fenêtre. Elle
+// ne fait rien de ce que fait déjà la fenêtre principale (rappels, notifications, tris, avis).
+const ALONE = (() => { const id = new URLSearchParams(location.search).get('brouillon') || ''; return id.length <= 300 ? id : ''; })();
+if (ALONE) document.body.classList.add('alone');
 const mobile = matchMedia('(max-width: 860px)');
 const narrow = matchMedia('(max-width: 1100px)'); // les dossiers s'ouvrent par-dessus le reste
 const low = matchMedia('(max-height: 580px)'); // téléphone couché : une petite fenêtre n'aurait pas de place pour le texte
@@ -250,7 +254,7 @@ function setTitle() {
   const n = role('inbox')?.unreadEmails || 0;
   if (L.on) refreshUnreadSoon(n);
   badgeNow();
-  document.title = `${n ? `(${n}) ` : ''}${boxName(S.boxes.get(S.boxId)) || 'Harfang'} — Harfang`;
+  if (!ALONE) document.title = `${n ? `(${n}) ` : ''}${boxName(S.boxes.get(S.boxId)) || 'Harfang'} — Harfang`;
 }
 
 export function renderNav() {
@@ -1207,10 +1211,10 @@ export async function sync() {
   const before = role('inbox')?.unreadEmails || 0, had = new Set(S.rows.map((r) => r.id)), gen = S.gen;
   try {
     await Promise.all([loadBoxes(), loadList({ silent: true })]);
-    if (gen === S.gen) { wakeSnoozed(); checkNudges(); checkTodos(); tidyNotices(); stockSoon(); sweepIgnored(); sweepScreen(); }
+    if (gen === S.gen && !ALONE) { wakeSnoozed(); checkNudges(); checkTodos(); tidyNotices(); stockSoon(); sweepIgnored(); sweepScreen(); }
     const inbox = gen === S.gen && role('inbox');
     const r = rules(), here = L.on ? L.active?.id || '' : '';
-    if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted' && !quietNow(r) && boxWanted(r, here, inbox.id, inbox.id)) {
+    if (!ALONE && inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted' && !quietNow(r) && boxWanted(r, here, inbox.id, inbox.id)) {
       const said = { account: accountName(), detail: prefs.notifDetail, lang: lang() };
       const news = S.boxId === inbox.id && !S.search ? S.rows.filter((x) => !had.has(x.id) && !x.back && rowUnread(x)).slice(0, 3).reverse() : [];
       for (const { email: e } of news.filter((x) => fromWanted(r, x.email.from?.[0]))) {
@@ -1266,8 +1270,10 @@ function badgeNow() {
 }
 // Une notification cliquée : le message lui-même, dans le compte qui l'a reçu.
 let clicked = null; // … avant que la page soit prête
-async function openNotified({ compte = '', message = '', agenda = false, ecrire = null, partage = '' }) {
-  if (!S.started) { clicked = { compte, message, agenda, ecrire, partage }; return; }
+async function openNotified({ compte = '', message = '', agenda = false, ecrire = null, partage = '', brouillon = '' }) {
+  if (!S.started) { clicked = { compte, message, agenda, ecrire, partage, brouillon }; return; }
+  // La fenêtre de rédaction : son brouillon. S'il n'est plus là, elle devient Harfang, le temps de le dire.
+  if (brouillon) { if (S.view !== 'mail') await setView('mail'); await openDraft(brouillon); if (!composer.isActive()) setTimeout(() => location.replace('/'), 2500); return; }
   if (ecrire || partage) history.replaceState(null, '', '/');
   if (partage && !(ecrire = partage === '1' ? await fromShare() : null)) { if (partage !== '1') toast(t('Le partage n’a pas pu être reçu. Réessayez.'), { error: true }); return; }
   if (ecrire) { if (S.view !== 'mail') await setView('mail'); composer.open({ mode: 'new', ...ecrire }); return; }
@@ -1280,7 +1286,7 @@ async function openNotified({ compte = '', message = '', agenda = false, ecrire 
 // Une arrivée pendant qu'on a Harfang sous les yeux : la liste la montre, si c'est elle qu'on regarde ; sinon, un mot.
 // Un code à usage unique s'annonce toujours, avec de quoi le copier.
 function arrived({ title, body, compte = '', message = '', rappel = '', reunion = '', code = '' }) {
-  if (!S.started) return;
+  if (!S.started || ALONE) return; // la fenêtre principale l'annonce
   if (rappel) { if (!reminded(rappel)) tellAlarm({ title, body }, rappel, () => openNotified({ compte, agenda: true }), reunion ? { url: reunion } : null); return; }
   const here = !L.on || !compte || compte === L.active?.id, inbox = S.boxes.get(S.boxId)?.role === 'inbox' && !S.search && S.view === 'mail' && !composer.isOpen();
   if (here) syncSoon();
@@ -1554,7 +1560,7 @@ async function logout() {
   await signOut();
 }
 function onKey(e) {
-  if (e.defaultPrevented || !S.started || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.defaultPrevented || !S.started || e.ctrlKey || e.metaKey || e.altKey || ALONE) return;
   const el = e.target;
   if (document.querySelector('dialog[open], .menu') || S.view !== 'mail') return;
   // Les raccourcis à une seule touche peuvent être désactivés (ils gênent certaines aides techniques).
@@ -1624,7 +1630,7 @@ function buildShell() {
   els.rows = h('div.rows', { role: 'list', 'aria-label': t('Messages') });
   els.more = h('div.more', { 'aria-hidden': 'true' }, h('span.spin'));
   els.reader = h('section.reader', { 'aria-label': t('Volet de lecture') });
-  els.compose = h('section.compose-host', { 'aria-label': t('Rédaction') });
+  els.compose = h('section.compose-host', { 'aria-label': t('Rédaction') }, ALONE && h('div.alone-wait', h('span.spin')));
   els.alt = h('main.alt');
   els.rows.addEventListener('scroll', () => maybeMore(), { passive: true });
   els.pull = h('div.pull', { 'aria-hidden': 'true' }, h('span.spin'));
@@ -1723,10 +1729,15 @@ export async function start(gen = S.gen) {
     contacts: contactList, groups: () => S.groups,
     remember, imagesAllowed, known: knownAddr, phone: () => mobile.matches || low.matches,
     opened: () => { document.body.classList.add('reading'); renderCmd(); },
+    // Dans sa propre fenêtre (pas sur un téléphone, ni dans la boîte partagée de quelqu'un d'autre) ; son titre suit l'objet.
+    canPop: () => !ALONE && !S.session.viewing && !(mobile.matches || low.matches) && !netDown(),
+    popUrl: (id) => `/?brouillon=${encodeURIComponent(id)}${L.on && L.active ? `&compte=${encodeURIComponent(L.active.id)}` : ''}`,
+    titled: (s) => { if (ALONE) document.title = `${String(s || '').trim() || t('Nouveau message')} — Harfang`; },
     // Rangée, elle rend le volet ; reprise en grand, elle le reprend.
     docked: (to) => { if (to) { renderRows(); renderReader(); } else { if (S.view !== 'mail') setView('mail', true); document.body.classList.add('reading'); renderCmd(); } backCheck(); },
     closed: (docked) => {
       els.compose.replaceChildren();
+      if (ALONE) { els.compose.append(h('div.alone-wait', h('span.spin'))); aloneEnd(); }
       if (rowById(S.openId)?.email.keywords.$draft) S.openId = null;
       renderRows();
       // Rangée, elle ne cachait rien : le message qu'on lit reste comme il est.
@@ -1765,7 +1776,7 @@ export async function start(gen = S.gen) {
   S.started = true;
   followBack(layersOpen);
   // Une nouvelle version publiée : dit une fois (avec les comptes locaux, aux administrateurs seulement).
-  if (!L.on || L.user?.role === 'admin') setTimeout(() => tellNewer(S.session.newer), 2500);
+  if (!ALONE && (!L.on || L.user?.role === 'admin')) setTimeout(() => tellNewer(S.session.newer), 2500);
   await loadBoxes(first);
   if (gen !== S.gen) return false;
   opened = L.active?.id || null;
@@ -1778,13 +1789,15 @@ export async function start(gen = S.gen) {
   if (gen !== S.gen) return false;
   if (page && !prefs.snoozeBox && snoozeBox()) loadList({ silent: true });
   connectEvents();
-  wakeSnoozed(); // ceux dont l'heure est passée pendant que Harfang était fermé
-  nudgeSoon();
-  setTimeout(() => { if (gen === S.gen) checkNudges(); }, 2500);
-  todoSoon(); watchTodos();
-  if (ownRules() && S.session.rulesActive && !viewing) syncSoon(); // ce qui est arrivé pendant ce temps-là attend ses règles
-  if (!viewing) setTimeout(() => { if (gen === S.gen) refreshAway(); }, 1200);
-  setTimeout(() => { if (gen === S.gen) { sweepIgnored(); sweepScreen(true); } }, 3000); // ce qui est arrivé, Harfang fermé : conversations ignorées, nouveaux expéditeurs
+  if (!ALONE) {
+    wakeSnoozed(); // ceux dont l'heure est passée pendant que Harfang était fermé
+    nudgeSoon();
+    setTimeout(() => { if (gen === S.gen) checkNudges(); }, 2500);
+    todoSoon(); watchTodos();
+    if (ownRules() && S.session.rulesActive && !viewing) syncSoon(); // ce qui est arrivé pendant ce temps-là attend ses règles
+    if (!viewing) setTimeout(() => { if (gen === S.gen) refreshAway(); }, 1200);
+    setTimeout(() => { if (gen === S.gen) { sweepIgnored(); sweepScreen(true); } }, 3000); // ce qui est arrivé, Harfang fermé : conversations ignorées, nouveaux expéditeurs
+  }
   // Les adresses du carnet du serveur servent de suggestions dès la rédaction.
   if (has(CAP.contacts)) allCards(bind(), homeAcc(), ['name', 'emails', 'uid', 'kind', 'members']).then((list) => { if (gen === S.gen) noteCards(list); }).catch(() => {});
   setTimeout(() => { if (gen === S.gen) learnSent().catch(() => {}); }, 4000);
@@ -1792,7 +1805,7 @@ export async function start(gen = S.gen) {
   // Le travailleur de service : pour les notifications, et pour la page qui paraît hors ligne.
   if (isSecureContext) navigator.serviceWorker?.register('/sw', { scope: '/' }).catch(() => {});
   // Si les notifications sont voulues et autorisées, on s'assure que l'abonnement existe et reste valable.
-  if (netDown()) { /* au prochain démarrage */ } else if (prefs.notify && globalThis.Notification?.permission === 'granted' && pushSupported(S.session.vapidKey)) {
+  if (netDown() || ALONE) { /* au prochain démarrage ; la fenêtre principale s'en charge */ } else if (prefs.notify && globalThis.Notification?.permission === 'granted' && pushSupported(S.session.vapidKey)) {
     enablePush(S.session.vapidKey).then(() => { if (!prefs.pushOn) { prefs.pushOn = true; savePrefs(); } })
       .catch((e) => { diag('push-erreur', e.message); if (prefs.pushOn) { prefs.pushOn = false; savePrefs(); } })
       .finally(() => setTimeout(() => reportPush(S.session.vapidKey, prefs.notify), 4000));
@@ -1813,6 +1826,7 @@ export async function start(gen = S.gen) {
   if (clicked) { const c = clicked; clicked = null; openNotified(c); }
   // Le fuseau de la personne : le serveur en a besoin pour ses rappels d'agenda.
   if (prefs.zone !== ZONE) { prefs.zone = ZONE; savePrefs(); }
+  if (ALONE) return true;
   watchReminders({ accountId: homeAcc, open: () => setView('calendar'), elsewhere: (a = L.active) => L.on && prefs.pushOn && !!a?.watch,
     // Les agendas abonnés : le serveur les rappelle quand l'un des comptes de la personne est à l'écoute.
     feedsElsewhere: () => L.on && prefs.pushOn && L.accounts.some((a) => a.watch),
@@ -1837,6 +1851,16 @@ function tellUnsent({ id, emailId, why }) {
   api(mailPath(`/hold/${id}/seen`), { method: 'POST', body: '{}' }).catch(() => {});
   const partial = /^Le serveur d’envoi a refusé ces adresses/.test(why);
   toast(partial ? t(why) : `${t('Un message n’est pas parti : {0}', t(why))} ${t('Le message est resté dans les brouillons.')}`, { error: true, timeout: 15 * 60e3, ...(emailId && !partial ? { action: { label: t('Ouvrir'), fn: () => openDraft(emailId) } } : {}) });
+}
+// La fenêtre de rédaction se ferme avec la rédaction, une fois parti ce qui attendait (« Annuler l'envoi » compris). Ouverte
+// autrement que par Harfang, le navigateur ne la ferme pas : elle devient Harfang.
+async function aloneEnd() {
+  while (composer.isWaiting()) { await new Promise((r) => setTimeout(r, 400)); if (composer.isActive()) return; }
+  setTimeout(() => {
+    if (composer.isActive()) return;
+    window.close();
+    setTimeout(() => { if (!window.closed) location.replace('/'); }, 400);
+  }, 1500);
 }
 export async function openDraft(id) {
   if (composer.resume(id)) return;
@@ -1870,6 +1894,7 @@ function refreshUnreadSoon(n) {
 // Ouvert par une adresse d'un autre site (« mailto: »), par un partage (Android) ou par un rappel d'agenda.
 function askedView() {
   const q = new URLSearchParams(location.search), mail = q.get('mailto'), share = q.get('partage');
+  if (ALONE) { clicked = { brouillon: ALONE }; return; }
   // L'adresse reste telle quelle jusqu'à ce que la page démarre : se connecter à Harfang (comptes locaux) la recharge.
   if (mail != null || share != null) { clicked = mail != null ? { ecrire: parseMailto(mail) } : { partage: share || 'non' }; return; }
   if (q.get('vue') !== 'agenda') return;
@@ -1938,7 +1963,7 @@ document.addEventListener('keydown', onCommandKey);
 // Ctrl+K (⌘K sur Mac) : la palette de commandes, d'où qu'on soit, même dans un champ (dans le texte d'un message, ce raccourci
 // insère un lien). Ctrl+Maj+1 à 9 : l'étape rapide qui a ce raccourci, sur les messages choisis, comme dans Outlook.
 function onCommandKey(e) {
-  if (e.defaultPrevented || !S.started || e.isComposing || e.altKey) return;
+  if (e.defaultPrevented || !S.started || e.isComposing || e.altKey || ALONE) return;
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k') {
     if (document.querySelector('dialog[open]:not(.palette)')) return;
     e.preventDefault();

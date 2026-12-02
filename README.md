@@ -27,7 +27,7 @@ database.
   senders wait in “To screen” until you accept them
 - **Writing**: reply, reply all, forward, formatting, images in the text, attachments, automatic drafts,
   signatures, templates with fields (`{first name}`, `{subject}`…), “@” to mention and add someone, undo send; read a
-  message while writing another
+  message while writing another; quick reply under the conversation; the editor in its own window
 - **Rules**: automatic filing with several conditions and actions, also of what is already there; blocked and safe senders;
   sub-addresses (you+shop@) to give to sites; out-of-office reply — by the server or, if it offers none, by Harfang
 - **Following up**: a reminder if nobody replies, snoozing, a newsletters page to get rid of them

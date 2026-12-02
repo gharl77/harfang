@@ -17,16 +17,17 @@ const KEY = 'harfang.account';
 
 export function setLocal(sess) {
   L.on = true; L.user = sess.user; L.accounts = sess.accounts; L.pushKey = sess.pushKey || ''; L.oauth = sess.oauth || [];
-  // Lien d'une notification : ouvrir le compte qui a reçu le message.
-  const link = new URLSearchParams(location.search), asked = link.get('compte'), message = link.get('message');
-  if (asked && L.accounts.some((a) => a.id === asked)) {
+  // Lien d'une notification : ouvrir le compte qui a reçu le message. Une fenêtre de rédaction (voir « alone » dans app.js)
+  // s'ouvre dans son compte sans changer celui que Harfang rouvrira, et garde son adresse, pour qu'on puisse la recharger.
+  const link = new URLSearchParams(location.search), asked = link.get('compte'), message = link.get('message'), alone = link.has('brouillon');
+  if (asked && L.accounts.some((a) => a.id === asked) && !alone) {
     try { localStorage.setItem(KEY, asked); if (message) sessionStorage.setItem(OPEN, JSON.stringify({ a: asked, id: message })); } catch {}
     history.replaceState(null, '', '/');
   }
-  let want = null;
-  try { want = localStorage.getItem(KEY); } catch {}
+  let want = alone ? asked : null;
+  if (!want) { try { want = localStorage.getItem(KEY); } catch {} }
   L.active = L.accounts.find((a) => a.id === want) || L.accounts[0] || null;
-  if (L.active && want !== L.active.id) { try { localStorage.setItem(KEY, L.active.id); } catch {} } // ouvert d'avance la prochaine fois (voir boot.js)
+  if (L.active && want !== L.active.id && !alone) { try { localStorage.setItem(KEY, L.active.id); } catch {} } // ouvert d'avance la prochaine fois (voir boot.js)
   return L.active;
 }
 // L'application fournit « L.switch » une fois démarrée ; avant (écrans d'accueil), on recharge simplement.

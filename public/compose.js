@@ -97,6 +97,8 @@ export const sameHouse = (x, y) => { const a = houseOf(x), b = houseOf(y); retur
 const fmtList = (l) => (l || []).map(fmtAddr).join('; ');
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// Un texte tapé sans mise en forme (une réponse rapide) : une ligne par paragraphe, comme dans la rédaction.
+const linesHtml = (s) => String(s || '').replace(/\r\n?/g, '\n').split('\n').map((l) => (l ? `<div>${escapeHtml(l)}</div>` : '<div><br></div>')).join('');
 const AWAY = 10e3; // sans y toucher aussi longtemps, un autre appareil a pu reprendre le même brouillon, ou l'envoyer
 const flat = (s) => String(s || '').replace(/\s+/g, '').slice(0, 1500);
 
@@ -144,7 +146,9 @@ export function createComposer(ctx) {
   // « moved » : le brouillon d'un autre compte, dont ce message est la suite ; il n'est retiré qu'une fois celui-ci enregistré.
   // « refused » : des adresses qu'un avis de non-remise dit refusées, marquées pour être corrigées.
   // « attach » (pour un transfert) : le message part en pièce jointe, entier, plutôt que cité.
-  async function open({ mode = 'new', email = null, to = [], cc = [], bcc = [], subject = '', body = '', atts = [], draftId = null, moved = null, rescue = null, refused = [], attach = false } = {}) {
+  // « quick » (une réponse rapide, voir rapide.js) : { text, send } ; son texte passe devant la signature et le message cité ;
+  // « send » : elle part sans que la rédaction se montre (voir « quietly »).
+  async function open({ mode = 'new', email = null, to = [], cc = [], bcc = [], subject = '', body = '', atts = [], draftId = null, moved = null, rescue = null, refused = [], attach = false, quick = null } = {}) {
     if (c && !(await close())) return false;
     const ids = ctx.identities();
     const me = myEmails();
@@ -214,8 +218,11 @@ export function createComposer(ctx) {
       c.html = fw && attach ? signatureHtml(c.identityId) : quoteHtml(email, c.identityId);
     }
     if (mode !== 'draft' && !rescue) c.bcc.push(...hiddenCopies(c.identityId, c.bcc));
+    if (quick?.text && (mode === 'reply' || mode === 'replyAll')) { c.html = linesHtml(quick.text) + c.html; c.typed = quick.text; c.touched = true; c.quiet = !!quick.send; }
     render();
+    if (c.quiet) return quietly(c);
     ctx.opened();
+    if (c.typed) caretAfterTyped();
     for (const a of c.atts) if (!a.blobId && a.file) deposit(c, a); // reprises d'un autre compte avant d'être déposées
     if (moved) { c.moved = moved; touch(); }
     // Le dernier enregistrement a pu aboutir pendant que la page se fermait : on le reconnaîtra, au lieu d'en faire un second.
@@ -237,6 +244,7 @@ export function createComposer(ctx) {
     c.seenAt = Date.now();
     c.dirty = c.touched = true; autosave(); shelter();
     if (c.dock) c.dockTitle.textContent = c.subject.trim() || t('Nouveau message');
+    ctx.titled?.(c.subject);
     if (loose(c).length) embed(c).catch(() => {}); // une image de la signature, d'un modèle…
   };
   // La copie de secours (voir rescue.js) : écrite peu après la frappe, effacée quand le serveur a le texte.
@@ -431,6 +439,7 @@ export function createComposer(ctx) {
         ibtn('more', t('Options du message'), (e) => optionsMenu(e.currentTarget), { class: 'comp-opts' }),
         h('button.btn.comp-attach', { type: 'button', title: t('Joindre'), 'aria-label': t('Joindre'), onclick: () => fileInput.click() }, icon('clip', 16), h('span', t('Joindre'))), fileInput,
         c.statusEl,
+        ctx.canPop?.() && ibtn('popout', t('Ouvrir dans une nouvelle fenêtre'), popOut, { class: 'comp-pop' }),
         ibtn('down', t('Réduire pour lire un autre message'), () => { if (c.dock) return; if (!c.touched) return close(); setDock(ctx.phone() ? 'mini' : 'float'); }, { class: 'comp-fold' }),
         ibtn('trash', t('Supprimer le brouillon'), () => discard()),
         ibtn('x', t('Fermer et garder le brouillon'), () => close(), { class: 'not-mobile', 'data-close': '1' })),
@@ -457,9 +466,10 @@ export function createComposer(ctx) {
     paintFlags();
     suggest();
     watchPaste(editor, touch);
-    ctx.host.replaceChildren(c.dockBar, el);
+    (c.quiet ? document.createElement('div') : ctx.host).replaceChildren(c.dockBar, el);
     setDock('');
     paintAtts();
+    ctx.titled?.(c.subject);
     // Un message cité plus large que l'écran d'un téléphone est réduit pour tenir, comme à la lecture. La réduction
     // est une mesure du cadre de rédaction : le message envoyé n'en garde rien.
     const fitCite = () => {
@@ -470,8 +480,53 @@ export function createComposer(ctx) {
       if (editor.clientWidth <= 760 && need > room + 4) editor.style.setProperty('--cite', String(Math.max(.4, room / need).toFixed(3)));
     };
     new ResizeObserver(fitCite).observe(editor);
+    if (c.quiet) return;
     (c.mode === 'new' || c.mode === 'forward' || c.mode === 'again' ? fields.to.input : editor).focus();
     if (c.mode === 'reply' || c.mode === 'replyAll') { const sel = getSelection(); sel.collapse(editor, 0); }
+  }
+  // Le curseur au bout de ce qu'on a tapé dans la réponse rapide.
+  function caretAfterTyped() {
+    const n = linesHtml(c.typed).split('</div>').length - 1, last = c.editor.children[n - 1];
+    if (!last) return;
+    const r = document.createRange();
+    r.selectNodeContents(last); r.collapse(false);
+    getSelection().removeAllRanges(); getSelection().addRange(r);
+  }
+  // Une réponse rapide part sans que la rédaction se montre. Ce qui l'en empêche (une confirmation refusée, une adresse à
+  // corriger, un échec) l'ouvre en grand, le texte déjà écrit, pour qu'on y voie.
+  async function quietly(cur) {
+    await send();
+    if (c !== cur) return true;
+    cur.quiet = false;
+    ctx.host.replaceChildren(cur.dockBar, cur.el);
+    ctx.opened();
+    setDock('');
+    caretAfterTyped();
+    return true;
+  }
+  // Dans une nouvelle fenêtre : le brouillon est enregistré, puis repris là-bas, seul (voir « alone » dans app.js). La fenêtre
+  // est ouverte tout de suite, pendant le clic : plus tard, le navigateur la bloquerait.
+  async function popOut() {
+    const cur = c;
+    if (!cur || cur.sending) return;
+    if (waits()) return toast(t('Sans réseau, le message reste ici.'), { error: true });
+    if (cur.atts.some((a) => a.pending || a.failed || a.wait)) return toast(t('Attendez la fin de l’envoi des pièces jointes.'));
+    const w = window.open('', '_blank', 'popup,width=820,height=780');
+    if (!w) return toast(t('Le navigateur a empêché la nouvelle fenêtre de s’ouvrir.'), { error: true });
+    setStatus(t('Enregistrement…'));
+    try {
+      while (cur.busy) await pause(100);
+      await save(true, cur);
+    } catch (e) {
+      w.close();
+      if (c === cur) setStatus('');
+      return toast(t('Brouillon non enregistré : {0}', t(e.message)) + ' ' + t('Votre texte reste ouvert ici.'), { error: true });
+    }
+    if (c !== cur || !cur.draftId) return w.close();
+    w.location.href = ctx.popUrl(cur.draftId);
+    leave();
+    done(cur);
+    ctx.sent();
   }
 
 
@@ -485,6 +540,7 @@ export function createComposer(ctx) {
     c.dockTitle.textContent = c.subject.trim() || t('Nouveau message');
     const fold = c.dockBar.querySelector('.dock-fold'), label = to === 'mini' ? t('Agrandir') : t('Réduire');
     fold.replaceChildren(icon(to === 'mini' ? 'up' : 'down')); fold.title = label; fold.setAttribute('aria-label', label);
+    if (c.quiet) return;
     ctx.docked(to);
     if (!to) c.editor.focus({ preventScroll: true });
   }
@@ -1206,5 +1262,5 @@ export function createComposer(ctx) {
     const own = new Set(hiddenCopies(c.identityId).map((a) => a.email.toLowerCase())); // celles de cette identité ne suivent pas
     return c === cur ? { to: c.to, cc: c.cc, bcc: c.bcc.filter((a) => !own.has(a.email.toLowerCase())), subject: c.subject, body: bodyWithoutSignature(), atts: c.atts.filter((a) => a.blobId || a.file).map((a) => ({ blobId: a.blobId || '', name: a.name, type: a.type, size: a.size, file: a.file })) } : null;
   }
-  return { open, close, park, resume, peek, flush, detach, adoptImages, attach: (files) => addFiles(files), isOpen: () => !!c && !c.dock, isActive: () => !!c, aside, dockFor: (phone) => { if (c?.dock === 'float' && phone) setDock('mini'); }, holds: (el) => !!c && !!el && (c.el.contains(el) || c.dockBar.contains(el)), isDirty: () => !!c?.dirty, isWaiting: () => waiting.size > 0 || going.size > 0, isSending: () => going.size > 0 };
+  return { open, close, park, resume, peek, flush, detach, adoptImages, attach: (files) => addFiles(files), isOpen: () => !!c && !c.dock && !c.quiet, isActive: () => !!c, aside, dockFor: (phone) => { if (c?.dock === 'float' && phone) setDock('mini'); }, holds: (el) => !!c && !!el && (c.el.contains(el) || c.dockBar.contains(el)), isDirty: () => !!c?.dirty, isWaiting: () => waiting.size > 0 || going.size > 0, isSending: () => going.size > 0 };
 }

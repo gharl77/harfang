@@ -274,6 +274,47 @@ try {
     && r.no[0] === 'm-junk' && /pourriel@ailleurs\.test est bloqué/.test(r.no[1]) && r.no[2] && /Personne à trier/.test(r.no[3]) && r.after === 'm-inbox',
     '… « Accepter » le ramène dans la boîte de réception, et sa suite y reste ; « Refuser » le bloque et range ses messages aux indésirables', r && { people: r.people, yes: r.yes, no: r.no, after: r.after });
 
+  // ----- réponse rapide -----
+  r = await step('réponse rapide', `
+    const maude = [{ name: 'Maude Gagnon', email: 'maude@exemple.test' }];
+    await receive('Samedi au lac', { ...text('Tu viens samedi ?'), from: maude });
+    const box = await until(() => $('.quick-text'));
+    const shown = [box?.placeholder, getComputedStyle($('.quick-acts')).display];
+    type(box, 'Oui, j’y serai.');
+    // Le volet se redessine (une actualisation) : le texte reste.
+    refresh(); await wait(900);
+    const kept = $('.quick-text')?.value;
+    clearToasts();
+    $('.quick-text').focus(); key('Enter', { ctrlKey: true });
+    const sentWhere = async (subject) => (await jm([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-sent', subject } }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['to', 'subject', 'inReplyTo', 'preview', 'bodyValues', 'textBody', 'htmlBody'], fetchAllBodyValues: true }, 'e']]))[1][1].list;
+    let seen = false;
+    const went = await until(async () => { seen ||= !!$('.comp-editor'); const l = await sentWhere('RE: Samedi au lac'); return l.length && l; }, 9000);
+    await until(() => /Message envoyé/.test(toasts()), 4000);
+    const m = went?.[0], body = m && Object.values(m.bodyValues || {}).map((v) => v.value).join(' ');
+    const sent = m && [m.to.map((a) => a.email).join(), m.subject, !!m.inReplyTo?.length, /Oui, j’y serai\./.test(body), /Tu viens samedi \?/.test(body), /Message envoyé/.test(toasts()), !!$('.comp-editor'), seen, $('.quick-text')?.value];
+    // Ce qui l'empêche de partir (ici, une pièce jointe annoncée mais absente) : la rédaction s'ouvre, le texte déjà écrit.
+    type($('.quick-text'), 'Ci-joint le plan.');
+    $('.quick-text').focus(); key('Enter', { ctrlKey: true });
+    const ask = await until(() => $$('dialog[open]').find((d) => /Pièce jointe oubliée/.test(d.textContent)), 6000);
+    [...ask.querySelectorAll('button.btn')].find((b) => !b.classList.contains('primary')).click();
+    await until(() => $('.comp-editor'), 6000);
+    const shownUp = [$('.comp-editor')?.textContent.startsWith('Ci-joint le plan.'), $('.comp-subject')?.value, getComputedStyle($('.compose-host')).display !== 'none'];
+    await shut();
+    // « Continuer dans la rédaction » : le texte y passe, le curseur à sa suite.
+    await until(() => $('.quick-text'), 6000);
+    type($('.quick-text'), 'Je regarde ça');
+    $('.quick-more').click();
+    await until(() => $('.comp-editor'), 6000); await wait(100);
+    document.execCommand('insertText', false, ' demain.');
+    const more = [$('.comp-editor').firstElementChild?.textContent, $('.quick-text') ? 'visible' : 'caché'];
+    await shut();
+    return { shown, kept, sent, shownUp, more };`);
+  ok(/Répondre à Maude Gagnon/.test(r?.shown?.[0]) && r.shown[1] === 'none' && r.kept === 'Oui, j’y serai.', 'réponse rapide : sous le message, « Répondre à Maude Gagnon… » ; le texte tapé reste quand le volet se redessine', r && { shown: r.shown, kept: r.kept });
+  ok(r?.sent && r.sent[0] === 'maude@exemple.test' && r.sent[1] === 'RE: Samedi au lac' && r.sent[2] && r.sent[3] && r.sent[4] && r.sent[5] && !r.sent[6] && !r.sent[7] && r.sent[8] === '',
+    '… Ctrl+Entrée l’envoie sans ouvrir la rédaction : à l’expéditeur, en réponse, le message cité dessous ; « Message envoyé »', r?.sent);
+  ok(r?.shownUp?.[0] && r.shownUp[1] === 'RE: Samedi au lac' && r.shownUp[2] && r.more?.[0] === 'Je regarde ça demain.',
+    '… ce qui l’empêche de partir l’ouvre dans la rédaction, texte compris ; « Continuer dans la rédaction » aussi, le curseur à sa suite', r && { shownUp: r.shownUp, more: r.more });
+
   // ----- réservations et colis -----
   r = await step('réservations', `
     await receive('Votre voyage à Paris', html(${JSON.stringify(TRIP_HTML)}));
@@ -292,5 +333,40 @@ try {
   ok(r?.fields.includes('Vol AC 870 : YUL → CDG') && r.fields.includes('Montréal-Trudeau'), '… « Ajouter à l’agenda » ouvre un événement déjà rempli', r?.fields);
   ok(/Colis : Le Petit Prince/.test(r?.track?.[0]) && /N° de suivi : 1Z999AA10123456784 \(UPS\)/.test(r.track[0]) && /Livraison prévue/.test(r.track[0]) && r.track[1] === 'https://suivi.exemple.test/1Z999AA10123456784' && !r.track[2]
     && /Chez Léo · 4 personnes/.test(r.food) && /Réservation : T-55/.test(r.food) && /4 rue Saint-Paul, Québec/.test(r.food), '… un colis à suivre, et une table décrite en microdonnées', r && { track: r.track, food: r.food });
+
+  // ----- la rédaction dans sa propre fenêtre (en dernier : la page en change) -----
+  r = await step('fenêtre de rédaction', `
+    const app = await module('app.js');
+    app.compose('new');
+    await until(() => $('.comp-editor'));
+    type($('.comp-recips input, .recips input'), 'maude@exemple.test'); key('Enter');
+    type($('.comp-subject'), 'Fenêtre à part');
+    $('.comp-editor').focus(); document.execCommand('insertText', false, 'Écrit à côté.');
+    // La fenêtre que le navigateur ouvrirait : on note où elle va.
+    const fake = { closed: false, location: { href: '' }, close() { this.closed = true; } };
+    const real = window.open; window.open = () => fake;
+    $('.comp-pop').click();
+    await until(() => fake.location.href, 8000);
+    window.open = real;
+    const id = new URLSearchParams(fake.location.href.split('?')[1] || '').get('brouillon');
+    const d = id && (await jm([['Email/get', { accountId: 'a1', ids: [id], properties: ['subject', 'mailboxIds', 'preview'] }, 'g']]))[0][1].list[0];
+    return { href: fake.location.href, draft: d && [d.subject, Object.keys(d.mailboxIds).join(), d.preview], left: !!$('.comp-editor'), closed: fake.closed };`);
+  ok(/^\/\?brouillon=[\w-]+$/.test(r?.href || '') && r.draft?.[0] === 'Fenêtre à part' && r.draft[1] === 'm-drafts' && /Écrit à côté/.test(r.draft[2]) && !r.left && !r.closed,
+    'rédaction dans sa propre fenêtre : le brouillon est enregistré, la fenêtre l’ouvre ; ici, la rédaction se ferme', r);
+  if (r?.href) {
+    await browser.open(A + r.href, 3000);
+    r = await step('fenêtre de rédaction, seule', `
+      await until(() => $('.comp-editor') && document.title.startsWith('Fenêtre à part'), 9000);
+      const look = [document.body.classList.contains('alone'), getComputedStyle($('.top')).display, getComputedStyle($('.list')).display, !!$('.comp-pop'), $('.comp-subject').value, /Écrit à côté/.test($('.comp-editor').textContent), document.title];
+      window.close = () => { window.askedClose = true; };
+      clearToasts();
+      $('.comp-bar .btn.primary').click();
+      await until(() => window.askedClose, 12000);
+      const sent = (await jm([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-sent', subject: 'Fenêtre à part' } }, 'q']]))[0][1].ids.length;
+      return { look, asked: !!window.askedClose, toasts: toasts(), sent };`);
+    ok(r?.look?.[0] && r.look[1] === 'none' && r.look[2] === 'none' && !r.look[3] && r.look[4] === 'Fenêtre à part' && r.look[5] && /^Fenêtre à part — Harfang$/.test(r.look[6]),
+      '… seule dans la fenêtre : ni la liste ni les dossiers, son objet pour titre', r?.look);
+    ok(r?.asked && r.sent === 1 && /Message envoyé/.test(r.toasts), '… envoyé, « Message envoyé » se lit, puis la fenêtre se ferme', r && { asked: r.asked, sent: r.sent, toasts: r.toasts });
+  }
 } catch (e) { crash(e); }
 await finish();

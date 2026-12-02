@@ -28,6 +28,7 @@ import { subIn, subRule } from './sousadresse.js';
 import { cardsOf, jsonLdIn, microdataIn } from './resa.js';
 import { addCardFile, isCardFile, personCard } from './person.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
+import { quickReply } from './rapide.js';
 import { editRule } from './settings.js';
 import { confirmDialog, copyText, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, lang, locale, menu, prefs, putPhoto, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
 
@@ -202,7 +203,10 @@ export function renderThread() {
   const { emails, row } = S.thread;
   const scroller = els.reader.querySelector('.rd-scroll');
   const top = scroller?.dataset.row === row.id ? scroller.scrollTop : 0;
-  const next = h('div.rd-scroll', { 'data-row': row.id }, emails.map(msgCard));
+  // La réponse rapide suit le plus récent message : au bas de la conversation, ou sous le premier si le plus récent est en haut.
+  const cards = emails.map(msgCard), quick = quickReply(newest(emails), row.id);
+  if (quick) cards.splice(prefs.convOrder === 'oldest' ? cards.length : 1, 0, quick);
+  const next = h('div.rd-scroll', { 'data-row': row.id }, cards);
   keepFocus(els.reader, () => els.reader.replaceChildren(threadHead(), next));
   next.scrollTop = top;
 }

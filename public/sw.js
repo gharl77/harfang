@@ -228,7 +228,8 @@ self.addEventListener('notificationclick', (event) => {
       // Si ça n'aboutit pas (session fermée, réseau absent), le message s'ouvre : rien n'est perdu.
       try { await act(event.action, account, email); return undefined; } catch (e) { diag('sw-bouton', e.message); }
     }
-    const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    // Pas une fenêtre de rédaction (« ?brouillon= ») : elle ne montre que son message.
+    const list = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((c) => !/[?&]brouillon=/.test(c.url || ''));
     const page = list.find((c) => c.focused) || list.find((c) => c.visibilityState === 'visible') || list[0];
     // « Copier le code » : la page le copie, une fois au premier plan. Sans page ouverte, le message s'ouvre, et son code avec.
     if (event.action === 'copy' && code && page && 'focus' in page) { await page.focus().catch(() => {}); page.postMessage({ copie: code }); return undefined; }

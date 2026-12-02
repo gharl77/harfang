@@ -246,6 +246,15 @@ passent par le serveur Harfang dans la rédaction aussi ; le message envoyé gar
 
   ![Lire un message pendant qu'on en écrit un autre](../images/fr/lire-en-ecrivant.jpg)
 
+- **Réponse rapide** : sous le plus récent message d'une conversation, « Répondre à… » attend quelques mots ; **Envoyer**
+  (ou `Ctrl` + `Entrée`) les envoie sans quitter la conversation. La réponse part comme les autres : votre signature, le
+  message cité dessous, « Annuler l'envoi ». « Répondre à tous » se coche quand il y a d'autres destinataires ; la flèche
+  « Continuer dans la rédaction » y passe, le texte déjà écrit. Si quelque chose l'arrête (une pièce jointe annoncée mais
+  absente, par exemple), la rédaction s'ouvre d'elle-même. Ce qui est tapé reste là tant qu'on ne l'a pas envoyé.
+- **Dans sa propre fenêtre** : sur ordinateur, le bouton « Ouvrir dans une nouvelle fenêtre » de la rédaction l'enregistre,
+  puis la reprend dans une fenêtre à part, à placer à côté de Harfang. Le titre de la fenêtre est l'objet du message ; elle se
+  ferme d'elle-même quand le message est envoyé (après « Annuler l'envoi », s'il y en a un) ou fermé.
+
 - **Plusieurs identités** : changer « De » change aussi la signature, tant que vous n'y avez pas touché. Si votre serveur
   donne à une identité une adresse de réponse ou une copie cachée, elles sont suivies ; la copie cachée se voit dans Cci,
   et peut s'y retirer.

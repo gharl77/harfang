@@ -301,6 +301,7 @@ const ICONS = {
   chevLeft: P('m15 6-6 6 6 6'),
   keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/>' + P('M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10'),
   expand: P('M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7'),
+  popout: P('M14 4h6v6M20 4l-8 8') + P('M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4'),
   print: P('M7 9V4h10v5') + '<rect x="4" y="9" width="16" height="8" rx="2"/>' + P('M7 15h10v5H7z'),
   table: '<rect x="3" y="4" width="18" height="16" rx="2"/>' + P('M3 10h18M3 15h18M9 10v10M15 10v10'),
   bolt: P('M13 3 5 13.5h6.5L10.5 21 19 10.5h-6.5z'),

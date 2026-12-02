@@ -1097,6 +1097,24 @@ select.field { appearance: none; -webkit-appearance: none; padding-inline-end: 3
 .acct-row.is-waiting { flex-wrap: wrap; }
 .acct-row.is-waiting .acct-row-text { flex: 1 1 100%; }
 .acct-row.is-waiting .acct-row-text small { white-space: normal; }
+/* Réponse rapide, sous la conversation (voir rapide.js). */
+.quick { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; margin: 12px 4px 18px; }
+.quick-box { display: grid; gap: 8px; min-width: 0; }
+.quick-text { min-height: 42px; max-height: 320px; resize: none; line-height: 1.45; overflow-y: auto; }
+.quick-acts { display: none; align-items: center; gap: 10px; flex-wrap: wrap; }
+.quick:focus-within .quick-acts, .quick.is-open .quick-acts { display: flex; }
+.quick-all { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.quick-more { margin-inline-start: auto; }
+.quick.is-busy { opacity: .6; pointer-events: none; }
+/* La rédaction dans sa propre fenêtre (voir « alone » dans app.js) : elle seule, sur toute la fenêtre. */
+body.alone :is(.top, .body > :not(.main), .main > :not(.panes), .panes > :not(.compose-host)) { display: none !important; }
+body.alone .body { grid-template-columns: minmax(0, 1fr); padding: 0; }
+body.alone .main { padding: 0; }
+body.alone .panes { display: flex; }
+body.alone .compose-host { display: flex !important; position: static !important; flex: 1; width: auto !important; height: auto !important; border: 0; border-radius: 0; box-shadow: none; }
+body.alone :is(.comp-fold, .comp-pop, .dock-bar) { display: none !important; }
+body.alone .composer { display: flex !important; }
+.alone-wait { flex: 1; display: grid; place-items: center; }
 .lh-note.is-screen { flex-wrap: wrap; padding: 6px 10px; border-radius: 9px; background: var(--surface-2); color: var(--text); }
 .screen { display: grid; gap: 10px; }
 .screen-list { display: grid; max-height: min(56vh, 520px); overflow: auto; }
