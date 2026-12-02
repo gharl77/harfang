@@ -118,7 +118,7 @@ async function sendOne(item) {
     if (Date.now() - item.askedAt < PATIENCE) throw late('envoi en cours');
   }
   if (!item.made && item.triedAt) {
-    await save({ made: await findDraft(item, run) });
+    await save({ made: await find(item, run, item.box) });
     if (!item.made && Date.now() - item.triedAt < PATIENCE) throw late('enregistrement en cours');
   }
   if (!item.made) {
@@ -157,6 +157,8 @@ async function sendOne(item) {
     else if (e.jmap?.type === 'sendUnknown') throw Object.assign(new Error('Le serveur d’envoi a reçu tout le message, puis la connexion a été coupée avant sa réponse : il est peut-être parti.'), { maybe: true });
     else {
       if (e.unsure) throw e;
+      // Refusé parce qu'il est déjà parti : le navigateur avait refait la demande.
+      if (await inSent(item, run).catch(() => false)) return finish(item, run, {});
       // Refusé pour de bon : il est dans les brouillons du serveur, d'où on peut le corriger.
       await db.delOut(item.id); told();
       const { base, made } = item;
@@ -167,12 +169,13 @@ async function sendOne(item) {
   return finish(item, run, done);
 }
 const withPieces = (email, ids) => ({ ...email, ...(email.attachments ? { attachments: email.attachments.map((a) => ({ ...a, blobId: ids.get(a.blobId) || a.blobId })) } : {}) });
-// Le brouillon qu'un essai sans réponse a peut-être enregistré : son numéro le dit.
-async function findDraft(item, run) {
-  const r = await run([['Email/query', { accountId: item.acc, filter: { inMailbox: item.box }, sort: [{ property: 'receivedAt', isAscending: false }], limit: 50 }, 'q'],
+// Le message de ce numéro, dans ce dossier : le brouillon qu'un essai sans réponse a peut-être enregistré, ou celui qui est parti.
+async function find(item, run, box) {
+  const r = await run([['Email/query', { accountId: item.acc, filter: { inMailbox: box }, sort: [{ property: 'receivedAt', isAscending: false }], limit: 50 }, 'q'],
     ['Email/get', { accountId: item.acc, '#ids': ref('q', 'Email/query', '/ids'), properties: ['messageId'] }, 'e']]);
   return r.e.list.find((e) => e.messageId?.includes(item.email.messageId?.[0]))?.id || '';
 }
+const inSent = async (item, run) => !!item.sentId && item.sentId !== item.box && !!(await find(item, run, item.sentId));
 async function finish(item, run, done) {
   await db.delOut(item.id);
   told();

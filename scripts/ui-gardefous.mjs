@@ -548,7 +548,7 @@ try {
     folder('Projets').querySelector('.folder-more').click(); (await item('Ajouter aux favoris')).click(); await wait(300);
     if (!folder('Terrasse')) folder('Projets').querySelector('.twisty').click(); folder('Terrasse').click(); await until(() => row('Terrasse 0')); row('Terrasse 0').click(); await until(() => $('.reader iframe.mailframe'));
     const d = await folderAct('Projets', 'Renommer'); type(d.querySelector('input'), 'Travaux'); d.querySelector('form').requestSubmit(); await until(() => folder('Travaux') && !folder('Projets')); await until(() => row('Terrasse 1')); await wait(300); clearToasts();
-    const out = { favs: $$('.nav [role=tree]')[0].textContent, here: $('.lh-top h1').textContent, active: $('.nav [role=treeitem][aria-selected="true"]')?.textContent };
+    const out = { favs: $('.nav [role=tree][aria-label="Favoris"]').textContent, here: $('.lh-top h1').textContent, active: $('.nav [role=treeitem][aria-selected="true"]')?.textContent };
     row('Terrasse 1').click(); await until(() => $('.reader iframe.mailframe')?.contentDocument?.body?.textContent.includes('Rien')); out.opens = /Terrasse 1/.test($('.rd-head h2')?.textContent); out.toasts = toasts(); return out;`);
   ok(/Travaux/.test(r?.favs || '') && r.here === 'Terrasse' && /Terrasse/.test(r.active) && r.opens && !r.toasts, 'IMAP : renommer un dossier garde favori, dossier ouvert et messages', r);
   r = await step('copies d’un message', `

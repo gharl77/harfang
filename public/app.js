@@ -16,7 +16,7 @@ import { boxWanted, fromWanted, notice, quietNow } from './notice.js';
 import { mountCalendar } from './calendar.js';
 import { attachPull, attachSwipe } from './gestures.js';
 import { plainCopy } from './paste.js';
-import { bootLocal, renderLogin, renderProblem, signInAgain, signOut } from './login.js';
+import { bootLocal, renderLogin, renderProblem, signInAgain, signOut, signedOut } from './login.js';
 import { closeReader, imagesAllowed, newest, openRow, refreshOpenThread, renderReader, renderThreadHead } from './reader.js';
 import { newslettersDialog } from './newsletters.js';
 import { exportBox, importDialog } from './bulk.js';
@@ -29,7 +29,7 @@ import { nudgeAt, nudgeDue } from './relance.js';
 import { snoozeBox, snoozeMenu, snoozedUntil, unsnoozed, wakeSnoozed } from './snooze.js';
 import { backCheck, followBack } from './back.js';
 import { createComposer, parseMailto, sameHouse } from './compose.js';
-import { caught, keptSince, noteBoxes, offline, onKept, resume, sessionOver, setOffline, settle, stockSoon } from './horsligne.js';
+import { caught, keepApp, keptSince, notKept, noteBoxes, offline, onKept, resume, sessionOver, setOffline, settle, stockSoon } from './horsligne.js';
 import { refreshWaiting, setAside, waiting, waitingDialog, waitingNote } from './attente.js';
 import { wipe } from './reserve.js';
 import { highlightIn, pieces, termsOf } from './find.js';
@@ -520,7 +520,8 @@ async function loadList({ append = false, silent = false, ready = null } = {}) {
     S.total = main.total ?? (main.n >= limit ? S.pos + 1 : S.pos);
     if (append && !main.n) S.total = S.pos;
     S.searching = main.searching; S.skipped = main.skipped;
-    // Le plus pressé d'abord.
+    // Le plus pressé d'abord ; le compte du dossier « À faire » suit ce qu'on voit.
+    if (S.todo && !silent && !main.spared) checkTodos(true);
     if (S.todo) S.rows.sort((a, b) => { const x = dueKey(dueOf(a.email)), y = dueKey(dueOf(b.email)); return x < y ? -1 : x > y ? 1 : receivedOn(b.email) - receivedOn(a.email); });
   } catch (e) {
     if (!silent || (token === S.listToken && S.searching)) fail(e);
@@ -997,7 +998,7 @@ export async function moveRows(rows, destId) {
     await setEmails(run, acc, { update: go });
     refreshBoxes();
     toast(rows.length > 1 ? t('{0} conversations déplacées vers « {1} »', rows.length, name) : t('Déplacé vers « {0} »', name), { action: { label: undoLabel(), fn: async () => {
-      try { await setEmails(run, acc, { update: back }); } catch (e) { fail(e); }
+      try { await setEmails(run, acc, { update: back }); if (gen === S.gen && netDown()) restore(); } catch (e) { fail(e); }
       if (gen === S.gen) sync();
     } } });
   } catch (e) { fail(e); if (gen === S.gen) { restore(); sync(); } }
@@ -1147,6 +1148,7 @@ async function checkUpdate() {
   try {
     const about = await fetch('/api/about', { cache: 'no-store' }).then((r) => r.json());
     if (!about.build || about.build === (BUILD || S.session.build)) return;
+    if (offline()) await keepApp().catch(() => {}); // sur un réseau lent, c'est celle-là qui s'ouvrira
     const busy = composer?.isActive() || composer?.isWaiting() || document.querySelector('dialog[open], .menu');
     if (!busy) return location.reload();
     if (!updateSeen) { updateSeen = true; toast(t('Une nouvelle version de Harfang est prête.'), { timeout: 600000, action: { label: t('Recharger'), fn: () => location.reload() } }); }
@@ -1171,7 +1173,7 @@ function connectEvents() {
 let netTimer = 0;
 onNet((down) => {
   clearTimeout(netTimer);
-  if (!down) { paintNet(false); if (S.started) { live?.check(true); syncSoon(); } return; }
+  if (!down) { paintNet(false); if (S.started) { live?.check(true); syncSoon(); checkUpdate(); } return; }
   netTimer = setTimeout(() => paintNet(true), 1200);
 });
 onKept(() => { if (document.body.classList.contains('net-down')) paintNet(netDown()); });
@@ -1227,8 +1229,9 @@ export async function switchAccount(id, then) {
     // Compte en panne (serveur absent, mot de passe changé) : on le dit sur place, avec de quoi le régler,
     // et on revient au compte d'où l'on venait plutôt que de laisser un écran vide.
     const lost = e.unsure && !e.status; // Harfang lui-même ne répond pas : aucun compte n'y pourrait rien
-    if (!lost && opened && opened !== id) {
-      toast(`${acc.title} : ${t(e.message)}`, { error: true, timeout: 12000, action: { label: t('Régler'), fn: () => accountDialog(acc) } });
+    if ((!lost || offline()) && opened && opened !== id) {
+      if (lost) toast(t('Hors ligne : « {0} » n’est pas gardé sur cet appareil.', acc.title), { error: true });
+      else toast(`${acc.title} : ${t(e.message)}`, { error: true, timeout: 12000, action: { label: t('Régler'), fn: () => accountDialog(acc) } });
       await switchAccount(opened);
     } else {
       // … ou celui d'où l'on venait est en panne aussi : l'écran qui le dit et permet de réessayer. Sans recharger la page,
@@ -1291,7 +1294,7 @@ export async function openById(id) {
       const email = r.e.list[0];
       if (email) row = { id: email.id, email, members: [email] };
       else toast(t('Ce message n’est plus là : il a été supprimé ou déplacé.'));
-    } catch (e) { return fail(e); }
+    } catch (e) { return fail(e.net && offline() ? notKept(e) : e); }
   }
   if (row) openRow(row);
 }
@@ -1682,6 +1685,8 @@ async function fromShare() {
 }
 async function boot() {
   applyPrefs();
+  // Déconnecté sans réseau : le serveur l'apprend d'abord.
+  if (!(await signedOut())) return renderProblem(t('Connexion au serveur impossible'), boot, { signed: false });
   // Une panne (Harfang ou le serveur de courriel ne répond pas) n'est pas une déconnexion : on le dit et on réessaie.
   let about;
   // Un réseau à moitié mort ne répond jamais : au bout d'un moment, on le dit, et on réessaie ; ou l'on s'ouvre sans lui.
@@ -1715,7 +1720,7 @@ const leave = () => { if (!S.leaving) { S.leaving = true; location.reload(); } }
 onOther(leave);
 addEventListener('storage', (e) => {
   if (!S.started) return;
-  if (e.key === 'harfang.sortie') api('/api/session').catch(() => {});
+  if (e.key === 'harfang.sortie') { if (netDown()) leave(); else api('/api/session').catch(() => {}); }
   if (e.key !== 'harfang.prefs' || !e.newValue) return;
   let theirs = {};
   try { theirs = JSON.parse(e.newValue) || {}; } catch {}

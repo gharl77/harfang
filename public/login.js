@@ -2,6 +2,7 @@
 import { LOGO, S, app, start } from './app.js';
 import { api, early, hurried, mailPath, setAccount, setWho, trace } from './jmap.js';
 import { sessionOver } from './horsligne.js';
+import { wipe } from './reserve.js';
 import { L, finishOauth, renderInvite, renderWelcome, setLocal, setupFields } from './local.js';
 import { disablePush, setPushLocal } from './push.js';
 import { confirmDialog, flushPrefs, forgetPerson, h, scopePrefs, t, toast } from './ui.js';
@@ -11,20 +12,30 @@ import { confirmDialog, flushPrefs, forgetPerson, h, scopePrefs, t, toast } from
 export async function signOut() {
   await Promise.race([Promise.allSettled([flushPrefs(), disablePush()]), new Promise((r) => setTimeout(r, 4000))]);
   S.leaving = true;
-  try { await api('/api/logout', { method: 'POST' }); } catch {}
+  try { await api('/api/logout', { method: 'POST', patience: 10e3 }); } catch (e) { if (e.net) try { localStorage.setItem(LEFT, '1'); } catch {} }
   forgetPerson();
+  await Promise.race([wipe().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]); // avant de recharger : il n'en reste rien
   try { localStorage.setItem('harfang.sortie', String(Date.now())); } catch {} // les autres onglets le voient
   location.reload();
 }
+// La page s'est déconnectée sans que le serveur l'apprenne : elle n'ouvre plus rien tant qu'il ne le sait pas. Rend faux dans ce cas.
+const LEFT = 'harfang.sortir';
+export async function signedOut() {
+  try { if (!localStorage.getItem(LEFT)) return true; } catch { return true; }
+  try { await api('/api/logout', { method: 'POST', patience: 10e3 }); } catch (e) { if (e.net) return false; }
+  delete globalThis.harfangTot; // demandé avant d'en sortir
+  try { localStorage.removeItem(LEFT); } catch {}
+  return true;
+}
 // Une panne au démarrage : le message, un bouton, et un nouvel essai tout seul dès que c'est possible.
-export function renderProblem(message, retry, { logout = false } = {}) {
+export function renderProblem(message, retry, { logout = false, signed = true } = {}) {
   document.title = 'Harfang';
   let timer = 0;
   const again = () => { clearInterval(timer); removeEventListener('online', again); btn.disabled = true; return retry(); };
   const btn = h('button.btn.primary.block', { type: 'button', onclick: again }, t('Réessayer'));
   app.replaceChildren(h('main.login', h('div.login-card',
     h('img', { src: LOGO, alt: '', width: '96', height: '96' }), h('h1', 'Harfang'),
-    h('p.form-error', { role: 'alert' }, message), h('p.muted', t('Vous êtes toujours connecté. Harfang réessaie de lui-même toutes les quinze secondes.')), btn,
+    h('p.form-error', { role: 'alert' }, message), h('p.muted', signed && t('Vous êtes toujours connecté.') + ' ', t('Harfang réessaie de lui-même toutes les quinze secondes.')), btn,
     logout && h('button.linkbtn', { type: 'button', onclick: () => { clearInterval(timer); signOut(); } }, t('Se déconnecter')))));
   app.removeAttribute('aria-busy');
   btn.focus();

@@ -86,6 +86,8 @@ export async function clearMails() {
   await tx(['mail', 'light', 'meta'], 'readwrite', (m, l, k) => { m.clear(); l.clear(); k.clear(); }).catch(() => {});
   await globalThis.caches?.delete(PIECES).catch(() => {});
 }
+// Une réserve dont personne ne veut plus (fermée au milieu d'un effacement, réglages perdus) : en reste-t-il une ?
+export const leftover = async () => !!(await globalThis.indexedDB?.databases?.())?.some((d) => d.name === NAME);
 // Tout, sans laisser de trace.
 export async function wipe() {
   try { (await opening)?.close(); } catch { /* jamais ouverte */ }

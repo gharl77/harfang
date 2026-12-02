@@ -98,6 +98,8 @@ export function answer(st, calls, note = () => {}) {
       done.push([name, { accountId, queryState: 'r', canCalculateChanges: false, position, total: list.length, ids: list.slice(position, position + limit).map((e) => e.id) }, tag]);
     } else if (name === 'Email/get') {
       const ids = a.ids || [], list = [...new Set(ids)].map((id) => st.mails.get(id)).filter(Boolean);
+      // Un message précis, que l'appareil n'a pas : il existe peut-être encore. Mieux vaut dire qu'on ne sait pas.
+      if (raw.ids?.length && !list.length) return null;
       done.push([name, { accountId, state: 'r', list: list.map(copy), notFound: ids.filter((id) => !st.mails.has(id)) }, tag]);
     } else if (name === 'Thread/get') {
       const want = new Set(a.ids || []), by = new Map();

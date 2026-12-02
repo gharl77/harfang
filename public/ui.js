@@ -1,6 +1,6 @@
 // Briques d'interface : préférences, traduction, éléments, icônes, menus, dialogues, formats.
 import { EN, EN_PREFIX } from './i18n.js';
-import { api } from './jmap.js';
+import { api, noteKept } from './jmap.js';
 import { wipe } from './reserve.js';
 import { applyOps, diffPrefs } from './merge.js';
 import { USUAL } from './notice.js';
@@ -93,6 +93,7 @@ async function deliver(s, keep) {
       const r = await api(s.path + '?tag=' + s.tag, { method: 'PATCH', body, ...(keep && body.length < 20000 ? { keepalive: true } : {}) });
       s.tag = r.tag;
       adopt(s, r.prefs); // rien à reprendre si personne d'autre n'y a touché
+      if (!s.unsent.length) noteKept(s.path, { prefs: s.base, tag: s.tag });
     } catch (e) {
       s.unsent = [...ops, ...s.unsent]; // pas parties : on réessaiera
       if (e.status === 413 && !tooBig) { tooBig = true; toast(t('Vos signatures et vos modèles prennent trop de place : le serveur ne peut pas les garder. Retirez une image ou un modèle.'), { error: true, timeout: 15 * 60e3 }); }
@@ -146,7 +147,7 @@ export async function refreshPrefs() {
   pulledAt = Date.now();
   for (const s of places()) {
     if (s.sending || s.unsent.length) continue;
-    try { const r = await api(s.path + '?tag=' + s.tag); if (!s.sending && !s.unsent.length) { s.tag = r.tag; adopt(s, r.prefs); } } catch { return; }
+    try { const r = await api(s.path + '?tag=' + s.tag); if (!s.sending && !s.unsent.length) { s.tag = r.tag; adopt(s, r.prefs); if (r.prefs) noteKept(s.path, { prefs: s.base, tag: s.tag }); } } catch { return; }
   }
 }
 // Deux onglets de la même personne : ce qui tient à l'appareil (style, largeurs…) et qu'on change dans l'un vaut dans

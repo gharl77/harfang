@@ -1,6 +1,7 @@
 // Report d'un message : il quitte la boîte de réception et y revient à l'heure choisie.
 import { BACK, S, dropRows, fail, loadBoxes, refreshBoxes, role, scope, sync, syncSoon } from './app.js';
 import { bind, ref, setEmails } from './jmap.js';
+import { netDown } from './net.js';
 import { dialog, fullDate, h, lang, menu, prefs, savePrefs, t, toast, undoLabel } from './ui.js';
 
 // ---------- report d'un message ----------
@@ -41,7 +42,7 @@ async function snoozeRows(rows, date) {
     await setEmails(run, acc, { update: Object.fromEntries(emails.map((m) => [m.id, { mailboxIds: { [box.id]: true }, ...unsnoozed(m), ['keywords/' + kw]: true }])) });
     refreshBoxes();
     const back = Object.fromEntries(emails.map((m) => [m.id, { mailboxIds: { ...m.mailboxIds }, ['keywords/' + kw]: null, ...Object.fromEntries(Object.keys(unsnoozed(m)).map((k) => [k, true])) }]));
-    toast(t('Reporté : de retour {0}', fullDate(date.toISOString())), { action: { label: undoLabel(), fn: async () => { try { await setEmails(run, acc, { update: back }); } catch (e) { fail(e); } if (gen === S.gen) sync(); } } });
+    toast(t('Reporté : de retour {0}', fullDate(date.toISOString())), { action: { label: undoLabel(), fn: async () => { try { await setEmails(run, acc, { update: back }); if (gen === S.gen && netDown()) restore(); } catch (e) { fail(e); } if (gen === S.gen) sync(); } } });
   } catch (e) { fail(e); if (gen === S.gen) { restore?.(); sync(); } }
 }
 export function snoozeMenu(anchor, rows) {

@@ -16,6 +16,7 @@ import { CONTACTS, createBook } from './lib/carnet.js';
 import { createHolds } from './lib/holds.js';
 import { exportBox } from './lib/passage.js';
 import { RULES, createRules } from './lib/regles.js';
+import { createOnce, numbered } from './lib/une-fois.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -516,6 +517,7 @@ function toolsOf({ s, auth, creds, imap }) {
 }
 // Les appels qui touchent au courriel, pour un compte donné (ctx) : celui du mode à serveur fixé, ou l'un
 // des comptes de la personne en mode comptes locaux.
+const once = createOnce();
 async function handleMail(req, res, url, p, ctx) {
   const { auth, creds, s, imap, userKey, person } = ctx;
   if (p === '/api/session') {
@@ -609,7 +611,7 @@ async function handleMail(req, res, url, p, ctx) {
       const b = await readJson(req, 20e6);
       if (LOG_LEVEL >= LEVELS.debug) try { req.detail = b.methodCalls.map((c) => c[0]).join(','); } catch {}
       if (book.serves(s.caps) && book.asked(b.methodCalls)) return json(res, 200, book.answer(person, b.methodCalls, s.accountId));
-      return json(res, 200, await imap.jmap(...creds, b));
+      return json(res, 200, await once(userKey, req.headers['x-harfang-fois'], () => imap.jmap(...creds, b)));
     }
     const body = await readBody(req, 20e6);
     if (book.serves(s.caps) && /"(?:ContactCard|AddressBook)\//.test(body.subarray(0, 4000).toString('latin1'))) {
@@ -623,13 +625,23 @@ async function handleMail(req, res, url, p, ctx) {
     if (body.length < 300e3) try { names = JSON.parse(body.toString('utf8')).methodCalls.map((c) => c[0]); } catch {}
     if (LOG_LEVEL >= LEVELS.debug) req.detail = names.join(',');
     const reads = names.length > 0 && names.every((n) => /\/(get|query|changes|queryChanges)$/.test(n));
-    const done = await turn(s, auth, CALL, res);
-    const r = await whenRoom(() => upstream(s.apiUrl, {
-      method: 'POST', body,
-      headers: { Authorization: auth.a, 'Content-Type': 'application/json', Accept: 'application/json' },
-    }, { gone: reads ? res : null })).finally(done);
-    upstreamFailed(r);
-    if (!r.ok) log('warn', 'jmap.refus', { utilisateur: req.user, statut: r.status });
+    const ask = async () => {
+      const done = await turn(s, auth, CALL, res);
+      const r = await whenRoom(() => upstream(s.apiUrl, {
+        method: 'POST', body,
+        headers: { Authorization: auth.a, 'Content-Type': 'application/json', Accept: 'application/json' },
+      }, { gone: reads ? res : null })).finally(done);
+      upstreamFailed(r);
+      if (!r.ok) log('warn', 'jmap.refus', { utilisateur: req.user, statut: r.status });
+      return r;
+    };
+    const key = req.headers['x-harfang-fois'];
+    if (!reads && numbered(key)) {
+      const { status, data } = await once(userKey, key, async () => { const r = await ask(); return { status: r.status, data: Buffer.from(await r.arrayBuffer()) }; }, (x) => x.status === 200);
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': data.length });
+      return res.end(data);
+    }
+    const r = await ask();
     res.writeHead(r.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return pipeBody(r, res);
   }
@@ -767,7 +779,7 @@ function cannotStart(e) {
 const localModule = LOCAL ? await import('./lib/local.js') : null;
 const makeLocal = (deps) => { try { return localModule.createLocal(deps); } catch (e) { return cannotStart(e); } };
 const local = LOCAL ? makeLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, takeTry, device, samePerson, renewable,
-  handleMail, handleFeeds, book, feeds, rules, toolsOf, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
+  handleMail, handleFeeds, book, feeds, rules, once, toolsOf, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
 const store = local?.store ?? null;
 
 if (!LOCAL) (await import('./lib/backup.js')).createBackup({ dataDir: DATA_DIR, store: null, log });

@@ -12,11 +12,15 @@ export const FULL = 'Vos signatures et vos modèles prennent toute la place pré
 
 // Une image écrite en entier dans le texte, sous forme de fichier ; null si ce n'en est pas une.
 export function dataFile(src) {
-  const m = /^data:(image\/(?:png|jpeg|gif|webp));base64,(.+)$/is.exec(String(src).trim());
+  const m = /^data:(image\/(?:png|jpeg|gif|webp))(?:;name=([\w.%-]{1,200}))?;base64,(.+)$/is.exec(String(src).trim());
   if (!m) return null;
   const type = m[1].toLowerCase();
-  try { return new File([Uint8Array.from(atob(m[2].replace(/\s+/g, '')), (c) => c.charCodeAt(0))], 'image.' + type.slice(6).replace('jpeg', 'jpg'), { type }); } catch { return null; }
+  try { return new File([Uint8Array.from(atob(m[3].replace(/\s+/g, '')), (c) => c.charCodeAt(0))], m[2] ? decodeURIComponent(m[2]) : 'image.' + type.slice(6).replace('jpeg', 'jpg'), { type }); } catch { return null; }
 }
+// Écrite ainsi, avec son nom, c'est une image qu'on a placée là : aussi petite soit-elle, elle partira comme une pièce. Sans nom, une
+// image de quelques octets n'est qu'un espaceur, dans un message cité.
+export const named = (url, name) => url.replace(/;base64,/i, `;name=${encodeURIComponent(name || 'image').replace(/[!'()*~]/g, '')};base64,`);
+export const spacer = (src, file) => /^data:/i.test(src) && !/^data:[^,]*;name=/i.test(src) && file.size < 200;
 export const dataUrl = (blob) => new Promise((yes, no) => { const r = new FileReader(); r.onload = () => yes(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
 const encode = (canvas, type, q) => new Promise((yes) => canvas.toBlob(yes, type, q));
 

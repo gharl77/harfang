@@ -15,7 +15,7 @@ export const KEPT_INBOX = 200;
 const SOME = 40, OTHERS = 100; // messages gardés : de la boîte de réception, des autres dossiers, des autres comptes
 const THREADS = 120, MATES = 200, VISITED = 60;
 const BODY = 200e3, BIG = 600e3;             // d'un texte ; au-delà, un message entier n'est pas gardé
-const LOT = 8, GAP = 60e3, WIDE = 20 * 60e3, LONG = 30 * 86400e3;
+const GAP = 60e3, WIDE = 20 * 60e3, LONG = 30 * 86400e3;
 const INLINE = 1.5e6, FILE = 4e6, ROOM = 200e6; // une image du texte, une pièce jointe, et toutes ensemble
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 // Un onglet à la fois.
@@ -27,31 +27,33 @@ export const offline = () => !!prefs.offline && offlineAble();
 const watchers = new Set();
 export const onKept = (fn) => { watchers.add(fn); return () => watchers.delete(fn); };
 export const told = () => { for (const fn of watchers) fn(); };
-let freshAt = 0;
+let freshAt = 0; // les messages gardés ont été relus à cette heure-là
 export const keptSince = () => freshAt;
+export const notKept = (e) => Object.assign(new Error('Hors ligne : ce message n’est pas gardé sur cet appareil.'), { net: true, unsure: e?.unsure });
 
 // ---------- à qui est la réserve ----------
 let own = null, known = false; // … et : la personne de cette page est connue
-const ours = () => (own ||= Promise.all([db.getMeta('owner'), db.getMeta('at')]).then(([who, at]) => {
+const ours = () => (own ||= Promise.all([db.getMeta('owner'), db.getMeta('at'), db.getMeta('stocked')]).then(([who, at, stocked]) => {
   if (who !== prefs.owner) return false;
-  freshAt = at || 0;
-  if (Date.now() - freshAt < LONG) return true;
+  freshAt = stocked || 0;
+  if (Date.now() - (at || 0) < LONG) return true;
   db.clearMails(); // sans nouvelles du serveur depuis si longtemps, ce qu'on gardait ne sert plus
   return false;
 }).catch(() => false));
 // La personne est connue (voir « start ») : ce que le serveur a dit d'ici là est bien à elle. Si une autre s'en servait, rien ne lui en reste.
 export async function settle() {
   known = true; own = null;
-  if (!offline()) { heard.clear(); return; }
+  if (!offline()) { heard.clear(); if (!prefs.offline && await db.leftover().catch(() => false)) await db.wipe(); return; }
   try {
     const who = await db.getMeta('owner');
     if (who && who !== prefs.owner) await db.wipe();
     if (who !== prefs.owner) await db.putMeta('owner', prefs.owner);
-    if (!netDown()) { await fresh(); for (const [path, data] of heard) await db.putMeta('get:' + path, data); }
+    if (!netDown()) { await heardFrom(); for (const [path, data] of heard) await db.putMeta('get:' + path, data); }
+    await ours();
   } catch (e) { trace.warn('hors ligne : la réserve ne s’ouvre pas', e?.message); }
   heard.clear();
 }
-async function fresh() { freshAt = Date.now(); await db.putMeta('at', freshAt); own = null; }
+async function heardFrom() { await db.putMeta('at', Date.now()); own = null; }
 
 // ---------- ce qu'elle sert ----------
 const PATHS = /^\/api\/(?:about|session|prefs|a\/[\w-]+\/(?:session|prefs))$/;
@@ -174,12 +176,13 @@ async function stockOne(c, wide) {
   await db.putMeta('places:' + base, places);
   // Les nouveaux, par petits lots : ce que la personne fait pendant ce temps passe avant.
   const more = [...want].filter((id) => !lights.has(id) && !gone.has(id));
-  for (let i = 0; i < more.length; i += LOT) {
+  const lot = c.imap ? 4 : 8;
+  for (let i = 0; i < more.length; i += lot) {
     if (netDown() || !offline()) return;
-    const list = await readWhole(c, more.slice(i, i + LOT));
+    const list = await readWhole(c, more.slice(i, i + lot));
     await db.putMails(base, list);
     await keepPieces(c, list);
-    if (i + LOT < more.length) { if (!(i % 40)) told(); await pause(150); }
+    if (i + lot < more.length) { if (!(i % 40)) told(); await pause(150); }
   }
   await noteState(base, { boxes: c.boxes, identities: c.identities, noKeywords: c.noKeywords, at: Date.now() });
   // On a choisi d'en garder plus, ou moins : les messages déjà là y passent.
@@ -217,7 +220,7 @@ async function keepPieces(c, emails) {
   }
 }
 // ----- l'interface elle-même -----
-async function keepApp() {
+export async function keepApp() {
   const page = await fetch('/', { cache: 'no-store' }), build = /\/v\/([\w-]+)\/app\.js/.exec(await page.clone().text())?.[1];
   if (!page.ok || !build) return;
   const name = db.APP_CACHE + build, c = await caches.open(name);
@@ -261,7 +264,9 @@ async function fill(force) {
       }
     }
     if (wide || !(await caches.has(db.APP_CACHE + S.session.build))) await keepApp();
-    await fresh();
+    await heardFrom();
+    freshAt = Date.now();
+    await db.putMeta('stocked', freshAt);
     trouble = '';
   } catch (e) {
     trouble = e?.name === 'QuotaExceededError' ? 'Il n’y a plus de place sur cet appareil.' : e?.net || e?.auth ? '' : e?.message || '';

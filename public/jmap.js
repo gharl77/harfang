@@ -38,8 +38,9 @@ const PATIENCE = 150e3; // un peu plus que ce que Harfang laisse au serveur de c
 // elle, veut le serveur ou rien.
 let spare = null;
 export const setSpare = (x) => { spare = x; };
+export const noteKept = (path, data) => { if (spare?.has()) spare.note(path, data); };
 // À l'ouverture, on n'attend pas longtemps un réseau à moitié mort quand on a de quoi s'en passer.
-export const hurried = (ms) => (spare?.has() ? Math.min(ms, 9e3) : ms);
+export const hurried = (ms) => (spare?.has() ? Math.min(ms, 5e3) : ms);
 
 // « again » : second essai, après une reconnexion sur place. « read » : la demande ne fait que lire ; on peut la refaire. Une
 // erreur « unsure » veut dire que la réponse s'est perdue : la demande a pu être exécutée quand même.
@@ -121,14 +122,14 @@ const envelope = (calls, extra, caps) => ({ using: [P + 'core', P + 'mail', ...(
 const READING = /\/(get|query|changes|queryChanges)$/;
 export async function jmap(calls, extra = [], { base = mailBase, caps = serverCaps, soft = [], keep = false, spare: may = false } = {}) {
   trace.debug('JMAP →', calls.map((c) => c[0]).join(', '));
+  const body = JSON.stringify(envelope(calls, extra, caps)), read = calls.every(([name]) => READING.test(name));
   const stand = async () => {
     const list = may && spare?.has() ? await spare.jmap(base, calls) : null;
     return list && Object.defineProperty(answers({ methodResponses: list }, soft), 'spared', { value: true });
   };
   if (netDown()) { const kept = await stand(); if (kept) return kept; }
-  const body = JSON.stringify(envelope(calls, extra, caps));
   let out;
-  try { out = await api(base + '/jmap', { method: 'POST', body, read: calls.every(([name]) => READING.test(name)), ...(keep && body.length < 20000 ? { keepalive: true } : {}) }); } catch (e) {
+  try { out = await api(base + '/jmap', { method: 'POST', body, read, ...(read ? {} : { headers: numbered() }), ...(keep && body.length < 20000 ? { keepalive: true } : {}) }); } catch (e) {
     const kept = e.net ? await stand() : null;
     if (kept) return kept;
     throw e;
@@ -157,6 +158,10 @@ function answers(out, soft = []) {
   return map;
 }
 export const ref = (resultOf, name, path) => ({ resultOf, name, path });
+// Le numéro d'une demande qui envoie ou qui crée : si le navigateur la refait de lui-même, le serveur ne la fera pas deux fois (voir
+// lib/une-fois.js).
+const number = () => [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join('');
+export const numbered = () => ({ 'X-Harfang-Fois': number() });
 // Un appel lié au compte ouvert en ce moment : une action en plusieurs temps (annuler, vider un dossier,
 // enregistrer un brouillon) vise jusqu'au bout le compte où elle a commencé, même si on en change entre-temps.
 export function bind(more = {}) {
@@ -166,7 +171,7 @@ export function bind(more = {}) {
 // Un envoi que Harfang garde quelques secondes avant de le faire, le temps de pouvoir l'annuler : il partira même si la page se
 // ferme entre-temps. Rend de quoi l'annuler, le faire partir tout de suite, ou en attendre le résultat.
 async function holdCall(base, request, seconds) {
-  const id = [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join(''), at = `${base}/hold/${id}`;
+  const id = number(), at = `${base}/hold/${id}`;
   const ask = (what) => api(at + what, { method: 'POST', body: '{}' });
   try { await api(at, { method: 'POST', body: JSON.stringify({ seconds, ...request }) }); } catch (e) {
     // La réponse s'est perdue : l'envoi est peut-être retenu. On le retire ; s'il ne l'était pas, rien n'est parti.

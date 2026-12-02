@@ -12,7 +12,7 @@ import { nudgeAt, nudgeWords } from './relance.js';
 import { nudgeLabel, nudgeMenu } from './nudge.js';
 import { dropRescue, keepRescue, rescueId } from './rescue.js';
 import { netDown, onNet } from './net.js';
-import { FULL, IMAGE, dataFile, dataUrl, imageFile, lasting, pastedFiles } from './images.js';
+import { FULL, IMAGE, dataFile, dataUrl, imageFile, lasting, named, pastedFiles, spacer } from './images.js';
 
 
 // Découpe une liste d'adresses, tapée ou collée. Une virgule entre guillemets, ou dans un nom (« Tremblay, Marie <m@…> »), ne
@@ -493,7 +493,7 @@ export function createComposer(ctx) {
         if (known?.blobId || known?.plain) continue; // la même image, deux fois dans le texte
         const file = known?.file || dataFile(src) || await imageFile(img).catch(() => null);
         // Un espaceur de quelques octets, dans un message cité, reste où il est.
-        if (file && /^data:/i.test(src) && file.size < 200) { cur.pics.set(src, { plain: true }); continue; }
+        if (file && spacer(src, file)) { cur.pics.set(src, { plain: true }); continue; }
         try {
           if (!file) throw new Error('Pièce introuvable');
           const id = (await upload(file, cur.run.base)).blobId;
@@ -621,7 +621,7 @@ export function createComposer(ctx) {
       if (known?.blobId || known?.plain) continue;
       const file = known?.file || dataFile(src) || await imageFile(img).catch(() => null);
       if (!file) continue;
-      shadow.pics.set(src, /^data:/i.test(src) && file.size < 200 ? { plain: true } : { blobId: await shelf(file), file });
+      shadow.pics.set(src, spacer(src, file) ? { plain: true } : { blobId: await shelf(file), file });
     }
     for (const p of cur.pics.values()) if (p.blobId && p.file) await shelf(p.file, p.blobId).catch(() => {});
     for (const a of cur.atts) {
@@ -631,7 +631,7 @@ export function createComposer(ctx) {
     const pack = packed(shadow), ident = ctx.identities().find((i) => i.id === cur.identityId) || ctx.identities()[0], copy = cur.editor.cloneNode(true), pics = [];
     for (const img of copy.querySelectorAll('img')) {
       const src = img.getAttribute('src') || '', known = shadow.pics.get(keyOf(src)), p = blobOf(src);
-      if (known?.blobId && kept(known.blobId)) img.setAttribute('src', await dataUrl(known.file));
+      if (known?.blobId && kept(known.blobId)) img.setAttribute('src', named(await dataUrl(known.file), known.file.name));
       else if (known?.blobId) { pics.push({ blobId: known.blobId }); img.setAttribute('src', blobUrl(known.blobId, p?.name || 'image', p?.type || known.file?.type || 'image/png', false, cur.run.base)); } else if (LOOSE.test(src) && !known?.plain) img.remove();
     }
     const all = [...cur.to, ...cur.cc, ...cur.bcc].map(addr);

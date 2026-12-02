@@ -13,7 +13,7 @@ import { inviteOf, replyIcs, replyMime } from './rsvp.js';
 import { parseMailto } from './compose.js';
 import { passOne } from './passage.js';
 import { CAP, bind, blobText, blobUrl, has, jmap, mailPath, ref, setEmails } from './jmap.js';
-import { keepRead } from './horsligne.js';
+import { keepRead, notKept, offline } from './horsligne.js';
 import { netDown } from './net.js';
 import { attName, bodyOf, filesOf, isBlank, mailFrame } from './mailview.js';
 import { findMoment } from './moment.js';
@@ -66,6 +66,7 @@ export const newest = (emails) => (prefs.convOrder === 'oldest' ? emails[emails.
 const REREAD = 40;
 async function readThread(row) {
   const key = `${S.acc} ${prefs.threads} ${row.id}`;
+  if (netDown() && S.read.has(key)) return S.read.get(key); // tout entière : l'appareil n'en garde peut-être qu'une partie
   try {
     const emails = await fetchThread(row);
     S.read.delete(key);
@@ -73,7 +74,7 @@ async function readThread(row) {
     if (emails.reduce((n, e) => n + Object.values(e.bodyValues || {}).reduce((m, v) => m + (v?.value?.length || 0), 0), 0) < 8e5) S.read.set(key, emails);
     while (S.read.size > REREAD) S.read.delete(S.read.keys().next().value);
     return emails;
-  } catch (e) { if (e.net && S.read.has(key)) return S.read.get(key); throw e; }
+  } catch (e) { if (e.net && S.read.has(key)) return S.read.get(key); if (e.net && offline()) throw notKept(e); throw e; }
 }
 const LONG = 100; // conversation plus longue que ce que le serveur rend d'un coup : ses messages les plus récents
 async function fetchThread(row) {
@@ -102,7 +103,6 @@ async function fetchThread(row) {
   const inTrash = trash && row.email.mailboxIds[trash.id];
   // Si la conversation n'est plus connue du serveur (index reconstruit), on lit au moins le message demandé.
   if (!r.e.list.length && prefs.threads === 'on') r = await jmap([['Email/get', { accountId: S.acc, ids: [row.id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 }, 'e']], [], { spare: true });
-  if (!r.e.list.length && netDown()) throw Object.assign(new Error('Hors ligne : ce message n’est pas gardé sur cet appareil.'), { net: true });
   const spared = r.spared;
   let emails = r.e.list.filter((e) => !e.keywords.$draft && (inTrash || !trash || !e.mailboxIds[trash.id] || e.id === row.id));
   if (!emails.length) emails = r.e.list;
@@ -257,6 +257,7 @@ function msgCard(e) {
   card.append(mailFrame(body, { showImages, dark: isDark(), foldQuotes: prefs.quotes === 'fold', terms: searchTerms(), height: S.frames.get(e.id), onHeight: (px) => { if (S.frames.size > 400) S.frames.clear(); S.frames.set(e.id, px); },
     onMailto: (href) => composer.open({ mode: 'new', ...parseMailto(href) }) }));
   if (shape.signed) note(icon('shield', 14), t('Message signé ({0}). Harfang ne vérifie pas cette signature.', shape.signed));
+  if (Object.values(e.bodyValues || {}).some((v) => v?.isTruncated)) note(t('Ce message est très long : seul le début est affiché.'));
   if (atts.length) {
     card.append(h('div.atts', { 'aria-label': t('Pièces jointes') }, atts.map((a) => {
       const name = attName(a);

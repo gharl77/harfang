@@ -419,6 +419,8 @@ const methods = {
     for (const [k, o] of Object.entries(a.create || {})) {
       const emailId = o.emailId.startsWith('#') ? ctx.created[o.emailId.slice(1)] : o.emailId;
       if (!emails.has(emailId)) { notCreated[k] = { type: 'invalidProperties', properties: ['emailId'], description: 'Message introuvable' }; continue; }
+      if (process.env.MOCK_CONTROL && emails.get(emailId).to?.some((x) => /^refus@/.test(x.email))) { notCreated[k] = { type: 'invalidRecipients', invalidRecipients: emails.get(emailId).to.map((x) => x.email) }; continue; }
+      sentLog.push(emails.get(emailId).subject);
       created[k] = { id: nid('s'), emailId };
       // Envoi différé : gardé « en attente » jusqu'à l'heure demandée, annulable d'ici là.
       const hold = o.envelope?.mailFrom?.parameters?.HOLDUNTIL;
@@ -436,6 +438,7 @@ const methods = {
   'EmailSubmission/get': (a) => ({ accountId: ACC, list: (a.ids || [...submissions.keys()]).map((id) => submissions.get(id)).filter(Boolean), notFound: [] }),
 };
 const submissions = new Map();
+const sentLog = []; // l'objet de chaque message envoyé, dans l'ordre
 // Essais : une grosse boîte (700 messages en 350 conversations), et un serveur qui refuse plus de 500 objets par demande.
 if (process.env.MOCK_BIG) for (let i = 0; i < 350; i++) for (let k = 0; k < 2; k++) {
   addEmail({ threadId: 'gros' + i, from: [{ name: 'Expéditeur ' + i, email: `e${i}@exemple.test` }], subject: 'Conversation ' + String(i).padStart(3, '0'), text: 'Texte', receivedAt: new Date(Date.now() - (i * 10 + k + 600) * 60e3).toISOString(), keywords: { $seen: true } });
@@ -457,6 +460,7 @@ const server = http.createServer(async (req, res) => {
   if (process.env.MOCK_CONTROL && url.pathname === '/essai') {
     if (url.searchParams.has('expire')) for (const id of uploads) blobs.delete(id);
     if (url.searchParams.has('oublie')) blobs.delete(url.searchParams.get('oublie'));
+    if (url.searchParams.has('envois')) return res.end(JSON.stringify(sentLog));
     full = url.searchParams.has('plein');
     return res.end('ok');
   }

@@ -2,7 +2,7 @@
 // fois ; la page suit, et peut arrêter. Ce qui déménage va à la corbeille du premier compte, une fois rangé dans le second.
 import { S, boxName, dropRows, fail, refreshBoxes, rowById, scope, sync, working } from './app.js';
 import { otherAccounts, reachAccount } from './agendas.js';
-import { api, bind, setEmails } from './jmap.js';
+import { api, bind, numbered, setEmails } from './jmap.js';
 import { L, refreshUnread } from './local.js';
 import { dialog, h, t, toast, undoLabel } from './ui.js';
 
@@ -65,7 +65,7 @@ async function pass({ emails, rows, n, dest, from }) {
       let r = null;
       // Une réponse perdue : on redemande, et le serveur vérifie alors ce qui est déjà rangé.
       for (let turn = 0; !r; turn++) {
-        try { r = await api('/api/transfer', { method: 'POST', body: JSON.stringify({ from: from.id, to: dest.account.id, ids: lot.map((e) => e.id), mailbox: dest.box.id, move: dest.move, check: turn > 0 }) }); } catch (e) { if (!e.unsure || turn > 2 || !state.on) throw e; await new Promise((go) => setTimeout(go, 2500 * (turn + 1))); }
+        try { r = await api('/api/transfer', { method: 'POST', headers: numbered(), body: JSON.stringify({ from: from.id, to: dest.account.id, ids: lot.map((e) => e.id), mailbox: dest.box.id, move: dest.move, check: turn > 0 }) }); } catch (e) { if (!e.unsure || turn > 2 || !state.on) throw e; await new Promise((go) => setTimeout(go, 2500 * (turn + 1))); }
       }
       for (const [id, made] of Object.entries(r.done)) done.set(id, made);
       moved.push(...r.moved); failed.push(...Object.values(r.failed)); stopped = r.stopped; left ||= r.left || '';

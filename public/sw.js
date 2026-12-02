@@ -68,7 +68,7 @@ self.addEventListener('fetch', (event) => {
     // Google, peut prendre son temps : ce que le serveur en dit, quoi que ce soit.
     await looking;
     if (!app && kept && PIECE.test(at.pathname)) { const r = await piece(event.request, at, ask.then((x) => x || Promise.reject(new TypeError('réseau')))).catch(() => null); if (r) return r; }
-    const r = await (app ? within(kept ? 6e3 : 20e3, ask) : ask);
+    const r = await (app ? within(kept ? 4e3 : 20e3, ask) : ask);
     if (r && (!app || ![502, 503, 504].includes(r.status))) return r;
     const own = app && kept ? await kept.c.match('/').catch(() => null) : null;
     if (own) return own;
