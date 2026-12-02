@@ -47,5 +47,21 @@ try {
     return { said, copied, asked: window.copied, told: toasts() };`);
   ok(r === 'sans travailleur' || (/Banque — Code\s: 730154/.test(r?.said) && r.copied === '730154'), 'un code qui arrive pendant qu’on a Harfang sous les yeux : annoncé, avec de quoi le copier', r);
   ok(r === 'sans travailleur' || (r?.asked === '555123' && /Code copié : 555123/.test(r.told)), '« Copier le code » choisi dans une notification : copié dans la page', r);
+
+  // ----- liens nettoyés -----
+  r = await step('liens nettoyés', `
+    const opened = async () => {
+      const d = $('.reader iframe.mailframe').contentDocument, seen = [];
+      d.defaultView.addEventListener('click', (ev) => { seen.push(ev.target.closest('a').getAttribute('href')); ev.preventDefault(); });
+      for (const id of ['l1', 'l2']) d.getElementById(id).click();
+      await wait(80); return { seen, after: ['l1', 'l2'].map((id) => d.getElementById(id).getAttribute('href')) };
+    };
+    await receive('Infolettre du libraire', html('<p><a id="l1" href="https://librairie.test/livre?id=42&amp;utm_source=infolettre&amp;fbclid=abc">Le livre</a> <a id="l2" href="https://www.google.com/url?q=https://librairie.test/auteur%3Fnom%3DRoy%26utm_campaign%3Dx&amp;sa=D">L’auteur</a></p>'));
+    const on = await opened(), ui = await module('ui.js'); ui.prefs.cleanLinks = 'off'; ui.savePrefs();
+    await show('Votre code de connexion'); await show('Infolettre du libraire'); const off = await opened(); ui.prefs.cleanLinks = 'on'; ui.savePrefs();
+    return { on, off };`);
+  ok(r?.on.seen[0] === 'https://librairie.test/livre?id=42' && r.on.seen[1] === 'https://librairie.test/auteur?nom=Roy', 'un lien ouvert depuis un message perd ses paramètres de suivi, et le détour par Google', r?.on);
+  ok(r?.on.after[0] === 'https://librairie.test/livre?id=42&utm_source=infolettre&fbclid=abc' && /^https:\/\/www\.google\.com\/url/.test(r.on.after[1]), '… le message, lui, garde les siens', r?.on);
+  ok(r?.off.seen[0] === 'https://librairie.test/livre?id=42&utm_source=infolettre&fbclid=abc', '… et « Tels quels » les ouvre comme ils sont', r?.off);
 } catch (e) { crash(e); }
 await finish();

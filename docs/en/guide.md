@@ -88,7 +88,11 @@ the others expand with a click on their header.
 - **One-time code**: when a message gives a code to type in (verification, sign-in, forgotten password), Harfang shows it
   above the message with **Copy code**. Other codes (promo, postal, customer, tracking, error) are not taken for one, and a
   doubtful or junk message offers none. The message itself is not changed.
-- **Links**: an email address opens Harfang's editor; a link to another part of the message leads there.
+- **Links**: an email address opens Harfang's editor; a link to another part of the message leads there. A link to a web page
+  opens without its tracking parameters (`utm_source`, `fbclid`, `gclid`…), and without the detour through Google, Facebook or
+  YouTube when the target address is written in it: the site does not learn which newsletter you came from. The message itself
+  keeps its links, and security detours an organization wants (Outlook Safe Links) stay. Settings → Reading → “Opened links”:
+  “As they are” does without it.
 - **Signed or encrypted message**: a signature (S/MIME or PGP) is mentioned below the message; Harfang does not verify it. An
   encrypted message cannot be read here: Harfang says so, and its content stays as an attachment. A message without text says so too.
 - **Very long conversation**: beyond what your server returns at once (500 messages as a rule), its hundred most
@@ -609,7 +613,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 |---|---|---|
 | Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover, quick steps |
-| | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, requested read receipts, quoted text, senders without warnings, ignored conversations |
+| | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, requested read receipts, quoted text, opened links (without tracking parameters), senders without warnings, ignored conversations |
 | Mail | Composing | Font, undo send, forgotten attachment, default reply, addresses on other sites, signature, templates |
 | | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
 | | Offline | Keep messages, and their attachments, on this device to open without a network; what is waiting for the network |

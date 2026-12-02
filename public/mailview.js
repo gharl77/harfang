@@ -7,6 +7,7 @@ import { BLOB_PATH, blobOf, blobUrl, mailPath } from './jmap.js';
 import { isAside, partName, unnamed } from './parts.js';
 import { plainCopy } from './paste.js';
 import { highlightIn } from './find.js';
+import { cleanLink } from './liens.js';
 
 const linked = (text) => escapeHtml(text).replace(/\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g, (u) => `<a href="${u}">${u}</a>`)
   .replace(/(^|[\s(<;])([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g, (_, pre, m) => `${pre}<a href="mailto:${m}">${m}</a>`);
@@ -198,7 +199,8 @@ function listens() {
   return hears;
 }
 
-export function mailFrame(body, { showImages = false, dark = false, onMailto, foldQuotes = false, height = 0, onHeight, terms = [] } = {}) {
+// « cleanLinks » : un lien qu'on ouvre perd ses paramètres de suivi (voir liens.js) ; le message garde les siens.
+export function mailFrame(body, { showImages = false, dark = false, onMailto, foldQuotes = false, height = 0, onHeight, terms = [], cleanLinks = false } = {}) {
   // Du serveur Harfang, seules les pièces ; jamais une autre de ses adresses, qu'un courriel ferait demander.
   const img = `${location.origin}${mailPath('/blob/')} data:${showImages ? (relayOn ? ` ${location.origin}${RELAY}` : ' https: http:') : ''}`;
   const plainDark = !body.isHtml && dark;
@@ -292,6 +294,18 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}${terms.length ? '::highlig
     watch.observe(page); watch.observe(doc.body);
     // Chaque image reçue (ou refusée) peut changer la hauteur.
     for (const ev of ['load', 'error']) doc.addEventListener(ev, fit, true);
+    // Le lien est nettoyé le temps qu'il s'ouvre (clic, clic du milieu, menu du lien), puis redevient celui du message.
+    const clean = (ev) => {
+      const a = cleanLinks && ev.target.closest?.('a[href]'), href = a ? (a.getAttribute('href') || '').trim() : '';
+      if (!/^https?:/i.test(href)) return;
+      const to = cleanLink(href);
+      if (to === href) return;
+      a.setAttribute('href', to);
+      const back = () => a.setAttribute('href', href);
+      if (ev.type === 'contextmenu') { doc.addEventListener('pointerdown', back, { once: true, capture: true }); setTimeout(back, 60e3); } else setTimeout(back);
+    };
+    doc.addEventListener('auxclick', clean);
+    doc.addEventListener('contextmenu', clean);
     doc.addEventListener('click', (ev) => {
       const a = ev.target.closest?.('a[href]');
       if (!a) return;
@@ -307,7 +321,7 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}${terms.length ? '::highlig
         (id ? doc.getElementById(id) || doc.getElementsByName(id)[0] : doc.body)?.scrollIntoView({ block: 'start' });
       }
       else if (!/^https?:/i.test(href)) ev.preventDefault();
-      else a.rel = 'noopener noreferrer';
+      else { a.rel = 'noopener noreferrer'; clean(ev); }
     });
     // Un courriel en texte simple se copie en texte simple : sa couleur est celle de Harfang, pas la sienne.
     if (!body.isHtml) plainCopy(doc);

@@ -296,7 +296,7 @@ function msgCard(e) {
     const odd = !e.htmlBody?.length && !e.textBody?.length && atts.length === 1 && atts[0].disposition !== 'attachment' && !atts[0].name;
     note(odd ? tight(t('Le texte de ce message est d’un genre que Harfang n’affiche pas ({0}) : il se trouve dans la pièce jointe.', atts[0].type)) : t('Ce message n’a pas de texte.'));
   }
-  card.append(mailFrame(body, { showImages, dark: isDark(), foldQuotes: prefs.quotes === 'fold', terms: searchTerms(), height: S.frames.get(e.id), onHeight: (px) => { if (S.frames.size > 400) S.frames.clear(); S.frames.set(e.id, px); },
+  card.append(mailFrame(body, { showImages, dark: isDark(), foldQuotes: prefs.quotes === 'fold', terms: searchTerms(), cleanLinks: prefs.cleanLinks !== 'off', height: S.frames.get(e.id), onHeight: (px) => { if (S.frames.size > 400) S.frames.clear(); S.frames.set(e.id, px); },
     onMailto: (href) => composer.open({ mode: 'new', ...parseMailto(href) }) }));
   if (shape.signed) note(icon('shield', 14), t('Message signé ({0}). Harfang ne vérifie pas cette signature.', shape.signed));
   if (Object.values(e.bodyValues || {}).some((v) => v?.isTruncated)) note(t('Ce message est très long : seul le début est affiché.'));

@@ -14,6 +14,7 @@ const DEFAULTS = {
   favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on', snoozeBox: '', notifDetail: USUAL, notifBadge: true, attachCheck: 'on', trusted: {},
   imagesFrom: [], imagesV: 0, // expéditeurs (ou « @domaine ») dont les images s'affichent ; version du choix des images
   receipts: 'ask', // accusés de lecture demandés : « ask » (le proposer) ou « never »
+  cleanLinks: 'on', // un lien ouvert perd ses paramètres de suivi : « on » ou « off » (voir liens.js)
   searches: [], // recherches enregistrées, montrées comme des dossiers : { id, name, q, all, box }
   steps: [], // étapes rapides (voir etapes.js) : { id, name, acts: [{ do, box?, cat?, to? }], key }
   ignored: [], // conversations ignorées (voir ignore.js)

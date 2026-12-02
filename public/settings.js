@@ -141,6 +141,8 @@ export function openSettings(ctx) {
           t('Un expéditeur peut demander d’être averti quand vous ouvrez son message. Rien ne part sans votre accord.')),
         field(t('Texte cité dans les réponses'), select('quotes', [['off', t('Toujours afficher')], ['fold', t('Replier derrière « ••• »')]]),
           t('L’historique repris sous une réponse. Rien n’est retiré du message.')),
+        field(t('Liens ouverts'), select('cleanLinks', [['on', t('Sans leurs paramètres de suivi')], ['off', t('Tels quels')]]),
+          t('Un lien perd ce qui dit d’où vous venez (utm_source, fbclid…), et le détour d’un service qui note le clic (Google, Facebook…). Le message n’est pas modifié.')),
         trusted(),
         ignoredList(),
       ];

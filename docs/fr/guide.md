@@ -91,7 +91,11 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
 - **Code à usage unique** : quand un message donne un code à recopier (validation, connexion, mot de passe oublié), Harfang le
   montre au-dessus du message avec **Copier le code**. Les autres codes (promo, postal, client, de suivi, d'erreur) ne sont pas
   pris pour tels, et un message douteux ou indésirable n'en propose pas. Le message, lui, n'est pas modifié.
-- **Liens** : une adresse de courriel ouvre la rédaction de Harfang ; un lien vers une autre partie du message y mène.
+- **Liens** : une adresse de courriel ouvre la rédaction de Harfang ; un lien vers une autre partie du message y mène. Un lien vers
+  une page web s'ouvre sans ses paramètres de suivi (`utm_source`, `fbclid`, `gclid`…), et sans le détour par Google, Facebook ou
+  YouTube quand l'adresse visée y est écrite : le site ne sait pas de quelle infolettre vous venez. Le message, lui, garde ses liens,
+  et les détours de sécurité voulus par une organisation (Safe Links d'Outlook) restent. Réglages → Lecture → « Liens ouverts » :
+  « Tels quels » s'en passe.
 - **Message signé ou chiffré** : une signature (S/MIME ou PGP) se mentionne sous le message ; Harfang ne la vérifie pas. Un message
   chiffré ne se lit pas ici : Harfang le dit, et son contenu reste en pièce jointe. Un message sans texte le dit aussi.
 - **Conversation très longue** : au-delà de ce que votre serveur rend d'un coup (500 messages d'ordinaire), ses
@@ -642,7 +646,7 @@ affichées.
 |---|---|---|
 | Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol, étapes rapides |
-| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, expéditeurs sans avertissement, conversations ignorées |
+| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, liens ouverts (sans paramètres de suivi), expéditeurs sans avertissement, conversations ignorées |
 | Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles |
 | | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
 | | Hors ligne | Garder des messages, et leurs pièces jointes, sur cet appareil pour s'ouvrir sans réseau ; ce qui attend le réseau |

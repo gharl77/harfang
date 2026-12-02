@@ -19,6 +19,7 @@ import { authOf, imageHouse, listedFor, OPEN_MAIL } from '../public/alerts.js';
 import { pieces } from '../public/find.js';
 import { inviteOf } from '../public/rsvp.js';
 import { boxWanted, buttons, codeIn, excerpt, fromHtml, fromWanted, notice, quietNow } from '../public/notice.js';
+import { cleanLink } from '../public/liens.js';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
 import { createBook } from '../lib/carnet.js';
 import { meetingIn, meetingOf } from '../public/meet.js';
@@ -621,6 +622,21 @@ try {
   ok(coded.body === 'Code\u00a0: 482913\nSouper' && notice({ ...mail, code: '482913', detail: 'sender' }).body === 'Nouveau courriel' && notice({ ...mail, code: '482913', detail: 'none' }).body === ''
     && buttons({ mail: true, code: true, room: 2 }).map((b) => b.action + ':' + b.title).join() === 'copy:Copier le code,read:Marquer comme lu' && buttons({ mail: true, room: 2 }).map((b) => b.action).join() === 'archive,read',
   '… dit en premier dans la notification, avec un bouton pour le copier ; rien de plus si l’appareil ne montre pas l’objet', coded);
+
+  // Les liens qu'on ouvre : sans leurs paramètres de suivi, ni le détour qui note le clic ; le reste tel qu'il est écrit.
+  const LINKS = [
+    ['https://librairie.test/livre?id=42&utm_source=infolettre&utm_medium=courriel&fbclid=abc', 'https://librairie.test/livre?id=42'],
+    ['https://x.test/a?q=caf%C3%A9+cr%C3%A8me&gclid=1&page=2#haut', 'https://x.test/a?q=caf%C3%A9+cr%C3%A8me&page=2#haut'],
+    ['https://x.test/a?UTM_Source=x&_hsenc=1&mc_eid=2&ref=moi', 'https://x.test/a?ref=moi'],
+    ['https://www.google.com/url?q=https://librairie.test/auteur%3Fnom%3DRoy%26utm_campaign%3Dx&sa=D', 'https://librairie.test/auteur?nom=Roy'],
+    ['https://l.facebook.com/l.php?u=https%3A%2F%2Fx.test%2Fp%3Fid%3D3%26fbclid%3Dz&h=AT0', 'https://x.test/p?id=3'],
+    ['https://www.youtube.com/redirect?q=https://x.test/&event=video_description', 'https://x.test/'],
+  ];
+  const SAME = ['https://x.test/a?q=1&&b=2', 'https://nam12.safelinks.protection.outlook.com/?url=https%3A%2F%2Fx.test%2F&data=abc', 'https://www.youtube.com/watch?v=abc&si=xyz',
+    'https://www.google.com/url?q=javascript:alert(1)', 'mailto:a@b.test?subject=utm_source', 'https://x.test/connexion?token=abc&next=%2Fcompte'];
+  const off = LINKS.filter(([a, b]) => cleanLink(a) !== b), moved = SAME.filter((a) => cleanLink(a) !== a);
+  ok(!off.length, 'lien ouvert : sans paramètres de suivi (utm_, fbclid, gclid…), ni détour par Google, Facebook ou YouTube ; le reste tel qu’écrit', off.map(([a]) => a + ' → ' + cleanLink(a)));
+  ok(!moved.length, '… mais un lien sans suivi ne bouge pas, ni les détours de sécurité (Safe Links), ni ce qui n’est pas une page web', moved.map((a) => a + ' → ' + cleanLink(a)));
 
   {
   // Quand, de qui, de quels dossiers

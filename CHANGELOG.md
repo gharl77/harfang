@@ -84,7 +84,8 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 **Ce que font les autres**
 
 - **Codes à usage unique** : quand un message donne un code à recopier (validation, connexion, mot de passe oublié), il paraît au-dessus du message avec **Copier le code** ; le message n'est pas touché. Il se lit aussi en premier dans la notification (« Code : 482913 »), dès qu'elle montre l'objet, avec un bouton **Copier le code** sur Android et sur ordinateur ; Harfang ouvert, son arrivée s'annonce dans la page. Les codes promo, postaux, clients, de suivi ou d'erreur, les numéros de téléphone et les messages douteux ou indésirables n'en proposent pas. Avec les comptes locaux, le code n'est envoyé qu'aux appareils qui montrent l'objet.
-- **Essais** : 3 pour les codes (30 messages de vrais services, en français et en anglais, codes et faux amis ; la notification et ses boutons), 2 pour les comptes à l'écoute (le code envoyé, ou pas) et 4 parcours d'interface, dans une nouvelle suite, `ui-courrier`.
+- **Liens sans pisteurs** : un lien ouvert depuis un message perd ses paramètres de suivi (`utm_source`, `fbclid`, `gclid`, `mc_eid`… une cinquantaine), et le détour par Google, Facebook, Instagram, YouTube, LinkedIn, Reddit, Slack ou Steam quand l'adresse visée y est écrite. Au clic, au clic du milieu comme au menu du lien ; le message garde les siens, et le reste de l'adresse est gardé tel qu'il est écrit. Les détours de sécurité (Safe Links, Proofpoint, Mimecast) restent. Réglages → Lecture → « Liens ouverts » : « Tels quels » s'en passe.
+- **Essais** : 3 pour les codes (30 messages de vrais services, en français et en anglais, codes et faux amis ; la notification et ses boutons), 2 pour les comptes à l'écoute (le code envoyé, ou pas) et 4 parcours d'interface, dans une nouvelle suite, `ui-courrier` ; 2 pour les liens (douze adresses) et 3 parcours d'interface.
 
 **Tenue**
 
@@ -182,7 +183,8 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 **What others do**
 
 - **One-time codes**: when a message gives a code to type in (verification, sign-in, forgotten password), it shows above the message with **Copy code**; the message is not touched. It is also read first in the notification (“Code: 482913”), as soon as it shows the subject, with a **Copy code** button on Android and on computers; with Harfang open, its arrival is announced in the page. Promo, postal, customer, tracking or error codes, phone numbers, and doubtful or junk messages offer none. With local accounts, the code is sent only to devices that show the subject.
-- **Tests**: 3 for codes (30 messages from real services, in French and English, codes and false friends; the notification and its buttons), 2 for watched accounts (the code sent, or not) and 4 interface flows, in a new suite, `ui-courrier`.
+- **Links without trackers**: a link opened from a message loses its tracking parameters (`utm_source`, `fbclid`, `gclid`, `mc_eid`… about fifty), and the detour through Google, Facebook, Instagram, YouTube, LinkedIn, Reddit, Slack or Steam when the target address is written in it. On click, middle click and the link's menu alike; the message keeps its own, and the rest of the address is kept as written. Security detours (Safe Links, Proofpoint, Mimecast) stay. Settings → Reading → “Opened links”: “As they are” does without it.
+- **Tests**: 3 for codes (30 messages from real services, in French and English, codes and false friends; the notification and its buttons), 2 for watched accounts (the code sent, or not) and 4 interface flows, in a new suite, `ui-courrier`; 2 for links (twelve addresses) and 3 interface flows.
 
 **Resilience**
 
