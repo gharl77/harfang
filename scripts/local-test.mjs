@@ -85,6 +85,23 @@ try {
   ok(st === 200 && r.accountId === 'a1', 'session du compte JMAP', JSON.stringify(r));
   [st, r] = await admin('POST', `/api/a/${jm.id}/jmap`, { using: [], methodCalls: [['Mailbox/get', { accountId: 'a1' }, 'm']] });
   ok(st === 200 && r.methodResponses[0][1].list.length > 3, 'courriel lu par le compte JMAP');
+  // Hors ligne, d'un compte à l'autre, agendas abonnés, demandes numérotées.
+  {
+    const post = async (p, body, headers = {}) => { const q = await fetch(BASE + p, { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json', Cookie: admin.cookie(), ...headers }, body: JSON.stringify(body) }); return [q.status, await q.json()]; };
+    [st, r] = await admin('GET', `/api/a/${jm.id}/session`);
+    const { build } = (await admin('GET', '/api/about'))[1], files = await (await fetch(`${BASE}/v/${build}/tout.json`)).json();
+    ok(r.offline === true && r.feeds === true && files.includes('app.js') && files.includes('horsligne.js') && files.includes('app.css') && !files.includes('sw.js') && !files.some((f) => /\.html$/.test(f)), 'la session dit ce que l’appareil peut garder ; la liste des fichiers de l’interface, pour s’ouvrir sans réseau', JSON.stringify(files.slice(0, 6)));
+    [st, r] = await admin('POST', '/api/accounts', { kind: 'jmap', title: 'Bureau', color: 'teal', url: `http://127.0.0.1:${MOCK}`, username: 'demo@exemple.test', password: 'demo' });
+    const jm2 = r.account, inbox = (await admin('POST', `/api/a/${jm.id}/jmap`, { using: [], methodCalls: [['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-inbox' }, limit: 1 }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['messageId', 'receivedAt'] }, 'e']] }))[1].methodResponses[1][1].list[0];
+    const ask = { from: jm.id, to: jm2.id, ids: [inbox.id], mailbox: 'm-archive', move: false }, key = { 'X-Harfang-Fois': 'passage-essai-0123456789' };
+    const [x, y] = await Promise.all([post('/api/transfer', ask, key), post('/api/transfer', ask, key)]);
+    const copies = (await admin('POST', `/api/a/${jm2.id}/jmap`, { using: [], methodCalls: [['Email/query', { accountId: 'a1', filter: { operator: 'AND', conditions: [{ inMailbox: 'm-archive' }, { header: ['Message-ID', `<${inbox.messageId[0]}>`] }] } }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['receivedAt'] }, 'e']] }))[1].methodResponses[1][1].list;
+    ok(x[0] === 200 && JSON.stringify(x[1]) === JSON.stringify(y[1]) && Object.keys(x[1].done).length === 1 && copies.length === 1 && copies[0].receivedAt === inbox.receivedAt, 'un message passe d’un compte à l’autre, avec sa date ; la même demande refaite ne le copie pas deux fois', JSON.stringify([x, copies]));
+    ok((await post('/api/transfer', { ...ask, to: jm.id }))[0] === 400 && (await post('/api/transfer', { ...ask, ids: Array(26).fill(inbox.id) }))[0] === 400, '… vers le même compte, ou trop d’un coup : refusé');
+    [st, r] = await admin('POST', '/api/feeds', { url: `http://127.0.0.1:${PORT}/rien.ics` });
+    ok(st === 422 && /propre réseau/.test(r.error) && (await admin('GET', '/api/feeds'))[1].feeds.length === 0, 'agenda abonné : une adresse du réseau de la maison est refusée', JSON.stringify(r));
+    await admin('DELETE', `/api/accounts/${jm2.id}`);
+  }
   let im = null;
   if (withImap) {
     [st, r] = await admin('POST', '/api/accounts', { kind: 'imap', title: 'Perso', color: 'coral', imapHost: '127.0.0.1', imapPort: IMAP, imapSecurity: 'none', smtpPort: 11025, smtpSecurity: 'none', username: 'demo@exemple.test', password: 'demo', name: 'Camille Démo' });

@@ -30,6 +30,14 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { aloneOf, isAside, shapeOf, tidyMail } from '../public/parts.js';
 import { offersFile } from '../public/offers.js';
+import { addChanges, answer, fits, joined } from '../public/sansreseau.js';
+import { createOnce } from '../lib/une-fois.js';
+import { createFeeds, inside, tidyUrl } from '../lib/agendas.js';
+import { cardToJs, jsToCard } from '../lib/dav.js';
+import { findMoment } from '../public/moment.js';
+import { mboxEntry, splitter, tidyMessage } from '../public/mbox.js';
+import { dueGroup, dueNow, dueOf, todoWords } from '../public/afaire.js';
+import { transfer } from '../lib/passage.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -208,6 +216,94 @@ try {
   }
   const turn = String.fromCharCode(0x202e), odd = tidyMail({ subject: 'Votre ' + turn + 'erutcaf', from: [{ name: 'Banque ' + turn + 'x', email: 'a@b.c' }], to: [{ name: null, email: 'd@e.f' }] });
   ok(odd.subject === 'Votre erutcaf' && odd.from[0].name === 'Banque x' && odd.to[0].name === null, 'un caractère qui retourne le texte est retiré de l’objet et des noms', odd);
+
+  // ===================================================================================================
+  // Hors ligne, une seule fois, agendas abonnés, « À faire », d'un compte à l'autre : ce qui ne dépend pas du navigateur
+  // ===================================================================================================
+  {
+    const mail = (id, more = {}) => ({ id, threadId: 't' + id, mailboxIds: { in: true }, keywords: {}, from: [{ name: 'Zoé Roy', email: 'zoe@x.test' }], to: [{ email: 'moi@x.test' }], subject: 'Objet ' + id, receivedAt: `2026-11-0${id}T10:00:00Z`, size: 100 * Number(id), bodyValues: { h: { value: '<p>Café <b>crème</b></p>' } }, htmlBody: [{ partId: 'h', type: 'text/html' }], ...more });
+    const st = { mails: new Map([mail('1'), mail('2', { keywords: { $seen: true } }), mail('3', { threadId: 't1', mailboxIds: { sent: true }, keywords: { $seen: true } }), mail('4', { subject: 'RE: alpha' })].map((e) => [e.id, e])),
+      boxes: [{ id: 'in', role: 'inbox', totalEmails: 3, unreadEmails: 2 }, { id: 'sent', role: 'sent', totalEmails: 1, unreadEmails: 0 }, { id: 'tr', role: 'trash', totalEmails: 0, unreadEmails: 0 }], identities: [] };
+    const ref = (resultOf, name, path) => ({ resultOf, name, path });
+    let r = answer(st, [['Email/query', { accountId: 'a', filter: { inMailbox: 'in' }, sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: true, limit: 50 }, 'q'],
+      ['Email/get', { accountId: 'a', '#ids': ref('q', 'Email/query', '/ids') }, 'e'], ['Thread/get', { accountId: 'a', '#ids': ref('e', 'Email/get', '/list/*/threadId') }, 't']]);
+    ok(r?.[0][1].ids.join() === '4,2,1' && r[2][1].list.find((x) => x.id === 't1').emailIds.join() === '1,3', 'hors ligne : la liste et ses conversations se tirent de ce que l’appareil garde', r?.[0][1]);
+    r[1][1].list[0].keywords.$seen = true;
+    ok(!st.mails.get('4').keywords.$seen && fits(mail('1'), { text: 'cafe CREME' }) && fits(mail('1'), { header: ['Message-ID', 'x'] }) === null, '… sans que la page touche à la réserve ; une recherche sans accents ; ce qu’on ne sait pas chercher ne trouve rien');
+    const noted = [];
+    r = answer(st, [['Email/set', { accountId: 'a', update: { 1: { 'keywords/$seen': true }, 4: { mailboxIds: { tr: true } } }, destroy: ['2'] }, 's']], (c) => noted.push(c));
+    ok(r?.[0][1].destroyed.join() === '2' && st.boxes.map((b) => `${b.totalEmails}/${b.unreadEmails}`).join() === '1/0,1/0,1/1' && noted[0].destroy.join() === '2', '… ce qu’on y range se compte, et attend le retour du réseau', st.boxes);
+    ok(answer(st, [['Email/set', { accountId: 'a', destroy: ['1'] }, 's'], ['EmailSubmission/set', {}, 'x']], () => {}) === null && st.mails.has('1') && answer(st, [['Email/get', { accountId: 'a', ids: ['zz'] }, 'e']]) === null, '… ce qui ne se fait pas d’ici n’est pas fait à moitié ; un message qu’on n’a pas n’est pas dit disparu');
+    ok(JSON.stringify(addChanges(addChanges(null, { update: { a: { 'keywords/$seen': true }, b: { mailboxIds: { x: true } } }, destroy: [] }), { update: { b: { mailboxIds: { y: true } } }, destroy: ['a'] })).includes('"b":{"mailboxIds":{"y":true}}') && joined({ 'keywords/$seen': true }, { 'keywords/$seen': null })['keywords/$seen'] === null, '… deux changements du même message n’en font qu’un');
+    // Une seule fois
+    const once = createOnce();
+    let made = 0;
+    const job = () => new Promise((go) => setTimeout(() => go({ status: 200, n: ++made }), 30));
+    const [x, y] = await Promise.all([once('p', 'abcdefghijklmnop', job), once('p', 'abcdefghijklmnop', job)]);
+    const z = await once('q', 'abcdefghijklmnop', job), w = await once('p', 'court', job);
+    ok(x === y && made === 3 && z.n !== x.n && w.n !== x.n, 'une demande numérotée refaite reçoit la réponse de la première ; une autre personne, ou un numéro mal formé, n’en profite pas', [made, x, z, w]);
+    const refused = await once('p', 'ppppqqqqrrrrssss', async () => ({ status: 401 }), (o) => o.status === 200), after = await once('p', 'ppppqqqqrrrrssss', async () => ({ status: 200 }), (o) => o.status === 200);
+    ok(refused.status === 401 && after.status === 200, '… un refus qui n’a rien fait ne compte pas');
+    // Agendas abonnés
+    ok(['10.1.2.3', '127.0.0.1', '192.168.1.1', '169.254.169.254', '::1', '::ffff:10.0.0.1', '::ffff:a00:1', 'fe80::1%en0', 'fd00::1', '0.0.0.0', '100.64.1.1'].every(inside) && !['8.8.8.8', '2607:f8b0::1', '172.32.0.1', '::ffff:8.8.8.8'].some(inside), 'agenda abonné : les adresses de la maison sont reconnues, même déguisées');
+    ok(tidyUrl('webcal://x.test/a.ics')?.href === 'https://x.test/a.ics' && /calendar\/ical\/fr\.canadian%23holiday%40group\.v\.calendar\.google\.com\/public\/basic\.ics$/.test(tidyUrl('https://calendar.google.com/calendar/embed?src=fr.canadian%23holiday%40group.v.calendar.google.com&ctz=America%2FToronto')?.href) && !tidyUrl('ftp://x/a') && !tidyUrl('https://moi:secret@x.test/a.ics'), '… les adresses qu’on colle d’ordinaire (webcal, page d’un agenda Google) mènent au fichier');
+    const two = (n) => String(n).padStart(2, '0'), d = new Date(), ymd = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}`;
+    let hits = 0, broken = false;
+    const feedSrv = http.createServer((q, s) => { hits++; if (q.url === '/loin') { s.writeHead(302, { Location: '/a.ics' }); return s.end(); } if (q.url === '/page') { s.writeHead(200); return s.end('<html>'); } if (broken) { s.writeHead(500); return s.end(); }
+      s.writeHead(200, { 'Content-Type': 'text/calendar' }); return s.end(['BEGIN:VCALENDAR', 'VERSION:2.0', 'X-WR-CALNAME:Fériés', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'BEGIN:VEVENT', 'UID:n', 'DTSTAMP:20261201T000000Z', 'SUMMARY:Congé', `DTSTART;VALUE=DATE:${ymd}`, 'BEGIN:VALARM', 'TRIGGER:-PT1H', 'ACTION:DISPLAY', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')); });
+    await new Promise((go) => feedSrv.listen(0, '127.0.0.1', go));
+    const U = 'http://127.0.0.1:' + feedSrv.address().port, fdir = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-agendas-')), why = async (fn) => { try { await fn(); return 'accepté'; } catch (e) { return `${e.status} ${e.message}`; } };
+    class Refus extends Error { constructor(s, m) { super(m); this.status = s; } }
+    const closed = createFeeds({ dataDir: fdir, log: () => {}, mask: (v) => v, HttpError: Refus, env: {} }), feeds = createFeeds({ dataDir: fdir, log: () => {}, mask: (v) => v, HttpError: Refus, env: { FEEDS_PRIVATE: 'on' } });
+    const no = await why(() => closed.add('p', { url: U + '/a.ics' }));
+    ok(/^422 .*propre réseau/.test(no) && hits === 0, '… une adresse de la maison est refusée sans même être demandée', no);
+    ok(/^422 .*ne mène pas à un agenda/.test(await why(() => feeds.add('p', { url: U + '/page' }))), '… une page qui n’est pas un agenda est refusée');
+    const f = await feeds.add('p', { url: U + '/loin' }), ev = await feeds.events('p', new Date(Date.now() - 86400e3).toISOString(), new Date(Date.now() + 86400e3).toISOString());
+    ok(f.name === 'Fériés' && f.count === 1 && ev.events[0]?.title === 'Congé' && !ev.events[0].alerts && (await feeds.events('q', new Date(Date.now() - 86400e3).toISOString(), new Date(Date.now() + 86400e3).toISOString())).events.length === 0, '… l’agenda suivi d’une redirection paraît, sans ses rappels, et seulement pour qui s’y est abonné', [f, ev.events[0]]);
+    broken = true;
+    const again = await feeds.again('p', f.id);
+    ok(/500/.test(again.error) && (await feeds.events('p', new Date(Date.now() - 86400e3).toISOString(), new Date(Date.now() + 86400e3).toISOString())).events.length === 1, '… sa source en panne : ce qu’on en avait reste');
+    feeds.forget('p');
+    ok(!fs.readdirSync(path.join(fdir, 'agendas')).length, '… une personne retirée n’en laisse rien');
+    feedSrv.close(); fs.rmSync(fdir, { recursive: true, force: true });
+    // Anniversaires (vCard 3 et 4)
+    const card = (v, b) => ['BEGIN:VCARD', 'VERSION:' + v, 'UID:u1', 'FN:Léa', 'N:;Léa;;;', ...b, 'PHOTO:x', 'END:VCARD', ''].join('\r\n');
+    const c3 = card('3.0', ['BDAY;VALUE=date:1985-04-12']), j3 = cardToJs(c3, 'i', 'b'), c4 = card('4.0', ['BDAY:--0412']), j4 = cardToJs(c4, 'i', 'b');
+    const set = jsToCard({ ...j3, anniversaries: { b1: { kind: 'birth', date: { year: 1990, month: 2, day: 3 } } } }, c3).text, gone = jsToCard({ ...j3, anniversaries: null }, c3).text;
+    ok(Object.values(j3.anniversaries || {})[0]?.date?.year === 1985 && Object.values(j4.anniversaries || {})[0]?.date?.month === 4 && /BDAY.*1990-?02-?03/.test(set) && !/BDAY/.test(gone) && /PHOTO:x/.test(set), 'l’anniversaire d’un contact se lit et s’écrit (vCard 3 et 4), le reste de la fiche intact', [j3.anniversaries, set.match(/BDAY.*/)?.[0]]);
+    // Une date dans un message
+    const base = new Date(2026, 11, 1, 9, 0), at = (text) => { const m = findMoment(text, base); return m ? `${m.start.getMonth() + 1}-${m.start.getDate()} ${m.allDay ? 'jour' : m.start.getHours() + ':' + String(m.start.getMinutes()).padStart(2, '0')}` : 'rien'; };
+    const said = [['Rendez-vous mardi 8 décembre à 14 h 30', '12-8 14:30'], ['on se voit demain à midi ?', '12-2 12:00'], ['Meeting on December 8th at 2:30 pm', '12-8 14:30'], ['Facture de 14 h de travail', 'rien'], ['Merci !\n\nLe lun. 30 nov. 2026 à 10:12, Léa a écrit :\n> réunion le 8 décembre à 14 h', 'rien'], ['Réunion le 1er février 2027', '2-1 jour']].map(([t, want]) => [at(t), want]);
+    let slow = performance.now(); findMoment('le 1 '.repeat(20000), base); findMoment('mardi '.repeat(20000), base); slow = performance.now() - slow;
+    ok(said.every(([g, w]) => g === w) && slow < 1500, 'une date se lit dans un message (français et anglais), pas dans un message cité, ni dans « 14 h de travail » ; un long texte ne s’emballe pas', [said, Math.round(slow)]);
+    // .mbox
+    const B = (s) => Buffer.from(s, 'latin1'), T = (u) => Buffer.from(u).toString('latin1');
+    const msgs = ['From: a@x\r\nSubject: un\r\nMessage-ID: <1@x>\r\n\r\nBonjour\r\nFrom ici à là\r\n>From déjà\r\n', 'Subject: deux\r\nMessage-ID: <2@x>\r\n\r\nsans retour à la fin'];
+    const file = Buffer.concat(msgs.map((m, i) => Buffer.from(mboxEntry(B(m), { from: 'a@x.test', receivedAt: `2026-12-0${i + 1}T10:11:12Z`, keywords: i ? {} : { $seen: true, $flagged: true } }))));
+    const readAll = (buf, size) => { const s = splitter(), out = []; for (let i = 0; i < buf.length; i += size) out.push(...s.push(buf.subarray(i, i + size))); out.push(...s.end()); return out.map((x) => tidyMessage(x.data, x.line)); };
+    const whole = readAll(file, 1e9), bits = readAll(file, 3);
+    ok(whole.length === 2 && T(whole[0].data).includes('\r\nFrom ici à là\r\n>From déjà\r\n') && whole[1].receivedAt === '2026-12-02T10:11:12Z' && Object.keys(whole[0].keywords).sort().join() === '$flagged,$seen' && JSON.stringify(bits.map((x) => T(x.data))) === JSON.stringify(whole.map((x) => T(x.data))), '.mbox : un aller-retour rend les messages tels quels, avec leur date et leurs marques, même lus par petits bouts');
+    const tb = readAll(B('From - Tue Dec 01 22:30:44 2026\r\nX-Mozilla-Status: 0007\r\nSubject: tb\r\nMessage-ID: <tb@x>\r\n\r\nTexte\r\n\r\nFrom - Tue Dec 01 23:30:44 2026\r\nX-Mozilla-Status: 0008\r\nSubject: effacé\r\n\r\nx\r\n'), 1e9);
+    ok(tb.length === 2 && Object.keys(tb[0].keywords).sort().join() === '$answered,$flagged,$seen' && tb[1].gone && !/Mozilla/.test(T(tb[0].data)), '… celui de Thunderbird : ses marques lues, ses messages effacés laissés de côté', tb.map((x) => [x.keywords, x.gone]));
+    // À faire
+    ok(dueOf({ keywords: todoWords('2026-12-04T14:30') }) === '2026-12-04T14:30' && dueGroup('2026-12-04', '2026-12-04T10:00') === 'today' && dueGroup('2026-12-03', '2026-12-04T10:00') === 'late' && dueGroup('2026-12-04T09:00', '2026-12-04T10:00') === 'late' && dueNow('2026-12-04', '2026-12-04T09:00') && !dueNow('2026-12-04', '2026-12-04T08:59') && !dueNow('2026-12-01', '2026-12-04T10:00'), '« À faire » : l’échéance, son groupe, et le moment du rappel (neuf heures, sans fuseau)');
+    // D'un compte à l'autre
+    const box = (role, list) => ({ role, list }), acc = (name, boxes, calls = []) => {
+      const mails = new Map(Object.values(boxes).flatMap((b) => b.list.map((e) => [e.id, e])));
+      return { accountId: name, most: 1e6, calls, mails,
+        call: async (cs) => cs.map(([n, a, tag]) => { calls.push(n); if (n === 'Mailbox/get') return [n, { list: Object.entries(boxes).map(([id, b]) => ({ id, role: b.role })) }, tag];
+          if (n === 'Email/get') return [n, { list: a.ids.map((id) => mails.get(id)).filter(Boolean) }, tag];
+          if (n === 'Email/import') { const o = a.emails.m; if (o.blobId === 'refus') return [n, { notCreated: { m: { type: 'tooLarge' } } }, tag]; const id = 'n' + mails.size; mails.set(id, { id, ...o }); return [n, { created: { m: { id } } }, tag]; }
+          if (n === 'Email/set') { for (const [id, p] of Object.entries(a.update || {})) mails.get(id).mailboxIds = p.mailboxIds; return [n, { updated: Object.fromEntries(Object.keys(a.update || {}).map((id) => [id, null])) }, tag]; }
+          return ['error', { type: 'unknownMethod' }, tag]; }),
+        download: async (blobId) => Buffer.from('message ' + blobId), upload: async (data) => ({ blobId: String(data).endsWith('refus') ? 'refus' : 'b' + data.length }) };
+    };
+    const from = acc('A', { in: box('inbox', [{ id: 'e1', blobId: 'x1', size: 10, receivedAt: '2020-01-02T03:04:05Z', keywords: { $seen: true, $flagged: true, 'harfang-snooze-1': true, $hasattachment: true }, mailboxIds: { in: true }, messageId: ['m1'] }, { id: 'e2', blobId: 'refus', size: 10, receivedAt: '2020-01-02T03:04:05Z', keywords: {}, mailboxIds: { in: true } }]), tr: box('trash', []) });
+    const to = acc('B', { arc: box('archive', []) });
+    const out = await transfer({ from, to, ids: ['e1', 'e2', 'e3'], mailbox: 'arc', move: true });
+    const landed = [...to.mails.values()][0];
+    ok(Object.keys(out.done).join() === 'e1' && out.failed.e2 && out.failed.e3 && landed.receivedAt === '2020-01-02T03:04:05Z' && Object.keys(landed.keywords).sort().join() === '$flagged,$seen' && from.mails.get('e1').mailboxIds.tr && from.mails.get('e2').mailboxIds.in, 'd’un compte à l’autre : même date, mêmes marques (pas celles qui ne valent que là-bas) ; seul ce qui est arrivé quitte le premier, pour sa corbeille', [out, landed]);
+  }
 
   // ===================================================================================================
   // Ce que dit un message

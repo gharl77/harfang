@@ -170,10 +170,10 @@ try {
   r = await jmap([['Email/set', { create: { d: draft() } }, 's']]);
   const d1 = r.s.created?.d?.id;
   ok(d1, 'brouillon enregistré', JSON.stringify(r.s));
-  r = await jmap([['Email/set', { create: { d: draft({ subject: 'Liste d’achats — été (v2)' }) }, destroy: [d1] }, 's'], ['Email/query', { filter: { inMailbox: role('drafts').id }, calculateTotal: true }, 'q'], ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: FULL, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']]);
+  r = await jmap([['Email/set', { create: { d: draft({ subject: 'Liste d’achats — été (v2)', messageId: ['essai.choisi-2026@exemple.test'] }) }, destroy: [d1] }, 's'], ['Email/query', { filter: { inMailbox: role('drafts').id }, calculateTotal: true }, 'q'], ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: FULL, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']]);
   const d2 = r.s.created?.d?.id, dr = r.e.list[0];
   ok(r.q.total === 1 && dr.id === d2 && dr.keywords.$draft && dr.subject.endsWith('(v2)'), 'brouillon remplacé', JSON.stringify(r.q));
-  ok(dr.bcc?.[0].email === 'secret@exemple.test' && dr.attachments.some((a) => a.name === 'achats.txt') && dr.attachments.some((a) => a.cid === 'img1@harfang') && dr.bodyValues[dr.htmlBody[0].partId].value.includes('<i>liste</i>'), 'brouillon relu : Cci, pièces, corps', JSON.stringify(dr.attachments));
+  ok(dr.bcc?.[0].email === 'secret@exemple.test' && dr.attachments.some((a) => a.name === 'achats.txt') && dr.attachments.some((a) => a.cid === 'img1@harfang') && dr.bodyValues[dr.htmlBody[0].partId].value.includes('<i>liste</i>') && dr.messageId?.[0] === 'essai.choisi-2026@exemple.test', 'brouillon relu : Cci, pièces, corps, et le numéro choisi par la page', JSON.stringify(dr.attachments));
 
   // Envoi
   r = await jmap([['EmailSubmission/set', { create: { sub: { identityId: me.id, emailId: d2 } }, onSuccessUpdateEmail: { '#sub': { mailboxIds: { [role('sent').id]: true }, keywords: { $seen: true } } } }, 'x'],
@@ -188,7 +188,7 @@ try {
   boxes = (await jmap([['Mailbox/get', {}, 'm']])).m.list;
   r = await jmap([['Email/query', { filter: { inMailbox: role('inbox').id } }, 'q'], ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: FULL, fetchHTMLBodyValues: true }, 'e']]);
   const got = r.e.list.find((e) => e.subject.endsWith('(v2)'));
-  ok(got && got.from[0].name === 'Camille Démo' && got.attachments.length === 2 && !got.bcc, 'message reçu par la destinataire, sans Cci', JSON.stringify(got?.bcc));
+  ok(got && got.from[0].name === 'Camille Démo' && got.attachments.length === 2 && !got.bcc && got.messageId?.[0] === 'essai.choisi-2026@exemple.test', 'message reçu par la destinataire, sans Cci, avec son numéro', JSON.stringify([got?.bcc, got?.messageId]));
   b = got && await fetch(`${BASE}/api/blob/${encodeURIComponent(got.blobId)}/m.eml?dl=1`, { headers: H() });
   ok(got && !/^bcc:/im.test(await b.text()), 'en-tête Cci absent du message transmis');
   await login('secret@exemple.test', 'demo');
