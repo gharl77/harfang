@@ -131,6 +131,11 @@ try {
     const img = '/api/img?u=' + encodeURIComponent(`http://127.0.0.1:${PORT}/healthz`), near = await admin.raw(img), stranger = await fetch(BASE + img);
     ok((await admin('GET', `/api/a/${jm.id}/session`))[1].relay === true && near.status === 403 && near.headers.get('x-content-type-options') === 'nosniff' && stranger.status === 401,
       'images par le serveur : offertes ; une adresse de la maison refusée ; sans connexion, rien', [near.status, stranger.status]);
+    // Les logos des expéditeurs vérifiés : la session les annonce, et leur adresse mène bien au serveur de logos (un domaine
+    // impossible : refusé de lui-même, sans rien demander aux DNS).
+    const logo = await admin.raw('/api/bimi?d=' + encodeURIComponent('pas un domaine'));
+    ok((await admin('GET', `/api/a/${jm.id}/session`))[1].bimi === true && logo.status === 404 && /max-age=21600/.test(logo.headers.get('cache-control') || ''),
+      'logos des expéditeurs vérifiés : offerts, et servis aussi avec les comptes locaux', [logo.status, logo.headers.get('cache-control')]);
     await admin('DELETE', `/api/accounts/${jm2.id}`);
   }
   let im = null;
