@@ -127,7 +127,8 @@ export function signInAgain(resume) {
       const s = await r.json();
       const same = L.on ? s.user?.id === L.user.id && (!L.active || s.accounts.some((a) => a.id === L.active.id)) : s.accountId === (S.session.home?.accountId || S.acc) && s.username === S.session.username;
       if (!same) { S.leaving = true; location.reload(); return false; }
-      signed = true; dlg.close();
+      // La page redevient visible avant que la fenêtre ne se ferme : le navigateur peut ainsi rendre la main à ce qu'on tapait.
+      signed = true; document.body.classList.remove('locked'); dlg.close();
       return true;
     };
     // Une autre fenêtre de Harfang a pu rouvrir la session entre-temps.
@@ -156,10 +157,22 @@ export function signInAgain(resume) {
       if (!signed) return dlg.showModal(); // certains navigateurs ferment malgré tout au second Échap
       removeEventListener('focus', back); document.removeEventListener('visibilitychange', back);
       document.body.classList.remove('locked'); dlg.remove(); asking = null;
-      if (typing?.isConnected) {
-        typing.focus({ preventScroll: true });
-        if (place && typing.isContentEditable && typing.contains(place.startContainer)) { getSelection().removeAllRanges(); getSelection().addRange(place); }
-      }
+      // Le curseur revient où il était. Safari peut encore tenir la page pour inerte jusqu'au prochain affichage (la fenêtre
+      // vient de se fermer), ou le perdre un instant après : tant que la personne n'a ni cliqué, ni tapé, on l'y remet.
+      let acted = false;
+      const mark = () => { acted = true; }, marks = ['pointerdown', 'keydown', 'input'];
+      const refocus = (first) => {
+        if (acted || !typing?.isConnected || document.querySelector('dialog[open]')) return;
+        const sel = getSelection(), lost = document.activeElement !== typing;
+        if (first === true || lost) typing.focus({ preventScroll: true });
+        if (place && typing.isContentEditable && typing.contains(place.startContainer) && (first === true || lost || !sel.rangeCount || !typing.contains(sel.anchorNode))) { sel.removeAllRanges(); sel.addRange(place); }
+      };
+      const soon = () => setTimeout(refocus);
+      for (const k of marks) addEventListener(k, mark, true);
+      typing?.addEventListener('blur', soon);
+      refocus(true);
+      requestAnimationFrame(soon);
+      setTimeout(() => { refocus(); for (const k of marks) removeEventListener(k, mark, true); typing?.removeEventListener('blur', soon); }, 1500);
       trace.info('session rouverte sur place');
       resolve(true); resume();
       toast(t('Vous êtes de nouveau connecté.'), { timeout: 4000 });
