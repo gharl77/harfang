@@ -121,7 +121,7 @@ function seed() {
       html: `<html style="height:100%!important"><head><style>html,body{height:100%!important;margin:0}</style></head><body style="height:100%!important">${large}</body></html>` });
     // Image externe qui ne répond jamais : l'événement « load » du cadre n'arrive pas.
     addEmail({ from: P('Caisse Muette', 'avis@muette.exemple.test'), subject: 'Avis de retrait', receivedAt: ago(41), keywords: { $seen: true },
-      html: `<img src="http://127.0.0.1:${PORT}/muet.png" width="1" height="1" alt="">${large}` });
+      html: `<img src="http://127.0.0.1:${PORT}/muet.png" width="600" height="80" alt="">${large}` });
     // Page qui suit la hauteur de l'écran : le cadre ne doit pas grandir sans fin.
     addEmail({ from: P('Caisse Élastique', 'avis@elastique.exemple.test'), subject: 'Avis de virement', receivedAt: ago(42), keywords: { $seen: true },
       html: `<div style="min-height:100vh">${lines}</div>` });

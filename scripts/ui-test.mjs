@@ -12,7 +12,7 @@ try {
   // Mode à serveur fixé (JMAP), sur le faux serveur
   // =====================================================================================================
   start('scripts/mock-jmap.mjs', { MOCK_PORT: '18871', MOCK_LANG: 'fr', MOCK_TESTS: '1' });
-  start('server.js', { PORT: '18870', JMAP_URL: 'http://127.0.0.1:18871', IMAP_HOST: '', DATA_DIR: tmp('harfang-ui-'), LOG_LEVEL: 'error' });
+  start('server.js', { PORT: '18870', JMAP_URL: 'http://127.0.0.1:18871', IMAP_HOST: '', DATA_DIR: tmp('harfang-ui-'), LOG_LEVEL: 'error', IMAGE_PROXY_PRIVATE: 'on' });
   await up(18870); await up(18871);
   const A = 'http://127.0.0.1:18870';
   await browser.viewport(1360, 860);

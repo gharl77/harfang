@@ -1,7 +1,7 @@
 // Rédaction : nouveau message, réponse, transfert, reprise d'un brouillon.
 import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, signatureFor, fontCss, undoLabel, prefsRoom } from './ui.js';
 import { bind, upload, blobOf, blobUrl, mailPath, ref } from './jmap.js';
-import { attName, bodyOf, filesOf, sanitize } from './mailview.js';
+import { attName, bodyOf, filesOf, relaying, sanitize } from './mailview.js';
 import { richTools } from './richtext.js';
 import { watchPaste } from './paste.js';
 import { plainText } from './plaintext.js';
@@ -134,7 +134,7 @@ export function createComposer(ctx) {
     const line = (label, v) => (v ? `<b>${escapeHtml(label)}</b> ${escapeHtml(v)}<br>` : '');
     return `<div><br></div>${signatureHtml(identityId)}<div><br></div><hr style="border:none;border-top:1px solid #c8ccd6">`
       + `<div>${line(t('De :'), fmtList(e.from))}${line(t('Envoyé :'), fullDate(e.receivedAt))}${line(t('À :'), fmtList(e.to))}${line(t('Cc :'), fmtList(e.cc))}${line(t('Objet :'), e.subject)}</div><div><br></div>`
-      + `<div class="harfang-cite">${sanitize(body.html, { images: ctx.imagesAllowed?.(e) ? 'show' : 'hold', own: body.used })}</div>`;
+      + `<div class="harfang-cite">${sanitize(body.html, { images: ctx.imagesAllowed?.(e) ? (relaying() ? 'relay' : 'show') : 'hold', own: body.used })}</div>`;
   }
 
   // Renvoie false si le message en cours n'a pas pu être mis à l'abri : il reste alors à l'écran.

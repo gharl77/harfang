@@ -39,7 +39,7 @@ const J = JSON.stringify;
 
 try {
   start('scripts/mock-jmap.mjs', { MOCK_PORT: '18891', MOCK_LANG: 'fr', MOCK_TWO: '1', MOCK_BIG: '1', MOCK_COPIES: '1' });
-  start('server.js', { PORT: '18890', JMAP_URL: 'http://127.0.0.1:18891', IMAP_HOST: '', DATA_DIR: tmp('harfang-gestes-'), LOG_LEVEL: 'off' });
+  start('server.js', { PORT: '18890', JMAP_URL: 'http://127.0.0.1:18891', IMAP_HOST: '', DATA_DIR: tmp('harfang-gestes-'), LOG_LEVEL: 'off', IMAGE_PROXY_PRIVATE: 'on' });
   await up(18891); await up(18890);
   const A = 'http://127.0.0.1:18890';
   await browser.send('Browser.grantPermissions', { permissions: ['notifications'], origin: A });

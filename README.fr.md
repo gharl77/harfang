@@ -17,8 +17,9 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
 **Documentation complète :** [guide d'utilisation](docs/fr/guide.md) ·
 [guide d'administration](docs/fr/administration.md)
 
-- **Lecture** : conversations regroupées, images externes bloquées par défaut, aperçu des pièces jointes,
-  réponse aux invitations, désabonnement en un clic, avertissement devant un lien trompeur ou un expéditeur douteux
+- **Lecture** : conversations regroupées, images externes bloquées sauf pour les gens que vous connaissez (et
+  relayées par le serveur), aperçu des pièces jointes, réponse aux invitations, désabonnement en un clic,
+  avertissement devant un lien trompeur ou un expéditeur douteux
 - **Organisation** : supprimer, archiver, déplacer (menu ou glisser-déposer), indésirable, indicateur,
   épingler, catégories de couleur, dossiers favoris — sur un message, plusieurs ou tout un dossier, avec « Annuler » ;
   « À faire » avec échéance et rappel ; d'un compte à l'autre ; exporter et importer un dossier (`.mbox`)
@@ -97,7 +98,8 @@ dépannage sont décrits dans le
 - Le mot de passe n'est jamais gardé dans le navigateur ni sur disque : il voyage dans un témoin chiffré,
   `HttpOnly`, `SameSite=Strict`.
 - Le contenu des courriels est affiché dans un cadre isolé, sans script ; tout chargement externe est
-  bloqué tant que vous n'avez pas accepté les images.
+  bloqué tant que les images ne sont pas acceptées, et celles-ci passent alors par le serveur, qui ne laisse
+  passer que de vraies images.
 - Les pièces jointes ne sont jamais interprétées comme des pages de l'application.
 - Le conteneur tourne sans privilège, avec un système de fichiers en lecture seule.
 

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { applyOps } from './public/merge.js';
 import { tidyName } from './public/parts.js';
 import { createFeeds } from './lib/agendas.js';
+import { createRelay } from './lib/relais.js';
 import { CONTACTS, createBook } from './lib/carnet.js';
 import { createHolds } from './lib/holds.js';
 import { exportBox } from './lib/passage.js';
@@ -245,6 +246,8 @@ const book = createBook({ dataDir: DATA_DIR, log });
 const rules = createRules({ dataDir: DATA_DIR, log, mask, HttpError });
 // Les agendas auxquels une personne s'abonne (voir lib/agendas.js).
 const feeds = createFeeds({ dataDir: DATA_DIR, log, mask, HttpError });
+// Les images des courriels passent par le serveur (voir lib/relais.js) ; IMAGE_PROXY=off les laisse aller directement à l'appareil.
+const relay = createRelay({ log, HttpError });
 async function handleFeeds(req, res, url, p, person, allowed = null) {
   if (feeds.off) throw new HttpError(404, 'Introuvable');
   if (p === '/api/feeds' && req.method === 'GET') return json(res, 200, { feeds: feeds.list(person) });
@@ -259,7 +262,7 @@ async function handleFeeds(req, res, url, p, person, allowed = null) {
 }
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
-  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
+  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), ...(relay.off ? {} : { relay: true }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
 });
 
 // ---------- mode IMAP/SMTP ----------
@@ -484,6 +487,7 @@ async function handleApi(req, res, url) {
   samePerson(req, auth.u);
   req.user = mask(auth.u);
   if (p.startsWith('/api/feeds')) return handleFeeds(req, res, url, p, auth.u);
+  if (p === '/api/img') return relay.serve(req, res, url, auth.u);
   const creds = imap ? credsOf(auth.a) : null;
   const s = imap ? await imap.session(...creds) : await jmapSession(auth.a);
   return handleMail(req, res, url, p, { auth, creds, s, imap, userKey: auth.u, person: auth.u });
@@ -779,7 +783,7 @@ function cannotStart(e) {
 const localModule = LOCAL ? await import('./lib/local.js') : null;
 const makeLocal = (deps) => { try { return localModule.createLocal(deps); } catch (e) { return cannotStart(e); } };
 const local = LOCAL ? makeLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, takeTry, device, samePerson, renewable,
-  handleMail, handleFeeds, book, feeds, rules, once, toolsOf, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
+  handleMail, handleFeeds, book, feeds, relay, rules, once, toolsOf, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
 const store = local?.store ?? null;
 
 if (!LOCAL) (await import('./lib/backup.js')).createBackup({ dataDir: DATA_DIR, store: null, log });

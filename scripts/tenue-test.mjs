@@ -7,13 +7,14 @@ import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fauxImap } from './dev/faux-imap.mjs';
 import { decodeTransfer, rawNames } from '../lib/mime.js';
 import { sieveSession } from '../lib/sieve.js';
 import { alarmsOf, alarmText, startOf } from '../public/alarms.js';
-import { authOf } from '../public/alerts.js';
+import { authOf, imageHouse, listedFor, OPEN_MAIL } from '../public/alerts.js';
 import { pieces } from '../public/find.js';
 import { inviteOf } from '../public/rsvp.js';
 import { boxWanted, excerpt, fromHtml, fromWanted, notice, quietNow } from '../public/notice.js';
@@ -33,6 +34,7 @@ import { offersFile } from '../public/offers.js';
 import { addChanges, answer, fits, joined } from '../public/sansreseau.js';
 import { createOnce } from '../lib/une-fois.js';
 import { createFeeds, inside, tidyUrl } from '../lib/agendas.js';
+import { createRelay, sniff } from '../lib/relais.js';
 import { cardToJs, jsToCard } from '../lib/dav.js';
 import { findMoment } from '../public/moment.js';
 import { mboxEntry, splitter, tidyMessage } from '../public/mbox.js';
@@ -266,6 +268,67 @@ try {
     feeds.forget('p');
     ok(!fs.readdirSync(path.join(fdir, 'agendas')).length, '… une personne retirée n’en laisse rien');
     feedSrv.close(); fs.rmSync(fdir, { recursive: true, force: true });
+    // Relais d'images
+    const iso = (brands) => Buffer.concat([Buffer.from('00000018', 'hex'), Buffer.from('ftyp' + brands, 'latin1')]);
+    ok(sniff(Buffer.from('89504e470d0a1a0a', 'hex')) === 'image/png' && sniff(Buffer.from('ffd8ffe000104a46', 'hex')) === 'image/jpeg' && sniff(Buffer.from('GIF89a')) === 'image/gif'
+      && sniff(Buffer.from('RIFF\0\0\0\0WEBPVP8 ', 'latin1')) === 'image/webp' && sniff(iso('avif\0\0\0\0avifmif1')) === 'image/avif' && sniff(iso('mp42\0\0\0\0isommp42')) === ''
+      && sniff(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')) === '' && sniff(Buffer.from('<!doctype html>')) === '' && sniff(Buffer.from('GIF')) === '', 'relais : une image se reconnaît à ses premiers octets ; un SVG, une page, une vidéo, non');
+    const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(300, 7)]), asked = [];
+    let live = 0, most = 0;
+    const imgSrv = http.createServer((q, s) => {
+      asked.push(q.headers);
+      const send = (head, body) => { s.writeHead(200, head); s.end(body); };
+      switch (q.url) {
+        case '/a.png': return send({ 'Content-Type': 'text/html', 'Set-Cookie': 'suivi=1' }, png);
+        case '/gz': return send({ 'Content-Encoding': 'gzip' }, zlib.gzipSync(png));
+        case '/page': return send({ 'Content-Type': 'image/png' }, '<html><script>alert(1)</script>');
+        case '/svg': return send({ 'Content-Type': 'image/svg+xml' }, '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>');
+        case '/annonce': return send({ 'Content-Length': String(50e6) }, png);
+        case '/gros': { s.writeHead(200); s.write(png); let n = 0; const more = () => { while (n++ < 12) if (!s.write(Buffer.alloc(1e6))) return void s.once('drain', more); s.end(); }; return more(); }
+        case '/loin': s.writeHead(302, { Location: '/a.png' }); return s.end();
+        case '/boucle': s.writeHead(302, { Location: '/boucle' }); return s.end();
+        case '/ftp': s.writeHead(301, { Location: 'ftp://x.test/a.png' }); return s.end();
+        case '/lent': return void setTimeout(() => send({}, png), 1500);
+        default:
+          if (q.url.startsWith('/n')) { live++; most = Math.max(most, live); return void setTimeout(() => { live--; send({}, png); }, 40); }
+          s.writeHead(404); return s.end();
+      }
+    });
+    await new Promise((go) => imgSrv.listen(0, '127.0.0.1', go));
+    const IP = imgSrv.address().port, I = 'http://127.0.0.1:' + IP;
+    const relayAt = async (env, wait) => {
+      const relay = createRelay({ HttpError: Refus, env, wait });
+      const srv = http.createServer((q, s) => relay.serve(q, s, new URL(q.url, 'http://x'), 'p').catch((e) => { s.writeHead(e.status || 500); s.end(); }));
+      await new Promise((go) => srv.listen(0, '127.0.0.1', go));
+      const at = `http://127.0.0.1:${srv.address().port}/api/img?u=`;
+      return { relay, srv, get: (u, init) => fetch(at + encodeURIComponent(u), init), code: async (u) => (await fetch(at + encodeURIComponent(u))).status };
+    };
+    const shut = await relayAt({}), open = await relayAt({ IMAGE_PROXY_PRIVATE: 'on' }, 500), none = await relayAt({ IMAGE_PROXY: 'off' });
+    const before = asked.length, inner = [];
+    for (const u of [I + '/a.png', `http://localhost:${IP}/a.png`, `http://[::ffff:127.0.0.1]:${IP}/a.png`, `http://[::1]:${IP}/a.png`, `http://0x7f000001:${IP}/a.png`, `http://2130706433:${IP}/a.png`, 'http://169.254.169.254/latest/meta-data/']) inner.push(await shut.code(u));
+    ok(inner.every((x) => x === 403) && asked.length === before, 'relais : une adresse de la maison, ou du serveur lui-même, est refusée sans être demandée', inner);
+    let pic = await open.get(I + '/a.png', { headers: { Cookie: 'harfang=secret', Authorization: 'Basic eDp5' } });
+    const got = Buffer.from(await pic.arrayBuffer()), sent = asked.at(-1);
+    ok(pic.status === 200 && pic.headers.get('content-type') === 'image/png' && got.equals(png) && /default-src 'none'; sandbox/.test(pic.headers.get('content-security-policy')) && /^private, max-age=\d{5,}/.test(pic.headers.get('cache-control')) && !pic.headers.get('set-cookie'),
+      'relais : l’image arrive, reconnue comme PNG quoi qu’en dise son serveur, sans ses témoins, et sans pouvoir rien exécuter', [pic.status, ...pic.headers]);
+    ok(!sent.cookie && !sent.authorization && !sent.referer && /Harfang/.test(sent['user-agent']) && /image\/webp/.test(sent.accept), '… son serveur ne reçoit rien de la personne : ni témoin, ni « Referer », ni identité', sent);
+    const codes = [];
+    for (const u of ['/gz', '/page', '/svg', '/annonce', '/gros', '/loin', '/boucle', '/ftp', '/absente', '/lent']) codes.push(await open.code(I + u));
+    ok(codes.join() === '200,415,415,413,413,200,404,404,404,404', 'relais : compressée, elle passe ; une page ou un SVG, non ; trop grosse (annoncée ou non), non ; une redirection se suit, pas en boucle ni hors du Web ; absente ou trop lente : rien', codes);
+    const bad = [];
+    for (const u of ['', '/a.png', 'ftp://x.test/a.png', 'http://moi:secret@x.test/a.png', 'javascript:alert(1)', 'data:image/png;base64,AAAA', 'http://x.test/' + 'a'.repeat(4001)]) bad.push(await open.code(u));
+    pic = await open.get(I + '/a.png', { method: 'HEAD' });
+    const post = await open.get(I + '/a.png', { method: 'POST' });
+    ok(bad.every((x) => x === 400) && pic.status === 200 && Number(pic.headers.get('content-length')) === png.length && post.status === 405, 'relais : une adresse mal formée, hors du Web, avec un mot de passe ou trop longue est refusée ; HEAD répond sans l’image ; rien d’autre que lire', [bad, pic.status, post.status]);
+    const many = await Promise.all(Array.from({ length: 20 }, (_, i) => open.code(`${I}/n${i}`)));
+    ok(many.every((x) => x === 200) && most <= 8 && most > 1, 'relais : une lettre pleine d’images : chacune attend son tour, toutes arrivent', [many, most]);
+    ok(none.relay.off && !open.relay.off && (await none.code(I + '/a.png')) === 404, 'IMAGE_PROXY=off : pas de relais');
+    imgSrv.closeAllConnections(); imgSrv.close(); [shut, open, none].forEach((x) => x.srv.close());
+    // Images permises
+    ok(listedFor(['ami@x.test', '@exemple.org'], ' Ami@X.test ') && listedFor(['@exemple.org'], 'a@infolettre.exemple.org') && listedFor(['@exemple.org'], 'a@exemple.org') && !listedFor(['@exemple.org'], 'a@autreexemple.org')
+      && !listedFor(['@exemple.org'], 'a@exemple.org.ailleurs.test') && !listedFor(['ami@x.test'], 'autre@x.test') && !listedFor(['@x.test'], 'x.test') && !listedFor(null, 'a@x.test'), 'images permises : une adresse, ou un domaine avec ses sous-domaines, rien d’autre');
+    const houses = ['nouvelles@infolettre.librairie.test', 'a@ville.quebec.qc.ca', 'x@gmail.com', 'x@videotron.ca', 'x@hotmail.co.uk', 'x@abc.privaterelay.appleid.com', 'x@[192.0.2.1]', 'x@192.0.2.1', 'x@localhost', 'x@qc.ca', 'x@'].map(imageHouse);
+    ok(houses.join() === 'librairie.test,quebec.qc.ca,,,,,,,,,' && OPEN_MAIL.has('gmail.com'), '… le domaine proposé est celui de la maison, jamais celui d’un service ouvert à tous ni un suffixe', houses);
     // Anniversaires (vCard 3 et 4)
     const card = (v, b) => ['BEGIN:VCARD', 'VERSION:' + v, 'UID:u1', 'FN:Léa', 'N:;Léa;;;', ...b, 'PHOTO:x', 'END:VCARD', ''].join('\r\n');
     const c3 = card('3.0', ['BDAY;VALUE=date:1985-04-12']), j3 = cardToJs(c3, 'i', 'b'), c4 = card('4.0', ['BDAY:--0412']), j4 = cardToJs(c4, 'i', 'b');

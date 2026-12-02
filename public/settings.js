@@ -4,6 +4,7 @@ import { richTools } from './richtext.js';
 import { applyChoices, pushSupported, enablePush, disablePush, pushStatus, sampleNotice, testNotification, reportPush } from './push.js';
 import { jmap, has, CAP, diag, debugOn, setDebug } from './jmap.js';
 import { sanitize } from './mailview.js';
+import { imageHouse } from './alerts.js';
 import { FULL, acceptImages } from './images.js';
 import { watchPaste } from './paste.js';
 import { addSender, deleteRule, isDomain, loadRules, newId, ownRules, removeSender, rules, rulesAvailable, saveRule, shiftRule } from './rules.js';
@@ -117,8 +118,10 @@ export function openSettings(ctx) {
         field(t('Ordre dans une conversation'), select('convOrder', [['newest', t('Le plus récent en haut')], ['oldest', t('Le plus récent en bas')]], ctx.reload)),
         field(t('Marquer comme lu'), select('markRead', [['now', t('Dès l’ouverture')], ['delay', t('Après 3 secondes')], ['never', t('Jamais automatiquement')]])),
         field(t('Après une suppression ou un déplacement'), select('afterDelete', [['next', t('Ouvrir le message suivant')], ['prev', t('Ouvrir le message précédent')], ['list', t('Revenir à la liste')]])),
-        field(t('Images externes'), select('images', [['ask', t('Demander avant d’afficher')], ['always', t('Toujours afficher')]]),
-          t('Les images externes peuvent indiquer à l’expéditeur que vous avez ouvert son message.')),
+        field(t('Images externes'), select('images', [['known', t('Des personnes connues, sinon demander')], ['ask', t('Toujours demander')], ['always', t('Toujours afficher')]]),
+          ctx.session?.relay ? t('Elles passent par le serveur Harfang : l’expéditeur voit le serveur, pas votre appareil ni votre navigateur. Il peut quand même savoir que le message a été ouvert. Jamais dans les indésirables.')
+            : t('Les images externes peuvent indiquer à l’expéditeur que vous avez ouvert son message. Jamais dans les indésirables.')),
+        allowedImages(),
         field(t('Texte cité dans les réponses'), select('quotes', [['off', t('Toujours afficher')], ['fold', t('Replier derrière « ••• »')]]),
           t('L’historique repris sous une réponse. Rien n’est retiré du message.')),
         trusted(),
@@ -203,6 +206,27 @@ export function openSettings(ctx) {
       h('p.muted', t('Sont gardés : les {0} derniers messages de la boîte de réception, leurs conversations, et les plus récents des autres dossiers. Hors ligne, on les lit, on y cherche, on les range et on y répond ; ce qu’on envoie part au retour du réseau, Harfang ouvert. L’agenda, les contacts et les images externes demandent le réseau.', KEPT_INBOX)),
       h('p.muted', t('Harfang ne chiffre pas ce qu’il garde ici : choisissez-le sur un appareil à vous, protégé par un code. Se déconnecter efface tout.')),
     ];
+  }
+
+  // ----- expéditeurs dont les images s'affichent d'elles-mêmes -----
+  function allowedImages() {
+    const box = h('div.items');
+    const save = (list) => { prefs.imagesFrom = list; savePrefs(); paint(); ctx.refresh(); };
+    const paint = () => box.replaceChildren(...((prefs.imagesFrom || []).length ? [...prefs.imagesFrom].reverse().map((a) => h('div.item', icon(a.startsWith('@') ? 'link' : 'mail', 16), h('span.item-name', a.replace(/^@/, '')),
+      ibtn('x', t('Retirer {0}', a.replace(/^@/, '')), () => save(prefs.imagesFrom.filter((x) => x !== a))))) : [h('p.muted', t('Liste vide.'))]));
+    const input = h('input.field', { type: 'text', placeholder: t('adresse@exemple.com ou exemple.com'), 'aria-label': t('Ajouter une adresse ou un domaine'), autocapitalize: 'none', spellcheck: 'false' });
+    const add = () => {
+      const v = input.value.trim().toLowerCase().replace(/^@/, '');
+      const entry = /^[^\s@]+@[\w.-]+\.[a-z0-9-]+$/.test(v) ? v : /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(v) ? '@' + v : '';
+      if (!entry) return toast(t('Écrivez une adresse de courriel ou un domaine.'), { error: true });
+      if (entry.startsWith('@') && !imageHouse('x' + entry)) return toast(t('Ce domaine est ouvert à tout le monde : ajoutez plutôt une adresse.'), { error: true });
+      input.value = '';
+      return save([...(prefs.imagesFrom || []).filter((x) => x !== entry), entry].slice(-1000));
+    };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+    paint();
+    return h('div.setting.col', h('span.setting-label', t('Images toujours permises'), h('small', t('Leurs images s’affichent d’elles-mêmes, comme celles des personnes que vous connaissez : votre carnet, les gens à qui vous avez écrit, les expéditeurs approuvés.'))),
+      h('div.add-row', input, h('button.btn', { type: 'button', onclick: add }, t('Ajouter'))), box);
   }
 
   // ----- expéditeurs dont on ne veut plus d'avertissement -----

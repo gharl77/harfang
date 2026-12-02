@@ -8,10 +8,11 @@ import { personName } from './parts.js';
 
 // ---------- préférences ----------
 const DEFAULTS = {
-  theme: 'dark', density: 'cozy', pane: 'right', lang: '', images: 'ask', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [],
+  theme: 'dark', density: 'cozy', pane: 'right', lang: '', images: 'known', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [],
   preview: '1', avatars: 'on', threads: 'on', sort: 'date', convOrder: 'newest', markRead: 'now', afterDelete: 'next',
   signatures: {}, font: 'system', fontSize: '11', undoSend: '0', replyAll: 'off', quick: ['archive', 'trash', 'read', 'flag'],
   favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on', snoozeBox: '', notifDetail: USUAL, notifBadge: true, attachCheck: 'on', trusted: {},
+  imagesFrom: [], imagesV: 0, // expéditeurs (ou « @domaine ») dont les images s'affichent ; version du choix des images
   notifQuiet: false, notifFrom: '22:00', notifTo: '07:00', notifPeople: 'all', notifList: [], notifBoxes: {}, remind: 'own', zone: '', weekStart: 'auto', hiddenCals: [], agendasOff: [], todoOn: false, calMode: 'month',
   offline: '', // ce que cet appareil garde pour s'ouvrir sans réseau : rien, « mail » ou « all » (voir horsligne.js)
 };
@@ -56,7 +57,7 @@ export function forgetPerson() {
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
-const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn'];
+const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn'];
 // Avec plusieurs comptes de courriel, ceux-ci sont propres à chaque compte ; le reste suit la personne.
 const PER_ACCOUNT = ['signatures', 'favs', 'snoozeBox', 'hiddenCals', 'todoOn'];
 // Un lieu où des réglages sont gardés : son adresse, lesquels, ce que le serveur en a (« base »), et les retouches
@@ -135,6 +136,8 @@ export async function pullPrefs() {
     if (own && !own.ready) for (const k of PER_ACCOUNT) prefs[k] = structuredClone(DEFAULTS[k]);
     if (own) take(own, theirs.prefs);
     take(shared, remote);
+    // « Demander » était le seul choix prudent ; « des personnes connues, sinon demander » le remplace, une fois pour toutes.
+    if (prefs.imagesV !== 2) { if (prefs.images === 'ask') prefs.images = 'known'; prefs.imagesV = 2; }
     // Ancienne signature en texte simple : elle rejoint les autres, qui suivent la personne.
     if (prefs.signature.trim()) { if (!Object.keys(prefs.signatures).length) prefs.signatures['*'] = signatureFor(null); prefs.signature = ''; }
     store();

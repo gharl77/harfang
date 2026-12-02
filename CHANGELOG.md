@@ -2,6 +2,26 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+**Les images des courriels**
+
+- **Plus de question pour les gens que vous connaissez** : par défaut, les images s'affichent d'elles-mêmes quand le message vient de votre carnet d'adresses, de quelqu'un à qui vous avez écrit ou d'un expéditeur approuvé. Pour les autres, le bandeau demande toujours. Réglages → Lecture → Images externes : « Des personnes connues, sinon demander » (nouveau, par défaut), « Toujours demander », « Toujours afficher ». « Demander » devient une fois ce nouveau choix ; pour qu'on vous demande toujours, reprenez « Toujours demander ».
+- **« Toujours pour… »** dans le bandeau : pour cette adresse, ou pour tout son domaine (« librairie.ca » pour « infolettre.librairie.ca »), jamais proposé pour Gmail, Outlook, iCloud et les autres services où chacun peut avoir une adresse. La liste suit la personne d'un appareil à l'autre et se revoit dans Réglages → Lecture.
+- **Garde-fous** : jamais d'elles-mêmes dans les indésirables, ni quand votre serveur n'a pas pu confirmer l'expéditeur. Votre propre adresse, la plus usurpée de toutes, ne suffit que si le serveur a confirmé le message (vos envois et vos brouillons, si). Les pixels espions (images minuscules ou cachées) ne sont jamais chargés.
+- **Par le serveur Harfang**, comme chez Gmail, Fastmail ou Proton : l'expéditeur voit le serveur, pas votre appareil ni votre navigateur, ni l'endroit d'où vous lisez (à moins d'être là où est le serveur). Il peut encore savoir que le message a été ouvert. Ne passent que de vraies images (pas de SVG), de 10 Mo au plus, jamais d'une adresse du réseau local ; rien n'est demandé avant qu'on ouvre le message. `IMAGE_PROXY=off` laisse chaque appareil aller les chercher lui-même ; `IMAGE_PROXY_PRIVATE=on` permet les images du réseau local.
+- Une réponse montre les images citées par le serveur aussi ; le message envoyé garde leur adresse d'origine.
+- **Essais** : 19 parcours d'interface sur les images (aussi sous WebKit, le moteur de Safari), 11 essais de plus pour le relais (adresses de la maison, vraies images seulement, tailles, délais, redirections) et la liste des images permises.
+
+**Images in emails**
+
+- **No more asking for people you know**: by default, images show by themselves when the message comes from your address book, from someone you wrote to or from an approved sender. For others, the banner still asks. Settings → Reading → External images: “From people I know, otherwise ask” (new, the default), “Always ask”, “Always show”. “Ask” becomes this new choice once; to always be asked, choose “Always ask” again.
+- **“Always for…”** in the banner: for that address, or for its whole domain (“bookshop.ca” for “news.bookshop.ca”), never offered for Gmail, Outlook, iCloud and the other services where anyone can get an address. The list follows the person from one device to another and can be reviewed under Settings → Reading.
+- **Safeguards**: never by themselves in Junk, nor when your server could not confirm the sender. Your own address, the most forged of all, is enough only when the server confirmed the message (your sent messages and drafts, yes). Tracking pixels (tiny or hidden images) are never loaded.
+- **Through the Harfang server**, as with Gmail, Fastmail or Proton: the sender sees the server, not your device or your browser, nor where you are reading from (unless you are where the server is). They can still tell that the message was opened. Only real images pass (no SVG), of 10 MB at most, never from an address on the local network; nothing is fetched before the message is opened. `IMAGE_PROXY=off` lets each device fetch them itself; `IMAGE_PROXY_PRIVATE=on` allows images from the local network.
+- A reply shows quoted images through the server too; the message you send keeps their original address.
+- **Tests**: 19 interface flows on images (also under WebKit, Safari's engine), 11 more tests for the relay (home addresses, real images only, sizes, delays, redirections) and the list of images always allowed.
+
 ## 2026.12.3 — 1er décembre 2026
 
 Quatre chantiers : un agenda ouvert sur le reste, un vrai mode hors ligne, des messages qui passent d'un compte à l'autre, et

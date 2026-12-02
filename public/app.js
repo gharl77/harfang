@@ -18,6 +18,7 @@ import { attachPull, attachSwipe } from './gestures.js';
 import { plainCopy } from './paste.js';
 import { bootLocal, renderLogin, renderProblem, signInAgain, signOut, signedOut } from './login.js';
 import { closeReader, imagesAllowed, newest, openRow, refreshOpenThread, renderReader, renderThreadHead } from './reader.js';
+import { setRelay } from './mailview.js';
 import { newslettersDialog } from './newsletters.js';
 import { exportBox, importDialog } from './bulk.js';
 import { passRows, passable } from './passage.js';
@@ -1503,6 +1504,7 @@ export async function start(gen = S.gen) {
   setWho(L.on ? L.user.id : S.session.username);
   if (!L.on) setLasting(S.session.lasting);
   setCaps(S.session.caps);
+  setRelay(S.session.relay);
   initRules({ accountId: () => S.acc, boxes: () => S.boxes, catKeyword: catKw });
   // Réglages et adresses apprises de cette personne. Si une autre était connectée avant, sur ce navigateur, rien ne lui
   // en reste, notifications comprises.

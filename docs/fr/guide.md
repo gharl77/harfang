@@ -40,8 +40,18 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
 
 ![Un message ouvert](../images/fr/message.jpg)
 
-- **Images externes** : elles sont bloquées par défaut, car elles peuvent indiquer à l'expéditeur que vous
-  avez ouvert son message. « Afficher les images » les charge pour ce message.
+- **Images externes** : elles peuvent indiquer à l'expéditeur que vous avez ouvert son message. Par défaut, elles
+  s'affichent d'elles-mêmes pour les gens que vous connaissez : votre carnet d'adresses, les personnes à qui vous avez
+  écrit, les expéditeurs approuvés et la liste des images permises. Pour les autres, un bandeau propose « Afficher les
+  images » (ce message seulement), « Toujours pour » l'adresse et « Toujours pour » son domaine (« librairie.ca » pour
+  « infolettre.librairie.ca » ; jamais Gmail, Outlook, iCloud ni les autres services où chacun peut avoir une adresse).
+  Elles ne s'affichent jamais d'elles-mêmes dans les indésirables, ni quand votre serveur n'a pas pu confirmer
+  l'expéditeur ; votre propre adresse, la plus souvent usurpée, ne suffit que si le serveur a confirmé le message. Les
+  pixels espions (images minuscules ou cachées) ne sont jamais chargés. Le choix et la liste sont dans Réglages → Lecture.
+- **Par le serveur Harfang** : les images affichées passent par votre serveur Harfang, comme chez Gmail, Fastmail ou
+  Proton. L'expéditeur voit le serveur, pas votre appareil ni votre navigateur, ni l'endroit d'où vous lisez (à moins
+  que vous ne lisiez là où se trouve le serveur). Il peut quand même savoir que le message a été ouvert, et quand.
+  L'administrateur peut s'en passer : les images viennent alors directement à l'appareil.
 - **Pièces jointes** : un clic ouvre un aperçu pour les images, les PDF et le texte ; la flèche télécharge
   le fichier. « Tout télécharger » apparaît quand il y en a plusieurs.
 - **Se désabonner** : le lien apparaît à côté des destinataires quand l'infolettre le permet. Pour voir toutes vos infolettres à la
@@ -151,7 +161,8 @@ aussi.
 
 « Nouveau message » ouvre la rédaction ; Répondre, Répondre à tous et Transférer reprennent le message
 d'origine sous votre texte, images comprises. Si vous n'avez pas affiché les images externes de ce message,
-elles gardent leur place dans la rédaction sans être chargées, et accompagnent quand même l'envoi.
+elles gardent leur place dans la rédaction sans être chargées, et accompagnent quand même l'envoi. Affichées, elles
+passent par le serveur Harfang dans la rédaction aussi ; le message envoyé garde leur adresse d'origine.
 
 ![La rédaction d'une réponse](../images/fr/redaction.jpg)
 
@@ -511,7 +522,7 @@ affichées.
 |---|---|---|
 | Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol |
-| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes, texte cité, expéditeurs sans avertissement |
+| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, texte cité, expéditeurs sans avertissement |
 | Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles |
 | | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
 | | Hors ligne | Garder des messages, et leurs pièces jointes, sur cet appareil pour s'ouvrir sans réseau ; ce qui attend le réseau |

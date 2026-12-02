@@ -3,7 +3,7 @@
 // script, avec une politique qui bloque tout chargement externe tant que l'utilisateur
 // n'a pas accepté les images.
 import { h, t, escapeHtml } from './ui.js';
-import { blobOf, blobUrl, mailPath } from './jmap.js';
+import { BLOB_PATH, blobOf, blobUrl, mailPath } from './jmap.js';
 import { isAside, partName, unnamed } from './parts.js';
 import { plainCopy } from './paste.js';
 import { highlightIn } from './find.js';
@@ -102,10 +102,87 @@ const inert = (html) => {
   if (!/referrerpolicy|crossorigin|attributionsrc|autofocus/i.test(out.replace(/<param\b[^>]*(?:>|$)/gi, ''))) return out;
   const doc = unnamed(new DOMParser().parseFromString(`<!doctype html><body>${out}`, 'text/html'));
   for (const n of doc.querySelectorAll(TELLS.map((a) => `[${a}]`).join())) for (const a of TELLS) n.removeAttribute(a);
-  // Le premier retour à la ligne d'un texte préformaté n'est pas relu : on le double.
-  for (const n of doc.querySelectorAll('pre, textarea, listing')) if (n.firstChild?.nodeValue?.startsWith('\n')) n.prepend('\n');
-  return doc.body.innerHTML;
+  return serialize(doc);
 };
+// Le HTML d'un document lu par DOMParser, tel qu'il était : les attributs de <html> et de <body> sont repris (le cadre les donne
+// à son propre corps, comme le message le faisait), et le premier retour à la ligne d'un texte préformaté, que la relecture
+// mangerait, est doublé.
+function serialize(doc) {
+  for (const n of doc.querySelectorAll('pre, textarea, listing')) if (n.firstChild?.nodeValue?.startsWith('\n')) n.prepend('\n');
+  const tag = (name, el) => (el?.attributes.length ? `<${name}${[...el.attributes].map((a) => ` ${a.name}="${a.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`).join('')}>` : '');
+  return tag('html', doc.documentElement) + tag('body', doc.body) + doc.body.innerHTML;
+}
+
+// ---------- images externes ----------
+// Le serveur les relaie (voir lib/relais.js) : l'expéditeur voit le serveur Harfang, pas l'appareil. Sans relais (IMAGE_PROXY=off),
+// l'appareil les demande lui-même.
+let relayOn = false;
+export const setRelay = (on) => { relayOn = !!on; };
+export const relaying = () => relayOn;
+const RELAY = '/api/img';
+export const relayUrl = (src) => `${location.origin}${RELAY}?u=${encodeURIComponent(src)}`;
+// L'adresse d'origine d'une image relayée : c'est elle qui part avec un envoi, jamais celle du relais.
+export function unrelay(src) {
+  try { const u = new URL(src, location.origin); if (u.origin === location.origin && u.pathname === RELAY) return u.searchParams.get('u') || ''; } catch { /* pas une adresse */ }
+  return src;
+}
+// Un mouchard : une image d'au plus deux pixels de large (et autant de haut, si elle le dit), ou cachée. Elle n'est pas
+// chargée ; une image vide, de la même taille, garde sa place.
+function tracker(el) {
+  const size = (k) => { const m = /^(\d+(?:\.\d+)?)(?:px)?$/i.exec(String(el.style?.[k] || el.getAttribute(k) || '').trim()); return m ? Number(m[1]) : null; };
+  const w = size('width'), tall = size('height');
+  return (w !== null && w <= 2 && (tall === null || tall <= 2)) || /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(el.getAttribute('style') || '');
+}
+// « srcset » : des adresses, chacune suivie de sa taille. Une virgule dans une adresse (« w_600,h_400 ») en fait partie.
+function srcset(v, map) {
+  const s = String(v || ''), out = [];
+  let i = 0;
+  while (i < s.length) {
+    while (i < s.length && /[\s,]/.test(s[i])) i++;
+    if (i >= s.length) break;
+    let j = i;
+    while (j < s.length && !/\s/.test(s[j])) j++;
+    let url = s.slice(i, j), size = '';
+    i = j;
+    if (/,$/.test(url)) url = url.replace(/,+$/, '');
+    else { while (j < s.length && s[j] !== ',') j++; size = s.slice(i, j).trim(); i = j; }
+    out.push(map(url) + (size ? ' ' + size : ''));
+  }
+  return out.join(', ');
+}
+const CSS_URL = /url\(\s*(['"]?)([^'")]*)\1\s*\)/gi;
+// Les images d'un message qu'on affiche : sans les mouchards, et par le relais quand le serveur en a un. Le reste du message
+// ne change pas.
+function shown(html) {
+  if (!REMOTE.test(html)) return html;
+  const doc = unnamed(new DOMParser().parseFromString(`<!doctype html><body>${html}`, 'text/html'));
+  let base = null;
+  try { const b = doc.querySelector('base[href]')?.getAttribute('href')?.trim(); if (b && /^https?:\/\//i.test(b)) base = new URL(b); } catch { /* illisible */ }
+  // L'adresse entière d'une image d'ailleurs, ou rien : « //hôte/… » se lit en https ; une adresse relative, d'après la base que
+  // le message donne. Les pièces du message, que Harfang sert lui-même, restent ce qu'elles sont.
+  const full = (src) => {
+    const s = String(src || '').trim();
+    let u = null;
+    try {
+      if (/^\/\//.test(s)) u = new URL('https:' + s);
+      else if (/^https?:\/\//i.test(s)) u = new URL(s);
+      else if (base && s && !/^[a-z][a-z0-9+.-]*:/i.test(s) && !s.startsWith('#') && !BLOB_PATH.test(s)) u = new URL(s, base);
+    } catch { return ''; }
+    return u && /^https?:$/.test(u.protocol) && u.origin !== location.origin ? u.href : '';
+  };
+  const via = (src) => { const f = relayOn ? full(src) : ''; return f ? relayUrl(f) : src; };
+  const css = (text) => text.replace(CSS_URL, (m, q, src, at, all) => (/@import\s*$/i.test(all.slice(Math.max(0, at - 16), at)) || !full(src) ? m : `url("${via(src)}")`));
+  for (const img of doc.querySelectorAll('img')) if (full(img.getAttribute('src')) && tracker(img)) { img.setAttribute('src', BLANK); img.removeAttribute('srcset'); }
+  if (relayOn) {
+    for (const el of doc.querySelectorAll('img[src], input[src]')) el.setAttribute('src', via(el.getAttribute('src')));
+    for (const el of doc.querySelectorAll('img[srcset], source[srcset]')) el.setAttribute('srcset', srcset(el.getAttribute('srcset'), via));
+    for (const el of doc.querySelectorAll('[background]')) el.setAttribute('background', via(el.getAttribute('background')));
+    for (const el of doc.querySelectorAll('image, feImage')) for (const k of ['href', 'xlink:href']) if (el.hasAttribute(k)) el.setAttribute(k, via(el.getAttribute(k)));
+    for (const el of doc.querySelectorAll('[style]')) el.setAttribute('style', css(el.getAttribute('style')));
+    for (const el of doc.querySelectorAll('style')) el.textContent = css(el.textContent);
+  }
+  return serialize(doc);
+}
 
 // Safari n'exécute aucun écouteur dans un cadre fermé aux scripts, même posé par la page : une adresse touchée y ouvrait une autre
 // application, et les raccourcis s'y perdaient. Là seulement, le cadre n'est pas fermé aux scripts ; ceux d'un courriel n'y
@@ -123,7 +200,7 @@ function listens() {
 
 export function mailFrame(body, { showImages = false, dark = false, onMailto, foldQuotes = false, height = 0, onHeight, terms = [] } = {}) {
   // Du serveur Harfang, seules les pièces ; jamais une autre de ses adresses, qu'un courriel ferait demander.
-  const img = `${location.origin}${mailPath('/blob/')} data:${showImages ? ' https: http:' : ''}`;
+  const img = `${location.origin}${mailPath('/blob/')} data:${showImages ? (relayOn ? ` ${location.origin}${RELAY}` : ' https: http:') : ''}`;
   const plainDark = !body.isHtml && dark;
   // Bien des gabarits imposent « height:100% » à la page : dans un cadre dont la hauteur suit le contenu,
   // cela coupe le message (Safari) ou l'allonge sans fin (Chrome). La page prend donc la hauteur de son contenu.
@@ -133,7 +210,7 @@ img{max-width:100%;height:auto}table{max-width:100%}a{color:${plainDark ? '#9aa7
 blockquote{margin:.6em 0 .6em .2em;padding-left:1em;border-left:3px solid #c5c9d6;color:#555b68}
 pre{white-space:pre-wrap}.plain{white-space:pre-wrap}${terms.length ? '::highlight(harfang-cherche){background-color:#ffe27a;color:#1b1e25}@media print{::highlight(harfang-cherche){background-color:transparent}}' : ''}
 .harfang-impression{display:none}@media print{body{zoom:1!important}.harfang-impression{display:block!important;margin:0 0 18px;padding:0 0 12px;border-bottom:1px solid #999;color:#000;font:13px/1.5 system-ui,sans-serif}.harfang-impression h1{margin:0 0 6px;font-size:19px}.harfang-impression p{margin:0}}`;
-  const srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${img}; font-src data:"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer"><base target="_blank"><style>${css}</style></head><body>${body.isHtml ? inert(body.html) : body.html}</body></html>`;
+  const srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${img}; font-src data:"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer"><base target="_blank"><style>${css}</style></head><body>${body.isHtml ? (showImages ? shown(inert(body.html)) : inert(body.html)) : body.html}</body></html>`;
   const f = h('iframe.mailframe', { sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-modals' + (listens() ? '' : ' allow-scripts'), title: t('Contenu du message'), class: body.isHtml && dark ? 'on-paper' : '' });
   f.srcdoc = srcdoc;
   // Message déjà affiché : il retrouve d'emblée sa hauteur, et la page sa position de lecture.
@@ -318,7 +395,8 @@ const LOOK = ['color', 'background-color', 'font-family', 'font-size', 'font-sty
 // Une image externe citée dans une réponse garde sa place sans être chargée, tant que la personne n'a pas
 // accepté les images de ce message ; son adresse est rendue au moment d'enregistrer ou d'envoyer.
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-// « images » : 'drop' (écarter), 'hold' (garder sans charger) ou 'show' (garder telles quelles).
+// « images » : 'drop' (écarter), 'hold' (garder sans charger), 'show' (garder telles quelles) ou 'relay' (les montrer par le
+// relais du serveur ; l'adresse d'origine reste notée, pour l'envoi). Une image déjà relayée le reste.
 // « own » : les pièces de ce message. Une image qui en désigne une autre n'est pas la sienne : un courriel malveillant
 // s'en servirait pour faire joindre à la réponse une pièce de la personne.
 export function sanitize(html, { images = 'drop', own = null } = {}) {
@@ -336,12 +414,12 @@ export function sanitize(html, { images = 'drop', own = null } = {}) {
     }
     cleanStyle(el);
     if (el.tagName === 'IMG') {
-      const src = (el.getAttribute('src') || '').trim().replace(/^\/\//, 'https://');
+      const raw = (el.getAttribute('src') || '').trim().replace(/^\/\//, 'https://'), src = unrelay(raw).replace(/^\/\//, 'https://'), mode = images === 'show' && src !== raw && relayOn ? 'relay' : images;
       const pixel = ['width', 'height'].some((k) => /^[0-2](px)?$/.test((el.getAttribute(k) || el.style[k] || '').trim())); // mouchard
       const part = blobOf(src);
       if (part ? !own || own.has(part.blobId) : /^data:image\/(png|jpeg|gif|webp);/i.test(src)) { /* pièce du message, ou image déjà mise de côté */ }
       else if (images !== 'drop' && !part && /^https?:\/\//i.test(src) && !pixel) {
-        if (images === 'hold') { el.setAttribute('data-harfang-src', src); el.setAttribute('src', BLANK); } else el.setAttribute('src', src);
+        if (mode === 'hold' || mode === 'relay') { el.setAttribute('data-harfang-src', src); el.setAttribute('src', mode === 'hold' ? BLANK : relayUrl(src)); } else el.setAttribute('src', src);
       } else el.replaceWith(doc.createTextNode(el.alt && !pixel ? `[${el.alt}]` : ''));
     } else el.removeAttribute('src');
     if (el.tagName === 'A') { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer'); }

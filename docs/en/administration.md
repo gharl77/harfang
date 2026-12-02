@@ -146,6 +146,8 @@ Everything is set through environment variables.
 | `FEEDS` | `off` to forbid subscribing to a calendar by its address (`.ics`). | — |
 | `FEEDS_PRIVATE` | `on` to allow subscribing to an address on the local network (a home server, for instance). By default, Harfang refuses to fetch a calendar on its own network, redirections included: a booby-trapped address must not let it knock there. | — |
 | `OFFLINE` | `off` not to offer the [offline mode](guide.md#offline): no device keeps messages then, and what a device kept is erased the next time it opens. | — |
+| `IMAGE_PROXY` | `off` to let each device fetch email images itself, instead of having them go through the Harfang server (see [Security](#security)). The sender then sees the device's address and browser. | — |
+| `IMAGE_PROXY_PRIVATE` | `on` to allow images from an address on the local network. By default, the image relay refuses addresses of its own network, redirections included: an email must not be able to use it to knock on a door from the inside. | — |
 
 Then **one** of the two groups below, depending on your mail server — or **neither**, to let each person
 sign in to Harfang and attach several mail accounts (see
@@ -519,6 +521,7 @@ Event names are in French. The main ones:
 | `session.fermeture` | The list of closed sessions could not be written to `/data`: it will last only until the restart |
 | `direct.interrompu` | The live update stream to the mail server was cut |
 | `amont`, `jmap.refus` | The mail server was unreachable or refused a request |
+| `relais.refus` | `debug` level: the relay refused an image (not an image, too big, too slow, an address on the local network…); it simply does not show |
 | `imap.erreur` | IMAP mode: the mail server refused an operation (the line names it) |
 | `envoi.ok`, `envoi.partiel`, `envoi.echec` | IMAP mode: a message was handed to the sending server, handed over except to some recipients it refuses, or refused by it |
 | `envoi.retenu-echec` | A message sent at the end of the undo delay was refused; the person is told in the interface |
@@ -594,6 +597,13 @@ to the server log as `client.erreur-js`.
   create or send carry a number: Harfang does them only once, and gives back the same answer (kept ten minutes, in memory).
 - **Subscribed calendars**: Harfang fetches these files itself; it refuses addresses of its own network (see `FEEDS_PRIVATE`), a
   file over 5 MB or slower than 20 seconds, and does not keep their alarms.
+- **Email images**: once shown, they go through the server (the `/api/img` relay, for signed-in people only). Only real images
+  pass, recognized by their first bytes and not by what the other server says (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO; never SVG),
+  of 10 MB at most, within 15 seconds, after five redirections at most, and never from an address of its own network (see
+  `IMAGE_PROXY_PRIVATE`). Nothing of the person goes with the request: no cookie, no “Referer”. Eight images at a time per
+  person, 32 in all, 3,000 per person per ten minutes; the browser keeps an image for a week. Nothing is kept on the server,
+  and nothing is fetched when a message arrives: only when someone opens it. The server must be able to reach the Web (HTTP
+  and HTTPS); otherwise, `IMAGE_PROXY=off`.
 - **Container**: unprivileged user, read-only file system, no Linux capabilities.
 - **Headers**: strict content security policy, `X-Frame-Options: DENY`, `nosniff`, HSTS over HTTPS.
 

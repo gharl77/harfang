@@ -100,6 +100,10 @@ try {
     ok((await post('/api/transfer', { ...ask, to: jm.id }))[0] === 400 && (await post('/api/transfer', { ...ask, ids: Array(26).fill(inbox.id) }))[0] === 400, '… vers le même compte, ou trop d’un coup : refusé');
     [st, r] = await admin('POST', '/api/feeds', { url: `http://127.0.0.1:${PORT}/rien.ics` });
     ok(st === 422 && /propre réseau/.test(r.error) && (await admin('GET', '/api/feeds'))[1].feeds.length === 0, 'agenda abonné : une adresse du réseau de la maison est refusée', JSON.stringify(r));
+    // Les images des courriels, par le serveur : offertes, jamais vers le réseau de la maison, jamais sans connexion.
+    const img = '/api/img?u=' + encodeURIComponent(`http://127.0.0.1:${PORT}/healthz`), near = await admin.raw(img), stranger = await fetch(BASE + img);
+    ok((await admin('GET', `/api/a/${jm.id}/session`))[1].relay === true && near.status === 403 && near.headers.get('x-content-type-options') === 'nosniff' && stranger.status === 401,
+      'images par le serveur : offertes ; une adresse de la maison refusée ; sans connexion, rien', [near.status, stranger.status]);
     await admin('DELETE', `/api/accounts/${jm2.id}`);
   }
   let im = null;

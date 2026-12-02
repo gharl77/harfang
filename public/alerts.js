@@ -11,6 +11,31 @@ export function houseOf(host) {
   return parts.slice(TWO.test(parts.slice(-2).join('.')) ? -3 : -2).join('.');
 }
 const same = (x, y) => houseOf(x) === houseOf(y);
+
+// ---------- images : à qui faire confiance ----------
+// Les domaines de courriel ouverts à tous, et les services qui donnent une adresse à chacun : faire confiance au domaine entier,
+// ce serait faire confiance à n'importe qui.
+export const OPEN_MAIL = new Set(('gmail.com googlemail.com outlook.com outlook.fr outlook.de outlook.es outlook.it hotmail.com hotmail.ca hotmail.fr '
+  + 'hotmail.co.uk hotmail.de hotmail.it hotmail.es live.com live.ca live.fr live.co.uk msn.com passport.com yahoo.com yahoo.ca yahoo.fr yahoo.co.uk '
+  + 'yahoo.de yahoo.es yahoo.it ymail.com rocketmail.com aol.com aim.com icloud.com me.com mac.com appleid.com privaterelay.appleid.com proton.me '
+  + 'protonmail.com protonmail.ch pm.me gmx.com gmx.net gmx.de gmx.fr gmx.at gmx.ch web.de mail.com email.com zoho.com zohomail.com yandex.com '
+  + 'yandex.ru ya.ru mail.ru inbox.ru list.ru bk.ru tutanota.com tutanota.de tuta.io tuta.com tutamail.com fastmail.com fastmail.fm hey.com '
+  + 'laposte.net orange.fr wanadoo.fr free.fr sfr.fr neuf.fr bbox.fr videotron.ca bell.net sympatico.ca rogers.com shaw.ca telus.net cogeco.ca '
+  + 'sasktel.net eastlink.ca comcast.net verizon.net att.net sbcglobal.net bellsouth.net cox.net charter.net qq.com 163.com 126.com sina.com '
+  + 'naver.com daum.net hanmail.net duck.com mozmail.com simplelogin.com simplelogin.co anonaddy.com addy.io libero.it virgilio.it alice.it '
+  + 'tiscali.it t-online.de freenet.de posteo.de posteo.net mailbox.org disroot.org riseup.net seznam.cz wp.pl o2.pl onet.pl interia.pl').split(' '));
+// Une adresse de la liste des images permises : l'adresse elle-même, ou « @domaine », qui vaut aussi pour ses sous-domaines.
+export function listedFor(list, email) {
+  const a = String(email || '').trim().toLowerCase(), d = a.split('@')[1] || '';
+  return !!d && (list || []).some((x) => x === a || (x.startsWith('@') && (d === x.slice(1) || d.endsWith('.' + x.slice(1)))));
+}
+// Le domaine qu'on peut proposer pour toujours afficher les images d'un expéditeur : celui de sa maison (« exemple.ca » pour
+// « infolettre.exemple.ca »), s'il n'est pas ouvert à tous.
+const HOST = /^(?:[\p{L}\p{N}-]+\.)+\p{L}[\p{L}\p{N}-]*$/u;
+export function imageHouse(email) {
+  const d = String(email || '').trim().toLowerCase().split('@')[1] || '', home = houseOf(d);
+  return HOST.test(home) && !TWO.test(home) && !OPEN_MAIL.has(home) && !OPEN_MAIL.has(d) ? home : '';
+}
 // Des intermédiaires que tout le monde connaît : le service réécrit les liens pour les vérifier ou les compter.
 const RELAYS = new Set(['outlook.com', 'urldefense.com', 'urldefense.proofpoint.com', 'proofpoint.com', 'list-manage.com', 'mailchi.mp', 'sendgrid.net', 'hubspotlinks.com', 'hubspotemail.net', 'rs6.net', 'constantcontact.com', 'exacttarget.com',
   'mailgun.org', 'mandrillapp.com', 'sendibt2.com', 'sendibt3.com', 'sendibm1.com', 'brevo.com', 'awstrack.me', 'klaviyomail.com', 'cmail19.com', 'cmail20.com', 'createsend1.com', 'beehiiv.com', 'substack.com', 'mailerlite.com', 'cyberimpact.com',

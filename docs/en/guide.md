@@ -39,8 +39,17 @@ the others expand with a click on their header.
 
 ![An open message](../images/en/message.jpg)
 
-- **External images**: blocked by default, because they can tell the sender that you opened the message.
-  “Show images” loads them for that message.
+- **External images**: they can tell the sender that you opened the message. By default, they show by themselves for
+  people you know: your address book, people you have written to, approved senders and the list of images always
+  allowed. For others, a banner offers “Show images” (this message only), “Always for” the address and “Always for” its
+  domain (“bookshop.ca” for “news.bookshop.ca”; never Gmail, Outlook, iCloud or the other services where anyone can get
+  an address). They never show by themselves in Junk, nor when your server could not confirm the sender; your own
+  address, the one most often forged, is enough only when the server confirmed the message. Tracking pixels (tiny or
+  hidden images) are never loaded. The choice and the list are under Settings → Reading.
+- **Through the Harfang server**: the images you show go through your Harfang server, as with Gmail, Fastmail or Proton.
+  The sender sees the server, not your device or your browser, nor where you are reading from (unless you are reading
+  where the server is). They can still tell that the message was opened, and when. The administrator can turn this
+  off: images then come straight to the device.
 - **Attachments**: a click opens a preview for images, PDFs and text; the arrow downloads the file.
   “Download all” appears when there are several.
 - **Unsubscribe**: the link appears next to the recipients when the newsletter allows it. To see all your newsletters at once, see
@@ -145,7 +154,8 @@ a message meanwhile. With Gmail, archived messages are found too.
 
 “New message” opens the editor; Reply, Reply all and Forward include the original message under your text,
 images included. If you have not shown that message's external images, they keep their place in the editor
-without being loaded, and still go with what you send.
+without being loaded, and still go with what you send. Once shown, they go through the Harfang server in the editor too;
+the message you send keeps their original address.
 
 ![Writing a reply](../images/en/redaction.jpg)
 
@@ -483,7 +493,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 |---|---|---|
 | Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover |
-| | Reading | Reading pane, order within a conversation, mark as read, external images, quoted text, senders without warnings |
+| | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, quoted text, senders without warnings |
 | Mail | Composing | Font, undo send, forgotten attachment, default reply, addresses on other sites, signature, templates |
 | | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
 | | Offline | Keep messages, and their attachments, on this device to open without a network; what is waiting for the network |

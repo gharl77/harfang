@@ -1,6 +1,6 @@
 // Volet de lecture : ouverture d'une conversation, affichage des messages, actions sur un message.
-import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, knownAs, moduleCtx, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique } from './app.js';
-import { authOf, oddLinks } from './alerts.js';
+import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, knownAddr, knownAs, moduleCtx, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique } from './app.js';
+import { authOf, imageHouse, listedFor, oddLinks } from './alerts.js';
 import { otherAccounts } from './agendas.js';
 import { describeRule, makeEvent, parseIcs } from './calendar.js';
 import { applyInvite, dropInvite, findEvent, inviteChange, noteAnswer, sendRaw } from './guests.js';
@@ -25,8 +25,42 @@ import { editRule } from './settings.js';
 import { avatar, confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, lang, locale, menu, prefs, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
 
 // ---------- lecture ----------
-// Les images externes de ce message peuvent-elles être chargées ? Aussi pour le citer dans une réponse.
-export const imagesAllowed = (e) => prefs.images === 'always' || S.imagesOk.has(e.id) || isSafe(e.from?.[0]?.email);
+// Les images externes d'un message : à montrer d'emblée, ou à demander. « why » dit pourquoi l'on demande : 'junk' (il est dans
+// les indésirables), 'forged' (l'expéditeur est de confiance, mais rien ne prouve que le message vient de lui), '' (on ne le
+// connaît pas). Une personne connue : le carnet, quelqu'un à qui on a écrit, une de nos adresses, un expéditeur approuvé.
+export function pictures(e) {
+  if (S.imagesOk.has(e.id)) return { show: true, why: '' };
+  if (isJunk(e)) return { show: false, why: 'junk' };
+  if (prefs.images === 'always') return { show: true, why: '' };
+  const a = String(e.from?.[0]?.email || '').toLowerCase();
+  // Sa propre adresse est la plus empruntée de toutes (« j'ai piraté votre compte ») : hors de ce qu'on a soi-même envoyé ou
+  // rédigé, elle ne suffit que si le serveur a confirmé le message.
+  const mine = S.identities.some((i) => i.email?.toLowerCase() === a), ours = e.keywords?.$draft || ['sent', 'drafts'].some((r) => e.mailboxIds?.[role(r)?.id]);
+  const known = prefs.images === 'known' && knownAddr(a) && (!mine || ours || authOf(e[AUTH]) === 'pass');
+  if (!a || !(listedFor(prefs.imagesFrom, a) || isSafe(a) || known)) return { show: false, why: '' };
+  // Un imposteur peut emprunter l'adresse d'un proche : la confiance ne vaut que si le serveur n'a pas vu de faux.
+  if (authOf(e[AUTH]) === 'fail' && (prefs.trusted[a] || 0) < 2) return { show: false, why: 'forged' };
+  return { show: true, why: '' };
+}
+// Aussi pour citer le message dans une réponse.
+export const imagesAllowed = (e) => pictures(e).show;
+function pictureBanner(e, pic, redraw) {
+  const a = String(e.from?.[0]?.email || '').toLowerCase(), house = pic.why ? '' : imageHouse(a);
+  const text = pic.why === 'junk' ? t('Les images ne s’affichent jamais d’elles-mêmes dans les indésirables.')
+    : pic.why === 'forged' ? t('Images bloquées : votre serveur n’a pas pu confirmer que ce message vient de {0}.', a)
+      : t('Les images externes sont bloquées pour protéger votre vie privée.');
+  return h('div.banner.is-pictures', icon('image', 16), h('span', text),
+    h('button.linkbtn', { type: 'button', onclick: () => { S.imagesOk.add(e.id); redraw(); } }, t('Afficher les images')),
+    !pic.why && a && h('button.linkbtn', { type: 'button', 'data-always': a, onclick: () => allowImages(a) }, t('Toujours pour {0}', a)),
+    house && h('button.linkbtn', { type: 'button', 'data-always': '@' + house, onclick: () => allowImages('@' + house) }, t('Toujours pour {0}', house)));
+}
+// « entry » : une adresse, ou « @domaine ». La liste suit la personne d'un appareil à l'autre.
+function allowImages(entry) {
+  const keep = (list) => { prefs.imagesFrom = list; savePrefs(); if (S.thread) renderThread(); };
+  keep([...(prefs.imagesFrom || []).filter((x) => x !== entry), entry].slice(-1000));
+  toast(t('Les images de {0} s’afficheront désormais. Cela se change dans Réglages → Lecture.', entry.replace(/^@/, '')),
+    { action: { label: undoLabel(), fn: () => keep((prefs.imagesFrom || []).filter((x) => x !== entry)) } });
+}
 export async function openRow(row) {
   if (row.email.keywords.$draft && composer.resume(row.id)) return;
   // Une rédaction en cours laisse lire un message ; un autre brouillon, lui, prend sa place.
@@ -229,11 +263,8 @@ function msgCard(e) {
   if (!open) return card;
   const alone = aloneOf(e), waiting = alone && !readAlone(e, alone, redraw);
   const body = bodyOf(e), shape = shapeOf(e);
-  const showImages = imagesAllowed(e);
-  if (body.hasRemote && !showImages) {
-    card.append(h('div.banner', icon('image', 16), h('span', t('Les images externes sont bloquées pour protéger votre vie privée.')),
-      h('button.linkbtn', { type: 'button', onclick: () => { S.imagesOk.add(e.id); redraw(); } }, t('Afficher les images'))));
-  }
+  const pic = pictures(e), showImages = pic.show;
+  if (body.hasRemote && !showImages) card.append(pictureBanner(e, pic, redraw));
   if (isJunk(e) && role('inbox')) {
     card.append(h('div.banner.is-junk', icon('junk', 16), h('span', t('Ce message est dans le courrier indésirable.')),
       h('button.linkbtn', { type: 'button', onclick: () => moveOne(e, role('inbox').id) }, t('Ce n’est pas un indésirable'))));

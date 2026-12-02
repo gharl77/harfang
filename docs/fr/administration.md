@@ -150,6 +150,8 @@ Tout se règle par des variables d'environnement.
 | `FEEDS` | `off` pour ne pas permettre de s'abonner à un agenda par son adresse (`.ics`). | — |
 | `FEEDS_PRIVATE` | `on` pour permettre de s'abonner à une adresse du réseau local (un serveur de la maison, par exemple). Par défaut, Harfang refuse d'aller chercher un agenda sur son propre réseau, redirections comprises : une adresse piégée ne doit pas lui servir à y frapper. | — |
 | `OFFLINE` | `off` pour ne pas offrir le [mode hors ligne](guide.md#hors-ligne) : aucun appareil ne garde alors de messages, et ce qu'un appareil gardait s'efface à sa prochaine ouverture. | — |
+| `IMAGE_PROXY` | `off` pour que chaque appareil aille chercher lui-même les images des courriels, au lieu de les faire passer par le serveur Harfang (voir [Sécurité](#sécurité)). L'expéditeur voit alors l'adresse et le navigateur de l'appareil. | — |
+| `IMAGE_PROXY_PRIVATE` | `on` pour permettre les images d'une adresse du réseau local. Par défaut, le relais d'images refuse les adresses de son propre réseau, redirections comprises : un courriel ne doit pas pouvoir s'en servir pour frapper à une porte de l'intérieur. | — |
 
 Puis **un seul** des deux groupes ci-dessous, selon votre serveur de courriel — ou **aucun**, pour que
 chaque personne se connecte à Harfang et y rattache plusieurs comptes de courriel (voir
@@ -533,6 +535,7 @@ Les principaux événements :
 | `session.fermeture` | La liste des sessions fermées n'a pas pu être écrite dans `/data` : elle ne tiendra que jusqu'au redémarrage |
 | `direct.interrompu` | Le flux en direct vers le serveur de courriel a été coupé |
 | `amont`, `jmap.refus` | Le serveur de courriel était injoignable ou a refusé une demande |
+| `relais.refus` | Niveau `debug` : le relais a refusé une image (pas une image, trop grosse, trop lente, adresse du réseau local…) ; elle ne s'affiche simplement pas |
 | `imap.erreur` | Mode IMAP : le serveur de courriel a refusé une opération (la ligne la nomme) |
 | `envoi.ok`, `envoi.partiel`, `envoi.echec` | Mode IMAP : un message a été remis au serveur d'envoi, remis sauf à certains destinataires qu'il refuse, ou refusé par lui |
 | `envoi.retenu-echec` | Un message parti à la fin du délai d'annulation a été refusé ; la personne l'apprend dans l'interface |
@@ -612,6 +615,13 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
   en mémoire).
 - **Agendas abonnés** : Harfang va lui-même chercher ces fichiers ; il refuse les adresses de son propre réseau (voir
   `FEEDS_PRIVATE`), un fichier de plus de 5 Mo ou qui tarde plus de 20 secondes, et n'en garde pas les rappels.
+- **Images des courriels** : affichées, elles passent par le serveur (le relais `/api/img`, réservé aux personnes connectées).
+  Ne passent que de vraies images, reconnues à leurs premiers octets et non à ce qu'en dit l'autre serveur (PNG, JPEG, GIF,
+  WebP, AVIF, BMP, ICO ; jamais de SVG), de 10 Mo au plus, en 15 secondes au plus, après cinq redirections au plus, et
+  jamais d'une adresse de son propre réseau (voir `IMAGE_PROXY_PRIVATE`). Rien de la personne ne part avec la demande : ni
+  témoin, ni « Referer ». Huit images à la fois par personne, 32 en tout, 3 000 par personne par dix minutes ; le
+  navigateur garde une image une semaine. Rien n'est gardé sur le serveur, et rien n'est demandé à l'arrivée d'un message :
+  seulement quand quelqu'un l'ouvre. Le serveur doit pouvoir sortir sur le Web (HTTP et HTTPS) ; sinon, `IMAGE_PROXY=off`.
 - **Conteneur** : utilisateur non privilégié, système de fichiers en lecture seule, aucune capacité Linux.
 - **En-têtes** : politique de sécurité du contenu stricte, `X-Frame-Options: DENY`, `nosniff`, HSTS en HTTPS.
 

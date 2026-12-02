@@ -16,8 +16,9 @@ database.
 
 **Full documentation:** [user guide](docs/en/guide.md) · [administration guide](docs/en/administration.md)
 
-- **Reading**: grouped conversations, external images blocked by default, attachment preview, replies to
-  invitations, one-click unsubscribe, a warning before a misleading link or a doubtful sender
+- **Reading**: grouped conversations, external images blocked except from people you know (and relayed by the
+  server), attachment preview, replies to invitations, one-click unsubscribe, a warning before a misleading link
+  or a doubtful sender
 - **Organizing**: delete, archive, move (menu or drag and drop), junk, flag, pin, color categories, favorite
   folders — on one message, many, or a whole folder, with undo; “To do” with due dates and reminders; from one account to
   another; folder export and import (`.mbox`)
@@ -93,8 +94,8 @@ troubleshooting are covered in the
 
 - The password is never stored in the browser or on disk: it travels in an encrypted, `HttpOnly`,
   `SameSite=Strict` cookie.
-- Email content is rendered in an isolated, script-free frame; external loads are blocked until you accept
-  images.
+- Email content is rendered in an isolated, script-free frame; external loads are blocked until images are
+  accepted, and those then go through the server, which lets only real images through.
 - Attachments are never interpreted as pages of the application.
 - The container runs unprivileged, with a read-only file system.
 
