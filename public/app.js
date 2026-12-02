@@ -1,5 +1,5 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
-import { h, icon, ibtn, t, toast, menu, dialog, escapeHtml, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, lang, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
+import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, escapeHtml, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, lang, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
 import { allCards, api, early, jmap, bind, setEmails, ref, blobUrl, dropStale, hurried, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
 import { netDown, onNet, onWake } from './net.js';
 import { follow } from './live.js';
@@ -8,7 +8,9 @@ import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, tak
 import { alignRules, followFolders, hasRules, initRules, isSafe, ownRules } from './rules.js';
 import { isAway, readAway, writeAway } from './absence.js';
 import { catKw } from './ruleset.js';
-import { openSettings as openSettingsDialog } from './settings.js';
+import { openSettings as openSettingsDialog, settingsTabs } from './settings.js';
+import { openPalette } from './palette.js';
+import { newStep, runStep, stepByKey, stepItems, stepKeyHint, stepsHere, stepsMenu } from './etapes.js';
 import { mountContacts } from './contacts.js';
 import { applyChoices, pushSupported, enablePush, disablePush, reportPush, rules, setBadge, setKnownPeople, showHere, shownNotices } from './push.js';
 import { ZONE, readAlarms, reminded, tellAlarm, watchReminders } from './reminders.js';
@@ -893,6 +895,7 @@ export function renderCmd() {
     !S.noKeywords && cmdBtn('todo', t('À faire'), (e) => todoMenu(e.currentTarget, targets().map((r) => r.email), targets().flatMap(scope)), { disabled: none || S.whole, hint: 'T', pressed: tg.length > 0 && tg.every((r) => scope(r).some(isTodo)) }),
     !S.noKeywords && cmdBtn('pin', t('Épingler'), () => togglePin(targets()), { disabled: none || S.whole, pressed: tg.length > 0 && tg.every(rowPinned), title: tg.length && tg.every(rowPinned) ? t('Désépingler') : t('Épingler') }),
     !S.noKeywords && cmdBtn('tag', t('Catégoriser'), (e) => catMenu(e.currentTarget, targets().flatMap(scope)), { disabled: none || S.whole }),
+    cmdBtn('bolt', t('Étapes rapides'), (e) => stepsMenu(e.currentTarget, targets()), { disabled: none || S.whole, hint: t('Ctrl+Maj+1…9'), id: 'etapes' }),
     h('span.cmd-sep'),
     cmdBtn('reply', t('Répondre'), () => compose('reply'), { disabled: !single, hint: 'R' }),
     cmdBtn('replyAll', t('Répondre à tous'), () => compose('replyAll'), { disabled: !single, hint: 'A' }),
@@ -937,6 +940,7 @@ export function rowMenu(anchor, tg) {
     !S.noKeywords && !S.whole && { label: tg.every(rowPinned) ? t('Désépingler') : t('Épingler'), icon: 'pin', fn: () => togglePin(tg) },
     !S.noKeywords && !S.whole && { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, tg.flatMap(scope)) },
     !S.noKeywords && !S.whole && role('inbox') && { label: t('Reporter…'), icon: 'clock', fn: () => snoozeMenu(anchor, tg) },
+    ...quickSteps(anchor, tg),
     '-',
     S.boxId !== archiveBox()?.id && { label: t('Archiver'), icon: 'archive', fn: () => archiveRows(tg) },
     { label: t('Déplacer vers…'), icon: 'move', fn: () => moveMenu(anchor, (id) => moveRows(tg, id), () => passTo(tg)) },
@@ -944,6 +948,12 @@ export function rowMenu(anchor, tg) {
       : role('junk') && { label: t('Indésirable'), icon: 'junk', fn: () => moveRows(tg, role('junk').id) },
     { label: t('Supprimer'), icon: 'trash', danger: true, fn: () => deleteRows(tg) },
   ]);
+}
+
+// Les étapes rapides, au clic droit : quatre au plus, sinon un renvoi vers leur menu.
+function quickSteps(anchor, tg) {
+  const items = S.whole ? [] : stepItems(tg);
+  return !items.length ? [] : items.length <= 4 ? ['-', ...items] : ['-', { label: t('Étapes rapides…'), icon: 'bolt', fn: () => stepsMenu(anchor, tg) }];
 }
 
 // ---------- actions ----------
@@ -1110,13 +1120,15 @@ export async function deleteRows(rows) {
   try { await setEmails(run, acc, { destroy: emails.map((m) => m.id) }); refreshBoxes(); } catch (e) { fail(e); if (gen === S.gen) { restore(); sync(); } }
 }
 
-export function compose(mode, email) {
+// Rend ce que rend l'ouverture de la rédaction : faux si celle qui était ouverte n'a pas voulu se fermer.
+// « more » : des destinataires déjà choisis, par exemple (étapes rapides).
+export function compose(mode, email, more = {}) {
   if (!S.started) return; // un autre compte est en train de s'ouvrir
   if (S.view !== 'mail') setView('mail');
-  if (mode === 'new') return composer.open({ mode });
+  if (mode === 'new') return composer.open({ mode, ...more });
   if (mode === 'replyDefault') mode = prefs.replyAll === 'on' ? 'replyAll' : 'reply';
   const target = email || (S.thread && newest(S.thread.emails));
-  if (target) composer.open({ mode, email: target });
+  if (target) return composer.open({ mode, email: target, ...more });
 }
 
 // ---------- synchronisation ----------
@@ -1376,7 +1388,7 @@ export function settingsCtx(section) {
     reload: () => { closeReader(); loadList(); }, boxes: S.boxes, role, sync, away: refreshAway,
   };
 }
-const openSettings = (section) => { if (S.started) openSettingsDialog(settingsCtx(section)); };
+export const openSettings = (section) => { if (S.started) openSettingsDialog(settingsCtx(section)); };
 // ---------- modules : courriel, contacts, agenda ----------
 const contactList = () => [...contacts].reverse().map(([email, name]) => ({ name, email }));
 // De quoi tenir l'agenda et le carnet. Tout y reste au compte ouvert en ce moment, même si l'on en change ensuite.
@@ -1425,7 +1437,7 @@ async function advancedSearch() {
 function showShortcuts() {
   const rows = [['J / ↓', t('Message suivant')], ['K / ↑', t('Message précédent')], ['N', t('Nouveau message')], ['R', t('Répondre')], ['A', t('Répondre à tous')], ['F', t('Transférer')],
     ['E', t('Archiver')], [t('Suppr'), t('Supprimer')], ['V', t('Déplacer')], ['U', t('Lu / non lu')], ['S', t('Indicateur')], ['T', t('À faire')], ['X', t('Sélectionner')],
-    ['/', t('Rechercher')], [t('Ctrl + Entrée'), t('Envoyer le message')], [t('Échap'), t('Fermer ou annuler')], ['?', t('Afficher cette aide')]];
+    ['/', t('Rechercher')], [t('Ctrl + K'), t('Palette de commandes')], [t('Ctrl + Maj + 1…9'), t('Étapes rapides')], [t('Ctrl + Entrée'), t('Envoyer le message')], [t('Échap'), t('Fermer ou annuler')], ['?', t('Afficher cette aide')]];
   dialog({ title: t('Raccourcis clavier'), ok: t('Fermer'), cancel: null, body: h('dl.keys', rows.map(([k, l]) => [h('dt', h('kbd', k)), h('dd', l)])) });
 }
 const refreshNow = () => { if (netDown()) { syncSoon(); toast(t('Harfang ne répond pas. Nouvel essai en cours…'), { timeout: 2500 }); } else { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); } };
@@ -1807,6 +1819,71 @@ addEventListener('storage', (e) => {
 addEventListener('error', (e) => { if (/ResizeObserver loop/.test(e.message || '')) return; trace.error('erreur imprévue :', e.message, `${(e.filename || '').split('/').pop()}:${e.lineno}`); if (S.started) diag('erreur-js', `${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`, 'error'); });
 addEventListener('unhandledrejection', (e) => { const m = e.reason?.message || String(e.reason); if (e.reason?.auth) return; trace.error('promesse rejetée :', m); if (S.started) diag('erreur-js', 'promesse : ' + m, 'error'); });
 document.addEventListener('keydown', onKey);
+document.addEventListener('keydown', onCommandKey);
+
+// Ctrl+K (⌘K sur Mac) : la palette de commandes, d'où qu'on soit, même dans un champ (dans le texte d'un message, ce raccourci
+// insère un lien). Ctrl+Maj+1 à 9 : l'étape rapide qui a ce raccourci, sur les messages choisis, comme dans Outlook.
+function onCommandKey(e) {
+  if (e.defaultPrevented || !S.started || e.isComposing || e.altKey) return;
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k') {
+    if (document.querySelector('dialog[open]:not(.palette)')) return;
+    e.preventDefault();
+    closeMenu();
+    openCommands();
+  } else if (e.ctrlKey && !e.metaKey && e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
+    if (document.querySelector('dialog[open], .menu') || S.view !== 'mail' || composer.holds(document.activeElement)) return;
+    const st = stepByKey(e.code.slice(5));
+    if (!st) return;
+    e.preventDefault();
+    runStep(st, targets());
+  }
+}
+// Tout ce que la palette propose, d'après ce qui est ouvert et choisi en ce moment.
+function openCommands() {
+  const mail = S.view === 'mail', tg = mail ? targets() : [], some = tg.length > 0 && !(composer.isOpen() && !S.sel.size), one = some && !S.sel.size && !!S.thread && !composer.isOpen();
+  const it = (label, ic, run, more = {}) => ({ label, icon: ic, run, ...more });
+  const G = { msg: t('Message'), go: t('Aller à'), move: t('Déplacer'), cat: t('Catégoriser'), steps: t('Étapes rapides'), saved: t('Recherches'), app: 'Harfang', set: t('Paramètres'), acc: t('Compte') };
+  const unread = tg.some(rowUnread), emails = () => targets().flatMap(scope);
+  const items = [
+    it(t('Nouveau message'), 'compose', () => compose('new'), { hint: 'N', top: true, group: t('Courriel'), words: t('écrire') }),
+    ...(some ? [
+      one && it(t('Répondre'), 'reply', () => compose('reply'), { hint: 'R', top: true, group: G.msg }),
+      one && it(t('Répondre à tous'), 'replyAll', () => compose('replyAll'), { hint: 'A', top: true, group: G.msg }),
+      one && it(t('Transférer'), 'forward', () => compose('forward'), { hint: 'F', top: true, group: G.msg }),
+      S.boxId !== archiveBox()?.id && it(t('Archiver'), 'archive', () => archiveRows(targets()), { hint: 'E', top: true, group: G.msg }),
+      it(t('Supprimer'), 'trash', () => deleteRows(targets()), { hint: t('Suppr'), top: true, group: G.msg }),
+      it(unread ? t('Marquer comme lu') : t('Marquer comme non lu'), unread ? 'mailOpen' : 'mail', () => toggleRead(targets()), { hint: 'U', top: true, group: G.msg }),
+      it(tg.every(rowFlagged) ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), 'flag', () => toggleFlag(targets()), { hint: 'S', group: G.msg }),
+      !S.noKeywords && !S.whole && it(tg.every(rowPinned) ? t('Désépingler') : t('Épingler'), 'pin', () => togglePin(targets()), { group: G.msg }),
+      tg.every(isJunk) ? role('inbox') && it(t('Non indésirable'), 'inbox', () => notJunk(targets()), { group: G.msg })
+        : role('junk') && it(t('Indésirable'), 'junk', () => moveRows(targets(), role('junk').id), { group: G.msg, words: t('pourriel') }),
+      ...(!S.whole ? stepsHere().map((st) => it(st.name, 'bolt', () => runStep(st, targets()), { hint: stepKeyHint(st), top: true, group: G.steps })) : []),
+      ...flatBoxes().filter(({ box }) => box.role !== 'drafts' && (box.id !== S.boxId || S.searchAll)).map(({ box }) => it(t('Déplacer vers « {0} »', boxName(box)), 'move', () => moveRows(targets(), box.id), { group: G.move })),
+      ...(!S.noKeywords && !S.whole ? CATS.map(([k]) => it(t('Catégorie « {0} »', catName(k)), 'tag', () => { const list = emails(); setKeyword(list, catKw(k), !list.some((m) => m.keywords[catKw(k)])); }, { group: G.cat })) : []),
+    ] : []),
+    ...flatBoxes().map(({ box }) => it(boxName(box), ROLE_ICON[box.role] || 'folder', () => selectBox(box.id), { group: G.go, top: ['inbox', 'drafts', 'sent'].includes(box.role), words: t('dossier') })),
+    ...savedSearches().map((x) => it(x.name || x.q, 'search', () => openSearch(x), { group: G.saved })),
+    !mail && it(t('Courriel'), 'mail', () => setView('mail'), { group: G.go, top: true }),
+    agendaHere() && S.view !== 'calendar' && it(t('Agenda'), 'calendar', () => setView('calendar'), { group: G.go, top: true, words: t('calendrier') }),
+    has(CAP.contacts) && S.view !== 'contacts' && it(t('Contacts'), 'users', () => setView('contacts'), { group: G.go, top: true, words: t('carnet d’adresses') }),
+    todoable() && it(t('À faire'), 'todo', () => showTodos(), { group: G.go }),
+    ...(L.on ? L.accounts.filter((a) => a.id !== L.active?.id).map((a) => it(t('Ouvrir « {0} »', a.title), 'inbox', () => switchAccount(a.id), { group: G.acc })) : []),
+    it(t('Actualiser'), 'refresh', refreshNow, { group: G.app }),
+    it(t('Recherche avancée'), 'search', advancedSearch, { group: G.app }),
+    role('inbox') && it(t('Infolettres'), 'list', newslettersDialog, { group: G.app, words: t('désabonner') }),
+    S.session.maxDelayedSend > 0 && it(t('Envois programmés'), 'clock', scheduledDialog, { group: G.app }),
+    nudgeable() && it(t('Relances'), 'bell', nudgesDialog, { group: G.app }),
+    waiting() > 0 && it(t('En attente du réseau'), 'clock', waitingDialog, { group: G.app }),
+    it(t('Nouvelle étape rapide…'), 'bolt', () => newStep({ x: Math.max(8, innerWidth / 2 - 160), y: 96 }), { group: G.steps }),
+    it(t('Raccourcis clavier'), 'keyboard', showShortcuts, { group: G.app, hint: '?' }),
+    ...settingsTabs(settingsCtx()).map(([key, label, ic]) => it(t('Paramètres : {0}', label), ic, () => openSettings(key), { group: G.set, words: t('réglages') })),
+    ...[['dark', t('BD nocturne (sombre)')], ['light', t('Ligne claire (clair)')], ['auto', t('Selon le système')]].filter(([v]) => prefs.theme !== v)
+      .map(([v, label]) => it(t('Style : {0}', label), 'image', () => { prefs.theme = v; savePrefs(); applyPrefs(); }, { group: G.app, words: t('thème') })),
+    it(t('Se déconnecter'), 'logout', logout, { group: G.acc }),
+  ].filter(Boolean);
+  const find = (q, all) => () => { if (S.view !== 'mail') setView('mail'); S.searchAll = all; runSearch(q); };
+  openPalette({ items, more: (q) => (q ? [it(t('Rechercher « {0} »', q), 'search', find(q, false), { group: t('Courriel') }), it(t('Rechercher « {0} » dans tous les dossiers', q), 'search', find(q, true), { group: t('Courriel') })] : []) });
+}
 plainCopy(document);
 for (const q of [mobile, low]) q.addEventListener('change', () => composer?.dockFor(mobile.matches || low.matches));
 darkMq.addEventListener('change', () => { if (S.thread && prefs.theme === 'auto') renderReader(); });

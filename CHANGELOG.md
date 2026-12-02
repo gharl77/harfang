@@ -45,6 +45,13 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - Ces deux listes (compte par compte) et le choix pour les accusés de lecture suivent la personne d'un appareil à l'autre.
 - **Essais** : 2 de plus (filtre des listes en IMAP, avec Dovecot ; conversation reconnue à son numéro ou à ce à quoi le message répond), 1 pour les comptes à l'écoute (conversation ignorée, Harfang fermé) et 3 parcours d'interface (filtres, recherche enregistrée, conversation ignorée et sa liste dans les réglages).
 
+**Aller vite**
+
+- **Étapes rapides**, comme dans Outlook : plusieurs actions d'un seul geste (« Terminé » : lu, puis archivé ; « Répondre et supprimer » ; « Transférer à » une adresse choisie d'avance ; déplacer, catégoriser, épingler…). Créées dans Réglages → Liste des messages, à partir d'un modèle ; lancées du bouton en forme d'éclair de la barre du haut, du clic droit, de la palette ou de `Ctrl+Maj+1` à `9`. Elles suivent la personne d'un appareil à l'autre, compte par compte.
+- **Palette de commandes** (`Ctrl+K`, `⌘K` sur Mac) : aller à un dossier, agir sur le message ouvert, lancer une étape rapide, ouvrir une section des réglages, changer de style ou de compte, en quelques lettres, sans accents ni majuscules ; sinon, chercher ce texte dans le courrier. Accessible au clavier et aux lecteurs d'écran.
+- Dans le texte d'un message, `Ctrl+K` insère un lien, comme dans un traitement de texte.
+- **Essais** : 3 parcours d'interface (étape créée d'un modèle puis lancée par son raccourci, « Répondre et supprimer » au clic droit, palette : actions, dossiers, réglages, recherche et lien dans la rédaction).
+
 **Messages revenus**
 
 - **Les avis de non-remise en clair** : au-dessus d'un message revenu (« Undelivered Mail », « Delivery Status Notification »), à qui il n'a pas été remis et pourquoi, en français ou en anglais (adresse inexistante, domaine, boîte pleine ou fermée, message trop gros, refus faute de SPF, DKIM ou DMARC, filtre du destinataire…), avec la réponse exacte du serveur à déplier. Gmail, Microsoft, Postfix et les autres (RFC 3464 et 6533). L'avis lui-même n'est pas touché.
@@ -99,6 +106,13 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Ignore conversation** (a message's “⋯” menu), as in Outlook: it goes to Deleted Items, and what continues it joins it. With Harfang closed, the server takes care of it for watched accounts, and tells the devices nothing. What you sent stays where it is. “Undo” right away; “Stop ignoring conversation” from Deleted Items, or from Settings → Reading, which lists them.
 - These two lists (account by account) and the choice for read receipts follow the person from one device to another.
 - **Tests**: 2 more (list filter in IMAP, with Dovecot; conversation recognized by its number or by what the message replies to), 1 for watched accounts (ignored conversation, Harfang closed) and 3 interface flows (filters, saved search, ignored conversation and its list in settings).
+
+**Going fast**
+
+- **Quick steps**, as in Outlook: several actions in one go (“Done”: read, then archived; “Reply and delete”; “Forward to” an address chosen beforehand; move, categorize, pin…). Created under Settings → Message list, from a model; run from the lightning button in the top bar, by right-clicking, from the palette or with `Ctrl+Shift+1` to `9`. They follow the person from one device to another, account by account.
+- **Command palette** (`Ctrl+K`, `⌘K` on a Mac): go to a folder, act on the open message, run a quick step, open a section of the settings, change style or account, in a few letters, regardless of accents and capitals; otherwise, search for that text in your mail. Usable with the keyboard and screen readers.
+- In the text of a message, `Ctrl+K` inserts a link, as in a word processor.
+- **Tests**: 3 interface flows (step created from a model then run by its shortcut, “Reply and delete” on right-click, palette: actions, folders, settings, search and link in the editor).
 
 **Returned messages**
 

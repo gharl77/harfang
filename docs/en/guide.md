@@ -118,6 +118,13 @@ The top bar acts on the open message, or on every checked message.
 
 An “Undo” banner appears after a move or a deletion.
 
+**Quick steps**, as in Outlook: several actions in one go. For instance “Done” (mark as read, then archive), “Reply and delete”,
+or “Forward to” an address chosen beforehand. You create them under **Settings → Message list**, from a model or a blank step, or
+from the lightning button in the top bar. You run them from that button, by right-clicking a message, from the palette (`Ctrl` +
+`K`) or with their shortcut, `Ctrl` + `Shift` + `1` to `9`. Whatever the order chosen, Harfang first sets the marks (read, flag,
+pin, category), then opens the reply or forward, then files the message; a reply or forward is only done for one message at a
+time. They follow the person from one device to another, account by account.
+
 - **Multiple selection**: tick the box that replaces the avatar on hover, or use Ctrl/Cmd-click and
   Shift-click.
 - **A whole folder**: the box at the top ticks what is shown. A line then offers to “Select all 408”, including what is not shown:
@@ -524,7 +531,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | Group | Section | Content |
 |---|---|---|
 | Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
-| | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover |
+| | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover, quick steps |
 | | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, requested read receipts, quoted text, senders without warnings, ignored conversations |
 | Mail | Composing | Font, undo send, forgotten attachment, default reply, addresses on other sites, signature, templates |
 | | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
@@ -553,8 +560,8 @@ attach to a problem report: version, mode, account type and browser — never an
 **Addresses on other sites** (Settings → Composing, where the browser allows it): clicking an email address elsewhere on the Web then
 opens a new message in Harfang.
 
-Your signatures, templates, favorites, categories and reading preferences follow you from one device to
-another: what you change on one adds to what you changed on the other. Pane widths, style and notifications stay
+Your signatures, templates, favorites, categories, reading preferences, quick steps, saved searches and ignored conversations
+follow you from one device to another: what you change on one adds to what you changed on the other. Pane widths, style and notifications stay
 specific to each device.
 
 **Signing out** stops this device's notifications and leaves nothing personal on it: no signature, template,
@@ -581,8 +588,15 @@ The “Clear line” style is the light counterpart of the default style:
 | `T` | To do |
 | `X` | Select |
 | `/` | Search |
+| `Ctrl` + `K` (`⌘` + `K` on a Mac) | Command palette |
+| `Ctrl` + `Shift` + `1` to `9` | Quick steps |
 | `Ctrl` + `Enter` | Send |
 | `Esc` | Close or cancel |
 | `?` | Show this list |
 
 Single-key shortcuts can be turned off in **Settings → Appearance**.
+
+**Command palette** (`Ctrl` + `K`, or `⌘` + `K` on a Mac): type a few letters of what you want to do, then `Enter`. A folder to
+go to, an action on the open message (“archive”, “move to projects”), a quick step, a saved search, a section of the settings, a
+style… Accents and capitals do not matter, and the arrows choose. If nothing matches, the palette offers to search for that text
+in your mail. In the text of a message, `Ctrl` + `K` inserts a link instead.

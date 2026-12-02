@@ -63,6 +63,8 @@ export function richTools(editor, changed = () => {}, addImages = null) {
   if (!wired.has(editor)) {
     wired.add(editor);
     editor.addEventListener('keydown', (e) => {
+      // Ctrl+K (⌘K) : un lien, comme dans les traitements de texte ; ailleurs, ce raccourci ouvre la palette de commandes.
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && !e.isComposing) { e.preventDefault(); link(); return; }
       if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
       const s = getSelection(), at = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement);
       const cell = at?.closest?.('td, th');

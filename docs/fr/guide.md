@@ -122,6 +122,14 @@ La barre du haut agit sur le message ouvert, ou sur tous les messages cochés.
 
 Un bandeau « Annuler » apparaît après un déplacement ou une suppression.
 
+**Étapes rapides**, comme dans Outlook : plusieurs actions d'un seul geste. Par exemple « Terminé » (marquer comme lu, puis
+archiver), « Répondre et supprimer », ou « Transférer à » une adresse choisie d'avance. On les crée dans **Réglages → Liste des
+messages**, à partir d'un modèle ou d'une étape vierge, ou depuis le bouton en forme d'éclair de la barre du haut. On les lance
+de ce bouton, du clic droit sur un message, de la palette (`Ctrl` + `K`) ou de leur raccourci, `Ctrl` + `Maj` + `1` à `9`. Quel que
+soit l'ordre choisi, Harfang pose d'abord les marques (lu, indicateur, épingle, catégorie), ouvre ensuite la réponse ou le
+transfert, puis range le message ; une réponse ou un transfert ne se fait que pour un message à la fois. Elles suivent la
+personne d'un appareil à l'autre, compte par compte.
+
 - **Sélection multiple** : cochez la case qui remplace l'avatar au survol, ou utilisez Ctrl/Cmd-clic et
   Maj-clic.
 - **Tout un dossier** : la case du haut coche ce qui est affiché. Une ligne propose alors de « Sélectionner les 408 », y compris ce
@@ -554,7 +562,7 @@ affichées.
 | Groupe | Section | Contenu |
 |---|---|---|
 | Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
-| | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol |
+| | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol, étapes rapides |
 | | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, expéditeurs sans avertissement, conversations ignorées |
 | Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles |
 | | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
@@ -584,8 +592,8 @@ d'adresse ni de nom.
 **Adresses des autres sites** (Réglages → Rédaction, là où le navigateur le permet) : cliquer une adresse de courriel ailleurs sur le
 Web ouvre alors un nouveau message dans Harfang.
 
-Vos signatures, modèles, favoris, catégories et préférences de lecture vous suivent d'un appareil à
-l'autre : ce que vous changez sur l'un s'ajoute à ce que vous avez changé sur l'autre. La largeur des volets, le
+Vos signatures, modèles, favoris, catégories, préférences de lecture, étapes rapides, recherches enregistrées et conversations
+ignorées vous suivent d'un appareil à l'autre : ce que vous changez sur l'un s'ajoute à ce que vous avez changé sur l'autre. La largeur des volets, le
 style et les notifications restent propres à chaque appareil.
 
 **Se déconnecter** arrête les notifications de cet appareil et n'y laisse rien de personnel : ni signature, ni
@@ -612,8 +620,16 @@ Le style « Ligne claire » est le pendant clair du style par défaut :
 | `T` | À faire |
 | `X` | Sélectionner |
 | `/` | Rechercher |
+| `Ctrl` + `K` (`⌘` + `K` sur Mac) | Palette de commandes |
+| `Ctrl` + `Maj` + `1` à `9` | Étapes rapides |
 | `Ctrl` + `Entrée` | Envoyer |
 | `Échap` | Fermer ou annuler |
 | `?` | Afficher cette liste |
 
 Les raccourcis à une seule touche se désactivent dans **Réglages → Apparence**.
+
+**Palette de commandes** (`Ctrl` + `K`, ou `⌘` + `K` sur Mac) : tapez quelques lettres de ce que vous voulez faire, puis
+`Entrée`. Un dossier où aller, une action sur le message ouvert (« archiver », « déplacer vers projets »), une étape rapide, une
+recherche enregistrée, une section des réglages, un style… Les accents et les majuscules ne comptent pas, et les flèches
+choisissent. Si rien ne correspond, la palette propose de chercher ce texte dans le courrier. Dans le texte d'un message,
+`Ctrl` + `K` insère plutôt un lien.

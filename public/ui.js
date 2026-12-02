@@ -15,6 +15,7 @@ const DEFAULTS = {
   imagesFrom: [], imagesV: 0, // expéditeurs (ou « @domaine ») dont les images s'affichent ; version du choix des images
   receipts: 'ask', // accusés de lecture demandés : « ask » (le proposer) ou « never »
   searches: [], // recherches enregistrées, montrées comme des dossiers : { id, name, q, all, box }
+  steps: [], // étapes rapides (voir etapes.js) : { id, name, acts: [{ do, box?, cat?, to? }], key }
   ignored: [], // conversations ignorées (voir ignore.js)
   notifQuiet: false, notifFrom: '22:00', notifTo: '07:00', notifPeople: 'all', notifList: [], notifBoxes: {}, remind: 'own', zone: '', weekStart: 'auto', hiddenCals: [], agendasOff: [], todoOn: false, calMode: 'month',
   offline: '', // ce que cet appareil garde pour s'ouvrir sans réseau : rien, « mail » ou « all » (voir horsligne.js)
@@ -60,9 +61,9 @@ export function forgetPerson() {
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
-const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored'];
+const SYNCED = ['signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
 // Avec plusieurs comptes de courriel, ceux-ci sont propres à chaque compte ; le reste suit la personne.
-const PER_ACCOUNT = ['signatures', 'favs', 'snoozeBox', 'hiddenCals', 'todoOn', 'searches', 'ignored'];
+const PER_ACCOUNT = ['signatures', 'favs', 'snoozeBox', 'hiddenCals', 'todoOn', 'searches', 'ignored', 'steps'];
 // Un lieu où des réglages sont gardés : son adresse, lesquels, ce que le serveur en a (« base »), et les retouches
 // qui restent à envoyer. Rien n'y est écrit tant qu'il n'a pas été lu.
 // « tag » : l'empreinte de ce que le serveur a, pour ne pas tout retélécharger quand rien n'a changé.
@@ -287,6 +288,7 @@ const ICONS = {
   expand: P('M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7'),
   print: P('M7 9V4h10v5') + '<rect x="4" y="9" width="16" height="8" rx="2"/>' + P('M7 15h10v5H7z'),
   table: '<rect x="3" y="4" width="18" height="16" rx="2"/>' + P('M3 10h18M3 15h18M9 10v10M15 10v10'),
+  bolt: P('M13 3 5 13.5h6.5L10.5 21 19 10.5h-6.5z'),
 };
 export function icon(name, size = 18) {
   const span = document.createElement('span');

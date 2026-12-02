@@ -14,6 +14,15 @@ import { KEPT_INBOX, lastingSession, offlineAble, offlineState, onKept, setOffli
 import { waitingDialog } from './attente.js';
 import { netDown } from './net.js';
 import { forgetIgnored, ignoredHere } from './ignore.js';
+import { stepsSetting } from './etapes.js';
+
+// Les sections des paramètres, pour la palette de commandes (Ctrl+K) : les mêmes que dans la fenêtre, et à la même condition.
+export function settingsTabs(ctx) {
+  return [['look', t('Apparence'), 'image'], ['list', t('Liste des messages'), 'list'], ['notif', t('Notifications'), 'bell'], ['read', t('Lecture'), 'mailOpen'], ['write', t('Rédaction'), 'compose'],
+    ctx.session.offline && ['offline', t('Hors ligne'), 'cloudOff'], rulesAvailable() && ['junk', t('Indésirables'), 'shield'], rulesAvailable() && ['rules', t('Règles'), 'move'],
+    !ctx.noKeywords && ['cats', t('Catégories'), 'tag'], ['account', ctx.extraSections ? t('Ce compte de courriel') : t('Compte'), 'users'],
+    ...Object.entries(ctx.extraSections || {}).map(([key, [label, ic]]) => [key, label, ic]), ['about', t('À propos'), 'info']].filter(Boolean);
+}
 
 export function openSettings(ctx) {
   const fail = (e) => toast(t(e?.message || 'Erreur'), { error: true });
@@ -41,6 +50,7 @@ export function openSettings(ctx) {
         h('div.setting.col', h('span.setting-label', t('Actions rapides au survol'), h('small', t('Les boutons qui apparaissent sur une ligne de la liste.'))),
           h('div.checks', QUICK.map(([key, label]) => h('label.inline', h('input.check', { type: 'checkbox', checked: prefs.quick.includes(key),
             onchange: (e) => { prefs.quick = QUICK.map((q) => q[0]).filter((k) => (k === key ? e.target.checked : prefs.quick.includes(k))); savePrefs(); ctx.refresh(); } }), h('span', label))))),
+        stepsSetting(ctx),
       ];
     }],
     notif: [t('Notifications'), 'bell', () => {

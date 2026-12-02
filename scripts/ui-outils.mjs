@@ -127,6 +127,66 @@ try {
   ok(r?.kept?.join() === 'Fil bavard' && r.listed?.join() === 'Fil bavard' && r.hidden === true && r.after === 0,
     'conversations ignorées : gardées sur le serveur, revues et retirées dans Réglages → Lecture', r);
 
+  // ----- aller vite : étapes rapides et palette de commandes -----
+  r = await step('étape rapide', `
+    clearToasts(); await settings('Liste des messages');
+    const bloc = await until(() => byText('.setting.col', 'Étapes rapides'), 4000);
+    bloc.querySelector('[data-f=nouvelle-etape]').click(); (await item('Terminé')).click();
+    const d = await until(() => $$('dialog[open]').find((x) => /Nouvelle étape rapide/.test(x.querySelector('h2')?.textContent || '')), 4000);
+    const acts = [...d.querySelectorAll('.step-act select')].map((s) => s.value);
+    const short = [...d.querySelectorAll('select')].find((s) => s.getAttribute('aria-label') === 'Raccourci'); short.value = '1'; short.dispatchEvent(new Event('change'));
+    d.querySelector('form').requestSubmit(); await until(() => !d.isConnected, 4000);
+    const listed = [...bloc.querySelectorAll('.step-item .item-name')].map((x) => x.textContent);
+    await closeAll();
+    const id = await make({ subject: 'Facture réglée' });
+    $$('.folder').find((f) => /Boîte de réception/.test(f.textContent)).click(); await until(() => row('Facture réglée'), 6000);
+    row('Facture réglée').click(); await until(() => $('.msg.is-open'), 4000);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '!', code: 'Digit1', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    await until(async () => (await boxOf(id)) === 'm-archive', 6000);
+    const e = (await jm([['Email/get', { ids: [id], properties: ['keywords'] }, 'e']]))[0][1].list[0];
+    return { acts, listed, box: await boxOf(id), seen: !!e.keywords.$seen, kept: (await module('ui.js')).prefs.steps.map((x) => [x.name, x.key, x.acts.map((a) => a.do).join('+')].join()) };`);
+  ok(r?.acts?.join() === 'read,archive' && r.listed?.[0]?.startsWith('Terminé') && r.box === 'm-archive' && r.seen && r.kept?.join('|') === 'Terminé,1,read+archive',
+    'étape rapide : créée d’un modèle dans les réglages, lancée par Ctrl+Maj+1 (lu, puis archivé)', r);
+  r = await step('étape rapide au clic droit', `
+    clearToasts(); const ui = await module('ui.js');
+    ui.prefs.steps = [...ui.prefs.steps, { id: 'rs', name: 'Répondre et supprimer', acts: [{ do: 'reply' }, { do: 'trash' }], key: '' }]; ui.savePrefs();
+    const id = await make({ subject: 'Question rapide', from: [{ name: 'Léa', email: 'lea@exemple.test' }] });
+    $$('.folder').find((f) => /Boîte de réception/.test(f.textContent)).click(); await until(() => row('Question rapide'), 6000);
+    row('Question rapide').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }));
+    await until(() => $('.menu')); const shown = $$('.menu .menu-label').map((x) => x.textContent);
+    (await item('Répondre et supprimer')).click();
+    await until(() => $('.composer') && /Question rapide/.test($('.comp-subject')?.value || ''), 6000);
+    await until(async () => (await boxOf(id)) === 'm-trash', 6000);
+    const out = { shown: shown.filter((x) => /^(Terminé|Répondre et supprimer)$/.test(x)), subj: $('.comp-subject').value, to: $$('.composer .recips .chip').map((c) => c.textContent).join(), box: await boxOf(id) };
+    await closeAll(); return out;`);
+  ok(r?.shown?.join() === 'Terminé,Répondre et supprimer' && /^RE: Question rapide$/.test(r.subj) && /Léa|lea@exemple\.test/.test(r.to) && r.box === 'm-trash',
+    'étape rapide au clic droit : « Répondre et supprimer » ouvre la réponse, puis range le message aux éléments supprimés', r);
+  r = await step('palette', `
+    clearToasts(); await closeAll();
+    const ctrlK = (el = document.body) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true }));
+    const palette = async (text) => { ctrlK(); const p = await until(() => $('dialog.palette[open]'), 3000), i = p.querySelector('input'); i.value = text; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(60); return [p, i]; };
+    const labels = (p) => [...p.querySelectorAll('.palette-label')].map((x) => x.textContent), active = (p) => p.querySelector('.palette-item.is-active .palette-label')?.textContent;
+    const enter = (i) => i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    const id = await make({ subject: 'Bulletin à classer' });
+    $$('.folder').find((f) => /Boîte de réception/.test(f.textContent)).click(); await until(() => row('Bulletin à classer'), 6000);
+    row('Bulletin à classer').click(); await until(() => $('.msg.is-open'), 4000);
+    let [p, i] = await palette(''); const top = labels(p), combo = i.getAttribute('role') + '/' + (i.getAttribute('aria-activedescendant') || '');
+    i.value = 'deplacer proj'; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(60); const move = active(p);
+    enter(i); await until(async () => (await boxOf(id)) === 'm-proj', 6000); const box = await boxOf(id);
+    [p, i] = await palette('parametres lecture'); const set = active(p); enter(i);
+    await until(() => $('.set-tab[aria-selected="true"]')?.textContent === 'Lecture', 4000); const tab = $('.set-tab[aria-selected="true"]').textContent; await closeAll();
+    [p, i] = await palette('Léa'); const found = labels(p), at = found.indexOf('Rechercher « Léa »');
+    for (let n = 0; n < at; n++) i.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    const chosen = active(p); enter(i); await until(() => $('.search input').value === 'Léa', 4000);
+    // Dans le texte d'un message, Ctrl+K insère un lien au lieu d'ouvrir la palette.
+    (await module('app.js')).compose('new'); const ed = await until(() => $('.comp-editor'), 4000); ed.focus(); ctrlK(ed); await wait(300);
+    const linkAsked = !!$$('dialog[open]').find((x) => /lien/i.test(x.textContent)), palOpen = !!$('dialog.palette[open]');
+    await closeAll();
+    return { top: top.slice(0, 20), combo, move, box, set, tab, last: found.slice(-2), chosen, linkAsked, palOpen };`);
+  ok(r?.top?.includes('Archiver') && r.top.includes('Terminé') && /^combobox\/pal-0$/.test(r.combo) && r.move === 'Déplacer vers « Projets »' && r.box === 'm-proj'
+    && r.set === 'Paramètres : Lecture' && r.tab === 'Lecture' && r.last?.join() === 'Rechercher « Léa »,Rechercher « Léa » dans tous les dossiers' && r.chosen === 'Rechercher « Léa »' && r.linkAsked && !r.palOpen,
+    'palette Ctrl+K : actions sur le message ouvert, dossiers, réglages sans accents, recherche au bout ; dans la rédaction, Ctrl+K fait un lien', r);
+
   // ----- des portes d'entrée -----
   await browser.open('http://127.0.0.1:18912/?mailto=' + encodeURIComponent('mailto:lea@exemple.test?subject=Bonjour%20toi&cc=x@y.test&body=Ligne%201%0ALigne%202%20%3Cb%3Egras%3C/b%3E'), 2500);
   r = await step('mailto', `await until(() => $('.composer'), 9000); const o = { url: location.search, a: $$('.recips .chip').map((x) => x.textContent).join(), objet: $('.comp-subject').value, texte: $('.comp-editor').innerText, gras: !!$('.comp-editor b') }; $$('.comp-bar .ibtn').find((b) => /Supprimer/.test(b.title)).click(); await wait(300); dlg()?.querySelector('form').requestSubmit(); await until(() => !$('.composer'), 5000); return o;`);
