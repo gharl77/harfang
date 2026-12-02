@@ -248,6 +248,7 @@ try {
   for (const tail of ['', '=', '.']) assert.equal((await fetch(base + '/api/prefs', { headers: { ...H, Cookie: cookie + tail } })).status, 401, 'témoin copié, après un redémarrage');
   console.log('OK — tous les contrôles passent');
 } finally {
-  for (const k of kids) k.kill();
-  fs.rmSync(data, { recursive: true, force: true });
+  // Un serveur écrit encore dans son dossier en s'arrêtant : on attend qu'il ait fini avant de l'effacer.
+  await Promise.all(kids.map((k) => (k.exitCode !== null || k.signalCode !== null ? null : new Promise((r) => { k.once('exit', r); k.kill(); setTimeout(r, 5000).unref(); }))));
+  fs.rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

@@ -872,6 +872,7 @@ body { font-family: var(--font); }
 .acct-head-text b, .acct-head-text small, .acct-row-text b, .acct-row-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acct-head-text small, .acct-row-text small { color: var(--muted); font-size: 12px; }
 .acct-row-text small.warn { color: var(--danger); }
+#appareils .acct-row-text small { white-space: normal; }
 @media (hover: hover) { .acct-head:hover { background: var(--hover); } }
 .acct-list { display: grid; gap: 8px; }
 .acct-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 2px solid var(--ink, var(--border)); border-radius: 10px; background: var(--surface-2); }
@@ -951,6 +952,8 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; gap: 6
 .about-list dt { color: var(--muted); }
 .about-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; user-select: text; }
 .about-links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.notice-line { margin: 0; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.notice-line a { white-space: nowrap; }
 .about-links a { text-decoration: none; }
 @media (max-width: 560px) { .about-list { grid-template-columns: 1fr; gap: 0; } .about-list dd { margin-bottom: 8px; } }
 .acct-row[draggable="true"] { cursor: grab; }

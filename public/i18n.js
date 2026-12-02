@@ -280,7 +280,7 @@ Object.assign(EN, {
 });
 Object.assign(EN, {
   'Notifications': 'Notifications', 'Affichage': 'Display', 'Courriel': 'Mail', 'Ce compte de courriel': 'This mail account', 'Sections des paramètres': 'Settings sections',
-  'Profil et sécurité': 'Profile and security', 'Sessions ouvertes': 'Open sessions', 'Déconnecter mes autres appareils': 'Sign out my other devices', 'Vos autres appareils sont déconnectés': 'Your other devices are signed out',
+  'Profil et sécurité': 'Profile and security', 'Déconnecter mes autres appareils': 'Sign out my other devices', 'Vos autres appareils sont déconnectés': 'Your other devices are signed out',
   'Le serveur de contacts et d’agenda renvoie vers un autre domaine : indiquez son adresse définitive': 'The contacts and calendar server redirects to another domain: enter its final address',
 });
 Object.assign(EN, { 'Ouvrir « {0} »': 'Open “{0}”' });
@@ -352,7 +352,6 @@ Object.assign(EN, {
   '{0} règles rangeaient des messages dans ce dossier : ils resteront maintenant dans la boîte de réception.': '{0} rules filed messages in this folder: they will now stay in the inbox.',
   'Le dossier a changé, mais les règles qui s’en servent n’ont pas pu être mises à jour : {0}': 'The folder changed, but the rules that use it could not be updated: {0}',
   'Le dossier « {0} » n’existe plus.': 'The folder “{0}” no longer exists.',
-  'Ferme Harfang sur tous vos autres appareils et navigateurs, qui ne reçoivent plus de notifications ; celui-ci reste connecté. Utile après la perte d’un téléphone.': 'Closes Harfang on all your other devices and browsers, which no longer get notifications; this one stays signed in. Useful after losing a phone.',
   'Recherche en cours : {0} sur {1} dossiers': 'Searching: {0} of {1} folders', 'Dossiers qui n’ont pas pu être fouillés : {0}': 'Folders that could not be searched: {0}',
 });
 Object.assign(EN, {
@@ -1073,4 +1072,22 @@ Object.assign(EN, {
   'Trop de demandes : réessayez dans un instant': 'Too many requests: try again in a moment', 'Ce genre de clé n’est pas pris en charge': 'This kind of key is not supported',
   'Cette clé d’accès semble avoir été copiée : elle est refusée': 'This passkey seems to have been copied: it is refused',
   'Vous avez déjà 20 clés d’accès : retirez-en une d’abord': 'You already have 20 passkeys: remove one first',
+});
+
+// Les appareils connectés.
+Object.assign(EN, {
+  'Appareils connectés': 'Connected devices',
+  'Les appareils et navigateurs où Harfang est ouvert à votre nom. Déconnectez ce que vous ne reconnaissez pas : un téléphone perdu, un ordinateur prêté.': 'The devices and browsers where Harfang is open in your name. Sign out what you do not recognize: a lost phone, a borrowed computer.',
+  'Appareil inconnu': 'Unknown device', 'connecté : {0}': 'signed in: {0}', 'en ce moment': 'right now', 'dernière activité : {0}': 'last active: {0}',
+  'Déconnecter': 'Sign out', 'Déconnecter « {0} » ?': 'Sign out “{0}”?', 'Appareil déconnecté': 'Device signed out',
+  'Harfang s’y ferme : il faudra s’y reconnecter pour l’ouvrir de nouveau.': 'Harfang closes there: you will need to sign in again to open it.',
+  'Déconnecter tous vos autres appareils ?': 'Sign out all your other devices?',
+  'Harfang se ferme partout ailleurs, même sur les appareils absents de la liste ; celui-ci reste connecté.': 'Harfang closes everywhere else, even on devices missing from the list; this one stays signed in.',
+  'Cet appareil n’est plus connecté': 'This device is no longer signed in', 'Pour cet appareil-ci, utilisez « Se déconnecter »': 'For this device, use “Sign out”',
+});
+
+// Une nouvelle version publiée.
+Object.assign(EN, {
+  'Harfang {0} est publié.': 'Harfang {0} is out.', 'Voir les nouveautés': 'See what’s new', 'Une nouvelle version est publiée : {0}.': 'A new version is out: {0}.',
+  'Comment mettre à jour': 'How to update',
 });

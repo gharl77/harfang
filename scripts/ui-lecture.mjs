@@ -3,7 +3,7 @@
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
 import { pilot, HELP, PREFS, sleep } from './dev/pilote.mjs';
 
-const { browser, start, up, tmp, ok, step: raw, crash, finish } = await pilot(9346);
+const { browser, start, up, tmp, ok, chromeOnly, step: raw, crash, finish } = await pilot(9346);
 const MORE = HELP + `
   const jm = (calls) => api('/api/jmap', { using: [], methodCalls: calls }).then((r) => r.methodResponses);
   const module = (name) => import(document.querySelector('script[type=module]').src.replace('app.js', name));
@@ -234,12 +234,15 @@ try {
   // =====================================================================================================
   // Lecteur d'écran, textes clairs
   // =====================================================================================================
-  await browser.send('Accessibility.enable');
+  if (browser.engine === 'chrome') await browser.send('Accessibility.enable');
   r = await step('noms', `await make({ subject: 'Un nom clair', ...text('x') }); refresh(); await until(() => row('Un nom clair')); const e = row('Un nom clair'), lu = $('.rows .row:not(.is-unread)'); return { nom: e.getAttribute('aria-label'), lu: lu.getAttribute('aria-label'), case1: e.querySelector('.row-check').getAttribute('aria-label'), badges: $$('.nav .badge').map((b) => b.getAttribute('aria-label')) };`);
   ok(/^Non lu, Collègue, Un nom clair, /.test(r?.nom || '') && !/^Non lu/.test(r.lu || '') && /« Un nom clair », de Collègue/.test(r.case1 || '') && !r.badges.some((b) => /^1 .*s$/.test(b)), 'lecteur d’écran : chaque ligne dit si elle est lue, de qui et de quoi ; chaque case, ce qu’elle coche', r);
-  const { nodes } = await browser.send('Accessibility.getFullAXTree');
-  const items = nodes.filter((n) => n.role?.value === 'listitem' && !n.ignored).map((n) => n.name?.value || '');
-  ok(items.length > 5 && items.every((x) => x.length > 8), '… et le navigateur le lui transmet', items.slice(0, 2));
+  // Ce que le navigateur transmet au lecteur d'écran : seul Chrome le laisse lire.
+  if (chromeOnly('… et le navigateur le lui transmet')) {
+    const { nodes } = await browser.send('Accessibility.getFullAXTree');
+    const items = nodes.filter((n) => n.role?.value === 'listitem' && !n.ignored).map((n) => n.name?.value || '');
+    ok(items.length > 5 && items.every((x) => x.length > 8), '… et le navigateur le lui transmet', items.slice(0, 2));
+  }
   r = await step('textes clairs', `const real = window.fetch; window.fetch = async (u, o) => (/Email.set/.test(o?.body || '') ? new Response(JSON.stringify({ methodResponses: [['Email/set', { accountId: 'a1', notUpdated: { x: { type: 'invalidProperties', properties: ['keywords/x'] } } }, 'u0']] }), { status: 200, headers: { 'Content-Type': 'application/json' } }) : real(u, o)); clearToasts(); const e = row('Un nom clair'); e.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })); (await item('Ajouter un indicateur')).click(); await until(() => toasts()); const a = toasts(); window.fetch = real; clearToasts(); return a;`);
   ok(/n’accepte pas cette modification/.test(r || '') && !/Email|\/set|keywords/.test(r), 'un refus du serveur se dit en clair, sans nom de méthode', r);
 
@@ -251,7 +254,7 @@ try {
     await add('rappel-2', 'Rappel qu’on ferme', at(5 * 60e3), '-PT5M'); await add('rappel-3', 'Voyage lointain', at(14 * 86400e3 - 30e3), '-P14D');`);
   await browser.open(A + '/', 2500);
   r = await step('rappel paru', `await until(() => rows() > 3); const said = (re) => until(() => $$('.toast').find((x) => re.test(x.textContent)), 60000), b = await said(/Dentiste de rappel/), c = await said(/Rappel qu’on ferme/), d = await said(/Voyage lointain/), dit = b?.textContent, loin = d?.textContent; c?.querySelector('.ibtn').click(); b?.querySelector('.linkbtn').click(); await until(() => $('.cal-grid')); return { dit, loin, agenda: !!$('.cal-grid') };`);
-  ok(/^Rappel : Dentiste de rappel — \d\d h \d\d/.test(r?.dit || '') && r.agenda, 'un événement qui approche : un mot le rappelle, et mène à l’agenda', r);
+  ok(/^Rappel : Dentiste de rappel — \d\d(?: h |:)\d\d/.test(r?.dit || '') && r.agenda, 'un événement qui approche : un mot le rappelle, et mène à l’agenda', r);
   ok(/Voyage lointain/.test(r?.loin || ''), '… un rappel demandé deux semaines avant aussi', r);
   r = await step('choisir un rappel', `await until(() => byText('.cal-ev', 'Dentiste de rappel')); byText('.cal-ev', 'Dentiste de rappel').click(); const d = await until(() => dlg(), 4000); const s = d.querySelector('select[aria-label="Rappel"]'), avant = [s.value, [...s.options].length]; s.value = '-PT30M'; d.querySelector('form').requestSubmit(); await until(() => !dlg()); await wait(600); const get = async () => (await jm([['CalendarEvent/query', { accountId: 'a1', filter: { uid: 'rappel-1' } }, 'q'], ['CalendarEvent/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'CalendarEvent/query', path: '/ids' } }, 'e']]))[1][1].list[0]; const a = (await get()).alerts; byText('.cal-ev', 'Dentiste de rappel').click(); const e = await until(() => dlg(), 4000), t2 = e.querySelector('select[aria-label="Rappel"]'), apres = t2.value; e.querySelector('input[type=checkbox]').click(); await wait(100); const entier = [...t2.options].map((o) => o.value).join(); await closeAll(); return { avant, a, apres, entier };`);
   ok(r?.avant[0] === 'keep' && r.a.a1?.trigger.offset === '-PT30M' && r.apres === '-PT30M' && /PT9H/.test(r.entier) && !/PT5M/.test(r.entier), 'un événement a son rappel, qu’on choisit ; un rappel particulier est gardé tant qu’on n’y touche pas', r);
@@ -264,12 +267,15 @@ try {
   // =====================================================================================================
   // Réglages des notifications, sauvegardes
   // =====================================================================================================
-  await browser.send('Browser.grantPermissions', { permissions: ['notifications'], origin: A });
-  await step('voulues', `await option('notify', true);`);
-  await browser.open(A + '/', 2500);
-  r = await step('réglages', `await until(() => rows() > 3); $$('.top-actions .ibtn')[1].click(); await until(() => dlg()); byText('.set-tab', 'Notifications').click(); await wait(400); const sw = $$('.set-pane .setting').find((x) => /Heures calmes/.test(x.textContent)).querySelector('input'); sw.click(); await wait(150); const heures = $$('.quiet-hours input').map((x) => [x.value, x.offsetHeight > 0]); const people = $$('.set-pane .setting').find((x) => /^De qui/.test(x.textContent)).querySelector('select'); people.value = 'list'; people.dispatchEvent(new Event('change')); await wait(150); const area = $('.set-pane textarea[aria-label="Adresses"]'), vis = area.offsetHeight > 0; area.value = 'Paul@X.test, mailto:a@y.test\\n@ecole.test\\nn’importe'; area.dispatchEvent(new Event('change')); const texte = area.value; $('details.setting').open = true; const boxes = $$('.box-checks label').map((x) => [x.textContent.trim(), x.querySelector('input').checked]); $$('.box-checks label').find((x) => /Projets/.test(x.textContent)).querySelector('input').click(); await wait(500); const garde = await (await (await caches.open('harfang-etat')).match('/reglages')).json(); await closeAll(); return { heures, vis, texte, boxes, garde };`);
-  ok(r?.heures.join() === '22:00,true,07:00,true' && r.vis && r.texte === 'paul@x.test\na@y.test\n@ecole.test' && r.boxes.find((x) => /réception/.test(x[0]))?.[1] === true && !r.boxes.some((x) => /indésirable|supprimés/i.test(x[0])), 'notifications : heures calmes, personnes et dossiers se choisissent', r);
-  ok(r?.garde.rules.quiet.from === '22:00' && r.garde.rules.zone === 'America/Toronto' && r.garde.rules.people === 'list' && r.garde.rules.list.length === 3 && r.garde.rules.boxes[''].length === 2, '… et le travailleur de service le sait', r?.garde);
+  // Les notifications permises : seul Chrome sait les accorder sans qu'on clique.
+  if (chromeOnly('notifications : heures calmes, personnes et dossiers', 2)) {
+    await browser.send('Browser.grantPermissions', { permissions: ['notifications'], origin: A });
+    await step('voulues', `await option('notify', true);`);
+    await browser.open(A + '/', 2500);
+    r = await step('réglages', `await until(() => rows() > 3); $$('.top-actions .ibtn')[1].click(); await until(() => dlg()); byText('.set-tab', 'Notifications').click(); await wait(400); const sw = $$('.set-pane .setting').find((x) => /Heures calmes/.test(x.textContent)).querySelector('input'); sw.click(); await wait(150); const heures = $$('.quiet-hours input').map((x) => [x.value, x.offsetHeight > 0]); const people = $$('.set-pane .setting').find((x) => /^De qui/.test(x.textContent)).querySelector('select'); people.value = 'list'; people.dispatchEvent(new Event('change')); await wait(150); const area = $('.set-pane textarea[aria-label="Adresses"]'), vis = area.offsetHeight > 0; area.value = 'Paul@X.test, mailto:a@y.test\\n@ecole.test\\nn’importe'; area.dispatchEvent(new Event('change')); const texte = area.value; $('details.setting').open = true; const boxes = $$('.box-checks label').map((x) => [x.textContent.trim(), x.querySelector('input').checked]); $$('.box-checks label').find((x) => /Projets/.test(x.textContent)).querySelector('input').click(); await wait(500); const garde = await (await (await caches.open('harfang-etat')).match('/reglages')).json(); await closeAll(); return { heures, vis, texte, boxes, garde };`);
+    ok(r?.heures.join() === '22:00,true,07:00,true' && r.vis && r.texte === 'paul@x.test\na@y.test\n@ecole.test' && r.boxes.find((x) => /réception/.test(x[0]))?.[1] === true && !r.boxes.some((x) => /indésirable|supprimés/i.test(x[0])), 'notifications : heures calmes, personnes et dossiers se choisissent', r);
+    ok(r?.garde.rules.quiet.from === '22:00' && r.garde.rules.zone === 'America/Toronto' && r.garde.rules.people === 'list' && r.garde.rules.list.length === 3 && r.garde.rules.boxes[''].length === 2, '… et le travailleur de service le sait', r?.garde);
+  }
 
   start('server.js', { PORT: '18899', JMAP_URL: '', IMAP_HOST: '', DATA_DIR: tmp('harfang-sauve-'), LOG_LEVEL: 'off' });
   await up(18899);

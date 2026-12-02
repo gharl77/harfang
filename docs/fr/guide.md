@@ -30,6 +30,7 @@ centre, le message ouvert à droite.
 - [Plusieurs comptes de courriel](#plusieurs-comptes-de-courriel)
 - [Sur téléphone](#sur-téléphone)
 - [Clés d'accès (Face ID, Touch ID)](#clés-daccès-face-id-touch-id)
+- [Appareils connectés](#appareils-connectés)
 - [Hors ligne](#hors-ligne)
 - [Notifications](#notifications)
 - [Réglages](#réglages)
@@ -535,6 +536,18 @@ de sécurité. Le mot de passe reste toujours possible.
   le secret de la clé : iOS 18, iPadOS 18 ou macOS 15 au moins pour Face ID et Touch ID ; ailleurs, un navigateur récent.
   Sinon, Harfang le dit, et le mot de passe continue de servir.
 
+## Appareils connectés
+
+**Réglages → Compte** (avec les comptes locaux : **Profil et sécurité**) → **Appareils connectés** : les appareils et
+navigateurs où Harfang est ouvert à votre nom — « iPhone · Safari », « Mac · Chrome » —, avec le moment où chacun s'est
+connecté et sa dernière activité. Celui que vous tenez est marqué **cet appareil**.
+
+- **Déconnecter** ferme Harfang sur un autre appareil : un téléphone perdu, un ordinateur prêté. Il faudra s'y reconnecter
+  pour l'ouvrir de nouveau ; avec les comptes locaux, il ne reçoit plus de notifications.
+- **Déconnecter mes autres appareils** les ferme tous, sauf celui-ci, même ceux qui ne sont pas dans la liste (ouverts avant
+  qu'elle existe, par exemple).
+- Harfang ne garde de chacun ni l'adresse IP ni l'endroit : le genre d'appareil et de navigateur, et deux dates.
+
 ## Hors ligne
 
 Sans réseau, un bandeau le dit, les messages déjà lus se relisent, et ce que vous écrivez est gardé. Ce qui n'a pas pu se faire
@@ -629,11 +642,11 @@ affichées.
 | | Catégories | Nom de chaque couleur (pas chez Outlook.com ni Exchange, qui ne gardent ni étiquettes, ni épingles, ni reports) |
 | | Indésirables | Expéditeurs bloqués et approuvés |
 | | Règles | Classement automatique, aussi sur ce qui est déjà reçu |
-| | Compte | Espace utilisé, réponse automatique d'absence ; avec un serveur IMAP, votre nom affiché et votre adresse d'envoi ; les clés d'accès (Face ID, Touch ID) |
+| | Compte | Espace utilisé, réponse automatique d'absence ; avec un serveur IMAP, votre nom affiché et votre adresse d'envoi ; les clés d'accès (Face ID, Touch ID) ; les appareils connectés |
 | Harfang | Comptes de courriel | Avec les comptes locaux : vos comptes de courriel, leur titre, leur couleur et leur ordre |
-| | Profil et sécurité | Votre nom, votre mot de passe Harfang, la validation en deux étapes, les clés d'accès (Face ID, Touch ID), la déconnexion de vos autres appareils |
+| | Profil et sécurité | Votre nom, votre mot de passe Harfang, la validation en deux étapes, les clés d'accès (Face ID, Touch ID), les appareils connectés et leur déconnexion |
 | | Administration | Administrateurs seulement : personnes, invitations, serveurs permis, sauvegardes, journal des connexions |
-| | À propos | La version de Harfang, le mode de fonctionnement, le compte ouvert et ce qu'il offre, les liens vers l'aide |
+| | À propos | La version de Harfang (et l'avis quand une nouvelle est publiée), le mode de fonctionnement, le compte ouvert et ce qu'il offre, les liens vers l'aide |
 
 ![La signature et sa barre de mise en forme](../images/fr/reglages-redaction.jpg)
 

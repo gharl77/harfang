@@ -140,6 +140,7 @@ Everything is set through environment variables.
 | `MAIL_TLS_INSECURE` | `1` to accept a self-signed certificate on the mail server. Only for a trusted local network. (`JMAP_TLS_INSECURE` is still accepted.) | — |
 | `PORT` | Listening port inside the container. | `8080` |
 | `DATA_DIR` | Data folder inside the container. | `/data` |
+| `UPDATE_CHECK` | `off`: do not ask GitHub, once a day, whether a new version of Harfang is out. Nothing is sent but the running version. The page says so once per version, then in “About”; with local accounts, to administrators only. | `on` in the Docker image |
 | `BACKUP` | `off` to make no backup at night (see [Data and backup](#data-and-backup)). | — |
 | `ADDRESS_BOOK` | `off` so that Harfang does not keep an address book itself when the mail server offers none. | — |
 | `RULES` | `off` so that Harfang does not apply rules, blocked and safe senders and the out-of-office reply itself when the mail server offers none. | — |
@@ -465,6 +466,9 @@ In Portainer: open the stack, **Update the stack**, tick **Re-pull image**, then
 Pages that are already open detect the new version and reload on their own as soon as it is not disruptive;
 if someone is writing, a banner offers to reload.
 
+When a new version is out, Harfang says so once, then in **Settings → About** (with local accounts, to
+administrators, also in **Administration**), with a link to what's new. `UPDATE_CHECK=off` does without it.
+
 Before stopping, Harfang finishes the messages being sent, and sends those that could still be undone. Docker gives it only ten seconds; `stop_grace_period: 30s`, in
 `compose.yaml`, leaves time for a heavy message or a slow server. Add that line if your file, or your Portainer stack, is
 older than version 2026.11.9. If it is cut off anyway right after sending (IMAP mode), it finishes filing the message at
@@ -478,6 +482,7 @@ The `/data` volume holds:
 |---|---|
 | `session.key` | The key that encrypts sessions. If it disappears, everyone must sign in again. |
 | `sessions-fermees.json` | The sessions closed by signing out, until they expire: a sign-in cookie copied before opens nothing any more. |
+| `appareils.json` | Everyone's connected devices (Settings → Account, or Profile and security): the kind of device and browser, when each session started and was last active. No name (the person is a number in it) and no IP address. |
 | `prefs/` | One file per person: signatures and templates (images included), favorite folders, category names, reading preferences. |
 | `identities/` | IMAP accounts only. One file per person: display name and sending address. |
 | `carnets/` | One file per person: the address book Harfang keeps for accounts that have none, in plain text (the names, addresses and phone numbers they put in it). Readable by the container's user only. |
@@ -732,6 +737,21 @@ Back button, snoozing and notifications; then the network and composing (`script
 the calendar, its repetitions and its guests (`scripts/ui-agenda.mjs`), and what Harfang keeps itself: address book (photos, groups, duplicates), rules,
 out-of-office reply, follow-ups, newsletters, sharing (`scripts/ui-outils.mjs`). Set `CHROME` to the browser's path if it is not found;
 `UI_SLOW=6` imitates a slow machine. `npm test` also proofreads every file: syntax, unknown names, texts without a translation.
+
+On a Mac,
+
+```bash
+npm run test:safari
+```
+
+plays these flows in WebKit, Safari's engine (iPhone, iPad, Mac), through a small program built when needed with Apple's
+developer tools (`scripts/dev/webkit.swift`). Only the network and passkey ones are left out: they rest on what only Chrome
+can imitate; elsewhere, what depends on it (a cut network, granted notifications, touch) is skipped, and said so. A suite can
+also be played alone: `NAVIGATEUR=webkit node scripts/ui-lecture.mjs`. WebKit follows the machine's time zone, and the tests
+expect Toronto's.
+
+The CI does all of this on every push, on several machines at once: the server, the interface in four parts of equal length
+(`node scripts/dev/series.mjs 2/4` plays the second one again) and Safari, in three parts, on Macs; the image is built only if everything passes.
 
 The code is organized so that each file has one subject: `server.js` serves the pages and relays mail;
 `lib/` holds the IMAP/SMTP translation (`imap.js`, `search.js`, `threads.js`, `mime.js`, `sieve.js`, `dav.js`), local

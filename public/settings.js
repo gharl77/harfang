@@ -16,6 +16,8 @@ import { netDown } from './net.js';
 import { forgetIgnored, ignoredHere } from './ignore.js';
 import { stepsSetting } from './etapes.js';
 import { keysSetting } from './cles.js';
+import { devicesSetting } from './appareils.js';
+import { newerLine } from './nouvelle.js';
 
 // Les sections des paramètres, pour la palette de commandes (Ctrl+K) : les mêmes que dans la fenêtre, et à la même condition.
 export function settingsTabs(ctx) {
@@ -344,6 +346,8 @@ export function openSettings(ctx) {
     return [
       h('div.about-head', h('img', { src: new URL('./logo.svg', import.meta.url).href, alt: '', width: '72', height: '72' }),
         h('div', h('strong.about-name', 'Harfang'), h('span.muted', t('Votre courriel, chez vous.')), h('span.about-version', t('Version {0}', s.version)))),
+      // Avec les comptes locaux, seuls les administrateurs peuvent y faire quelque chose.
+      s.newer && (!ctx.extraSections || ctx.extraSections.admin) ? newerLine(s.newer) : null,
       h('dl.about-list', rows.flatMap(([k, v]) => [h('dt', k), h('dd', v || '—')])),
       h('div.btn-row', h('button.btn', { type: 'button', onclick: copy }, icon('clip', 16), h('span', t('Copier ces informations')))),
       h('div.setting.col', h('span.setting-label', t('Aide et documentation')),
@@ -415,8 +419,8 @@ export function openSettings(ctx) {
         save.disabled = false;
       }).catch(fail);
     }
-    // Les clés d'accès ouvrent Harfang : en mode comptes locaux, elles sont dans « Profil et sécurité ».
-    if (!ctx.extraSections) out.push(keysSetting());
+    // Les clés d'accès et les appareils connectés : en mode comptes locaux, ils sont dans « Profil et sécurité ».
+    if (!ctx.extraSections) out.push(keysSetting(), devicesSetting());
     return out;
   }
 

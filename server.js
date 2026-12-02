@@ -19,6 +19,8 @@ import { exportBox } from './lib/passage.js';
 import { RULES, createRules } from './lib/regles.js';
 import { createOnce, numbered } from './lib/une-fois.js';
 import { createKeys, keyFile, keyRoutes } from './lib/cles.js';
+import { deviceRoutes, devicesFile } from './lib/appareils.js';
+import { createVersions } from './lib/versions.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -29,6 +31,8 @@ const JMAP_URL = (process.env.JMAP_URL || process.env.STALWART_URL || '').trim()
 // directement la ressource de session (https://api.fastmail.com/jmap/session, par exemple).
 const IMAP_HOST = (process.env.IMAP_HOST || '').trim();
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+// Une version plus récente publiée ? (Voir lib/versions.js.)
+const versions = createVersions({ version: VERSION, log: (...a) => log(...a) });
 const COOKIE = 'harfang';
 const DAY = 86400e3;
 
@@ -108,13 +112,24 @@ function closeToken(token) {
   closed.set(markOf(Buffer.from(token, 'base64url')), o.exp);
   // Une session qui dure a eu plusieurs témoins : ils sont tous fermés avec elle.
   if (o.sid) closed.set('s:' + o.sid, Date.now() + 31 * DAY);
+  keepClosed();
+  return o;
+}
+// Fermer la session d'un autre appareil, depuis la liste des appareils connectés : aucun de ses témoins n'ouvre plus rien.
+function closeSid(sid) {
+  if (!sid) return;
+  closed.set('s:' + sid, Date.now() + 31 * DAY);
+  keepClosed();
+}
+function keepClosed() {
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.writeFileSync(CLOSED_FILE + '.tmp', JSON.stringify(Object.fromEntries(closed)), { mode: 0o600 });
     fs.renameSync(CLOSED_FILE + '.tmp', CLOSED_FILE);
   } catch (e) { log('warn', 'session.fermeture', { raison: e.code || e.message }); }
-  return o;
 }
+// Les appareils connectés de chacun (voir lib/appareils.js).
+const devices = devicesFile(DATA_DIR, { log });
 
 // ---------- utilitaires HTTP ----------
 class HttpError extends Error {
@@ -267,7 +282,7 @@ async function handleFeeds(req, res, url, p, person, allowed = null) {
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
   maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), ...(relay.off ? {} : { relay: true }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
-  ...(s.shared?.length ? { shared: s.shared } : {}),
+  ...(s.shared?.length ? { shared: s.shared } : {}), ...(versions.newer() ? { newer: versions.newer() } : {}),
 });
 
 // ---------- mode IMAP/SMTP ----------
@@ -351,7 +366,8 @@ const diagCount = new Map(); // garde-fou : nombre de lignes de diagnostic par u
 function authOf(req) {
   const c = cookies(req)[COOKIE];
   const o = c && unseal(c);
-  if (!o) throw new HttpError(401, 'Session expirée');
+  // « Déconnecter mes autres appareils » ferme, sans base de personnes, les sessions ouvertes avant (voir lib/appareils.js).
+  if (!o || devices.cutOff(keyNo(o.u), o)) throw new HttpError(401, 'Session expirée');
   return o;
 }
 // Chaque page dit pour qui elle a été ouverte. Si une autre personne s'est connectée depuis dans le même navigateur, on
@@ -446,6 +462,7 @@ function opened(req, res, { s, name, authz, remember, typed, by = '' }) {
 // numéro de la personne, qu'on ne refait pas sans la clé du serveur.
 const keyNo = (name) => crypto.createHmac('sha256', KEY).update('cle:' + String(name).toLowerCase()).digest().subarray(0, 16).toString('base64url');
 const STALE = 'Le serveur de courriel refuse l’adresse et le mot de passe gardés avec cette clé d’accès (mot de passe changé ?) : connectez-vous avec votre mot de passe, puis, dans les réglages, « Activer sur cet appareil » la remettra à jour.';
+const deviceApi = deviceRoutes({ devices, closeSid, json, readJson, HttpError, log });
 const fixedKeys = keyRoutes({ HttpError, json, readJson, log, mask, takeTry, clientIp, keys: createKeys({ HttpError }), store: keyFile(DATA_DIR, HttpError), handle: (who) => who,
   async enter(rec, secret, req, res, remember, used) {
     let o = null;
@@ -504,6 +521,7 @@ async function handleApi(req, res, url) {
   if (p === '/api/logout' && req.method === 'POST') {
     log('info', 'deconnexion', { ip: clientIp(req) });
     const old = closeToken(cookies(req)[COOKIE]);
+    devices.drop(old?.sid);
     // En mode IMAP, la connexion au serveur de courriel et l'index en mémoire sont rendus tout de suite.
     if (old && imap) imap.forget(...credsOf(old.a));
     return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0), ...FORGET });
@@ -513,6 +531,18 @@ async function handleApi(req, res, url) {
   samePerson(req, auth.u);
   req.user = mask(auth.u);
   if (p === '/api/cles' || p.startsWith('/api/cles/')) return fixedKeys.signed(req, res, p, { who: keyNo(auth.u), name: auth.u, display: auth.u, secret: () => Buffer.from(JSON.stringify({ u: auth.u, a: auth.a })) });
+  const who = keyNo(auth.u);
+  devices.seen(auth.sid, who, { ua: req.headers['user-agent'], exp: auth.exp, t: auth.t });
+  if (p === '/api/appareils' || p.startsWith('/api/appareils/')) {
+    return deviceApi(req, res, p, url, { who, sid: auth.sid, alive: (x) => !devices.cutOff(who, x), othersOut: () => {
+      // Une session d'avant les numéros de session en reçoit un : elle reste ouverte, les autres non.
+      const keep = auth.sid || crypto.randomBytes(9).toString('base64url'), fresh = auth.sid ? null : { ...auth, sid: keep, t: Date.now() };
+      devices.cut(who, keep);
+      devices.others(who, keep);
+      log('info', 'sessions.fermees', { utilisateur: req.user });
+      return json(res, 200, { ok: true }, fresh ? { 'Set-Cookie': cookieHeader(req, seal(fresh), auth.r ? Math.max(60, Math.round((auth.exp - Date.now()) / 1000)) : null) } : {});
+    } });
+  }
   if (p.startsWith('/api/feeds')) return handleFeeds(req, res, url, p, auth.u);
   if (p === '/api/img') return relay.serve(req, res, url, auth.u);
   const creds = imap ? credsOf(auth.a) : null;
@@ -813,7 +843,7 @@ function cannotStart(e) {
 }
 const localModule = LOCAL ? await import('./lib/local.js') : null;
 const makeLocal = (deps) => { try { return localModule.createLocal(deps); } catch (e) { return cannotStart(e); } };
-const local = LOCAL ? makeLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, takeTry, device, samePerson, renewable,
+const local = LOCAL ? makeLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, takeTry, device, samePerson, renewable, devices, deviceApi, versions,
   handleMail, handleFeeds, book, feeds, relay, rules, once, toolsOf, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
 const store = local?.store ?? null;
 
@@ -921,6 +951,7 @@ server.listen(PORT, () => {
   if (LOCAL && store.userCount() === 0) log('info', 'configuration', { raison: 'aucun compte : la première personne à ouvrir Harfang créera le compte administrateur' });
   if (JMAP_URL && IMAP_HOST) log('warn', 'configuration', { raison: 'JMAP_URL et IMAP_HOST sont définis tous les deux : JMAP est utilisé' });
   if (TLS_INSECURE) log('warn', 'configuration', { raison: 'le certificat du serveur de courriel n’est pas vérifié (MAIL_TLS_INSECURE)' });
+  versions.start();
 });
 // Une erreur imprévue est notée ; elle ne doit pas faire tomber le service.
 process.on('unhandledRejection', (e) => log('error', 'rejet-non-gere', { raison: e?.stack || String(e) }));
@@ -934,6 +965,7 @@ async function stop(signal) {
   log('info', 'arret', { signal, ...(sends.size ? { envois: sends.size } : {}) });
   server.close();
   holds.flush(); // ceux qu'on pouvait encore annuler partent maintenant
+  devices.flush();
   for (const res of live) res.end('retry: 5000\n\n');
   const t0 = Date.now(), left = () => [...asked].filter((res) => !live.has(res)).length;
   while ((sends.size && Date.now() - t0 < 25e3) || (left() && Date.now() - t0 < 5e3)) await new Promise((resolve) => setTimeout(resolve, 40));

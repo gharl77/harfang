@@ -4,7 +4,7 @@
 import { fauxImap } from './dev/faux-imap.mjs';
 import { pilot, HELP, PREFS, sleep } from './dev/pilote.mjs';
 
-const { browser, start, up, tmp, ok, step: raw, stepThenReload: rawReload, crash, finish } = await pilot(9337);
+const { browser, start, up, tmp, ok, chromeOnly, step: raw, stepThenReload: rawReload, crash, finish } = await pilot(9337);
 const MORE = HELP + `
   const jm = (calls) => api('/api/jmap', { using: [], methodCalls: calls }).then((r) => r.methodResponses);
   const idsIn = async (box, text) => (await jm([['Email/query', { accountId: 'a1', filter: { inMailbox: box, text }, limit: 1000 }, 'q']]))[0][1].ids;
@@ -132,8 +132,10 @@ try {
     await open('Hydro'); const f = $('.reader iframe.mailframe'); let n = 0; f.contentWindow.print = () => { n++; };
     $$('.msg-actions .ibtn').pop().click(); (await item('Imprimer')).click(); await wait(200);
     const head = f.contentDocument.querySelector('.harfang-impression');
-    return { n, modals: f.sandbox.contains('allow-modals'), scripts: f.sandbox.contains('allow-scripts'), head: head?.textContent || '', hidden: head && f.contentWindow.getComputedStyle(head).display === 'none' };`);
-  ok(r?.n === 1 && r.modals && !r.scripts && /facture/.test(r.head) && /Hydro/.test(r.head) && r.hidden, 'imprimer : permis par le cadre, en-tête à l’impression seulement', r);
+    return { n, modals: f.sandbox.contains('allow-modals'), scripts: f.sandbox.contains('allow-scripts'), csp: f.contentDocument.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || '', head: head?.textContent || '', hidden: head && f.contentWindow.getComputedStyle(head).display === 'none' };`);
+  // Safari n'écoute pas un cadre isolé sans « allow-scripts » : il l'a, et la règle CSP du cadre interdit alors tout script.
+  const noScript = !r?.scripts || (browser.engine !== 'chrome' && /default-src 'none'/.test(r.csp) && !/script-src/.test(r.csp));
+  ok(r?.n === 1 && r.modals && noScript && /facture/.test(r.head) && /Hydro/.test(r.head) && r.hidden, 'imprimer : permis par le cadre, en-tête à l’impression seulement', r);
 
   r = await step('liens d’un message', `
     const long = '<p>Ligne</p>'.repeat(80);
@@ -258,7 +260,7 @@ try {
     await write('Garde modèle source', 'Texte du modèle '); $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: bring(await picture(1600, 400)), bubbles: true, cancelable: true })); await until(() => $('.comp-editor img')); await saved();
     byText('.comp-tools button', 'Modèles').click(); (await item('Enregistrer comme modèle')).click(); const d = await until(() => dlg()); type(d.querySelector('input'), 'Avec image'); d.querySelector('form').requestSubmit(); await until(() => /enregistré/.test(toasts())); await wait(1800); await shut();`);
   await control('expire');
-  await browser.send('Network.enable'); await browser.send('Network.clearBrowserCache');
+  if (browser.engine === 'chrome') { await browser.send('Network.enable'); await browser.send('Network.clearBrowserCache'); }
   await browser.run(`const lang = localStorage.getItem('harfang.prefs'); localStorage.clear(); ${PREFS}`); // un autre appareil
   await browser.open(A + '/', 2500);
   r = await step('modèle avec image', `
@@ -309,7 +311,7 @@ try {
     return { ms, text: /texte à garder/.test(before?.html), early: before?.parts.length, broken: /blob:/.test(before?.html), n: after?.n, parts: after?.parts.map((p) => p.disposition).join() };`);
   ok(r?.ms < 6000 && r.text && r.early === 0 && !r.broken && r.n === 1 && r.parts === 'inline', 'image lente à déposer : le texte est enregistré sans l’attendre, puis l’image le rejoint', r);
   r = await step('réglages trop lourds', `
-    const ui = await module('ui.js'); ui.prefs.templates = [{ name: 'Lourd', html: 'x'.repeat(560000) }]; ui.savePrefs(); await wait(2200); await write('Garde place', ''); $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: bring(await picture(900, 300)), bubbles: true, cancelable: true })); await until(() => $('.comp-editor img'));
+    const ui = await module('ui.js'); ui.prefs.templates = [{ name: 'Lourd', html: '' }]; ui.prefs.templates[0].html = 'x'.repeat(ui.prefsRoom() - 300); ui.savePrefs(); await wait(2200); await write('Garde place', ''); $('.comp-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: bring(await picture(900, 300)), bubbles: true, cancelable: true })); await until(() => $('.comp-editor img'));
     byText('.comp-tools button', 'Modèles').click(); (await item('Enregistrer comme modèle')).click(); const d = await until(() => dlg()); type(d.querySelector('input'), 'De trop'); clearToasts(); d.querySelector('form').requestSubmit(); const says = await until(() => toasts(), 9000); await saved(); await shut();
     const out = { says, n: ui.prefs.templates.length }; ui.prefs.templates = []; ui.savePrefs(); await wait(1800); out.left = (await api('/api/prefs', null, 'GET')).prefs.templates.length; return out;`);
   ok(/toute la place prévue/.test(r?.says || '') && r.n === 1 && r.left === 0, 'signatures et modèles trop lourds : refusé clairement, au lieu de bloquer les réglages', r);
@@ -433,13 +435,16 @@ try {
       const f = $('.reader iframe.mailframe'), d = f.contentDocument; out[name] = { whole: f.clientHeight >= d.getElementById('fin').getBoundingClientRect().bottom, inner: d.documentElement.scrollHeight - d.documentElement.clientHeight, hero: Math.round(d.querySelector('.h').getBoundingClientRect().height) }; const h1 = f.clientHeight; await wait(700); out[name].still = f.clientHeight === h1; $('.rd-head .ibtn').click(); await until(() => !$('.reader iframe.mailframe'));
     } return out;`);
   ok(r && ['style', 'feuille', 'vmax'].every((n) => r[n].whole && r[n].inner <= 1 && r[n].still && r[n].hero > 150 && r[n].hero < 1200), 'courriel réglé sur la hauteur de l’écran : affiché en entier, sans défiler dans le message', r);
-  r = await step('téléphone, appui long', `
-    $('.rd-head .ibtn')?.click(); await until(() => row('Hydro')); await wait(400); const el = row('Hydro');
-    const touch = (type) => el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [new Touch({ identifier: 1, target: el, clientX: 200, clientY: 200 })] }));
-    touch('touchstart'); await wait(700); touch('touchend'); const menu = !!$('.menu'); $('.menu')?.remove(); await closeAll();
-    touch('touchstart'); touch('touchend'); el.click(); await wait(700);
-    return { menu, opened: document.body.classList.contains('reading') };`);
-  ok(r?.menu && r.opened, 'téléphone : après un appui long, le toucher suivant ouvre bien le message', r);
+  // Toucher : WebKit sur Mac n'a pas d'évènements tactiles à imiter.
+  if (chromeOnly('téléphone : après un appui long, le toucher suivant ouvre bien le message')) {
+    r = await step('téléphone, appui long', `
+      $('.rd-head .ibtn')?.click(); await until(() => row('Hydro')); await wait(400); const el = row('Hydro');
+      const touch = (type) => el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [new Touch({ identifier: 1, target: el, clientX: 200, clientY: 200 })] }));
+      touch('touchstart'); await wait(700); touch('touchend'); const menu = !!$('.menu'); $('.menu')?.remove(); await closeAll();
+      touch('touchstart'); touch('touchend'); el.click(); await wait(700);
+      return { menu, opened: document.body.classList.contains('reading') };`);
+    ok(r?.menu && r.opened, 'téléphone : après un appui long, le toucher suivant ouvre bien le message', r);
+  }
   await browser.viewport(1360, 860);
 
   // ----- session expirée -----
@@ -716,14 +721,17 @@ try {
   await browser.open(B + '/', 2500);
 
   // Hors ligne, puis tous les serveurs de courriel arrêtés, pendant qu'on passe d'un compte à l'autre.
-  const line = (offline) => browser.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-  await browser.send('Network.enable');
   await lstep('hors ligne', `await goto('Maison'); window.__page = 1;`);
-  await line(true);
-  r = await lstep('hors ligne', `clearToasts(); byText('.rail .acct', 'Travail').click(); await until(() => $('.login-card'), 9000); await wait(300); return { same: window.__page, text: $('.login-card')?.textContent, toasts: toasts() };`);
-  await line(false);
-  const resumed = await lstep('de nouveau en ligne', `await until(() => at('Travail'), 12000); return { same: window.__page, at: at('Travail') };`);
-  ok(r?.same === 1 && /Connexion au serveur impossible/.test(r.text) && !r.toasts && resumed?.same === 1 && resumed.at, 'changer de compte hors ligne : la page reste, le dit, et ouvre le compte voulu dès que le réseau revient', { r, resumed });
+  // Le réseau coupé : seul Chrome sait le faire.
+  if (chromeOnly('changer de compte hors ligne')) {
+    const line = (offline) => browser.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await browser.send('Network.enable');
+    await line(true);
+    r = await lstep('hors ligne', `clearToasts(); byText('.rail .acct', 'Travail').click(); await until(() => $('.login-card'), 9000); await wait(300); return { same: window.__page, text: $('.login-card')?.textContent, toasts: toasts() };`);
+    await line(false);
+    const resumed = await lstep('de nouveau en ligne', `await until(() => at('Travail'), 12000); return { same: window.__page, at: at('Travail') };`);
+    ok(r?.same === 1 && /Connexion au serveur impossible/.test(r.text) && !r.toasts && resumed?.same === 1 && resumed.at, 'changer de compte hors ligne : la page reste, le dit, et ouvre le compte voulu dès que le réseau revient', { r, resumed });
+  }
   await lstep('comptes en panne', `await goto('Maison'); window.__n = 0; const real = window.fetch; window.fetch = (...a) => { if (String(a[0]).includes('/api/')) window.__n++; return real(...a); };`);
   first.kill(); second.kill(); await sleep(400);
   r = await lstep('comptes en panne', `byText('.rail .acct', 'Travail').click(); await until(() => $('.login-card'), 9000); await wait(2000); return { same: window.__page, n: window.__n, text: $('.login-card')?.textContent };`);

@@ -96,6 +96,8 @@ troubleshooting are covered in the
   `SameSite=Strict` cookie.
 - Sign in with Face ID, Touch ID or Windows Hello (passkeys), on the devices where you turn it on: neither face nor
   fingerprint leave the device, and what the passkey opens stays encrypted by a secret only the device can make again.
+- Connected devices show in the settings (the kind of device and browser, no IP address): a lost phone signs out
+  from elsewhere.
 - Email content is rendered in an isolated, script-free frame; external loads are blocked until images are
   accepted, and those then go through the server, which lets only real images through.
 - Attachments are never interpreted as pages of the application.
@@ -116,7 +118,9 @@ Starts a fake JMAP server with sample messages, then Harfang on `http://localhos
 ## Versions
 
 Versions follow `year.month.number`; see the [changelog](CHANGELOG.md). The `main` branch publishes the
-`latest` image, the `dev` branch publishes `test`, and each version tag publishes its own image.
+`latest` image, the `dev` branch publishes `test`, and each version tag publishes its own image. The image says
+when a new version is out: it asks GitHub once a day, sending nothing but its version (`UPDATE_CHECK=off` does
+without it).
 
 ## Known limits
 

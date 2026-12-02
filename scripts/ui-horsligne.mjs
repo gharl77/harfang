@@ -4,7 +4,7 @@
 import net from 'node:net';
 import { pilot, HELP, PREFS, sleep } from './dev/pilote.mjs';
 
-const { browser, start, up, tmp, ok, step: raw, crash, finish } = await pilot(9349);
+const { browser, start, up, tmp, ok, chromeOnly, step: raw, crash, finish } = await pilot(9349);
 const MORE = HELP + `
   const jm = (calls) => api('/api/jmap', { using: [], methodCalls: calls }).then((r) => r.methodResponses);
   const module = (name) => import(document.querySelector('script[type=module]').src.replace('app.js', name));
@@ -132,12 +132,15 @@ try {
   ok(r?.p === 1 && /Envoi programmé/.test(r.t), '… un envoi programmé hors ligne l’est au retour', r);
 
   // ----- un réseau à moitié mort -----
-  way.cut(); way.dead = true; await way.open();
-  const t0 = Date.now(), alive = await load(), took = Date.now() - t0;
-  ok(alive && took < 20000 * (Number(process.env.UI_SLOW) > 1 ? 2 : 1), 'un réseau qui prend les demandes et n’y répond jamais : Harfang s’ouvre quand même, en quelques secondes', took);
-  way.cut(); way.dead = false; await way.open();
-  r = await step('revenu', `await until(() => !down(), 30000); return { rows: rows(), d: down() };`);
-  ok(r?.rows > 5 && !r.d, '… et il se remet en ligne de lui-même', r);
+  // C'est le travailleur de service qui sert la page quand le réseau ne répond pas ; WebKit, tel que l'essai le pilote, n'en a pas.
+  if (chromeOnly('un réseau qui prend les demandes et n’y répond jamais', 2)) {
+    way.cut(); way.dead = true; await way.open();
+    const t0 = Date.now(), alive = await load(), took = Date.now() - t0;
+    ok(alive && took < 20000 * (Number(process.env.UI_SLOW) > 1 ? 2 : 1), 'un réseau qui prend les demandes et n’y répond jamais : Harfang s’ouvre quand même, en quelques secondes', took);
+    way.cut(); way.dead = false; await way.open();
+    r = await step('revenu', `await until(() => !down(), 30000); return { rows: rows(), d: down() };`);
+    ok(r?.rows > 5 && !r.d, '… et il se remet en ligne de lui-même', r);
+  } else await load(); // la suite part, comme avec Chrome, d'une page rechargée
 
   // ----- la session finit -----
   await step('écrire', `dispatchEvent(new Event('offline')); return 1;`);

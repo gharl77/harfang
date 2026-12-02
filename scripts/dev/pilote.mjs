@@ -5,14 +5,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchChrome, problems, sleep, CHROME } from './chrome.mjs';
+import { launchWebKit } from './webkit.mjs';
 
 export const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 export { problems, sleep };
+// Chrome d'ordinaire ; NAVIGATEUR=webkit joue les mêmes parcours dans le moteur de Safari (macOS seulement).
+export const ENGINE = process.env.NAVIGATEUR === 'webkit' ? 'webkit' : 'chrome';
 
 // Petits outils disponibles dans la page pour chaque étape.
 export const HELP = `
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const until = async (fn, ms = 7000) => { const t = Date.now(); for (;;) { let v; try { v = fn(); } catch { v = null; } if (v) return v; if (Date.now() - t > ms) return null; await wait(60); } };
+  // La condition peut être asynchrone (une demande au serveur) : on attend sa réponse avant de juger.
+  const until = async (fn, ms = 7000) => { const t = Date.now(); for (;;) { let v; try { v = await fn(); } catch { v = null; } if (v) return v; if (Date.now() - t > ms) return null; await wait(60); } };
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const byText = (sel, text, r = document) => $$(sel, r).find((e) => e.textContent.includes(text));
   const type = (el, v) => { el.focus(); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
@@ -30,17 +34,19 @@ export const HELP = `
 export const PREFS = `localStorage.setItem('harfang.prefs', JSON.stringify({ lang: 'fr', theme: 'dark', look: 'bd', weekStart: '0' }));`;
 
 export async function pilot(port) {
-  if (!CHROME) { console.error('Chrome introuvable : indiquez son chemin dans la variable CHROME.'); process.exit(2); }
+  if (ENGINE === 'chrome' && !CHROME) { console.error('Chrome introuvable : indiquez son chemin dans la variable CHROME.'); process.exit(2); }
   const kids = [];
   const start = (file, env) => { const k = spawn(process.execPath, [path.join(ROOT, file)], { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] }); kids.push(k); return k; };
   const up = async (p) => { for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${p}/`)).status) return; } catch {} await sleep(100); } };
   const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), name));
   process.on('exit', () => kids.forEach((k) => k.kill()));
-  let passed = 0, failed = 0;
+  let passed = 0, failed = 0, skipped = 0;
   const ok = (cond, label, extra = '') => { if (cond) { passed++; if (process.env.VERBOSE) console.log('  ok  ' + label); } else { failed++; console.error('ÉCHEC ' + label, typeof extra === 'string' ? extra : JSON.stringify(extra)); } };
-  const browser = await launchChrome(port);
+  // Un contrôle que seul Chrome permet (réseau coupé, clé d'accès simulée…) : sauté dans WebKit, et compté comme tel.
+  const chromeOnly = (label, n = 1) => { if (ENGINE === 'chrome') return true; skipped += n; if (process.env.VERBOSE) console.log('  --  ' + label + ' (propre à Chrome)'); return false; };
+  const browser = ENGINE === 'webkit' ? await launchWebKit() : await launchChrome(port);
   // Un poste lent se comporte autrement : UI_SLOW=6 ralentit le processeur six fois, comme chez GitHub.
-  if (Number(process.env.UI_SLOW) > 1) await browser.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.UI_SLOW) });
+  if (ENGINE === 'chrome' && Number(process.env.UI_SLOW) > 1) await browser.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.UI_SLOW) });
   const step = async (label, body, help = HELP) => { browser.at(label); return browser.run(help + body); };
   // Pour une action qui recharge la page : on la déclenche, puis on laisse la nouvelle page s'installer.
   const stepThenReload = async (label, body, ms = 2500, help = HELP) => { browser.at(label); await browser.run(help + body).catch(() => {}); await sleep(ms); };
@@ -48,9 +54,9 @@ export async function pilot(port) {
   const finish = async () => {
     ok(problems.length === 0, 'aucune erreur JavaScript pendant le parcours', problems.slice(0, 6).join('\n'));
     await browser.close();
-    console.log(`${passed} réussis, ${failed} échoués`);
+    console.log(`${passed} réussis, ${failed} échoués${skipped ? `, ${skipped} sautés (propres à Chrome)` : ''}${ENGINE === 'webkit' ? ' — WebKit' : ''}`);
     kids.forEach((k) => k.kill());
     process.exit(failed ? 1 : 0);
   };
-  return { browser, start, up, tmp, ok, step, stepThenReload, crash, finish };
+  return { browser, start, up, tmp, ok, chromeOnly, step, stepThenReload, crash, finish };
 }

@@ -14,8 +14,15 @@ permissions:
   contents: read
   packages: write
 
+# Une nouvelle poussée sur la même branche rend la précédente inutile ; main et les versions vont toujours au bout.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+
+# Les essais tournent sur plusieurs postes à la fois ; l'image ne se construit que s'ils réussissent tous.
 jobs:
-  build:
+  serveur:
+    name: Essais du serveur
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -27,26 +34,79 @@ jobs:
             exit 1
           fi
 
-      # Parcours complets (connexion, lecture, pièces jointes, envoi) sur le faux serveur JMAP.
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+          cache: npm
+      # Parcours complets (connexion, lecture, pièces jointes, envoi) sur le faux serveur JMAP, sans les bibliothèques du mode IMAP.
       - name: Tests de bout en bout
         run: npm test
+      - name: Bibliothèques
+        run: npm ci --ignore-scripts --no-audit --no-fund
       # Comptes locaux : base de données, chiffrement des mots de passe, droits, comptes de courriel.
       - name: Tests du mode comptes locaux
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm run test:local
+        run: npm run test:local
       # Recherche dans tous les dossiers d'un compte IMAP (serveur factice, Gmail compris).
       - name: Tests de la recherche IMAP
         run: npm run test:search
       # Serveurs lents, limités ou coupés, arrêt pendant un envoi, courriels piégés, essais de mot de passe d'un inconnu.
       - name: Tests de la tenue
         run: npm run test:tenue
-      # L'interface, jouée dans un vrai navigateur : clics, saisie, ce qui s'affiche.
+
+  interface:
+    name: Interface (Chrome, part ${{ matrix.part }} sur 4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Bibliothèques
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      # L'interface, jouée dans un vrai navigateur : clics, saisie, ce qui s'affiche. Les suites sont réparties en parts de
+      # durée égale (scripts/dev/series.mjs).
       - name: Tests de l'interface
-        run: npm run test:ui
+        run: node scripts/dev/series.mjs ${{ matrix.part }}/4
+
+  safari:
+    name: Interface (Safari, part ${{ matrix.part }} sur 3)
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Bibliothèques
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      # WebKit suit le fuseau horaire du système ; les essais attendent celui de Toronto, comme dans Chrome.
+      - name: Fuseau horaire
+        run: |
+          sudo systemsetup -settimezone America/Toronto >/dev/null 2>&1 || true
+          sudo ln -sf /usr/share/zoneinfo/America/Toronto /etc/localtime
+          date
+      # Les mêmes parcours dans WebKit, le moteur de Safari (iPhone, iPad, Mac) ; ce que seul Chrome permet y est sauté.
+      - name: Tests de l'interface dans WebKit
+        run: node scripts/dev/series.mjs --safari ${{ matrix.part }}/3
+
+  image:
+    name: Image
+    needs: [serveur, interface, safari]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
 
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4

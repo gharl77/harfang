@@ -5,6 +5,7 @@ import { netDown, onNet, onWake } from './net.js';
 import { follow } from './live.js';
 import { dropRescue, findRescue } from './rescue.js';
 import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, takePendingOpen, repaintBars, accountDialog, COLORS } from './local.js';
+import { tellNewer } from './nouvelle.js';
 import { alignRules, followFolders, hasRules, initRules, isSafe, ownRules } from './rules.js';
 import { isAway, readAway, writeAway } from './absence.js';
 import { catKw } from './ruleset.js';
@@ -1748,6 +1749,8 @@ export async function start(gen = S.gen) {
   sizedFor = '';
   S.started = true;
   followBack(layersOpen);
+  // Une nouvelle version publiée : dit une fois (avec les comptes locaux, aux administrateurs seulement).
+  if (!L.on || L.user?.role === 'admin') setTimeout(() => tellNewer(S.session.newer), 2500);
   await loadBoxes(first);
   if (gen !== S.gen) return false;
   opened = L.active?.id || null;

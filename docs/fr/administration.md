@@ -144,6 +144,7 @@ Tout se règle par des variables d'environnement.
 | `MAIL_TLS_INSECURE` | `1` pour accepter un certificat auto-signé sur le serveur de courriel. À réserver à un réseau local de confiance. (`JMAP_TLS_INSECURE` reste accepté.) | — |
 | `PORT` | Port d'écoute à l'intérieur du conteneur. | `8080` |
 | `DATA_DIR` | Dossier des données à l'intérieur du conteneur. | `/data` |
+| `UPDATE_CHECK` | `off` : ne pas demander à GitHub, une fois par jour, si une nouvelle version de Harfang est publiée. Rien d'autre n'est envoyé que la version en marche. La page le dit une fois par version, puis dans « À propos » ; avec les comptes locaux, aux administrateurs seulement. | `on` dans l'image Docker |
 | `BACKUP` | `off` pour ne pas faire de sauvegarde chaque nuit (voir [Données et sauvegarde](#données-et-sauvegarde)). | — |
 | `ADDRESS_BOOK` | `off` pour que Harfang ne tienne pas lui-même un carnet d'adresses quand le serveur de courriel n'en offre pas. | — |
 | `RULES` | `off` pour que Harfang n'applique pas lui-même les règles, les expéditeurs bloqués et approuvés et la réponse d'absence quand le serveur de courriel n'en offre pas. | — |
@@ -478,6 +479,10 @@ Dans Portainer : ouvrez le stack, **Update the stack**, cochez **Re-pull image**
 Les pages déjà ouvertes détectent la nouvelle version et se rechargent d'elles-mêmes dès que cela ne
 dérange pas ; si quelqu'un est en train d'écrire, un bandeau lui propose de recharger.
 
+Quand une nouvelle version est publiée, Harfang le dit une fois, puis dans **Réglages → À propos** (avec les
+comptes locaux, aux administrateurs, aussi dans **Administration**), avec un lien vers ses nouveautés.
+`UPDATE_CHECK=off` s'en passe.
+
 Avant de s'arrêter, Harfang finit les envois en cours, et fait partir ceux qu'on pouvait encore annuler. Docker ne lui laisse que dix secondes ; `stop_grace_period: 30s`,
 dans `compose.yaml`, lui donne le temps d'un message lourd ou d'un serveur lent. Ajoutez cette ligne si votre fichier, ou
 votre stack Portainer, date d'avant la version 2026.11.9. S'il est coupé malgré tout juste après un envoi (mode IMAP), il
@@ -491,6 +496,7 @@ Le volume `/data` contient :
 |---|---|
 | `session.key` | La clé qui chiffre les sessions. Si elle disparaît, tout le monde doit se reconnecter. |
 | `sessions-fermees.json` | Les sessions fermées par une déconnexion, jusqu'à leur échéance : un témoin de connexion copié avant n'ouvre plus rien. |
+| `appareils.json` | Les appareils connectés de chacun (Réglages → Compte, ou Profil et sécurité) : le genre d'appareil et de navigateur, le début et la dernière activité de chaque session. Ni nom (la personne y est un numéro) ni adresse IP. |
 | `prefs/` | Un fichier par personne : signatures et modèles (images comprises), dossiers favoris, noms des catégories, préférences de lecture. |
 | `identities/` | Comptes IMAP seulement. Un fichier par personne : nom affiché et adresse d'envoi. |
 | `carnets/` | Un fichier par personne : le carnet d'adresses que Harfang tient pour les comptes qui n'en ont pas, en clair (les noms, adresses et téléphones qu'elle y a mis). Lisible du seul utilisateur du conteneur. |
@@ -754,6 +760,21 @@ lecture (`scripts/ui-lecture.mjs`), l'agenda, ses répétitions et ses invités 
 lui-même : carnet (photos, groupes, doublons), règles, absence, relances, infolettres, partage (`scripts/ui-outils.mjs`). Indiquez le chemin du navigateur dans
 `CHROME` s'il n'est pas trouvé ; `UI_SLOW=6` imite un poste lent. `npm test` relit aussi tous les fichiers : syntaxe, noms inconnus,
 textes sans traduction.
+
+Sur un Mac,
+
+```bash
+npm run test:safari
+```
+
+joue ces parcours dans WebKit, le moteur de Safari (iPhone, iPad, Mac), par un petit programme construit au besoin avec les
+outils de développement d'Apple (`scripts/dev/webkit.swift`). Seuls ceux du réseau et des clés d'accès n'y sont pas : ils reposent
+sur ce que seul Chrome sait imiter ; ailleurs, ce qui en dépend (réseau coupé, notifications accordées, toucher) est sauté, en le
+disant. Une suite se joue aussi seule : `NAVIGATEUR=webkit node scripts/ui-lecture.mjs`. WebKit suit le fuseau horaire du poste,
+et les essais attendent celui de Toronto.
+
+La CI fait tout cela à chaque poussée, sur plusieurs postes à la fois : le serveur, l'interface en quatre parts de durée égale
+(`node scripts/dev/series.mjs 2/4` rejoue la deuxième) et Safari, en trois parts, sur des Mac ; l'image ne se construit que si tout réussit.
 
 Le code est rangé pour que chaque fichier ait un seul sujet : `server.js` sert les pages et relaie le
 courriel ; `lib/` contient la traduction IMAP/SMTP (`imap.js`, `search.js`, `threads.js`, `mime.js`, `sieve.js`,

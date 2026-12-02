@@ -3,6 +3,8 @@
 import { h, t, icon, toast, dialog, placeToasts, confirmDialog, copyText, fullDate, shortDate, who, undoLabel, prefs, keepFocus, dayToUtc, fmtSize, locale } from './ui.js';
 import { api, jmap, ref, setEmails } from './jmap.js';
 import { currentEndpoint } from './push.js';
+import { devicesSetting } from './appareils.js';
+import { newerLine } from './nouvelle.js';
 import { qrSvg } from './qr.js';
 import { keysSetting } from './cles.js';
 import { publishedAt } from './ical.js';
@@ -476,8 +478,7 @@ export function localSections() {
           } }, t('Changer le mot de passe')))),
         totpSetting(),
         keysSetting(),
-        h('div.setting.col', h('span.setting-label', t('Sessions ouvertes'), h('small', t('Ferme Harfang sur tous vos autres appareils et navigateurs, qui ne reçoivent plus de notifications ; celui-ci reste connecté. Utile après la perte d’un téléphone.'))),
-          h('div', h('button.btn', { type: 'button', onclick: async () => { try { await api('/api/me/signout-all', { method: 'POST', body: JSON.stringify({ endpoint: await currentEndpoint() }) }); toast(t('Vos autres appareils sont déconnectés')); } catch (e) { fail(e); } } }, t('Déconnecter mes autres appareils')))),
+        devicesSetting(),
       ];
     }],
   };
@@ -594,6 +595,7 @@ function statusPanel() {
     box.replaceChildren(h('span.setting-label', t('État du service')),
       h('div.stats', tile(t('Version'), s.version), tile(t('En marche depuis'), since(s.started)), tile(t('Mémoire'), fmtSize(s.memory)),
         tile(t('Personnes'), s.people), tile(t('Comptes à l’écoute'), s.listening), tile(t('Appareils abonnés'), s.devices)),
+      s.newer ? newerLine(s.newer) : null,
       h('details', h('summary', t('Dernières notifications envoyées ({0})', s.pushes.length)),
         h('div.log-list', s.pushes.length ? s.pushes.map((p) => h('div.log-row', h('time', fullDate(new Date(p.at).toISOString())), h('b', p.who), h('span', t('{0} appareil(s)', p.devices)), h('small', ''))) : h('p.muted', t('Aucune depuis le démarrage.')))),
       h('details', { open: s.issues.length > 0 && s.issues.length < 6 ? '' : null }, h('summary', t('Avertissements récents ({0})', s.issues.length)),

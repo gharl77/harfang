@@ -29,6 +29,7 @@ message on the right.
 - [Several mail accounts](#several-mail-accounts)
 - [On a phone](#on-a-phone)
 - [Passkeys (Face ID, Touch ID)](#passkeys-face-id-touch-id)
+- [Connected devices](#connected-devices)
 - [Offline](#offline)
 - [Notifications](#notifications)
 - [Settings](#settings)
@@ -507,6 +508,18 @@ password always remains an option.
   passkey's secret: iOS 18, iPadOS 18 or macOS 15 at least for Face ID and Touch ID; elsewhere, a recent browser. Otherwise
   Harfang says so, and the password keeps working.
 
+## Connected devices
+
+**Settings → Account** (with local accounts: **Profile and security**) → **Connected devices**: the devices and browsers where
+Harfang is open in your name — “iPhone · Safari”, “Mac · Chrome” —, with when each one signed in and its last activity. The
+one you are holding is marked **this device**.
+
+- **Sign out** closes Harfang on another device: a lost phone, a borrowed computer. You will need to sign in there again to
+  open it; with local accounts, it no longer gets notifications.
+- **Sign out my other devices** closes them all, except this one, even those missing from the list (opened before it
+  existed, for example).
+- Harfang keeps neither the IP address nor the place of any of them: the kind of device and browser, and two dates.
+
 ## Offline
 
 Without a network, a banner says so, messages already read can be read again, and what you write is kept. What could not be done
@@ -597,11 +610,11 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | | Categories | Name of each color (not with Outlook.com or Exchange, which keep neither tags, pins nor snoozes) |
 | | Junk | Blocked and safe senders |
 | | Rules | Automatic filing, also of what is already there |
-| | Account | Storage used, automatic out-of-office reply; with an IMAP server, your display name and sending address; passkeys (Face ID, Touch ID) |
+| | Account | Storage used, automatic out-of-office reply; with an IMAP server, your display name and sending address; passkeys (Face ID, Touch ID); connected devices |
 | Harfang | Mail accounts | With local accounts: your mail accounts, their title, color and order |
-| | Profile and security | Your name, your Harfang password, two-step verification, passkeys (Face ID, Touch ID), signing out your other devices |
+| | Profile and security | Your name, your Harfang password, two-step verification, passkeys (Face ID, Touch ID), connected devices and signing them out |
 | | Administration | Administrators only: people, invitations, allowed servers, backups, sign-in log |
-| | About | The Harfang version, how it is running, the open account and what it offers, links to help |
+| | About | The Harfang version (and the notice when a new one is out), how it is running, the open account and what it offers, links to help |
 
 ![The signature and its formatting bar](../images/en/reglages-redaction.jpg)
 

@@ -994,6 +994,140 @@ try {
   }
 
   // ===================================================================================================
+  // Appareils connectés : chaque session ouverte, en fermer une, fermer toutes les autres
+  // ===================================================================================================
+  {
+    const UA = {
+      iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+      mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      pc: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+    };
+    const pairs = (s) => s.split('; ').filter((x) => x.includes('=')).map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]);
+    // Une session à part, sur un appareil donné, avec ses propres témoins ; « o.h » : le serveur (il change après un redémarrage).
+    const session = async (h, body, ua) => {
+      const o = { h, jar: new Map() };
+      const keep = (r) => { for (const set of r.headers.getSetCookie()) for (const [k, v] of pairs(set.split(';')[0])) o.jar.set(k, v); return r; };
+      o.ask = (p, { method = 'GET', body: b } = {}) => o.h.call(p, { method, body: b, cookie: false, headers: { 'User-Agent': ua, Cookie: [...o.jar].map(([k, v]) => `${k}=${v}`).join('; ') } }).then(keep);
+      o.status = (await o.h.call('/api/login', { body, cookie: false, headers: { 'User-Agent': ua } }).then(keep)).status;
+      return o;
+    };
+    const list = async (o) => (await (await o.ask('/api/appareils')).json()).devices;
+    const st = async (o) => (await o.ask('/api/session')).status;
+
+    const fx = launch(18918, { JMAP_URL: 'http://127.0.0.1:18903' });
+    await fx.ready;
+    const demo = { username: 'demo@exemple.test', password: 'demo', remember: true };
+    const a = await session(fx, demo, UA.iphone), b = await session(fx, demo, UA.mac);
+    await st(a); await st(b);
+    let l = await list(a);
+    ok(a.status === 200 && l.length === 2 && l[0].here && l[0].label === 'iPhone · Safari' && l[1].label === 'Mac · Chrome' && !l[1].here && /^[\w-]{16}$/.test(l[1].id),
+      'serveur fixe : la liste dit chaque appareil connecté, celui-ci en premier', l);
+    // Un iPad se dit Mac : la page donne son vrai nom.
+    await b.ask('/api/appareils?ici=' + encodeURIComponent('iPad · Safari'));
+    l = await list(a);
+    const shut = await a.ask('/api/appareils/fermer', { method: 'POST', body: { id: l[1].id } });
+    ok(l[1].label === 'iPad · Safari' && shut.status === 200 && await st(b) === 401 && await st(a) === 200 && (await list(a)).length === 1,
+      '… un appareil se déconnecte d’ici : sa session ne vaut plus rien, celle-ci reste ouverte', [l[1].label, shut.status]);
+    const self = await a.ask('/api/appareils/fermer', { method: 'POST', body: { id: (await list(a))[0].id } }), unknown = await a.ask('/api/appareils/fermer', { method: 'POST', body: { id: 'n-existe-pas' } });
+    ok(self.status === 400 && unknown.status === 404 && await st(a) === 200, '… ni celle-ci (« Se déconnecter » est fait pour cela), ni un numéro inconnu', [self.status, unknown.status]);
+    // « c » s'est servi de sa session ; « d » pas encore : il n'est pas dans la liste, mais il est fermé aussi.
+    const c = await session(fx, demo, UA.pc), d = await session(fx, demo, UA.mac);
+    await st(c);
+    const out = await a.ask('/api/appareils/fermer-autres', { method: 'POST', body: {} });
+    ok(out.status === 200 && await st(c) === 401 && await st(d) === 401 && await st(a) === 200 && (await list(a)).length === 1,
+      '« Déconnecter mes autres appareils » ferme toutes les autres sessions, même celles absentes de la liste', out.status);
+    const e = await session(fx, demo, UA.pc);
+    ok(await st(e) === 200, '… une connexion faite ensuite reste ouverte');
+    await sleep(1300);
+    fx.kid.kill(); await fx.gone;
+    const fx2 = fx.again(); await fx2.ready;
+    for (const o of [a, b, c, d, e]) o.h = fx2;
+    ok(await st(a) === 200 && await st(e) === 200 && await st(b) === 401 && await st(c) === 401 && await st(d) === 401 && (await list(a)).length === 2,
+      '… après un redémarrage, ce qui était fermé le reste, et la liste aussi');
+    const file = fs.readFileSync(path.join(fx.data, 'appareils.json'), 'utf8'), mode = fs.statSync(path.join(fx.data, 'appareils.json')).mode & 0o777;
+    ok(mode === 0o600 && !/demo|exemple|127\.0\.0\.1|ZGVtb/i.test(file) && /iPhone · Safari/.test(file),
+      'le fichier des appareils ne dit ni qui ni d’où : un numéro, le genre d’appareil, des dates', file.slice(0, 300));
+    fx2.kid.kill();
+
+    const lo = launch(18919, {});
+    await lo.ready;
+    await lo.call('/api/setup', { body: { username: 'camille', password: 'un-bon-mot-de-passe', remember: true } });
+    const cam = { username: 'camille', password: 'un-bon-mot-de-passe', remember: true };
+    const p = await session(lo, cam, UA.iphone), q = await session(lo, cam, UA.pc);
+    await st(p); await st(q); await lo.call('/api/session', { method: 'GET' });
+    const ll = await list(p), qid = ll.find((x) => x.label === 'Windows · Firefox')?.id;
+    ok(p.status === 200 && ll.length === 3 && ll[0].here && ll[0].label === 'iPhone · Safari' && qid, 'comptes locaux : la liste aussi', ll);
+    await lo.call('/api/admin/users', { body: { username: 'anna', display: 'Anna', password: 'mot-de-passe-anna' } });
+    const anna = await session(lo, { username: 'anna', password: 'mot-de-passe-anna', remember: true }, UA.mac);
+    await st(anna);
+    const theirs = await anna.ask('/api/appareils/fermer', { method: 'POST', body: { id: qid } });
+    ok(anna.status === 200 && theirs.status === 404 && await st(q) === 200 && (await list(anna)).length === 1, '… chacun ne voit et ne ferme que ses propres appareils', [anna.status, theirs.status]);
+    const shutL = await p.ask('/api/appareils/fermer', { method: 'POST', body: { id: qid } });
+    ok(shutL.status === 200 && await st(q) === 401 && await st(p) === 200, '… un appareil s’y déconnecte de même', shutL.status);
+    const outL = await p.ask('/api/appareils/fermer-autres', { method: 'POST', body: {} });
+    ok(outL.status === 200 && (await lo.call('/api/session', { method: 'GET' })).status === 401 && await st(p) === 200 && (await list(p)).length === 1 && await st(anna) === 200,
+      '… et « Déconnecter mes autres appareils » (celui-ci reste ouvert, son témoin refait ; les autres personnes, aussi)', outL.status);
+    lo.kid.kill();
+  }
+
+  // ===================================================================================================
+  // Avis de nouvelle version : le serveur demande à « GitHub » (ici, un faux), et seulement ce qu'il faut
+  // ===================================================================================================
+  {
+    const { newerThan } = await import('../lib/versions.js');
+    ok(newerThan('2026.12.10', '2026.12.9') && newerThan('2027.1.1', '2026.12.30') && !newerThan('2026.12.3', '2026.12.3') && !newerThan('2026.11.9', '2026.12.1') && !newerThan('n’importe quoi', '2026.12.3'),
+      'les versions se comparent en nombres : année, mois, numéro');
+    const asked = [];
+    let latest = { tag_name: '2099.1.1', draft: false, prerelease: false, html_url: 'https://exemple.test/ailleurs' };
+    const gh = http.createServer((req, res) => { asked.push({ url: req.url, ua: req.headers['user-agent'], cookie: req.headers.cookie || '', auth: req.headers.authorization || '' }); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(latest)); }).listen(18920, '127.0.0.1');
+    const env = { JMAP_URL: 'http://127.0.0.1:18903', UPDATE_CHECK: 'on', UPDATE_CHECK_URL: 'http://127.0.0.1:18920/latest', UPDATE_CHECK_DELAY_MS: '100' };
+    // La session, une fois la réponse de « GitHub » lue (« want » : ce qu'on attend d'y voir).
+    const settled = async (h, want = false, jar) => {
+      const get = async () => (await h.call('/api/session', { method: 'GET', ...(jar ? { cookie: false, headers: { Cookie: jar } } : {}) })).json();
+      if (want) return (await until(async () => { const x = await get(); return x.newer ? x : null; }, 4000)) || {};
+      await sleep(400);
+      return get();
+    };
+    const vx = launch(18921, env);
+    await login(vx);
+    const s1 = await settled(vx, true);
+    const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    ok(s1.newer?.version === '2099.1.1' && s1.newer.url === 'https://github.com/gharl77/harfang/releases/tag/2099.1.1' && asked.length === 1
+      && asked[0].ua === `Harfang/${version}` && !asked[0].cookie && !asked[0].auth,
+      'une version plus récente est publiée : la session le dit, avec le lien de ses nouveautés (toujours chez GitHub), et la demande ne disait que la version en marche', [s1.newer, asked]);
+    vx.kid.kill();
+    latest = { tag_name: version, draft: false, prerelease: false };
+    const same = launch(18922, env);
+    await login(same);
+    await until(() => asked.length > 1, 4000);
+    const s2 = await settled(same);
+    same.kid.kill();
+    latest = { tag_name: '2099.1.1', draft: false, prerelease: true };
+    const pre = launch(18923, env);
+    await login(pre);
+    await until(() => asked.length > 2, 4000);
+    const s3 = await settled(pre);
+    pre.kid.kill();
+    const off = launch(18924, { ...env, UPDATE_CHECK: 'off' });
+    await login(off); await sleep(600);
+    ok(asked.length === 3 && !s2.newer && !s3.newer, '… rien quand on est à jour, ni pour une préversion ; et rien n’est demandé avec UPDATE_CHECK=off', [asked.length, s2.newer, s3.newer]);
+    off.kid.kill();
+    // Comptes locaux : seuls les administrateurs l'apprennent.
+    latest = { tag_name: '2099.1.1', draft: false, prerelease: false };
+    const lv = launch(18925, { ...env, JMAP_URL: '' });
+    await lv.ready;
+    await lv.call('/api/setup', { body: { username: 'camille', password: 'un-bon-mot-de-passe', remember: true } });
+    await until(() => asked.length > 3, 4000);
+    await lv.call('/api/admin/users', { body: { username: 'anna', display: 'Anna', password: 'mot-de-passe-anna' } });
+    const boss = await settled(lv, true), status = await (await lv.call('/api/admin/status', { method: 'GET' })).json();
+    const anna = await lv.call('/api/login', { body: { username: 'anna', password: 'mot-de-passe-anna' }, cookie: false });
+    const her = await settled(lv, false, anna.headers.getSetCookie().map((c) => c.split(';')[0]).join('; '));
+    ok(boss.newer?.version === '2099.1.1' && status.newer?.version === '2099.1.1' && her.user?.name === 'anna' && !her.newer, 'comptes locaux : les administrateurs l’apprennent, pas les autres', [boss.newer, status.newer, her.newer]);
+    lv.kid.kill();
+    gh.close();
+  }
+
+  // ===================================================================================================
   // Disque plein, base abîmée, dossier fermé
   // ===================================================================================================
   const db = new DatabaseSync(path.join(loc.data, 'harfang.db'));

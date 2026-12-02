@@ -44,6 +44,7 @@ export async function launchChrome(port = 9334) {
   await send('Page.enable');
   await send('Runtime.enable');
   return {
+    engine: 'chrome',
     send,
     at: (label) => { where = label; },
     close: async () => { socket.close(); chrome.kill(); await sleep(1200); try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 }); } catch { /* le système videra son dossier temporaire */ } },

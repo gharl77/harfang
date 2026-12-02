@@ -7,7 +7,7 @@ import net from 'node:net';
 import { fauxImap } from './dev/faux-imap.mjs';
 import { pilot, HELP, PREFS, sleep } from './dev/pilote.mjs';
 
-const { browser, start, up, tmp, ok, step: raw, crash, finish } = await pilot(9343);
+const { browser, start, up, tmp, ok, chromeOnly, step: raw, crash, finish } = await pilot(9343);
 const MORE = HELP + `
   const jm = (calls) => api('/api/jmap', { using: [], methodCalls: calls }).then((r) => r.methodResponses);
   const module = (name) => import(document.querySelector('script[type=module]').src.replace('app.js', name));
@@ -42,7 +42,7 @@ try {
   start('server.js', { PORT: '18890', JMAP_URL: 'http://127.0.0.1:18891', IMAP_HOST: '', DATA_DIR: tmp('harfang-gestes-'), LOG_LEVEL: 'off', IMAGE_PROXY_PRIVATE: 'on' });
   await up(18891); await up(18890);
   const A = 'http://127.0.0.1:18890';
-  await browser.send('Browser.grantPermissions', { permissions: ['notifications'], origin: A });
+  if (browser.engine === 'chrome') await browser.send('Browser.grantPermissions', { permissions: ['notifications'], origin: A });
   await browser.send('Emulation.setTimezoneOverride', { timezoneId: 'America/Toronto' });
   await browser.viewport(1360, 860); await browser.open(A + '/', 900);
   await browser.run(PREFS + `await fetch('/api/login', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'demo@exemple.test', password: 'demo', remember: true }) });`);
@@ -153,44 +153,47 @@ try {
   // =====================================================================================================
   // Notifications : le vrai travailleur de service
   // =====================================================================================================
-  await step('travailleur', `await navigator.serviceWorker.register('/sw', { scope: '/' }); await navigator.serviceWorker.ready; await wait(300);`);
-  await browser.send('ServiceWorker.enable');
-  const shown = () => browser.run(`const r = await navigator.serviceWorker.getRegistration('/'); return (await r.getNotifications()).map((n) => ({ title: n.title, body: n.body, email: n.data?.email }));`);
-  const wipe = () => browser.run(`const r = await navigator.serviceWorker.getRegistration('/'); for (const n of await r.getNotifications()) n.close();`);
-  // Le message poussé arrive pendant que la page est fermée.
-  let number = '';
-  const calm = Number(process.env.UI_SLOW) > 1 ? 6000 : 2000; // un poste lent met plus longtemps à traiter une annonce
-  const push = async (data) => { await browser.open('about:blank', 300); await browser.send('ServiceWorker.deliverPushMessage', { origin: A, registrationId: number, data: J(data) }); await sleep(calm); await browser.open(A + '/', 2500); };
-  for (number of ['0', '1', '2', '3', '4', '5']) { try { await push({ harfang: 2, title: 'Essai', body: 'x', tag: 'e', account: 'c1', email: 'm1' }); if ((await shown()).length) break; } catch { /* un autre numéro */ } }
-  ok((await shown())[0]?.title === 'Essai', 'le travailleur de service affiche ce que Harfang lui remet', await shown());
-  await wipe();
-  const change = { '@type': 'StateChange', changed: { a1: { Email: '2' } } };
-  await push(change); await wipe();
-  const told = {};
-  // Le système perd parfois une notification affichée : on recommence alors, une fois. (Si c'est le travailleur qui n'avait
-  // rien dit, il en dirait deux à ce moment-là, et l'essai échouerait.)
-  for (const detail of ['text', 'start', 'subject', 'sender', 'none']) for (let n = 0; n < 2 && !told[detail]; n++) {
-    await step('niveau', `const p = await module('ui.js'), q = await module('push.js'); p.prefs.notifDetail = '${detail}'; p.savePrefs(); await q.noteChoices(); await make({ subject: 'Objet ${detail}', from: [{ name: 'Marie Tremblay', email: 'm@x.test' }], ...text('Première ligne.\\n\\nDeuxième ligne.') });`);
-    await push(change); told[detail] = (await shown()).map((n) => n.title + ' | ' + n.body).join(' ; '); await wipe();
+  // Le travailleur de service et les messages poussés : seul Chrome les laisse piloter.
+  if (chromeOnly('notifications : le vrai travailleur de service', 6)) {
+    await step('travailleur', `await navigator.serviceWorker.register('/sw', { scope: '/' }); await navigator.serviceWorker.ready; await wait(300);`);
+    await browser.send('ServiceWorker.enable');
+    const shown = () => browser.run(`const r = await navigator.serviceWorker.getRegistration('/'); return (await r.getNotifications()).map((n) => ({ title: n.title, body: n.body, email: n.data?.email }));`);
+    const wipe = () => browser.run(`const r = await navigator.serviceWorker.getRegistration('/'); for (const n of await r.getNotifications()) n.close();`);
+    // Le message poussé arrive pendant que la page est fermée.
+    let number = '';
+    const calm = Number(process.env.UI_SLOW) > 1 ? 6000 : 2000; // un poste lent met plus longtemps à traiter une annonce
+    const push = async (data) => { await browser.open('about:blank', 300); await browser.send('ServiceWorker.deliverPushMessage', { origin: A, registrationId: number, data: J(data) }); await sleep(calm); await browser.open(A + '/', 2500); };
+    for (number of ['0', '1', '2', '3', '4', '5']) { try { await push({ harfang: 2, title: 'Essai', body: 'x', tag: 'e', account: 'c1', email: 'm1' }); if ((await shown()).length) break; } catch { /* un autre numéro */ } }
+    ok((await shown())[0]?.title === 'Essai', 'le travailleur de service affiche ce que Harfang lui remet', await shown());
+    await wipe();
+    const change = { '@type': 'StateChange', changed: { a1: { Email: '2' } } };
+    await push(change); await wipe();
+    const told = {};
+    // Le système perd parfois une notification affichée : on recommence alors, une fois. (Si c'est le travailleur qui n'avait
+    // rien dit, il en dirait deux à ce moment-là, et l'essai échouerait.)
+    for (const detail of ['text', 'start', 'subject', 'sender', 'none']) for (let n = 0; n < 2 && !told[detail]; n++) {
+      await step('niveau', `const p = await module('ui.js'), q = await module('push.js'); p.prefs.notifDetail = '${detail}'; p.savePrefs(); await q.noteChoices(); await make({ subject: 'Objet ${detail}', from: [{ name: 'Marie Tremblay', email: 'm@x.test' }], ...text('Première ligne.\\n\\nDeuxième ligne.') });`);
+      await push(change); told[detail] = (await shown()).map((n) => n.title + ' | ' + n.body).join(' ; '); await wipe();
+    }
+    ok(told.text === 'Marie Tremblay | Objet text\nPremière ligne.\nDeuxième ligne.' && told.start === 'Marie Tremblay | Objet start\nPremière ligne. Deuxième ligne.' && told.subject === 'Marie Tremblay | Objet subject' && told.sender === 'Marie Tremblay | Nouveau courriel' && told.none === 'Nouveau courriel | ', 'chaque niveau montre ce qu’il annonce, et pas plus', told);
+    const aim = await step('à lire', `const p = await module('ui.js'), q = await module('push.js'); p.prefs.notifDetail = 'subject'; p.savePrefs(); await q.noteChoices(); return make({ subject: 'Message à lire', ...text('x') });`);
+    await push(change);
+    r = await shown();
+    await step('lire', `(await until(() => row('Message à lire'))).click(); await until(() => $('.msg-actions .ibtn')); await wait(3000);`);
+    ok(r.length === 1 && r[0].email === aim && !(await shown()).length, 'lire le message retire sa notification', [r, await shown()]);
+    await browser.open(A + '/?message=' + encodeURIComponent(aim), 3500);
+    r = await step('ouvert', `await until(() => /à lire/.test($('.rd-head h2')?.textContent || '')); const out = { a: $('.rd-head h2')?.textContent, url: location.search }; (await until(() => row('Objet sender'))).click(); await wait(900); navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { compte: '', message: ${J(aim)} } })); await until(() => /à lire/.test($('.rd-head h2')?.textContent || '')); out.b = $('.rd-head h2')?.textContent; return out;`);
+    ok(r?.a === 'Message à lire' && r.url === '' && r.b === 'Message à lire', 'un clic sur une notification ouvre le message, que Harfang soit fermé ou ouvert', r);
+    // Harfang sous les yeux : pas de notification, mais un mot, si la liste ne montre pas déjà l'arrivée.
+    await browser.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await step('agenda', `clearToasts(); go('Agenda'); await until(() => $('.cal-grid'));`);
+    await browser.send('ServiceWorker.deliverPushMessage', { origin: A, registrationId: number, data: J({ harfang: 2, title: 'Léa Fortin (Travail)', body: 'Souper\nDétails', tag: 'devant', account: '', email: aim }) });
+    r = await step('devant', `await until(() => /Léa Fortin/.test(toasts())); const out = { said: toasts() }; byText('.toast button', 'Ouvrir')?.click(); await until(() => /à lire/.test($('.rd-head h2')?.textContent || '')); out.open = $('.rd-head h2')?.textContent; return out;`);
+    ok(/Léa Fortin \(Travail\) — Souper/.test(r?.said || '') && r.open === 'Message à lire' && !(await shown()).length, 'Harfang sous les yeux : pas de notification, un mot dans la page, qui mène au message', [r, await shown()]);
+    await browser.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+    r = await step('réglages', `const p = await module('ui.js'); p.prefs.notify = true; p.savePrefs(); go('Paramètres'); await until(() => dlg()); byText('dialog .set-tab', 'Notifications').click(); await wait(500); const s = $$('dialog select').find((x) => [...x.options].some((o) => o.value === 'sender')), out = []; for (const o of [...s.options].map((x) => x.value)) { s.value = o; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(100); out.push($('.notice strong').textContent + ' | ' + ($('.notice p')?.textContent || '').slice(0, 30)); } const stray = /\\bfalse\\b|\\bnull\\b|undefined/.test(dlg().textContent); p.prefs.notify = false; p.savePrefs(); await closeAll(); return { out, stray };`);
+    ok(r?.out.length === 5 && r.out[2] === 'Léa Fortin | Souper de vendredi' && r.out[4] === 'Nouveau courriel | ' && /Bonjour/.test(r.out[0]) && !r.stray, 'réglages : un exemple montre chaque choix', r);
   }
-  ok(told.text === 'Marie Tremblay | Objet text\nPremière ligne.\nDeuxième ligne.' && told.start === 'Marie Tremblay | Objet start\nPremière ligne. Deuxième ligne.' && told.subject === 'Marie Tremblay | Objet subject' && told.sender === 'Marie Tremblay | Nouveau courriel' && told.none === 'Nouveau courriel | ', 'chaque niveau montre ce qu’il annonce, et pas plus', told);
-  const aim = await step('à lire', `const p = await module('ui.js'), q = await module('push.js'); p.prefs.notifDetail = 'subject'; p.savePrefs(); await q.noteChoices(); return make({ subject: 'Message à lire', ...text('x') });`);
-  await push(change);
-  r = await shown();
-  await step('lire', `(await until(() => row('Message à lire'))).click(); await until(() => $('.msg-actions .ibtn')); await wait(3000);`);
-  ok(r.length === 1 && r[0].email === aim && !(await shown()).length, 'lire le message retire sa notification', [r, await shown()]);
-  await browser.open(A + '/?message=' + encodeURIComponent(aim), 3500);
-  r = await step('ouvert', `await until(() => /à lire/.test($('.rd-head h2')?.textContent || '')); const out = { a: $('.rd-head h2')?.textContent, url: location.search }; (await until(() => row('Objet sender'))).click(); await wait(900); navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { compte: '', message: ${J(aim)} } })); await until(() => /à lire/.test($('.rd-head h2')?.textContent || '')); out.b = $('.rd-head h2')?.textContent; return out;`);
-  ok(r?.a === 'Message à lire' && r.url === '' && r.b === 'Message à lire', 'un clic sur une notification ouvre le message, que Harfang soit fermé ou ouvert', r);
-  // Harfang sous les yeux : pas de notification, mais un mot, si la liste ne montre pas déjà l'arrivée.
-  await browser.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  await step('agenda', `clearToasts(); go('Agenda'); await until(() => $('.cal-grid'));`);
-  await browser.send('ServiceWorker.deliverPushMessage', { origin: A, registrationId: number, data: J({ harfang: 2, title: 'Léa Fortin (Travail)', body: 'Souper\nDétails', tag: 'devant', account: '', email: aim }) });
-  r = await step('devant', `await until(() => /Léa Fortin/.test(toasts())); const out = { said: toasts() }; byText('.toast button', 'Ouvrir')?.click(); await until(() => /à lire/.test($('.rd-head h2')?.textContent || '')); out.open = $('.rd-head h2')?.textContent; return out;`);
-  ok(/Léa Fortin \(Travail\) — Souper/.test(r?.said || '') && r.open === 'Message à lire' && !(await shown()).length, 'Harfang sous les yeux : pas de notification, un mot dans la page, qui mène au message', [r, await shown()]);
-  await browser.send('Emulation.setFocusEmulationEnabled', { enabled: false });
-  r = await step('réglages', `const p = await module('ui.js'); p.prefs.notify = true; p.savePrefs(); go('Paramètres'); await until(() => dlg()); byText('dialog .set-tab', 'Notifications').click(); await wait(500); const s = $$('dialog select').find((x) => [...x.options].some((o) => o.value === 'sender')), out = []; for (const o of [...s.options].map((x) => x.value)) { s.value = o; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(100); out.push($('.notice strong').textContent + ' | ' + ($('.notice p')?.textContent || '').slice(0, 30)); } const stray = /\\bfalse\\b|\\bnull\\b|undefined/.test(dlg().textContent); p.prefs.notify = false; p.savePrefs(); await closeAll(); return { out, stray };`);
-  ok(r?.out.length === 5 && r.out[2] === 'Léa Fortin | Souper de vendredi' && r.out[4] === 'Nouveau courriel | ' && /Bonjour/.test(r.out[0]) && !r.stray, 'réglages : un exemple montre chaque choix', r);
 
   // =====================================================================================================
   // Bouton Retour, au téléphone

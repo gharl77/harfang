@@ -99,6 +99,8 @@ dépannage sont décrits dans le
   `HttpOnly`, `SameSite=Strict`.
 - Entrer avec Face ID, Touch ID ou Windows Hello (clés d'accès), sur les appareils où on l'active : ni visage ni
   empreinte ne quittent l'appareil, et ce que la clé ouvre reste chiffré par un secret que seul l'appareil sait refaire.
+- Les appareils connectés se voient dans les réglages (le genre d'appareil et de navigateur, sans adresse IP) : un
+  téléphone perdu se déconnecte d'ailleurs.
 - Le contenu des courriels est affiché dans un cadre isolé, sans script ; tout chargement externe est
   bloqué tant que les images ne sont pas acceptées, et celles-ci passent alors par le serveur, qui ne laisse
   passer que de vraies images.
@@ -121,7 +123,8 @@ serveur ; `npm run test:imap` exécute ceux du mode IMAP sur un Dovecot local (v
 
 Les versions suivent le format `année.mois.numéro` ; voir le [journal des versions](CHANGELOG.md). La
 branche `main` publie l'image `latest`, la branche `dev` l'image `test`, et chaque étiquette de version sa
-propre image.
+propre image. L'image dit quand une nouvelle version est publiée : elle le demande à GitHub une fois par jour, sans
+rien envoyer d'autre que sa version (`UPDATE_CHECK=off` s'en passe).
 
 ## Limites connues
 
