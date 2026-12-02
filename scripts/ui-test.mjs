@@ -166,7 +166,7 @@ try {
     await closeAll();
     return { out, groups, next, about };`);
   ok(r && Object.values(r.out).every((n) => n > 40) && r.out.notif && r.out.rules && !r.out.accounts, 'réglages : chaque section s’affiche', r);
-  ok(r?.next === 'list', 'réglages : flèches du clavier entre les sections', r?.next);
+  ok(r?.next === 'access', 'réglages : flèches du clavier entre les sections', r?.next);
   ok(r?.about?.text.includes(VERSION) && /JMAP/.test(r.about.text) && r.about.links.length === 4 && r.about.links.every((u) => u.startsWith('https://github.com/')) && r.about.logo, 'réglages : « À propos » montre la version, le mode et les liens', r?.about);
 
   r = await step('raccourcis', `

@@ -2,6 +2,7 @@
 // écrit (« @Léa Fortin », un lien vers son adresse, comme dans Outlook) et ajouté aux destinataires s'il n'y est pas déjà.
 // Flèches pour choisir, Entrée ou Tab pour prendre, Échap pour laisser le « @ » tel quel.
 import { h } from './ui.js';
+import { px } from './acces.js';
 
 const plainOf = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -46,7 +47,7 @@ export function mentions(editor, { people, pick }) {
     paint();
     const r = document.createRange();
     r.setStart(here.node, here.start); r.setEnd(here.node, here.end);
-    const box = r.getBoundingClientRect(), wide = Math.min(320, innerWidth - 16);
+    const box = r.getBoundingClientRect(), wide = Math.min(px(320), innerWidth - 16);
     list.style.left = Math.max(8, Math.min(box.left, innerWidth - wide - 8)) + 'px';
     list.style.width = wide + 'px';
     const below = box.bottom + 4, high = list.offsetHeight;

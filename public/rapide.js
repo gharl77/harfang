@@ -3,6 +3,7 @@
 // Ce qui l'empêche de partir (une confirmation, une adresse à corriger, un échec) l'ouvre en grand, le texte déjà écrit.
 import { S, composer } from './app.js';
 import { avatar, h, ibtn, icon, prefs, t, who } from './ui.js';
+import { px } from './acces.js';
 
 // Ce qui est écrit, par conversation : le volet se redessine souvent (une arrivée, un indicateur), le texte reste.
 const kept = new Map();
@@ -25,7 +26,7 @@ export function quickReply(e, key) {
       else if (ev.key === 'Escape' && !area.value) { ev.preventDefault(); area.blur(); }
     } });
   area.value = state.text;
-  const grow = () => { area.style.height = 'auto'; if (area.value) area.style.height = Math.min(area.scrollHeight + 4, 320) + 'px'; };
+  const grow = () => { area.style.height = 'auto'; if (area.value) area.style.height = Math.min(area.scrollHeight + 4, px(320)) + 'px'; };
   const all = others.size > 1 && h('label.quick-all', h('input', { type: 'checkbox', checked: state.all, onchange: (ev) => { state.all = ev.target.checked; keep(); } }), h('span', t('Répondre à tous')));
   const sendBtn = h('button.btn.primary', { type: 'button', onclick: () => go(true) }, icon('send', 16), h('span', t('Envoyer')));
   const box = h('div.quick', { class: state.text ? 'is-open' : '' },

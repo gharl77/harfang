@@ -30,6 +30,7 @@ import { filesDialog } from './fichiers.js';
 import { screenDialog, screenNote, screening, setScreening, sweepScreen } from './trier.js';
 import { shownOf } from './reagir.js';
 import { canShareBox, canShareCal, shareBox, shareCal } from './partage.js';
+import { media, px, say, textZoom } from './acces.js';
 import { exportBox, importDialog } from './bulk.js';
 import { passRows, passable } from './passage.js';
 import { scheduledDialog } from './scheduled.js';
@@ -100,9 +101,10 @@ export let composer;
 // ne fait rien de ce que fait déjà la fenêtre principale (rappels, notifications, tris, avis).
 const ALONE = (() => { const id = new URLSearchParams(location.search).get('brouillon') || ''; return id.length <= 300 ? id : ''; })();
 if (ALONE) document.body.classList.add('alone');
-const mobile = matchMedia('(max-width: 860px)');
-const narrow = matchMedia('(max-width: 1100px)'); // les dossiers s'ouvrent par-dessus le reste
-const low = matchMedia('(max-height: 580px)'); // téléphone couché : une petite fenêtre n'aurait pas de place pour le texte
+// Ces seuils suivent la taille du texte (voir acces.js), comme ceux de la feuille de style.
+const mobile = media('(max-width: 860px)');
+const narrow = media('(max-width: 1100px)'); // les dossiers s'ouvrent par-dessus le reste
+const low = media('(max-height: 580px)'); // téléphone couché : une petite fenêtre n'aurait pas de place pour le texte
 const canHover = matchMedia('(hover: hover)');
 const onePane = () => mobile.matches || prefs.pane === 'off';
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
@@ -624,6 +626,7 @@ async function loadList({ append = false, silent = false, ready = null } = {}) {
     renderRows();
   }
   const position = append ? S.pos : 0, shown = S.pos, old = S.rows.filter((x) => !x.pinned && !x.back);
+  let broke = false;
   const limit = S.todo ? REFRESH : silent ? Math.min(REFRESH, Math.max(PAGE, S.pos)) : PAGE;
   try {
     // Les messages épinglés restent en tête, comme dans Outlook (seulement quand on trie par date).
@@ -661,11 +664,20 @@ async function loadList({ append = false, silent = false, ready = null } = {}) {
     if (S.todo && !silent && !main.spared) checkTodos(true);
     if (S.todo) S.rows.sort((a, b) => { const x = dueKey(dueOf(a.email)), y = dueKey(dueOf(b.email)); return x < y ? -1 : x > y ? 1 : receivedOn(b.email) - receivedOn(a.email); });
   } catch (e) {
+    broke = true;
     if (!silent || (token === S.listToken && S.searching)) fail(e);
     if (token === S.listToken) { S.searching = null; if (append) S.total = S.pos; }
   } finally {
     if (token === S.listToken) {
       S.loading = false;
+      if (!S.search) S.told = '';
+      else if (!S.searching && !append && !broke && S.view === 'mail') {
+        const key = S.boxId + '\n' + JSON.stringify(S.search);
+        if (key !== S.told) {
+          S.told = key;
+          say(!S.total ? t('Aucun résultat') : S.total > S.pos ? t('Au moins {0} résultats', S.pos) : S.total === 1 ? t('Un résultat') : t('{0} résultats', S.total), prefs);
+        }
+      }
       // La recherche se poursuit côté serveur : la liste se complète d'elle-même.
       if (S.searching) setTimeout(() => { if (token === S.listToken && S.started) loadList({ silent: true }); }, 350);
       const have = new Set(S.rows.map((x) => x.id));
@@ -1211,10 +1223,14 @@ export async function sync() {
   syncing = true;
   await Promise.race([caught(), new Promise((r) => setTimeout(r, 8000))]);
   await applyOwnRules();
-  const before = role('inbox')?.unreadEmails || 0, had = new Set(S.rows.map((r) => r.id)), gen = S.gen;
+  const before = role('inbox')?.unreadEmails || 0, had = new Set(S.rows.map((r) => r.id)), gen = S.gen, listed = !S.loading && S.view === 'mail' && !S.search, box = S.boxId;
   try {
     await Promise.all([loadBoxes(), loadList({ silent: true })]);
     if (gen === S.gen && !ALONE) { wakeSnoozed(); checkNudges(); checkTodos(); tidyNotices(); stockSoon(); sweepIgnored(); sweepScreen(); }
+    if (gen === S.gen && !ALONE && listed && box === S.boxId && !S.search && S.view === 'mail' && !document.hidden) {
+      const fresh = S.rows.filter((x) => !had.has(x.id) && !x.back && rowUnread(x));
+      if (fresh.length) say(fresh.length > 1 ? t('{0} nouveaux messages', fresh.length) : t('Nouveau message de {0} : {1}', who(fresh[0].email.from?.[0]), fresh[0].email.subject || t('(sans objet)')), prefs);
+    }
     const inbox = gen === S.gen && role('inbox');
     const r = rules(), here = L.on ? L.active?.id || '' : '';
     if (!ALONE && inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted' && !quietNow(r) && boxWanted(r, here, inbox.id, inbox.id)) {
@@ -1359,7 +1375,8 @@ function applyLayout() {
   // Un filet à la couleur du compte ouvert, pour savoir d'un coup d'œil où l'on est.
   document.documentElement.style.setProperty('--acct', L.on && L.active ? COLORS[L.active.color] || 'transparent' : 'transparent');
   const main = app.querySelector('.main');
-  if (main) { main.dataset.pane = prefs.pane; main.style.setProperty('--list-w', prefs.listWidth + 'px'); }
+  if (main) { main.dataset.pane = prefs.pane; main.style.setProperty('--list-w', px(prefs.listWidth) + 'px'); }
+  app.querySelector('.split')?.setAttribute('aria-valuenow', String(prefs.listWidth));
   document.body.dataset.view = S.view;
   document.body.classList.toggle('nav-closed', !prefs.navOpen);
 }
@@ -1641,10 +1658,11 @@ function buildShell() {
   els.pull = h('div.pull', { 'aria-hidden': 'true' }, h('span.spin'));
   attachPull(els.rows, els.pull);
   const split = h('div.split', { role: 'separator', 'aria-orientation': 'vertical', 'aria-label': t('Redimensionner la liste'), tabIndex: 0,
+    'aria-valuemin': '280', 'aria-valuemax': '720', 'aria-valuenow': String(prefs.listWidth),
     onpointerdown: (e) => {
       const left = els.rows.getBoundingClientRect().left;
       split.setPointerCapture(e.pointerId);
-      const move = (ev) => { prefs.listWidth = Math.round(Math.max(280, Math.min(720, ev.clientX - left))); applyLayout(); };
+      const move = (ev) => { prefs.listWidth = Math.round(Math.max(280, Math.min(720, (ev.clientX - left) / textZoom()))); applyLayout(); };
       const up = () => { split.removeEventListener('pointermove', move); split.removeEventListener('pointerup', up); savePrefs(); };
       split.addEventListener('pointermove', move); split.addEventListener('pointerup', up);
     },

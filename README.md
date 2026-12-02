@@ -41,6 +41,8 @@ database.
 - **Offline**: nothing you write is lost, and everything picks up by itself; if you choose, the device keeps your latest
   messages: Harfang opens without a network, and what you send leaves when it is back, only once
 - **On a phone**: full-screen layout, gestures, installable on the Home Screen
+- **Accessibility**: text up to 200%, a more legible or dyslexia font, reduced motion, high contrast, screen reader
+  announcements
 - Settings that follow you from one device to another
 - **Several accounts**: optional local sign-in, with as many mail accounts per person as you like — each
   with its own title and colored badge — and an administrator who manages the people; a backup every night

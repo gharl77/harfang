@@ -34,6 +34,7 @@ centre, le message ouvert à droite.
 - [Hors ligne](#hors-ligne)
 - [Notifications](#notifications)
 - [Réglages](#réglages)
+- [Accessibilité](#accessibilité)
 - [Raccourcis clavier](#raccourcis-clavier)
 
 ## Lire
@@ -710,6 +711,7 @@ affichées.
 | Groupe | Section | Contenu |
 |---|---|---|
 | Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
+| | Accessibilité | Taille du texte (jusqu'à 200 %), police plus lisible ou pour la dyslexie, mouvement réduit, contraste élevé, annonces du lecteur d'écran |
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol, étapes rapides |
 | | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, liens ouverts (sans paramètres de suivi), logos des expéditeurs vérifiés, nouveaux expéditeurs à trier, expéditeurs sans avertissement, conversations ignorées |
 | Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles et leurs champs |
@@ -741,8 +743,8 @@ d'adresse ni de nom.
 Web ouvre alors un nouveau message dans Harfang.
 
 Vos signatures, modèles, favoris, catégories, préférences de lecture, étapes rapides, recherches enregistrées et conversations
-ignorées vous suivent d'un appareil à l'autre : ce que vous changez sur l'un s'ajoute à ce que vous avez changé sur l'autre. La largeur des volets, le
-style et les notifications restent propres à chaque appareil.
+ignorées vous suivent d'un appareil à l'autre, de même que vos réglages d'accessibilité : ce que vous changez sur l'un s'ajoute à ce que vous avez
+changé sur l'autre. La largeur des volets, le style, la taille du texte et les notifications restent propres à chaque appareil.
 
 **Se déconnecter** arrête les notifications de cet appareil et n'y laisse rien de personnel : ni signature, ni
 modèle, ni adresse apprise, ni pièce jointe, ni message gardé pour le hors ligne. Sans réseau, la session se ferme sur le serveur
@@ -752,6 +754,25 @@ personne qui se connecte sur le même navigateur n'hérite de rien.
 Le style « Ligne claire » est le pendant clair du style par défaut :
 
 ![Le style Ligne claire](../images/fr/ligne-claire.jpg)
+
+## Accessibilité
+
+Dans **Réglages → Accessibilité** :
+
+- **Taille du texte**, de 100 à 200 % : toute l'interface grandit, icônes et messages compris, comme avec le zoom du
+  navigateur. Une fenêtre devenue trop étroite prend la disposition du téléphone ; sur un téléphone, la taille s'arrête là où
+  tout tient encore (vers 120 % sur un écran de 390 points). Ce réglage est propre à chaque appareil.
+- **Police de l'interface** : celle du style (le lettrage de bande dessinée), une plus lisible (celle de l'appareil), ou une
+  pour la dyslexie : OpenDyslexic si elle est installée sur l'appareil, sinon Comic Neue, avec plus d'espace entre les
+  lettres, les mots et les lignes, sans capitales ni italiques imposées. Les courriels reçus gardent leur police.
+- **Mouvement réduit** : plus d'animations ni de transitions. Harfang suit déjà ce que demande le système.
+- **Contraste élevé** : texte secondaire et bordures plus francs, contour du focus plus épais, liens soulignés ; de même
+  quand le système demande plus de contraste.
+- **Lecteur d'écran** : un message qui arrive dans la liste ouverte est annoncé (« Nouveau message de… »), comme le nombre de
+  résultats d'une recherche, sans rien montrer à l'écran. On peut le couper.
+
+Chaque bouton, champ, menu et fenêtre porte un nom que lit un lecteur d'écran (VoiceOver, NVDA, TalkBack), et tout se fait au
+clavier (voir [Raccourcis clavier](#raccourcis-clavier)).
 
 ## Raccourcis clavier
 

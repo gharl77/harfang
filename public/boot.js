@@ -5,6 +5,10 @@
   try { p = JSON.parse(localStorage.getItem('harfang.prefs') || '{}') || {}; acc = localStorage.getItem('harfang.account') || ''; } catch { /* sans réglages */ }
   const r = document.documentElement;
   r.dataset.theme = p.theme || 'dark';
+  // L'accessibilité aussi (voir acces.js) ; la taille du texte suit dès que l'interface arrive.
+  r.dataset.font = ['legible', 'dyslexia'].includes(p.uiFont) ? p.uiFont : 'style';
+  r.dataset.motion = p.motion === 'reduce' ? 'reduce' : 'auto';
+  r.dataset.contrast = p.contrast === 'more' ? 'more' : 'auto';
   r.lang = p.lang || ((navigator.language || 'fr').toLowerCase().startsWith('fr') ? 'fr' : 'en');
   const q = new URLSearchParams(location.search);
   if (q.has('invitation') || q.has('oauth_state')) return;

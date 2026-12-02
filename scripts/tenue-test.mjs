@@ -30,6 +30,7 @@ import { newSenders } from '../public/tri.js';
 import { REACTION, audience, gather, oneEmoji, parseReaction, reactable, reactionPart, reactsTo } from '../public/reaction.js';
 import { reactionMime } from '../public/rsvp.js';
 import { ORDER, aclName, fromAcl, levelOf, rightsOf, shareDiff, shareMap, toAcl } from '../public/droits.js';
+import { scaleCss, zoomOf } from '../public/acces.js';
 import { FLIGHT, PARCEL, PARCEL_HTML, TRIP_HTML, ld } from './dev/resa.mjs';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
@@ -665,6 +666,14 @@ try {
     const rule = subRule('demo+lib@exemple.test', 'r1'), m = (to) => ({ from: [{ email: 'a@b.test' }], to: [{ email: to }], subject: '' });
     ok(tagOf('Librairie Roy') === 'librairie-roy' && tagOf('  Épicerie   du coin!! ') === 'epicerie-du-coin' && tagOf('---') === '' && tagOf('a'.repeat(50)).length === 40 && makeSub('demo@exemple.test', 'x') === 'demo+x@exemple.test'
       && ruleHolds(rule, m('Demo+Lib@exemple.test')) && !ruleHolds(rule, m('demo@exemple.test')), '… une nouvelle se fabrique d’un nom de site, sans accents ni espaces ; sa règle ne prend que ce qui y arrive', [tagOf('Librairie Roy'), tagOf('  Épicerie   du coin!! ')]);
+  }
+  { // Accessibilité : la taille du texte agrandit toute la feuille de style, seuils de mise en page compris
+    const css = '.a{padding:10px 4.5px;margin:0 -2px;width:calc(100% - 24px)}.b::after{content:"12px"}@font-face{src:url("f-12px.woff2")}@media (max-width: 860px){.c{top:1px}}@media (min-width: 861px) and (max-width: 1100px){.d{inset:0}}@container main (max-width: 1420px){.e{gap:.5px}}.x2px{left:0}';
+    const big = scaleCss(css, 2);
+    ok(big === '.a{padding:20px 9px;margin:0 -4px;width:calc(100% - 48px)}.b::after{content:"12px"}@font-face{src:url("f-12px.woff2")}@media (max-width: 1720px){.c{top:2px}}@media (min-width: 1721px) and (max-width: 2200px){.d{inset:0}}@container main (max-width: 2840px){.e{gap:1px}}.x2px{left:0}' && scaleCss(css, 1) === css,
+      'taille du texte : chaque mesure de la feuille doublée, les seuils aussi, toujours jointifs ; rien dans une chaîne, une adresse ou un nom', big);
+    const z = [zoomOf('200'), zoomOf('125'), zoomOf('90'), zoomOf('250'), zoomOf('abc'), zoomOf('200', 390), zoomOf('200', 1360), zoomOf('150', 300)];
+    ok(z.join() === '2,1.25,1,1,1,1.2,2,1', '… de 100 à 200 % ; sur un écran étroit, pas au-delà de ce qui tient (320 points de large)', z);
   }
   { // Partager un dossier ou un calendrier : trois niveaux, et les droits d'accès d'IMAP
     const round = ['box', 'cal'].every((k) => ORDER.every((l) => levelOf(k, rightsOf(k, l)) === l));

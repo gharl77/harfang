@@ -33,6 +33,7 @@ message on the right.
 - [Offline](#offline)
 - [Notifications](#notifications)
 - [Settings](#settings)
+- [Accessibility](#accessibility)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 
 ## Reading
@@ -669,6 +670,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | Group | Section | Content |
 |---|---|---|
 | Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
+| | Accessibility | Text size (up to 200%), more legible or dyslexia font, reduced motion, high contrast, screen reader announcements |
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover, quick steps |
 | | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, requested read receipts, quoted text, opened links (without tracking parameters), verified senders’ logos, new senders to screen, senders without warnings, ignored conversations |
 | Mail | Composing | Font, undo send, forgotten attachment, default reply, addresses on other sites, signature, templates and their fields |
@@ -699,8 +701,8 @@ attach to a problem report: version, mode, account type and browser — never an
 opens a new message in Harfang.
 
 Your signatures, templates, favorites, categories, reading preferences, quick steps, saved searches and ignored conversations
-follow you from one device to another: what you change on one adds to what you changed on the other. Pane widths, style and notifications stay
-specific to each device.
+follow you from one device to another, and so do your accessibility settings: what you change on one adds to what you changed on the other.
+Pane widths, style, text size and notifications stay specific to each device.
 
 **Signing out** stops this device's notifications and leaves nothing personal on it: no signature, template,
 learned address, attachment or message kept for offline use. Without a network, the session is closed on the server as soon as it
@@ -710,6 +712,25 @@ with the same browser inherits nothing.
 The “Clear line” style is the light counterpart of the default style:
 
 ![The Clear line style](../images/en/ligne-claire.jpg)
+
+## Accessibility
+
+In **Settings → Accessibility**:
+
+- **Text size**, from 100 to 200%: the whole interface grows, icons and messages included, as with the browser's zoom. A
+  window that becomes too narrow takes the phone layout; on a phone, the size stops where everything still fits (around 120%
+  on a 390-point screen). This setting belongs to each device.
+- **Interface font**: the style's own (the comic lettering), a more legible one (the device's), or one for dyslexia:
+  OpenDyslexic if it is installed on the device, otherwise Comic Neue, with more space between letters, words and lines, and
+  no forced capitals or italics. Received emails keep their font.
+- **Reduced motion**: no more animations or transitions. Harfang already follows what the system asks.
+- **High contrast**: stronger secondary text and borders, a thicker focus outline, underlined links; likewise when the
+  system asks for more contrast.
+- **Screen reader**: a message arriving in the open list is announced (“New message from…”), as is the number of results of
+  a search, without showing anything on screen. It can be turned off.
+
+Every button, field, menu and window carries a name that a screen reader reads (VoiceOver, NVDA, TalkBack), and everything
+can be done from the keyboard (see [Keyboard shortcuts](#keyboard-shortcuts)).
 
 ## Keyboard shortcuts
 

@@ -19,10 +19,11 @@ import { keysSetting } from './cles.js';
 import { devicesSetting } from './appareils.js';
 import { newerLine } from './nouvelle.js';
 import { makeSub, subRule, tagOf } from './sousadresse.js';
+import { SIZES, px } from './acces.js';
 
 // Les sections des paramètres, pour la palette de commandes (Ctrl+K) : les mêmes que dans la fenêtre, et à la même condition.
 export function settingsTabs(ctx) {
-  return [['look', t('Apparence'), 'image'], ['list', t('Liste des messages'), 'list'], ['notif', t('Notifications'), 'bell'], ['read', t('Lecture'), 'mailOpen'], ['write', t('Rédaction'), 'compose'],
+  return [['look', t('Apparence'), 'image'], ['access', t('Accessibilité'), 'access'], ['list', t('Liste des messages'), 'list'], ['notif', t('Notifications'), 'bell'], ['read', t('Lecture'), 'mailOpen'], ['write', t('Rédaction'), 'compose'],
     !ctx.session.viewing && ctx.session.offline && ['offline', t('Hors ligne'), 'cloudOff'], !ctx.session.viewing && rulesAvailable() && ['junk', t('Indésirables'), 'shield'],
     !ctx.session.viewing && rulesAvailable() && ['rules', t('Règles'), 'move'],
     !ctx.noKeywords && ['cats', t('Catégories'), 'tag'], ['account', ctx.extraSections ? t('Ce compte de courriel') : t('Compte'), 'users'],
@@ -44,6 +45,18 @@ export function openSettings(ctx) {
       field(t('Raccourcis clavier à une touche'), select('keys', [['on', t('Activés')], ['off', t('Désactivés')]]), t('Par exemple R pour répondre. Les flèches et Échap restent actifs.')),
       field(t('Mode débogage'), h('input.switch', { type: 'checkbox', role: 'switch', checked: debugOn(), onchange: (e) => setDebug(e.target.checked) }),
         t('Écrit le détail de chaque opération dans la console du navigateur. Utile pour chercher une panne.')),
+    ]],
+    // Voir acces.js. Les courriels reçus n'en changent pas : ils grandissent seulement avec le reste.
+    access: [t('Accessibilité'), 'access', () => [
+      field(t('Taille du texte'), select('textSize', SIZES.map((v) => [v, v === '100' ? t('{0} % (normale)', v) : t('{0} %', v)])),
+        t('Agrandit toute l’interface et les messages, comme le zoom du navigateur. Une fenêtre trop étroite prend alors la disposition du téléphone ; sur un téléphone, la taille s’arrête là où tout tient encore.')),
+      field(t('Police de l’interface'), select('uiFont', [['style', t('Celle du style (lettrage de bande dessinée)')], ['legible', t('Plus lisible (celle de l’appareil)')], ['dyslexia', t('Pour la dyslexie')]]),
+        t('Pour la dyslexie : OpenDyslexic si elle est installée sur l’appareil, sinon Comic Neue, avec plus d’espace entre les lettres, les mots et les lignes, sans capitales ni italiques imposées. Les courriels reçus gardent leur police.')),
+      field(t('Mouvement'), select('motion', [['auto', t('Selon le système')], ['reduce', t('Réduit : sans animations')]])),
+      field(t('Contraste'), select('contrast', [['auto', t('Selon le système')], ['more', t('Élevé')]]), t('Texte secondaire, bordures et contours plus francs ; liens soulignés.')),
+      field(t('Lecteur d’écran'), select('announce', [['on', t('Annoncer les nouveaux messages et les résultats d’une recherche')], ['off', t('Ne rien annoncer de plus')]]),
+        t('Ce qui arrive dans la liste ouverte, et le nombre de résultats d’une recherche, sont dits sans rien montrer.')),
+      h('p.muted', t('La taille du texte est propre à cet appareil ; le reste vous suit d’un appareil à l’autre.')),
     ]],
     list: [t('Liste des messages'), 'list', () => {
       const QUICK = [['archive', t('Archiver')], ['trash', t('Supprimer')], ['read', t('Lu / non lu')], ['flag', t('Indicateur')], ['todo', t('À faire')], ['pin', t('Épingler')], ['junk', t('Indésirable')]];
@@ -108,7 +121,7 @@ export function openSettings(ctx) {
       const quietRow = h('div.quiet-hours', { hidden: !prefs.notifQuiet }, ...[['notifFrom', t('De')], ['notifTo', t('à')]].map(([key, label]) => h('label.inline', h('span', label), h('input.field', { type: 'time', value: prefs[key], required: true, onchange: (e) => { if (!e.target.value) return; prefs[key] = e.target.value; savePrefs(); changed(); } }))));
       const listBox = h('textarea.field', { rows: 4, hidden: prefs.notifPeople !== 'list', spellcheck: 'false', autocapitalize: 'none', 'aria-label': t('Adresses'), placeholder: t('une adresse ou @domaine.com par ligne'), onchange: (e) => { prefs.notifList = [...new Set(e.target.value.split(/[\s,;]+/).map((x) => x.trim().toLowerCase().replace(/^mailto:/, '')).filter((x) => /^[^\s@]*@[^\s@]+\.[^\s@]+$/.test(x)))].slice(0, 200); e.target.value = prefs.notifList.join('\n'); savePrefs(); changed(); } }, prefs.notifList.join('\n'));
       const acc = ctx.accountId || '', inboxId = ctx.flatBoxes().find(({ box }) => box.role === 'inbox')?.box.id, chosen = () => prefs.notifBoxes[acc] || [inboxId];
-      const boxRows = ctx.flatBoxes().filter(({ box }) => !['drafts', 'sent', 'trash', 'junk'].includes(box.role)).map(({ box, depth }) => h('label.inline', { style: `padding-inline-start:${depth * 16}px` }, h('input.check', { type: 'checkbox', checked: chosen().includes(box.id), onchange: (e) => {
+      const boxRows = ctx.flatBoxes().filter(({ box }) => !['drafts', 'sent', 'trash', 'junk'].includes(box.role)).map(({ box, depth }) => h('label.inline', { style: `padding-inline-start:${px(depth * 16)}px` }, h('input.check', { type: 'checkbox', checked: chosen().includes(box.id), onchange: (e) => {
         const next = e.target.checked ? [...chosen(), box.id] : chosen().filter((x) => x !== box.id);
         prefs.notifBoxes = { ...prefs.notifBoxes, [acc]: next }; if (next.length === 1 && next[0] === inboxId) delete prefs.notifBoxes[acc];
         savePrefs(); changed();
@@ -458,7 +471,7 @@ export function openSettings(ctx) {
   if (ctx.session.viewing) { delete sections.junk; delete sections.rules; delete sections.offline; }
   // Regroupées par sujet, pour s'y retrouver quand la liste s'allonge.
   const GROUPS = [
-    [t('Affichage'), ['look', 'list', 'read']],
+    [t('Affichage'), ['look', 'access', 'list', 'read']],
     [t('Courriel'), ['write', 'notif', 'offline', 'cats', 'junk', 'rules', 'account']],
     ['Harfang', ['accounts', 'profile', 'admin', 'about']],
   ].map(([label, keys]) => [label, keys.filter((k) => sections[k])]).filter(([, keys]) => keys.length);

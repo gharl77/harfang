@@ -44,6 +44,8 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
 - **Hors ligne** : rien de ce que vous écrivez n'est perdu, et tout reprend de soi-même ; au choix, l'appareil garde vos derniers
   messages : Harfang s'ouvre sans réseau, et ce que vous envoyez part au retour, une seule fois
 - **Sur téléphone** : affichage plein écran, gestes, installation sur l'écran d'accueil
+- **Accessibilité** : texte jusqu'à 200 %, police plus lisible ou pour la dyslexie, mouvement réduit, contraste élevé,
+  annonces pour le lecteur d'écran
 - Des réglages qui vous suivent d'un appareil à l'autre
 - **Plusieurs comptes** : connexion locale facultative, avec autant de comptes de courriel par personne
   qu'on veut — chacun avec son titre et sa pastille de couleur — et un administrateur qui gère les personnes ;

@@ -8,6 +8,7 @@ import { isAside, partName, unnamed } from './parts.js';
 import { plainCopy } from './paste.js';
 import { highlightIn } from './find.js';
 import { cleanLink } from './liens.js';
+import { textZoom } from './acces.js';
 
 const linked = (text) => escapeHtml(text).replace(/\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g, (u) => `<a href="${u}">${u}</a>`)
   .replace(/(^|[\s(<;])([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g, (_, pre, m) => `${pre}<a href="mailto:${m}">${m}</a>`);
@@ -231,7 +232,7 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}${terms.length ? '::highlig
     for (const n of doc.querySelectorAll('style')) if (VIEW.test(n.textContent)) n.textContent = still(n.textContent, tall);
     // Ajuste la hauteur du cadre à son contenu. La mesure est regroupée par image d'animation et
     // n'écrit que si la valeur change : sans cela, l'observateur de taille se relance sans fin.
-    let last = -1, lastWidth = -1, zoomed = false, elastic = false, pending = 0;
+    let last = -1, lastWidth = -1, lastZoom = 1, zoomed = false, elastic = false, pending = 0;
     const set = (n) => { if (Math.abs(n - last) > 1) { last = n; f.style.height = n + 'px'; } };
     const restart = () => { last = -1; f.style.height = ''; };
     // Place pour la barre de défilement horizontale, quand le message est plus large que le cadre.
@@ -242,15 +243,16 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}${terms.length ? '::highlig
       pending = 0;
       const room = page.clientWidth;
       if (!room) return; // cadre masqué : il sera mesuré en paraissant
-      const narrow = innerWidth <= 860;
-      if (room !== lastWidth || (narrow && page.scrollWidth > room + 4)) {
+      // La taille du texte choisie (voir acces.js) agrandit le message comme une loupe ; la disposition du téléphone vient plus tôt.
+      const z = textZoom(), narrow = innerWidth <= 860 * z;
+      if (room !== lastWidth || z !== lastZoom || (narrow && page.scrollWidth > room + 4)) {
         // Sur téléphone, une infolettre plus large que l'écran est réduite pour tenir, comme dans Gmail.
         // Une image reçue après coup peut l'élargir encore : la réduction est alors recalculée.
-        lastWidth = room;
-        doc.body.style.zoom = '';
-        const natural = page.scrollWidth;
-        zoomed = narrow && natural > room + 4;
-        if (zoomed) doc.body.style.zoom = String(Math.max(0.35, room / natural).toFixed(3));
+        lastWidth = room; lastZoom = z;
+        doc.body.style.zoom = z === 1 ? '' : String(z);
+        const natural = page.scrollWidth, shrink = narrow && natural > room + 4;
+        zoomed = z !== 1 || shrink;
+        if (shrink) doc.body.style.zoom = String(Math.max(0.35, z * room / natural).toFixed(3));
       }
       const scroller = elastic ? f.closest('.rd-scroll') : null, top = scroller?.scrollTop;
       if (elastic) restart();
@@ -268,6 +270,8 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}${terms.length ? '::highlig
       onHeight?.(last);
     };
     const fit = () => { if (!pending) pending = requestAnimationFrame(measure); };
+    f.dataset.taille = '';
+    f.addEventListener('taille', fit);
     // Un lien vers une autre partie du message désigne le cadre lui-même…
     for (const a of doc.querySelectorAll('a[href^="#"]')) { a.setAttribute('href', 'about:srcdoc' + a.getAttribute('href')); a.target = '_self'; }
     // … et, facultatif, l'historique cité replié, comme les « … » de Gmail : une case à cocher et son étiquette. Rien n'est

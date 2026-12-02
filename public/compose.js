@@ -2,6 +2,7 @@
 import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, locale, signatureFor, fontCss, undoLabel, prefsRoom } from './ui.js';
 import { FIELD, FIELD_NAMES, fieldOf, fillFields, firstName } from './champs.js';
 import { mentions } from './mention.js';
+import { textZoom } from './acces.js';
 import { bind, upload, blobOf, blobUrl, mailPath, ref } from './jmap.js';
 import { attName, bodyOf, filesOf, relaying, sanitize } from './mailview.js';
 import { richTools } from './richtext.js';
@@ -366,7 +367,7 @@ export function createComposer(ctx) {
       onpaste: (e) => { const f = pastedFiles(e); if (f.length) { e.preventDefault(); placeFiles(f); } else setTimeout(adoptImages); },
       ondrop: (e) => { const f = [...(e.dataTransfer?.files || [])]; if (f.some(isImage)) { e.preventDefault(); e.stopPropagation(); editor.focus(); placeFiles(f); } else if (!f.length) setTimeout(adoptImages); } });
     c.editor = editor;
-    editor.style.cssText = fontCss();
+    editor.style.cssText = fontCss(true);
     // « @Léa » : la personne est écrite et ajoutée aux destinataires, si elle n'y est pas déjà.
     c.mentionsOff = mentions(editor, { people: () => ctx.contacts(), pick: (p) => {
       const k = p.email.toLowerCase();
@@ -475,11 +476,15 @@ export function createComposer(ctx) {
     const fitCite = () => {
       const q = editor.querySelector('.harfang-cite');
       if (!q) return;
-      editor.style.setProperty('--cite', '1');
+      // À la taille du texte choisie (voir acces.js), comme le reste.
+      const z = textZoom();
+      editor.style.setProperty('--cite', String(z));
       const room = q.clientWidth, need = q.scrollWidth;
-      if (editor.clientWidth <= 760 && need > room + 4) editor.style.setProperty('--cite', String(Math.max(.4, room / need).toFixed(3)));
+      if (editor.clientWidth <= 760 * z && need > room + 4) editor.style.setProperty('--cite', String(Math.max(.4, z * room / need).toFixed(3)));
     };
     new ResizeObserver(fitCite).observe(editor);
+    editor.dataset.taille = '';
+    editor.addEventListener('taille', fitCite);
     if (c.quiet) return;
     (c.mode === 'new' || c.mode === 'forward' || c.mode === 'again' ? fields.to.input : editor).focus();
     if (c.mode === 'reply' || c.mode === 'replyAll') { const sel = getSelection(); sel.collapse(editor, 0); }

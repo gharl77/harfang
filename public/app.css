@@ -711,7 +711,7 @@ body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 }
 @keyframes sheet { from { translate: 0 40px; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
 @media print { .top, .nav, .cmdbar, .list, .split, .toasts { display: none !important; } body { overflow: visible; } }
 
@@ -1295,4 +1295,35 @@ dialog.palette::backdrop { background: rgb(10 12 20 / .45); backdrop-filter: blu
   .step-act .step-kind, .step-act.has-detail .step-kind { grid-column: 2; }
   .step-act .step-detail { grid-column: 2; grid-row: 2; }
   .step-act > .ibtn { grid-column: 3; }
+}
+
+/* =====================================================================
+   Accessibilité (Réglages → Accessibilité, voir acces.js). La taille du
+   texte agrandit la feuille entière ; ces règles font le reste. Le
+   contenu des courriels n'en change pas.
+   ===================================================================== */
+:root { --z: 1; }
+/* Les icônes suivent la taille du texte. */
+.ico { zoom: var(--z); }
+/* Plus lisible : la police de l'appareil, sans le lettrage de bande dessinée. Pour la dyslexie : OpenDyslexic si elle est
+   installée, sinon la Comic Neue embarquée ; plus d'espace entre les lettres, les mots et les lignes ; ni capitales ni
+   italiques imposées. La rédaction garde sa police : c'est le contenu du courriel. */
+:root[data-font="legible"] { --font: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, Verdana, sans-serif; --font-title: var(--font); }
+:root[data-font="dyslexia"] { --font: "OpenDyslexic", "Comic Neue", "Comic Sans MS", Verdana, sans-serif; --font-title: var(--font); }
+:root[data-font="dyslexia"] body { letter-spacing: .04em; word-spacing: .14em; line-height: 1.7; }
+:root[data-font="dyslexia"] :is(button, input, select, textarea) { letter-spacing: inherit; word-spacing: inherit; }
+:root:is([data-font="legible"], [data-font="dyslexia"]) :is(.brand span, .lh-top h1, .rd-head h2, .mod-bar h1, .login-card h1, .dlg h2, .set-pane h3, .c-head h2, .empty .big, .group, .nav-title, .btn.primary, .all-head h2, .about-name) { font-weight: 700; letter-spacing: normal; }
+:root[data-font="dyslexia"] :is(.nav-title, .set-group, .settings h3, .group) { text-transform: none; }
+:root[data-font="dyslexia"] :is(em, i, cite) { font-style: normal; }
+/* Moins de mouvement : demandé ici (le système, voir plus haut). */
+:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+/* Plus de contraste : demandé ici, ou par le système (« Augmenter le contraste »). Texte secondaire et bordures à 3:1 au moins
+   sur chaque fond, contour du focus plus épais, liens soulignés. */
+:root[data-contrast="more"] { --muted: light-dark(#3a3630, #e4e8f6); --border: light-dark(#857b66, #8d99cc); }
+:root[data-contrast="more"] :focus-visible { outline-width: 3px; }
+:root[data-contrast="more"] :is(a, .linkbtn) { text-decoration: underline; }
+@media (prefers-contrast: more) {
+  :root[data-contrast="auto"] { --muted: light-dark(#3a3630, #e4e8f6); --border: light-dark(#857b66, #8d99cc); }
+  :root[data-contrast="auto"] :focus-visible { outline-width: 3px; }
+  :root[data-contrast="auto"] :is(a, .linkbtn) { text-decoration: underline; }
 }

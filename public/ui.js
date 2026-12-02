@@ -5,6 +5,7 @@ import { wipe } from './reserve.js';
 import { applyOps, diffPrefs } from './merge.js';
 import { USUAL } from './notice.js';
 import { personName } from './parts.js';
+import { applyAccess, px } from './acces.js';
 
 // ---------- préférences ----------
 const DEFAULTS = {
@@ -23,9 +24,12 @@ const DEFAULTS = {
   ignored: [], // conversations ignorées (voir ignore.js)
   notifQuiet: false, notifFrom: '22:00', notifTo: '07:00', notifPeople: 'all', notifList: [], notifBoxes: {}, remind: 'own', zone: '', weekStart: 'auto', hiddenCals: [], agendasOff: [], todoOn: false, calMode: 'month',
   offline: '', // ce que cet appareil garde pour s'ouvrir sans réseau : rien, « mail » ou « all » (voir horsligne.js)
+  // Accessibilité (voir acces.js) : taille du texte en %, police (« style », « legible », « dyslexia »), mouvement (« auto »,
+  // « reduce »), contraste (« auto », « more »), annonces du lecteur d'écran (« on », « off »).
+  textSize: '100', uiFont: 'style', motion: 'auto', contrast: 'auto', announce: 'on',
 };
 // Ceux-ci tiennent à l'appareil, quelle que soit la personne ; le reste est à elle.
-const DEVICE = ['theme', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look', 'notifDetail', 'notifBadge', 'notifQuiet', 'notifFrom', 'notifTo', 'calMode'];
+const DEVICE = ['theme', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look', 'notifDetail', 'notifBadge', 'notifQuiet', 'notifFrom', 'notifTo', 'calMode', 'textSize'];
 export const prefs = (() => {
   try { return { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}') }; } catch { return structuredClone(DEFAULTS); }
 })();
@@ -65,7 +69,7 @@ export function forgetPerson() {
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
-const SYNCED = ['cleanLinks', 'bimi', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
+const SYNCED = ['cleanLinks', 'bimi', 'uiFont', 'motion', 'contrast', 'announce', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
 // Avec plusieurs comptes de courriel, ceux-ci sont propres à chaque compte ; le reste suit la personne.
 const PER_ACCOUNT = ['screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'favs', 'snoozeBox', 'hiddenCals', 'todoOn', 'searches', 'ignored', 'steps'];
 // Un lieu où des réglages sont gardés : son adresse, lesquels, ce que le serveur en a (« base »), et les retouches
@@ -197,7 +201,11 @@ export function signatureFor(identityId) {
   return prefs.signature.trim() ? String(prefs.signature).trim().replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(/\n/g, '<br>') : '';
 }
 const FONTS = { system: 'system-ui,-apple-system,Segoe UI,Roboto,sans-serif', arial: 'Arial,Helvetica,sans-serif', georgia: 'Georgia,serif', verdana: 'Verdana,Geneva,sans-serif', times: '"Times New Roman",Times,serif', courier: '"Courier New",Courier,monospace' };
-export const fontCss = () => `font-family:${FONTS[prefs.font] || FONTS.system};font-size:${Number(prefs.fontSize) || 11}pt`;
+// « screen » : dans la fenêtre de rédaction, à la taille du texte choisie (voir acces.js) ; le message envoyé garde la sienne.
+export const fontCss = (screen = false) => {
+  const pt = (Number(prefs.fontSize) || 11) + 'pt';
+  return `font-family:${FONTS[prefs.font] || FONTS.system};font-size:${screen ? `calc(${pt} * var(--z, 1))` : pt}`;
+};
 // « Annuler » a deux sens : renoncer (Cancel) et défaire une action (Undo).
 export const undoLabel = () => (lang() === 'fr' ? 'Annuler' : 'Undo');
 export function applyPrefs() {
@@ -207,6 +215,7 @@ export function applyPrefs() {
   r.dataset.density = prefs.density;
   r.dataset.preview = prefs.preview;
   r.dataset.avatars = prefs.avatars;
+  applyAccess(prefs);
   const skip = document.querySelector('.skip');
   if (skip) skip.textContent = t('Aller à la liste des messages');
 }
@@ -274,6 +283,7 @@ const ICONS = {
   place: P('M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z') + '<circle cx="12" cy="10" r="2.500"/>',
   userPlus: '<circle cx="9" cy="8" r="4"/>' + P('M2 20c.6-3.600 3.400-6 7-6s6.400 2.400 7 6') + P('M19 8v6M16 11h6'),
   users: '<circle cx="9" cy="8" r="3.500"/>' + P('M2.500 20c.500-4 3-6 6.500-6s6 2 6.500 6') + P('M16 4.700a3.500 3.500 0 0 1 0 6.600M18.500 14.500c1.800.900 2.800 2.700 3 5.500'),
+  access: '<circle cx="12" cy="12" r="9.500"/><circle cx="12" cy="7.200" r="1.400"/>' + P('M7.500 10.300 12 11l4.500-.700M12 11v3.300l-2.400 4.200M12 14.300l2.400 4.200'),
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/>' + P('M3 10h18M8 3v4M16 3v4'),
   cake: P('M4 21v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7M3 21h18') + P('M4 16.500c2 1.500 3.300 1.500 5.300 0s3.400-1.500 5.400 0 3.300 1.500 5.300 0') + P('M12 12V8M12 5.500c-.900-.800-.900-1.700 0-2.800.900 1.100.900 2 0 2.800z'),
   plus: P('M12 5v14M5 12h14'),
@@ -351,7 +361,7 @@ export function menu(anchor, items, head = null) {
   const el = h('div.menu', { role: 'menu', tabIndex: -1 }, head, items.filter(Boolean).map((it) => (it === '-'
     ? h('div.menu-sep', { role: 'separator' }) : it.title ? h('div.menu-title', it.title)
     : h('button.menu-item', { type: 'button', role: it.checked != null ? 'menuitemcheckbox' : 'menuitem', 'aria-checked': it.checked != null ? String(!!it.checked) : null, disabled: !!it.disabled, class: it.danger ? 'is-danger' : '',
-        style: it.depth ? `padding-inline-start:${12 + it.depth * 16}px` : null,
+        style: it.depth ? `padding-inline-start:${px(12 + it.depth * 16)}px` : null,
         onclick: () => { done(); it.fn?.(); } },
       it.swatch ? h('i.dot', { style: `--c:${it.swatch}`, class: it.checked === false ? 'is-off' : '' }) : it.checked != null ? h('span.menu-check', it.checked ? icon('check', 16) : null) : (it.icon ? icon(it.icon, 16) : null),
       h('span.menu-label', it.label), it.hint && h('kbd', it.hint)))));
