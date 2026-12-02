@@ -224,6 +224,10 @@ passent par le serveur Harfang dans la rédaction aussi ; le message envoyé gar
 - **Options du message** (le bouton « ⋯ » de la rédaction) : **importance haute** ou **basse**, que Outlook et la plupart des
   logiciels montrent ; et **demander un accusé de lecture**. Ce qui est choisi se rappelle sous les destinataires, se retire
   d'un clic, et reste avec le brouillon. Un accusé n'est jamais garanti : le destinataire choisit de l'envoyer ou non.
+- **Transférer en pièce jointe** (menu « ⋯ » d'un message) : le message entier part joint, en .eml, avec ses en-têtes et ses
+  pièces ; le destinataire l'ouvre comme un courriel. Utile pour signaler un message à qui gère votre courriel.
+- **Renvoyer ce message** (menu « ⋯ » d'un message que vous avez envoyé) : il se rouvre comme un nouveau, avec ses
+  destinataires, son objet, son texte, ses pièces et son importance ; changez ce qu'il faut et envoyez.
 - **Annuler l'envoi** : si vous activez ce délai dans les réglages, un bandeau permet de rattraper le
   message pendant quelques secondes. Il part ensuite même si vous avez fermé Harfang ; s'il est refusé en votre absence, vous
   l'apprenez à l'ouverture suivante. Changer de compte ou se déconnecter le fait partir tout de suite.

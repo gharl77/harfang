@@ -681,6 +681,7 @@ Object.assign(EN, {
   'Le message d’origine n’est ni joint à cet avis ni dans vos éléments envoyés.': 'The original message is neither attached to this report nor in your sent items.',
   'Le message d’origine est repris comme brouillon.': 'The original message is taken up again as a draft.',
   'Le message d’origine n’a pas pu être repris': 'The original message could not be taken up again',
+  'Transférer en pièce jointe': 'Forward as attachment', 'Renvoyer ce message': 'Resend this message',
   'Barré': 'Strikethrough', 'Surligner': 'Highlight', 'Insérer un tableau': 'Insert a table', 'Colonnes × lignes': 'Columns × rows',
   'Importance haute': 'High importance', 'Importance basse': 'Low importance', 'Options du message': 'Message options',
   'Demander un accusé de lecture': 'Request a read receipt', 'Accusé de lecture demandé': 'Read receipt requested',

@@ -6,7 +6,7 @@ import { richTools } from './richtext.js';
 import { watchPaste } from './paste.js';
 import { plainText } from './plaintext.js';
 import { offersFile } from './offers.js';
-import { unnamed } from './parts.js';
+import { tidyName, unnamed } from './parts.js';
 import { plain } from './vcard.js';
 import { nudgeAt, nudgeWords } from './relance.js';
 import { nudgeLabel, nudgeMenu } from './nudge.js';
@@ -141,7 +141,8 @@ export function createComposer(ctx) {
   // Renvoie false si le message en cours n'a pas pu être mis à l'abri : il reste alors à l'écran.
   // « moved » : le brouillon d'un autre compte, dont ce message est la suite ; il n'est retiré qu'une fois celui-ci enregistré.
   // « refused » : des adresses qu'un avis de non-remise dit refusées, marquées pour être corrigées.
-  async function open({ mode = 'new', email = null, to = [], cc = [], bcc = [], subject = '', body = '', atts = [], draftId = null, moved = null, rescue = null, refused = [] } = {}) {
+  // « attach » (pour un transfert) : le message part en pièce jointe, entier, plutôt que cité.
+  async function open({ mode = 'new', email = null, to = [], cc = [], bcc = [], subject = '', body = '', atts = [], draftId = null, moved = null, rescue = null, refused = [], attach = false } = {}) {
     if (c && !(await close())) return false;
     const ids = ctx.identities();
     const me = myEmails();
@@ -184,7 +185,11 @@ export function createComposer(ctx) {
     } else {
       const fw = mode === 'forward';
       c.subject = prefix(fw ? 'fw' : 're', email.subject);
-      if (fw) {
+      if (fw && attach) {
+        // Le message entier, tel qu'il est arrivé (.eml) : ses en-têtes, son texte et ses pièces ; on l'ouvre comme un courriel.
+        const name = (tidyName(email.subject || '') || 'message').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'message';
+        c.atts = email.blobId ? [{ blobId: email.blobId, name: name + '.eml', type: 'message/rfc822', size: email.size || 0 }] : [];
+      } else if (fw) {
         c.atts = filesOf(email, from).map((a) => ({ blobId: a.blobId, name: attName(a), type: a.type, size: a.size }));
       } else {
         const sender = email.replyTo?.length ? email.replyTo : (email.from || []);
@@ -204,7 +209,7 @@ export function createComposer(ctx) {
         const mine = [...(email.to || []), ...(email.cc || [])].find((a) => me.has(a.email.toLowerCase()));
         c.identityId = ids.find((i) => i.email.toLowerCase() === mine?.email.toLowerCase())?.id || c.identityId;
       }
-      c.html = quoteHtml(email, c.identityId);
+      c.html = fw && attach ? signatureHtml(c.identityId) : quoteHtml(email, c.identityId);
     }
     if (mode !== 'draft' && !rescue) c.bcc.push(...hiddenCopies(c.identityId, c.bcc));
     render();

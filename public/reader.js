@@ -355,6 +355,8 @@ function alertsOf(e, body) {
   if (doubt || (!calmed && !isSafe(from.email))) for (const l of links) out.push(t('Un lien affiche « {0} », mais mène à « {1} ».', l.shown, l.real));
   return out;
 }
+// Un message qu'on a soi-même envoyé : rangé dans les éléments envoyés, ou parti d'une de nos adresses.
+const mineOf = (e) => !!(role('sent') && e.mailboxIds?.[role('sent').id]) || (e.from || []).some((a) => (S.identities || []).some((i) => i.email?.toLowerCase() === a.email?.toLowerCase()));
 function msgMenu(e, anchor, card) {
   const unread = !e.keywords.$seen, flagged = !!e.keywords.$flagged;
   const sender = e.from?.[0]?.email;
@@ -376,6 +378,8 @@ function msgMenu(e, anchor, card) {
     sender && rulesAvailable() && !isSafe(sender) && { label: t('Approuver {0}', sender), icon: 'shield', fn: () => senderRule('safe', sender) },
     sender && rulesAvailable() && { label: t('Créer une règle…'), icon: 'move', fn: () => editRule(settingsCtx(), { id: newId(), name: who(e.from[0]), enabled: true, match: 'all', conds: [{ field: 'from', op: 'is', value: sender }], stop: true }, true) },
     '-',
+    e.blobId && { label: t('Transférer en pièce jointe'), icon: 'forward', fn: () => composer.open({ mode: 'forward', email: e, attach: true }) },
+    mineOf(e) && { label: t('Renvoyer ce message'), icon: 'send', fn: () => composer.open({ mode: 'again', email: e }) },
     { label: t('Imprimer'), icon: 'print', fn: () => printMessage(e, card) },
     e.blobId && { label: t('Télécharger le message (.eml)'), icon: 'download', fn: () => { h('a', { href: blobUrl(e.blobId, (tidyName(e.subject) || 'message').slice(0, 80) + '.eml', 'message/rfc822', true), download: '' }).click(); } },
   ]);

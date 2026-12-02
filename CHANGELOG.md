@@ -33,7 +33,9 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Importance haute ou basse** (en-têtes « Importance » et « X-Priority », que lisent Outlook et les autres) et **demande d'accusé de lecture**, dans « Options du message » (le bouton « ⋯ » de la rédaction). Rappelées sous les destinataires, gardées avec le brouillon, la copie de secours et l'envoi hors ligne. Aussi en mode IMAP et comptes locaux.
 - **À la lecture** : un « ! » rouge pour l'importance haute, une flèche pour la basse. Un accusé demandé se propose au-dessus du message, **Envoyer l'accusé** ou **Ne pas envoyer** : rien ne part tout seul, la question ne revient pas (mot-clé « $MDNSent », que lisent aussi Thunderbird et les autres), et l'adresse est dite si l'accusé irait ailleurs que chez l'expéditeur. Jamais pour un indésirable ni à la corbeille ; Réglages → Lecture peut les refuser tous. L'accusé envoyé est en règle (RFC 8098) et ne reste pas dans les éléments envoyés.
 - Un accusé qui revient se lit en clair : « … a ouvert votre message », ou l'a supprimé sans l'ouvrir.
-- **Essais** : 4 pour l'importance et les accusés (en-têtes, accusé écrit et relu), 1 pour l'envoi IMAP de ces en-têtes ; 5 parcours d'interface (mise en forme, options gardées avec le brouillon, accusé envoyé, refusé, reçu).
+- **Transférer en pièce jointe** (menu « ⋯ » d'un message) : le message entier part en .eml, en-têtes et pièces compris, sans citation.
+- **Renvoyer ce message** (menu « ⋯ » d'un message envoyé) : il se rouvre comme un nouveau, destinataires, objet, texte, pièces et importance compris.
+- **Essais** : 4 pour l'importance et les accusés (en-têtes, accusé écrit et relu), 2 pour l'envoi IMAP (ces en-têtes, un message joint en entier) ; 7 parcours d'interface (mise en forme, options gardées avec le brouillon, accusé envoyé, refusé, reçu, transfert en pièce jointe, renvoi).
 
 **Messages revenus**
 
@@ -78,7 +80,9 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **High or low importance** (the “Importance” and “X-Priority” headers, read by Outlook and the others) and **read receipt request**, in “Message options” (the composer's “⋯” button). Recalled under the recipients, kept with the draft, the rescue copy and offline sending. Also in IMAP mode and local accounts.
 - **When reading**: a red “!” for high importance, an arrow for low. A requested receipt is offered above the message, **Send the receipt** or **Don’t send**: nothing is sent by itself, the question does not come back (the “$MDNSent” keyword, also read by Thunderbird and the others), and the address is shown if the receipt would go somewhere other than the sender. Never for junk or in the trash; Settings → Reading can refuse them all. The receipt sent is a proper one (RFC 8098) and does not stay in sent items.
 - A receipt that comes back reads plainly: “… opened your message”, or deleted it without opening it.
-- **Tests**: 4 for importance and receipts (headers, receipt written and read back), 1 for IMAP sending of these headers; 5 interface flows (formatting, options kept with the draft, receipt sent, refused, received).
+- **Forward as attachment** (a message's “⋯” menu): the whole message goes as an .eml, headers and attachments included, without quoting.
+- **Resend this message** (the “⋯” menu of a sent message): it reopens as a new one, recipients, subject, text, attachments and importance included.
+- **Tests**: 4 for importance and receipts (headers, receipt written and read back), 2 for IMAP sending (these headers, a whole message attached); 7 interface flows (formatting, options kept with the draft, receipt sent, refused, received, forward as attachment, resend).
 
 **Returned messages**
 

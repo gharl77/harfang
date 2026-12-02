@@ -213,6 +213,10 @@ the message you send keeps their original address.
 - **Message options** (the composer's “⋯” button): **high** or **low importance**, which Outlook and most mail apps show;
   and **request a read receipt**. What you chose is recalled under the recipients, removed with one click, and kept with the
   draft. A receipt is never guaranteed: the recipient chooses whether to send it.
+- **Forward as attachment** (a message's “⋯” menu): the whole message goes attached, as an .eml, with its headers and
+  attachments; the recipient opens it like an email. Handy to report a message to whoever runs your email.
+- **Resend this message** (the “⋯” menu of a message you sent): it reopens as a new one, with its recipients, subject,
+  text, attachments and importance; change what you need and send.
 - **Undo send**: if you turn this delay on in the settings, a banner lets you take the message back for a
   few seconds. It is then sent even if you have closed Harfang; if it is refused while you are away, you are told the next time you
   open it. Switching accounts or signing out sends it at once.

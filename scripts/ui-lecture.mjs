@@ -198,6 +198,32 @@ try {
   ok(/luc@exemple\.ca a ouvert votre message/.test(r?.said || ''), 'accusé reçu : qui a ouvert le message, dit en clair', r);
 
   // =====================================================================================================
+  // Transférer en pièce jointe ; renvoyer un message envoyé
+  // =====================================================================================================
+  const MENU = `const menuItem = async (re) => { $('.msg.is-open .msg-actions .ibtn[aria-label="Autres actions"]').click(); const items = await until(() => $$('.menu .menu-item').length && $$('.menu .menu-item')); const all = items.map((b) => b.textContent); const it = items.find((b) => re.test(b.textContent)); if (it) it.click(); else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return all; };`;
+  r = await step('transférer en pièce jointe', MENU + `
+    await show('Réunion de lundi');
+    const items = await menuItem(/Transférer en pièce jointe/);
+    await until(() => $('.composer') && $('.comp-subject')?.value, 6000); await wait(300);
+    const out = { items, subj: $('.comp-subject').value, atts: $$('.composer .att .att-name').map((a) => a.textContent), quote: !!$('.comp-editor .harfang-cite'), chips: $$('.composer .recips .chip').length };
+    $('.comp-status').textContent = ''; $('.comp-editor').focus(); document.execCommand('insertText', false, 'Voir ci-joint. ');
+    await until(() => /enregistré/.test($('.comp-status').textContent), 9000);
+    const q = await jm([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-drafts' }, limit: 100 }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['subject', 'attachments'] }, 'g']]);
+    out.saved = (q[1][1].list.find((m) => m.subject === out.subj)?.attachments || []).map((a) => [a.name, a.type]);
+    await closeAll(); return out;`);
+  ok(/^TR ?: Réunion de lundi$/.test(r?.subj || '') && r.atts.join() === 'Réunion de lundi.eml' && !r.quote && r.chips === 0 && r.saved?.some(([n, ty]) => n === 'Réunion de lundi.eml' && ty === 'message/rfc822') && !r.items.some((x) => /Renvoyer ce message/.test(x)),
+    'transférer en pièce jointe : le message entier part en .eml, sans citation ; « Renvoyer » n’est offert que pour ses propres messages', r);
+  r = await step('renvoyer ce message', MENU + `
+    await make({ subject: 'Compte rendu', from: [{ email: 'demo@exemple.test' }], to: [{ name: 'Paul Roy', email: 'paul@exemple.ca' }], ...text('Voici le compte rendu.'), 'header:Importance:asText': 'high' }, 'm-sent', { $seen: true });
+    await open(/Éléments envoyés/); await show('Compte rendu');
+    await menuItem(/Renvoyer ce message/);
+    await until(() => $('.composer') && $('.comp-subject')?.value, 6000); await wait(300);
+    const out = { subj: $('.comp-subject').value, chips: $$('.composer .recips .chip').map((c) => c.textContent), body: $('.comp-editor').innerText, flags: $$('.comp-flags .comp-flag').map((c) => c.textContent) };
+    await closeAll(); await open(/Boîte de réception/); return out;`);
+  ok(r?.subj === 'Compte rendu' && r.chips.some((c) => /Paul Roy/.test(c)) && /Voici le compte rendu/.test(r.body) && r.flags.join() === 'Importance haute',
+    'renvoyer un message envoyé : ses destinataires, son objet, son texte et son importance, dans un nouveau message', r);
+
+  // =====================================================================================================
   // Suggestions d'adresses
   // =====================================================================================================
   await step('longs envois', `for (let i = 0; i < 230; i += 46) await jm([['Email/set', { accountId: 'a1', create: Object.fromEntries(Array.from({ length: 46 }, (_, k) => ['n' + k, { mailboxIds: { 'm-sent': true }, keywords: { $seen: true }, from: [{ email: 'demo@exemple.test' }], to: [{ name: 'Personne ' + (i + k), email: 'p' + (i + k) + '@loin.test' }], subject: 'Envoi ' + (i + k), receivedAt: new Date(Date.now() - (i + k + 1) * 3600e3).toISOString(), ...text('x') }])) }, 's']]); localStorage.setItem('harfang.contacts', JSON.stringify({ ...JSON.parse(localStorage.getItem('harfang.contacts') || '{}'), learned: { a1: Date.now() }, list: [] }));`);

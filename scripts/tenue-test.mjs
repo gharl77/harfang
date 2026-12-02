@@ -625,6 +625,15 @@ try {
     ok(back['header:Importance:asText'] === 'high' && back['header:X-Priority:asText'] === '1 (Highest)' && /demo@exemple\.test/.test(back['header:Disposition-Notification-To:asText'] || '')
       && /^Importance: high\r?$/m.test(top) && /^X-Priority: 1 \(Highest\)\r?$/m.test(top) && /^Disposition-Notification-To: <demo@exemple\.test>\r?$/m.test(top) && !/X-Autre/i.test(top),
       'IMAP : importance et demande d’accusé de lecture dans le message envoyé, relues dans le brouillon ; rien d’autre ne passe', [back, top]);
+    // Transférer en pièce jointe : le message entier, joint tel quel.
+    const orig = (await h.jmap(['Email/get', { ids: [inbox[0]], properties: ['blobId', 'subject'] }, 'e'])).e.list[0];
+    const fw = (await h.jmap(['Email/set', { create: { d: { mailboxIds: { [box('drafts')]: true }, keywords: { $draft: true, $seen: true }, from: [{ email: 'demo@exemple.test' }], to: [{ email: 'ami@exemple.test' }], subject: 'TR: ' + orig.subject,
+      bodyValues: { t: { value: 'Voir ci-joint' } }, textBody: [{ partId: 't', type: 'text/plain' }], attachments: [{ blobId: orig.blobId, type: 'message/rfc822', name: orig.subject + '.eml', disposition: 'attachment' }] } } }, 's'])).s.created?.d?.id;
+    smtp.sent.length = 0;
+    if (fw) await post(fw);
+    const sentRaw = String(smtp.sent[0] || ''), inner = sentRaw.slice(sentRaw.indexOf('Content-Type: message/rfc822'));
+    ok(fw && /Content-Type: message\/rfc822/.test(sentRaw) && /Content-Transfer-Encoding: (?:7bit|8bit)/.test(inner.slice(0, 300)) && new RegExp('^Subject: ' + orig.subject + '\\r?$', 'm').test(inner),
+      'IMAP : transférer en pièce jointe joint le message entier (message/rfc822, sans base64)', inner.slice(0, 400));
   }
 
   smtp.mood = 'lent'; smtp.wait = 2500; smtp.sent.length = 0;
