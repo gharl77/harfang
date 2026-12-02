@@ -278,6 +278,26 @@ try {
       ok(st === 200 && said === 'Autre chose' && inTrash.includes('bavard-2@exemple.test') && !inInbox.includes('bavard-2@exemple.test') && inInbox.includes('autre-chose@exemple.test'),
         'conversation ignorée, Harfang fermé : sa suite n’est pas annoncée et va aux éléments supprimés ; le reste, si', JSON.stringify({ st, said, trash: inTrash.includes('bavard-2@exemple.test') }));
     }
+    // Nouveaux expéditeurs à trier, Harfang fermé : le message de quelqu'un de nouveau va « À trier », sans être annoncé ; celui de
+    // quelqu'un qui a déjà écrit l'est.
+    {
+      const call = async (calls) => (await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: calls }))[1].methodResponses;
+      const box = (await call([['Mailbox/set', { create: { n: { name: 'À trier', parentId: null } } }, 's']]))[0][1].created?.n?.id;
+      [st] = await admin('PATCH', `/api/a/${im.id}/prefs`, { ops: [['set', 'screen', 'on'], ['set', 'screenSince', new Date(Date.now() - 1500).toISOString()], ['set', 'screenBox', box]] });
+      received.length = 0;
+      const x = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false });
+      await x.connect();
+      await x.append('INBOX', 'From: Quelqu’un <nouveau@ailleurs.test>\r\nSubject: Premier contact\r\nMessage-ID: <premier-contact@ailleurs.test>\r\n\r\nBonjour\r\n');
+      await x.append('INBOX', 'From: Maude <maude@exemple.test>\r\nSubject: Toujours la\r\nMessage-ID: <toujours-la@exemple.test>\r\n\r\nx\r\n');
+      await x.logout();
+      const said = await heard(9000);
+      const ids = async (id) => (await call([['Email/query', { filter: { inMailbox: id }, sort: [{ property: 'receivedAt', isAscending: false }], limit: 30 }, 'q'],
+        ['Email/get', { '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['messageId'] }, 'e']]))[1][1].list.flatMap((m) => m.messageId || []);
+      const boxes = (await call([['Mailbox/get', {}, 'm']]))[0][1].list, inHeld = box ? await ids(box) : [], inInbox = await ids(boxes.find((b) => b.role === 'inbox').id);
+      ok(st === 200 && !!box && said === 'Toujours la' && inHeld.includes('premier-contact@ailleurs.test') && !inInbox.includes('premier-contact@ailleurs.test') && inInbox.includes('toujours-la@exemple.test'),
+        'nouveaux expéditeurs à trier, Harfang fermé : le premier message de quelqu’un de nouveau va « À trier » sans être annoncé ; celui de quelqu’un qui a déjà écrit est annoncé', JSON.stringify({ st, box, said, inHeld }));
+      await admin('PATCH', `/api/a/${im.id}/prefs`, { ops: [['set', 'screen', 'off']] });
+    }
     received.length = 0;
     [st, r] = await admin('POST', `/api/a/${im.id}/jmap`, { methodCalls: [['Mailbox/get', {}, 'm']] });
     const inb = r.methodResponses[0][1].list.find((b) => b.role === 'inbox').id;

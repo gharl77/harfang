@@ -25,7 +25,8 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
 - **Organisation** : supprimer, archiver, déplacer (menu ou glisser-déposer), indésirable, indicateur,
   épingler, catégories de couleur, dossiers favoris — sur un message, plusieurs ou tout un dossier, avec « Annuler » ;
   « À faire » avec échéance et rappel ; d'un compte à l'autre ; exporter et importer un dossier (`.mbox`) ; faire de la
-  place (les plus gros messages, la corbeille à vider)
+  place (les plus gros messages, la corbeille à vider) ; si on le veut, les nouveaux expéditeurs attendent « À trier »
+  qu'on les accepte
 - **Rédaction** : répondre, répondre à tous, transférer, mise en forme, images dans le texte, pièces
   jointes, brouillons automatiques, signatures, modèles à champs (`{prénom}`, `{objet}`…), « @ » pour mentionner et
   ajouter quelqu'un, annulation de l'envoi ; lire un message pendant qu'on écrit

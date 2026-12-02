@@ -27,6 +27,7 @@ import { setRelay } from './mailview.js';
 import { newslettersDialog } from './newsletters.js';
 import { makeRoom, roomWarning } from './place.js';
 import { filesDialog } from './fichiers.js';
+import { screenDialog, screenNote, screening, setScreening, sweepScreen } from './trier.js';
 import { exportBox, importDialog } from './bulk.js';
 import { passRows, passable } from './passage.js';
 import { scheduledDialog } from './scheduled.js';
@@ -725,7 +726,7 @@ function renderListHead() {
     ...(S.away && atInbox ? [h('p.lh-note.is-away', icon('send', 16), h('span', S.away.to ? t('Réponse automatique active jusqu’au {0}', dayLabel(S.away.to)) : t('Réponse automatique active')),
       h('button.linkbtn', { type: 'button', onclick: awayOff }, t('Désactiver')), h('button.linkbtn', { type: 'button', onclick: () => openSettings('account') }, t('Régler…')))] : []),
     ...[waitingNote()].filter(Boolean),
-    ...(atInbox ? [todoNote(), nudgeNote()].filter(Boolean) : []),
+    ...(atInbox ? [screenNote(), todoNote(), nudgeNote()].filter(Boolean) : []),
     ...(S.kept && netDown() && S.search ? [h('p.lh-note', t('Hors ligne : recherche parmi les messages gardés sur cet appareil.'))] : []),
     ...(S.work ? [h('p.lh-note', { role: 'status' }, h('span.spin'), h('span', S.work), S.workStop && h('button.linkbtn', { type: 'button', onclick: (e) => { e.currentTarget.disabled = true; S.workStop?.(); } }, t('Arrêter')))] : []),
     ...((S.whole || (all && S.pos < S.total && !S.searching)) && !S.work ? [h('p.lh-note.is-whole', { role: 'status' }, S.whole ? h('span', t('Les {0} éléments sont sélectionnés, y compris ceux qui ne sont pas affichés.', S.wholeTotal)) : h('span', t('Les {0} éléments affichés sont sélectionnés.', S.rows.length)),
@@ -1206,7 +1207,7 @@ export async function sync() {
   const before = role('inbox')?.unreadEmails || 0, had = new Set(S.rows.map((r) => r.id)), gen = S.gen;
   try {
     await Promise.all([loadBoxes(), loadList({ silent: true })]);
-    if (gen === S.gen) { wakeSnoozed(); checkNudges(); checkTodos(); tidyNotices(); stockSoon(); sweepIgnored(); }
+    if (gen === S.gen) { wakeSnoozed(); checkNudges(); checkTodos(); tidyNotices(); stockSoon(); sweepIgnored(); sweepScreen(); }
     const inbox = gen === S.gen && role('inbox');
     const r = rules(), here = L.on ? L.active?.id || '' : '';
     if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted' && !quietNow(r) && boxWanted(r, here, inbox.id, inbox.id)) {
@@ -1487,7 +1488,7 @@ export function settingsCtx(section) {
     section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null, person: L.on ? L.user.display || L.user.name : '',
     account: accountName(), accountId: L.on ? L.active?.id || '' : '', noKeywords: S.noKeywords, calendars: has(CAP.calendars) || !!S.session.feeds, alarms: readAlarms, badgeNow, pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
-    reload: () => { closeReader(); loadList(); }, boxes: S.boxes, role, sync, away: refreshAway, goHome: () => openShared(null), makeRoom,
+    reload: () => { closeReader(); loadList(); }, boxes: S.boxes, role, sync, away: refreshAway, goHome: () => openShared(null), makeRoom, setScreening,
   };
 }
 export const openSettings = (section) => { if (S.started) openSettingsDialog(settingsCtx(section)); };
@@ -1783,7 +1784,7 @@ export async function start(gen = S.gen) {
   todoSoon(); watchTodos();
   if (ownRules() && S.session.rulesActive && !viewing) syncSoon(); // ce qui est arrivé pendant ce temps-là attend ses règles
   if (!viewing) setTimeout(() => { if (gen === S.gen) refreshAway(); }, 1200);
-  setTimeout(() => { if (gen === S.gen) sweepIgnored(); }, 3000); // ce qui est arrivé, Harfang fermé, dans une conversation ignorée
+  setTimeout(() => { if (gen === S.gen) { sweepIgnored(); sweepScreen(true); } }, 3000); // ce qui est arrivé, Harfang fermé : conversations ignorées, nouveaux expéditeurs
   // Les adresses du carnet du serveur servent de suggestions dès la rédaction.
   if (has(CAP.contacts)) allCards(bind(), homeAcc(), ['name', 'emails', 'uid', 'kind', 'members']).then((list) => { if (gen === S.gen) noteCards(list); }).catch(() => {});
   setTimeout(() => { if (gen === S.gen) learnSent().catch(() => {}); }, 4000);
@@ -1986,6 +1987,7 @@ function openCommands() {
     role('inbox') && it(t('Infolettres'), 'list', newslettersDialog, { group: G.app, words: t('désabonner') }),
     !S.session.viewing && it(t('Faire de la place'), 'trash', makeRoom, { group: G.app, words: t('espace stockage quota gros messages') }),
     it(t('Toutes les pièces jointes'), 'clip', filesDialog, { group: G.app, words: t('fichiers documents photos PDF') }),
+    screening() && it(t('Nouveaux expéditeurs'), 'users', screenDialog, { group: G.app, words: t('à trier accepter refuser') }),
     S.session.maxDelayedSend > 0 && it(t('Envois programmés'), 'clock', scheduledDialog, { group: G.app }),
     nudgeable() && it(t('Relances'), 'bell', nudgesDialog, { group: G.app }),
     waiting() > 0 && it(t('En attente du réseau'), 'clock', waitingDialog, { group: G.app }),

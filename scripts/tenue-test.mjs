@@ -26,6 +26,7 @@ import { makeSub, subIn, subOf, subRule, tagOf } from '../public/sousadresse.js'
 import { cardsOf, jsonLdIn } from '../public/resa.js';
 import { createBimi, svgOf } from '../lib/bimi.js';
 import { isFile, kindOf } from '../public/genres.js';
+import { newSenders } from '../public/tri.js';
 import { FLIGHT, PARCEL, PARCEL_HTML, TRIP_HTML, ld } from './dev/resa.mjs';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
@@ -661,6 +662,33 @@ try {
     const rule = subRule('demo+lib@exemple.test', 'r1'), m = (to) => ({ from: [{ email: 'a@b.test' }], to: [{ email: to }], subject: '' });
     ok(tagOf('Librairie Roy') === 'librairie-roy' && tagOf('  Épicerie   du coin!! ') === 'epicerie-du-coin' && tagOf('---') === '' && tagOf('a'.repeat(50)).length === 40 && makeSub('demo@exemple.test', 'x') === 'demo+x@exemple.test'
       && ruleHolds(rule, m('Demo+Lib@exemple.test')) && !ruleHolds(rule, m('demo@exemple.test')), '… une nouvelle se fabrique d’un nom de site, sans accents ni espaces ; sa règle ne prend que ce qui y arrive', [tagOf('Librairie Roy'), tagOf('  Épicerie   du coin!! ')]);
+  }
+  { // Nouveaux expéditeurs à trier
+    const at = (min) => new Date(Date.UTC(2026, 11, 2, 12, min)).toISOString();
+    const msgs = [
+      { id: 'n1', from: [{ email: 'Nouveau@Ailleurs.test' }], receivedAt: at(6), subject: 'Encore' }, { id: 'n2', from: [{ email: 'nouveau@ailleurs.test' }], receivedAt: at(5), subject: 'Bonjour' },
+      { id: 'k1', from: [{ email: 'ancien@exemple.test' }], receivedAt: at(7), subject: 'Salut' }, { id: 'w1', from: [{ email: 'ami@exemple.test' }], receivedAt: at(8), subject: 'Re' },
+      { id: 'c1', from: [{ email: 'securite@service.test' }], receivedAt: at(9), subject: 'Votre code de connexion', preview: 'Votre code : 482913' },
+      { id: 'o1', from: [{ email: 'accepte@exemple.test' }], receivedAt: at(10) }, { id: 'm1', from: [{ email: 'moi@exemple.test' }], receivedAt: at(10) }, { id: 'b1', from: [{ email: 'vieux@exemple.test' }], receivedAt: at(1) },
+      { id: 'd1', from: [{ email: 'brouillon@exemple.test' }], receivedAt: at(11), keywords: { $draft: true } }, { id: 'p1', from: [{ email: 'page@exemple.test' }], receivedAt: at(11) },
+      { id: 'l1', from: [{ email: 'lent@ailleurs.test' }], receivedAt: at(12) }, { id: 'e1', from: [{ email: 'panne@ailleurs.test' }], receivedAt: at(13) }];
+    const asked = {}, slow = { n: 0 };
+    const call = async (calls) => {
+      const out = {};
+      for (const [, args, k] of calls) {
+        const f = args.filter, who = f.to || f.from;
+        (asked[who] ||= []).push(f);
+        if (f.to) out[k] = { ids: who === 'ami@exemple.test' ? ['s'] : [] };
+        else if (who === 'panne@ailleurs.test') continue; // demande en échec
+        else if (who === 'lent@ailleurs.test' && slow.n++ < 1) out[k] = { ids: [], searching: { done: 1, total: 3 } };
+        else out[k] = { ids: who === 'ancien@exemple.test' ? ['a'] : [] };
+      }
+      return out;
+    };
+    const held = (await newSenders(call, 'a1', msgs, { since: at(3), ok: ['accepte@exemple.test'], mine: ['moi@exemple.test'], known: (a) => a === 'page@exemple.test', sent: 'm-sent', skip: ['m-trier', 'm-trash'], pause: 5 })).map((m) => m.id);
+    const f = asked['nouveau@ailleurs.test']?.find((x) => x.from);
+    ok(held.join() === 'n1,n2,l1' && f?.before === at(5) && f.inMailboxOtherThan.join() === 'm-trier,m-trash' && asked['nouveau@ailleurs.test'].some((x) => x.to && x.inMailbox === 'm-sent') && !asked['securite@service.test'] && !asked['page@exemple.test'],
+      'nouveaux expéditeurs : ceux qui n’ont jamais écrit et à qui l’on n’a jamais écrit (deux messages d’un même, ensemble) ; pas un code, un accepté, soi-même, quelqu’un de connu, un brouillon, ce qui précède le choix, une demande en échec ; une recherche qui se poursuit est redemandée', { held, f, slow: slow.n });
   }
   { // Genre des pièces jointes (Toutes les pièces jointes)
     const of = (type, name) => kindOf({ type, name });

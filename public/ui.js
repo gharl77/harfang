@@ -16,6 +16,8 @@ const DEFAULTS = {
   receipts: 'ask', // accusés de lecture demandés : « ask » (le proposer) ou « never »
   cleanLinks: 'on', // un lien ouvert perd ses paramètres de suivi : « on » ou « off » (voir liens.js)
   bimi: 'on', // le logo d'un expéditeur vérifié (BIMI) remplace ses initiales : « on » ou « off » (voir lib/bimi.js)
+  // Nouveaux expéditeurs à trier (voir trier.js) : « on » ou « off », depuis quand, le dossier, les adresses acceptées et refusées.
+  screen: 'off', screenSince: '', screenBox: '', screenOk: [], screenNo: [],
   searches: [], // recherches enregistrées, montrées comme des dossiers : { id, name, q, all, box }
   steps: [], // étapes rapides (voir etapes.js) : { id, name, acts: [{ do, box?, cat?, to? }], key }
   ignored: [], // conversations ignorées (voir ignore.js)
@@ -63,9 +65,9 @@ export function forgetPerson() {
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
-const SYNCED = ['cleanLinks', 'bimi', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
+const SYNCED = ['cleanLinks', 'bimi', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
 // Avec plusieurs comptes de courriel, ceux-ci sont propres à chaque compte ; le reste suit la personne.
-const PER_ACCOUNT = ['signatures', 'favs', 'snoozeBox', 'hiddenCals', 'todoOn', 'searches', 'ignored', 'steps'];
+const PER_ACCOUNT = ['screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'favs', 'snoozeBox', 'hiddenCals', 'todoOn', 'searches', 'ignored', 'steps'];
 // Un lieu où des réglages sont gardés : son adresse, lesquels, ce que le serveur en a (« base »), et les retouches
 // qui restent à envoyer. Rien n'y est écrit tant qu'il n'a pas été lu.
 // « tag » : l'empreinte de ce que le serveur a, pour ne pas tout retélécharger quand rien n'a changé.

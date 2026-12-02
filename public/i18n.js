@@ -1111,6 +1111,15 @@ Object.assign(EN, {
   'Voir plus': 'See more', 'Aucune pièce jointe ne correspond.': 'No attachment matches.', 'Aucune pièce jointe trouvée.': 'No attachment found.',
   'Aucun fichier de ce genre parmi les {0} trouvés.': 'No file of this type among the {0} found.', '{0} fichiers, dans les {1} messages les plus récents sur {2}.': '{0} files, in the {1} most recent messages of {2}.',
   '{0} fichiers': '{0} files', '1 fichier': '1 file', 'Toutes les pièces jointes': 'All attachments', 'fichiers documents photos PDF': 'files documents photos PDF',
+  'Nouveaux expéditeurs': 'New senders', 'Dans la boîte de réception': 'In the inbox', 'À trier d’abord': 'Screen them first',
+  'Le premier message de quelqu’un qui ne vous a jamais écrit, et à qui vous n’avez jamais écrit, attend dans « À trier » que vous l’acceptiez. Seuls les messages qui arrivent ensuite sont triés.':
+    'The first message from someone who never wrote to you, and whom you never wrote to, waits in “To screen” until you accept them. Only messages arriving afterwards are screened.',
+  '{0} messages de nouveaux expéditeurs attendent dans « {1} ».': '{0} messages from new senders are waiting in “{1}”.', 'Un message d’un nouvel expéditeur attend dans « {0} ».': 'A message from a new sender is waiting in “{0}”.',
+  'Les trier': 'Screen them', '{0} peut maintenant vous écrire.': '{0} can now write to you.', 'Les messages de {0} iront aux éléments supprimés.': 'Messages from {0} will go to the trash.',
+  'et {0} autres': 'and {0} more', '{0} nouveaux expéditeurs': '{0} new senders', 'Un nouvel expéditeur': 'One new sender', 'Personne à trier.': 'No one to screen.',
+  'Ils ne vous ont jamais écrit, et vous ne leur avez jamais écrit. Acceptés, leurs messages vont dans la boîte de réception, et les suivants aussi ; refusés, vous n’en entendrez plus parler.':
+    'They never wrote to you, and you never wrote to them. Accepted, their messages go to the inbox, and the next ones too; refused, you will not hear from them again.',
+  'Le dossier « À trier » n’a pas pu être créé': 'The “To screen” folder could not be created', 'à trier accepter refuser': 'screen accept refuse',
   'Reçu à': 'Received at', 'Ranger ce qui y arrive…': 'File what arrives there…', 'Adresse copiée : {0}': 'Address copied: {0}',
   'Sous-adresses': 'Sub-addresses', 'boutique, infolettre…': 'shop, newsletter…', 'Pour quel site': 'For which site', 'boutique': 'shop',
   'Donnez à un site une adresse rien qu’à lui : elle arrive chez vous, si votre serveur accepte les sous-adresses (la plupart le font). Une règle range ce qui y arrive ; et si elle se met à recevoir des pourriels, vous saurez qui l’a laissée filer.':

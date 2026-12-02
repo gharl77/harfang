@@ -146,6 +146,9 @@ export function openSettings(ctx) {
           t('Un lien perd ce qui dit d’où vous venez (utm_source, fbclid…), et le détour d’un service qui note le clic (Google, Facebook…). Le message n’est pas modifié.')),
         ctx.session.bimi && field(t('Logos des expéditeurs vérifiés'), select('bimi', [['on', t('Les montrer')], ['off', t('Garder les initiales')]]),
           t('Une marque qui protège son nom peut publier son logo (BIMI) : il remplace les initiales, pour un message qu’elle a bien signé. Le serveur Harfang le cherche, une fois par jour.')),
+        !ctx.session.viewing && ctx.setScreening && field(t('Nouveaux expéditeurs'), select('screen', [['off', t('Dans la boîte de réception')], ['on', t('À trier d’abord')]], async () => {
+          try { await ctx.setScreening(prefs.screen === 'on'); ctx.refresh(); } catch (e) { prefs.screen = 'off'; savePrefs(); toast(t(e.message), { error: true }); }
+        }), t('Le premier message de quelqu’un qui ne vous a jamais écrit, et à qui vous n’avez jamais écrit, attend dans « À trier » que vous l’acceptiez. Seuls les messages qui arrivent ensuite sont triés.')),
         trusted(),
         ignoredList(),
       ];

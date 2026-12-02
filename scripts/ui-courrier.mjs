@@ -230,6 +230,50 @@ try {
     '… par genre (PDF), par sens (envoyées), et par recherche (le nom du fichier)', r && { pdf: r.pdf, out: r.out, found: r.found });
   ok(r?.view[0] === 'rapport-2026.pdf' && r.view[1] && /Rapport annuel/.test(r.opened[0]) && r.opened[1], '… un fichier s’ouvre sur place, et « Ouvrir le message » mène au message', r && { view: r.view, opened: r.opened });
 
+  // ----- nouveaux expéditeurs à trier -----
+  r = await step('nouveaux expéditeurs', `
+    const tri = await module('trier.js'), ui = await module('ui.js'), rules = await module('rules.js');
+    await settings('Lecture');
+    const pick = [...dlg().querySelectorAll('select.field')].find((s) => [...s.options].some((o) => o.value === 'on' && /trier/i.test(o.textContent)));
+    const offered = !!pick; pick.value = 'on'; pick.dispatchEvent(new Event('change'));
+    await until(() => tri.screenBox() && ui.prefs.screen === 'on' && ui.prefs.screenSince, 6000);
+    const box = tri.screenBox(), folder = box?.name; await closeAll(); await wait(30);
+    const from = (name, email) => [{ name, email }];
+    await make({ subject: 'Proposition d’affaires', ...text('Bonjour, je me présente.'), from: from('Inconnu Nouveau', 'nouveau@ailleurs.test') });
+    await make({ subject: 'Votre code de connexion', ...text('Votre code : 482913'), from: from('Service', 'securite@service-neuf.test') });
+    await make({ subject: 'Des nouvelles du chalet', ...text('Salut !'), from: from('Maude Gagnon', 'maude@exemple.test') });
+    await make({ subject: 'Offre exclusive', ...text('Achetez maintenant.'), from: from('Pourriel', 'pourriel@ailleurs.test') });
+    // Retenu par le serveur, qui ne voit pas le carnet : la page le ramène.
+    await make({ subject: 'Retenu par le serveur', ...text('Coucou.'), from: from('Maude Gagnon', 'maude@exemple.test') }, box.id);
+    const where = async (subject) => Object.keys((await jm([['Email/query', { accountId: 'a1', filter: { subject } }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['mailboxIds'] }, 'e']]))[1][1].list[0]?.mailboxIds || {}).join();
+    await until(async () => { await tri.sweepScreen(true); return (await where('Offre exclusive')) === box.id; }, 9000);
+    const moved = { nouveau: await where('Proposition d’affaires'), code: await where('Votre code de connexion'), maude: await where('Des nouvelles du chalet'), pourriel: await where('Offre exclusive'), back: await where('Retenu par le serveur') };
+    const banner = (await until(async () => { refresh(); await wait(450); const n = $('.lh-note.is-screen'); return n && /^2 /.test(n.textContent) && n; }, 9000) || $('.lh-note.is-screen'))?.textContent;
+    byText('.lh-note.is-screen .linkbtn', 'Les trier').click();
+    const d = await until(() => $$('dialog[open]').find((x) => x.querySelector('.screen')), 6000);
+    await until(() => d.querySelectorAll('.screen-row').length === 2, 6000);
+    const people = [...d.querySelectorAll('.screen-row')].map((x) => x.dataset.email).sort();
+    clearToasts();
+    d.querySelector('.screen-row[data-email="nouveau@ailleurs.test"] .btn.primary').click();
+    await until(() => d.querySelectorAll('.screen-row').length === 1, 6000);
+    const yes = [await where('Proposition d’affaires'), ui.prefs.screenOk.includes('nouveau@ailleurs.test'), toasts()];
+    clearToasts();
+    d.querySelector('.screen-row[data-email="pourriel@ailleurs.test"] .screen-acts .btn:not(.primary)').click();
+    await until(() => !d.querySelector('.screen-row'), 6000);
+    const no = [await where('Offre exclusive'), toasts(), rules.isBlocked('pourriel@ailleurs.test'), d.querySelector('.screen > [role=status]').textContent];
+    await closeAll();
+    // La suite, de quelqu'un d'accepté, reste dans la boîte de réception.
+    await make({ subject: 'Suite de la proposition', ...text('Re.'), from: from('Inconnu Nouveau', 'nouveau@ailleurs.test') });
+    await wait(200); await tri.sweepScreen(true); await wait(200);
+    const after = await where('Suite de la proposition');
+    ui.prefs.screen = 'off'; ui.savePrefs();
+    return { offered, folder, id: box?.id, moved, banner, people, yes, no, after };`);
+  ok(r?.offered && r.folder === 'À trier' && r.moved.nouveau === r.id && r.moved.pourriel === r.id && r.moved.code === 'm-inbox' && r.moved.maude === 'm-inbox' && r.moved.back === 'm-inbox' && /2 messages de nouveaux expéditeurs attendent dans « À trier »/.test(r.banner),
+    'nouveaux expéditeurs à trier : le message de quelqu’un de nouveau va « À trier » ; pas un code attendu, ni quelqu’un qui a déjà écrit ; ce qu’y a laissé le serveur de quelqu’un du carnet revient ; un avis le dit', r && { folder: r.folder, id: r.id, moved: r.moved, banner: r.banner });
+  ok(JSON.stringify(r?.people) === '["nouveau@ailleurs.test","pourriel@ailleurs.test"]' && r.yes[0] === 'm-inbox' && r.yes[1] && /Inconnu Nouveau peut maintenant vous écrire/.test(r.yes[2])
+    && r.no[0] === 'm-junk' && /pourriel@ailleurs\.test est bloqué/.test(r.no[1]) && r.no[2] && /Personne à trier/.test(r.no[3]) && r.after === 'm-inbox',
+    '… « Accepter » le ramène dans la boîte de réception, et sa suite y reste ; « Refuser » le bloque et range ses messages aux indésirables', r && { people: r.people, yes: r.yes, no: r.no, after: r.after });
+
   // ----- réservations et colis -----
   r = await step('réservations', `
     await receive('Votre voyage à Paris', html(${JSON.stringify(TRIP_HTML)}));

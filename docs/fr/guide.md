@@ -177,6 +177,14 @@ personne d'un appareil à l'autre, compte par compte.
   « Annuler ». Dessous, ceux qui envoient le plus de ces gros messages, à supprimer d'un coup. La corbeille et les
   indésirables se vident d'ici, et les infolettres sont à un clic. Une boîte pleine à 90 % le
   dit, une fois par jour, avec de quoi y remédier.
+- **Nouveaux expéditeurs à trier** (Réglages → Lecture → « Nouveaux expéditeurs » : « À trier d'abord ») : le premier message
+  de quelqu'un qui ne vous a jamais écrit, et à qui vous n'avez jamais écrit, va dans un dossier « À trier » plutôt que dans
+  la boîte de réception. Un avis au-dessus de la boîte de réception dit combien attendent ; « Les trier » les montre, par
+  expéditeur. **Accepter** ramène ses messages dans la boîte de réception, où arriveront les suivants ; **Refuser** le bloque
+  (par les règles du serveur, s'il en a) et range ses messages aux indésirables — sinon aux éléments supprimés, et les
+  suivants aussi. Un message qui donne un code à usage unique n'est jamais retenu, ni celui de quelqu'un de votre carnet
+  d'adresses. Seuls les messages arrivés après le choix sont triés ; Harfang fermé, le serveur s'en charge pour les comptes à
+  l'écoute (comptes locaux), sans notification.
 
 - **Dossiers** : clic droit sur un dossier (ou son bouton « ⋯ ») pour créer un sous-dossier, renommer,
   supprimer, tout marquer comme lu, vider, ou l'ajouter aux **favoris** affichés en haut.
@@ -680,7 +688,7 @@ affichées.
 |---|---|---|
 | Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol, étapes rapides |
-| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, liens ouverts (sans paramètres de suivi), logos des expéditeurs vérifiés, expéditeurs sans avertissement, conversations ignorées |
+| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, liens ouverts (sans paramètres de suivi), logos des expéditeurs vérifiés, nouveaux expéditeurs à trier, expéditeurs sans avertissement, conversations ignorées |
 | Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles et leurs champs |
 | | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
 | | Hors ligne | Garder des messages, et leurs pièces jointes, sur cet appareil pour s'ouvrir sans réseau ; ce qui attend le réseau |

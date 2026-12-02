@@ -168,6 +168,13 @@ time. They follow the person from one device to another, account by account.
   (over 2, 5, 10 or 25 MB), with the attachment that weighs the most; check them, move them to the trash, with “Undo”.
   Below, those who send the most of these large messages, to delete at once. The trash and junk are emptied from there, and the newsletters are one click away. A mailbox that is 90% full says so, once a
   day, with a way to fix it.
+- **New senders to screen** (Settings → Reading → “New senders”: “Screen them first”): the first message from someone who
+  never wrote to you, and whom you never wrote to, goes to a “To screen” folder rather than the inbox. A notice above the
+  inbox says how many are waiting; “Screen them” shows them, by sender. **Accept** brings their messages back to the inbox,
+  where the next ones will arrive; **Refuse** blocks them (with the server's rules, if it has them) and moves their messages
+  to junk — or else to Deleted Items, and the next ones too. A message that gives a one-time code is never held, nor one from
+  someone in your address book. Only messages arriving after the choice are screened; with Harfang closed, the server takes
+  care of it for watched accounts (local accounts), without a notification.
 
 - **Folders**: right-click a folder (or its “⋯” button) to create a subfolder, rename, delete, mark all as
   read, empty, or add it to the **favorites** shown at the top.
@@ -642,7 +649,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 |---|---|---|
 | Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover, quick steps |
-| | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, requested read receipts, quoted text, opened links (without tracking parameters), verified senders’ logos, senders without warnings, ignored conversations |
+| | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, requested read receipts, quoted text, opened links (without tracking parameters), verified senders’ logos, new senders to screen, senders without warnings, ignored conversations |
 | Mail | Composing | Font, undo send, forgotten attachment, default reply, addresses on other sites, signature, templates and their fields |
 | | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
 | | Offline | Keep messages, and their attachments, on this device to open without a network; what is waiting for the network |

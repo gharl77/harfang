@@ -1097,6 +1097,15 @@ select.field { appearance: none; -webkit-appearance: none; padding-inline-end: 3
 .acct-row.is-waiting { flex-wrap: wrap; }
 .acct-row.is-waiting .acct-row-text { flex: 1 1 100%; }
 .acct-row.is-waiting .acct-row-text small { white-space: normal; }
+.lh-note.is-screen { flex-wrap: wrap; padding: 6px 10px; border-radius: 9px; background: var(--surface-2); color: var(--text); }
+.screen { display: grid; gap: 10px; }
+.screen-list { display: grid; max-height: min(56vh, 520px); overflow: auto; }
+.screen-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid var(--border); }
+.screen-row:last-child { border-bottom: 0; }
+.screen-main { display: grid; min-width: 0; justify-items: start; }
+.screen-main > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.screen-subj { text-align: start; }
+.screen-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .lh-note.is-away { flex-wrap: wrap; padding: 6px 10px; border-radius: 9px; background: color-mix(in oklab, var(--pop, var(--accent)) 24%, transparent); color: var(--text); }
 .all-more { display: block; margin: 14px auto; }
 .all-flag { display: inline-flex; color: var(--flag); }
