@@ -162,6 +162,23 @@ try {
   r = await jmap([['Mailbox/set', { destroy: [renamed.id], onDestroyRemoveEmails: true }, 's'], ['Mailbox/get', {}, 'm']]);
   ok(r.s.destroyed[0] === renamed.id && !r.m.list.some((x) => x.name === 'Automne'), 'suppression');
 
+  // Partager un dossier : les droits d'accès d'IMAP (RFC 4314), lus et écrits comme « shareWith » de JMAP.
+  {
+    const { levelOf, rightsOf } = await import('../public/droits.js');
+    const proj = named('Projets'), ask = async () => (await jmap([['Mailbox/get', { ids: [proj.id], properties: ['name', 'shareWith', 'myRights'] }, 'm']])).m;
+    let m = await ask();
+    ok(session.caps.includes('urn:ietf:params:jmap:mail:share') && m.list.length === 1 && m.list[0].name === 'Projets' && m.list[0].shareWith === null && m.list[0].myRights.mayShare === true,
+      'partage : le serveur sait le faire ; le dossier demandé, seul, partagé avec personne', JSON.stringify(m));
+    r = await jmap([['Mailbox/set', { update: { [proj.id]: { shareWith: { 'lea@exemple.test': rightsOf('box', 'edit'), 'maude@exemple.test': rightsOf('box', 'read') } } } }, 's']]);
+    const sw = (await ask()).list[0].shareWith || {};
+    ok(proj.id in (r.s?.updated || {}) && Object.keys(sw).length === 2 && levelOf('box', sw['lea@exemple.test']) === 'edit' && levelOf('box', sw['maude@exemple.test']) === 'read', '… partagé avec deux personnes, à deux niveaux', JSON.stringify({ s: r.s, sw }));
+    r = await jmap([['Mailbox/set', { update: { [proj.id]: { 'shareWith/maude@exemple.test': null } } }, 's'], ['Mailbox/set', { update: { [proj.id]: { shareWith: { ...sw, anyone: rightsOf('box', 'read') } } } }, 'x']]);
+    m = await ask();
+    ok(Object.keys(m.list[0].shareWith || {}).join() === 'lea@exemple.test' && r.x?.notUpdated?.[proj.id]?.type === 'invalidProperties', '… on retire quelqu’un ; « tout le monde » est refusé, sans rien changer', JSON.stringify({ x: r.x, sw: m.list[0].shareWith }));
+    r = await jmap([['Mailbox/set', { update: { [proj.id]: { shareWith: null } } }, 's']]);
+    ok((await ask()).list[0].shareWith === null, '… et plus personne', JSON.stringify(r.s));
+  }
+
   // Brouillon avec pièce jointe téléversée et image intégrée
   const up = async (body, type) => (await fetch(BASE + '/api/upload', { method: 'POST', headers: { ...H(), 'Content-Type': type }, body })).json();
   const file = await up('Liste : clous, vis, colle.\n', 'text/plain');

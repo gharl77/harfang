@@ -354,6 +354,56 @@ try {
     && /😂/.test(r.after || '') && /👍\*/.test(r.after || '') && r.shownAfter === 2 && r.news === false && r.hidden === false,
     '… « Réagir » : 👍 part à tous en réponse au message (le format de Gmail), se lit tout de suite et reste marqué comme le sien ; rien à une infolettre ni à un message reçu en copie cachée', r && { mine: r.mine, sent: r.sent, json: r.json, after: r.after, shownAfter: r.shownAfter, news: r.news, hidden: r.hidden });
 
+  // ----- partager un dossier, un calendrier -----
+  r = await step('partager un dossier', `
+    const folder = (name) => byText('.nav [role=treeitem]', name), enter = (el) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    folder('Factures').querySelector('.folder-more').click(); (await item('Partager…')).click();
+    const d = await until(() => dlg()?.querySelector('.share-add input') && dlg(), 6000), input = d.querySelector('.share-add input');
+    const empty = d.querySelector('.share-none')?.textContent || '', title = d.querySelector('h2')?.textContent;
+    type(input, 'ma');
+    const pick = await until(() => [...d.querySelectorAll('.share-pick')].find((b) => b.textContent.includes('Maude Gagnon')), 4000);
+    const found = [...d.querySelectorAll('.share-pick')].map((b) => b.textContent);
+    pick.click();
+    await until(() => d.querySelector('.share-row'));
+    const sel = d.querySelector('.share-row select'); sel.value = 'edit'; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    type(input, 'famille@exemple.test'); enter(input);
+    await until(() => d.querySelectorAll('.share-row').length === 2, 4000);
+    type(input, 'demo@exemple.test'); enter(input);
+    const self = await until(() => d.querySelector('.form-error')?.textContent, 3000);
+    clearToasts(); byText('button', 'Enregistrer', d).click();
+    await until(() => /Partage enregistré/.test(toasts()), 6000);
+    const share = (await jm([['Mailbox/get', { accountId: 'a1', ids: ['m-fact'] }, 'm']]))[0][1].list.find((b) => b.id === 'm-fact').shareWith;
+    // Rouvert : ce qui est partagé se relit ; retirer quelqu'un.
+    folder('Factures').querySelector('.folder-more').click(); (await item('Partager…')).click();
+    const again = await until(() => dlg()?.querySelectorAll('.share-row').length === 2 && dlg(), 6000);
+    const listed = [...again.querySelectorAll('.share-row')].map((x) => x.querySelector('.share-who b').textContent + ':' + x.querySelector('select').value);
+    again.querySelector('.share-row .ibtn').click();
+    byText('button', 'Enregistrer', again).click(); await until(() => !dlg(), 6000);
+    const after = (await jm([['Mailbox/get', { accountId: 'a1', ids: ['m-fact'] }, 'm']]))[0][1].list.find((b) => b.id === 'm-fact').shareWith;
+    return { title, empty, found, self, share, rows: listed, after };`);
+  ok(r?.title === 'Partager le dossier « Factures »' && /partagé avec personne/.test(r.empty) && r.found.length === 1 && /C’est vous/.test(r.self || '')
+    && r.share?.p1?.mayRemoveItems === true && r.share.p1.mayShare === false && r.share?.p4?.mayReadItems === true && r.share.p4.mayAddItems === false,
+    'partager un dossier : chercher dans l’annuaire du serveur (« ma » → Maude), ou donner l’adresse ; deux niveaux ; pas soi-même', r);
+  ok(r?.rows?.join() === 'Maude Gagnon:edit,Famille:read' && Object.keys(r.after || {}).join() === 'p4', '… rouvert, ce qui est partagé se relit, à son niveau ; on retire quelqu’un', r && { rows: r.rows, after: r.after });
+  r = await step('partager un calendrier', `
+    const btn = (label) => $$('button').find((b) => b.getAttribute('aria-label') === label);
+    btn('Agenda').click();
+    await until(() => btn('Options de l’agenda'), 8000); await wait(900);
+    btn('Options de l’agenda').click();
+    const it = await item('Partager « Famille »…'), labels = $$('.menu button').map((b) => b.textContent).filter((x) => /Partager/.test(x));
+    it.click();
+    const d = await until(() => dlg()?.querySelector('.share-add input') && dlg(), 6000), input = d.querySelector('.share-add input');
+    const title = d.querySelector('h2')?.textContent, levels = [...d.querySelectorAll('.share-add select option')].map((o) => o.textContent);
+    type(input, 'Olivier');
+    (await until(() => d.querySelector('.share-pick'), 4000)).click();
+    clearToasts(); byText('button', 'Enregistrer', d).click(); await until(() => !dlg(), 6000);
+    const share = (await jm([['Calendar/get', { accountId: 'a1', ids: ['cal2'] }, 'c']]))[0][1].list[0].shareWith;
+    btn('Courriel').click(); await wait(700);
+    return { labels, title, levels, share, toast: toasts() };`);
+  ok(r?.labels?.join() === 'Partager « Personnel »…,Partager « Famille »…' && r.title === 'Partager le calendrier « Famille »' && r.levels.join() === 'Peut voir,Peut modifier,Peut tout faire'
+    && r.share?.p2?.mayReadItems === true && r.share.p2.mayWriteAll === false && /Partage enregistré/.test(r.toast),
+    'partager un calendrier : depuis les options de l’agenda, avec Olivier, « Peut voir »', r);
+
   // ----- réservations et colis -----
   r = await step('réservations', `
     await receive('Votre voyage à Paris', html(${JSON.stringify(TRIP_HTML)}));

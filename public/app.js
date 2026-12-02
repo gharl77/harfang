@@ -29,6 +29,7 @@ import { makeRoom, roomWarning } from './place.js';
 import { filesDialog } from './fichiers.js';
 import { screenDialog, screenNote, screening, setScreening, sweepScreen } from './trier.js';
 import { shownOf } from './reagir.js';
+import { canShareBox, canShareCal, shareBox, shareCal } from './partage.js';
 import { exportBox, importDialog } from './bulk.js';
 import { passRows, passable } from './passage.js';
 import { scheduledDialog } from './scheduled.js';
@@ -413,6 +414,7 @@ function folderMenu(b, anchor) {
     emptyable && { label: t('Vider le dossier'), icon: 'trash', danger: true, disabled: !b.totalEmails, fn: () => emptyBox(b) },
     { label: prefs.favs.includes(b.id) ? t('Retirer des favoris') : t('Ajouter aux favoris'), icon: 'star',
       fn: () => { prefs.favs = prefs.favs.includes(b.id) ? prefs.favs.filter((x) => x !== b.id) : [...prefs.favs, b.id]; savePrefs(); renderNav(); } },
+    canShareBox(b) && { label: t('Partager…'), icon: 'users', fn: () => shareBox(b) },
     '-',
     { label: t('Exporter (.mbox)'), icon: 'upload', disabled: !b.totalEmails, fn: () => exportBox(b) },
     { label: t('Importer des messages…'), icon: 'download', fn: () => importDialog(b) },
@@ -1505,7 +1507,9 @@ const contactList = () => [...contacts].reverse().map(([email, name]) => ({ name
 export function moduleCtx() {
   const acc = homeAcc(), viewing = !!S.session.viewing;
   return { accountId: () => acc, compose: (to) => { setView('mail').then(() => composer.open({ mode: 'new', to })); }, note: noteCards, own: !!S.session.ownBook, fail, imap: () => S.session.backend === 'imap', identities: () => S.identities, canSubmit: () => !viewing && !!S.session.canSubmit, role, contacts: contactList,
-    run: bind(), feeds: !!S.session.feeds, openContact, openMessage: (compte, message) => openNotified({ compte, message }) };
+    run: bind(), feeds: !!S.session.feeds, openContact, openMessage: (compte, message) => openNotified({ compte, message }),
+    // Partager un de ses calendriers (voir partage.js) ; pas ceux d'une boîte partagée qu'on regarde.
+    share: !viewing && { can: canShareCal, open: (c) => shareCal(c, acc) } };
 }
 // Un compte sans agenda montre quand même ceux auxquels on s'abonne, et ceux des autres comptes.
 const agendaHere = () => has(CAP.calendars) || !!S.session.feeds;

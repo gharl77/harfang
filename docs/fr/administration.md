@@ -205,6 +205,7 @@ Les réglages personnels (thème, signature, règles, etc.) se font dans l'appli
 | Relances (« si personne ne répond ») | oui | si le serveur accepte les mots-clés (Gmail, Dovecot… — pas Outlook) |
 | Espace utilisé | si le serveur l'indique | si le serveur l'indique |
 | Envoi différé | si le serveur sait retenir un message (c'est le cas de Stalwart) | non |
+| Partager un dossier avec quelqu'un du même serveur | si le serveur l'offre (c'est le cas de Stalwart), en cherchant la personne dans son annuaire ; un calendrier aussi | si le serveur connaît les droits d'accès (ACL : Dovecot avec son greffon `acl`, Cyrus…), en donnant l'adresse de la personne |
 | Nom affiché et adresse d'envoi | fournis par le serveur | réglés par chaque personne dans **Réglages → Compte** |
 
 Harfang ne montre que ce que le serveur sait faire : les sections sans objet sont masquées ou expliquées.

@@ -60,6 +60,16 @@ sieve_script personal {
 service anvil {
   chroot =
 }
+# Les droits d'accès (RFC 4314), pour éprouver le partage d'un dossier ; sans fichier de droits, son propriétaire a tout.
+mail_plugins {
+  acl = yes
+}
+protocol imap {
+  mail_plugins {
+    imap_acl = yes
+  }
+}
+acl_driver = vfile
 namespace inbox {
   inbox = yes
   separator = /

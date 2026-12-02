@@ -201,6 +201,7 @@ Personal settings (theme, signature, rules, etc.) are made in the application, b
 | Follow-ups (“if nobody replies”) | yes | if the server accepts keywords (Gmail, Dovecot… — not Outlook) |
 | Storage used | if the server reports it | if the server reports it |
 | Send later | if the server can hold a message (Stalwart can) | no |
+| Sharing a folder with someone on the same server | if the server offers it (Stalwart does), looking the person up in its directory; a calendar too | if the server knows access rights (ACL: Dovecot with its `acl` plugin, Cyrus…), giving the person's address |
 | Display name and sending address | from the server | set by each person in **Settings → Account** |
 
 Harfang shows only what the server can do: sections that do not apply are hidden or explained.

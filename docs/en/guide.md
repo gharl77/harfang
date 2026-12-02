@@ -178,6 +178,11 @@ time. They follow the person from one device to another, account by account.
 
 - **Folders**: right-click a folder (or its “⋯” button) to create a subfolder, rename, delete, mark all as
   read, empty, or add it to the **favorites** shown at the top.
+- **Sharing a folder** (same menu, “Share…”): when your server allows it (Stalwart, for instance, or an IMAP server that knows
+  access rights), open one of your folders to another person on the same server. Look them up by name or address, then pick
+  “Can read”, “Can read and file” (add, remove, move, flag) or “Can do everything” (also subfolders, rename, delete, share in
+  turn). They find it among their shared mailboxes. The same window shows who already has it, and removes someone in one
+  click. Depending on the server, what they read may show as read for you too.
 - **Export, import**: from the same menu, “Export (.mbox)” puts the whole folder in a file that mail programs can read
   (Thunderbird, Apple Mail…). “Import messages…” takes an `.mbox` file (from Harfang, Thunderbird, Apple Mail, Google Takeout…) or
   `.eml` messages: each keeps its date and its marks (read, flag), and those the folder already has are not repeated, so an
@@ -431,6 +436,8 @@ If your mail server offers no address book (Gmail, Outlook…), **Harfang keeps 
   through its “secret address in iCal format”: in Google Calendar, Settings → the calendar → “Integrate calendar”. One-off events
   more than two years old are left out; series stay.
 - **Birthdays**: those of your contacts show every year, if they have a date of birth.
+- **Sharing a calendar** (options button → “Share “…”…”): on a JMAP server that allows it, open one of your calendars to someone
+  on the same server: “Can view”, “Can edit” or “Can do everything”. It shows in their calendar.
 - **Dragging**: in the week and the day, an event moves when dragged to another time or day, and grows when its bottom edge is
   pulled; drawing on an empty slot creates an event that long. “Undo” goes back; if it has guests, Harfang offers to tell them.
 - **Searching**: the calendar's magnifier searches titles, places and descriptions, in every calendar, a year before and after.

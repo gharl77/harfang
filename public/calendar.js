@@ -141,6 +141,8 @@ export async function mountCalendar(host, ctx) {
     const pick = (v) => { prefs.weekStart = v; savePrefs(); load(); }, cur = String(prefs.weekStart ?? 'auto');
     const line = (s) => (c) => ({ label: c.name, swatch: c.color || '#4353d6', checked: !off(s, c.id), fn: () => toggle(s, c.id) });
     const accounts = sources.filter((s) => s.ctx && s.cals.length), more = sources.filter((s) => !s.ctx && s !== feeds && s.cals.length);
+    // Partager un de ses calendriers, sur un serveur qui le permet (voir partage.js).
+    const shares = accounts.filter((s) => s.ctx.share).flatMap((s) => s.cals.filter((c) => s.ctx.share.can(c)).map((c) => ({ label: t('Partager « {0} »…', c.name), icon: 'users', fn: () => s.ctx.share.open(c) })));
     menu(anchor, [
       ...accounts.flatMap((s) => [{ title: accounts.length > 1 ? s.title : t('Calendriers affichés') }, ...s.cals.map(line(s))]),
       ...(more.length ? [{ title: accounts.length ? t('Autres calendriers') : t('Calendriers affichés') }, ...more.flatMap((s) => s.cals.map(line(s)))] : []),
@@ -149,6 +151,7 @@ export async function mountCalendar(host, ctx) {
       feeds && { label: t('S’abonner à un agenda…'), icon: 'plus', fn: async () => { if (await subscribe()) { tries = 0; loadOne(feeds); } } },
       feeds?.cals.length > 0 && { label: t('Agendas abonnés…'), icon: 'settings', fn: () => feedsDialog(() => { tries = 0; if (root.isConnected) loadOne(feeds); }) },
       feeds && '-',
+      ...(shares.length ? [{ title: t('Partager un calendrier') }, ...shares, '-'] : []),
       { title: t('La semaine commence') },
       ...[['auto', t('Selon la région')], ['0', t('Le dimanche')], ['1', t('Le lundi')], ['6', t('Le samedi')]].map(([v, label]) => ({ label, checked: cur === v, fn: () => pick(v) })),
     ]);

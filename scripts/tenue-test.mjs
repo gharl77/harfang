@@ -29,6 +29,7 @@ import { isFile, kindOf } from '../public/genres.js';
 import { newSenders } from '../public/tri.js';
 import { REACTION, audience, gather, oneEmoji, parseReaction, reactable, reactionPart, reactsTo } from '../public/reaction.js';
 import { reactionMime } from '../public/rsvp.js';
+import { ORDER, aclName, fromAcl, levelOf, rightsOf, shareDiff, shareMap, toAcl } from '../public/droits.js';
 import { FLIGHT, PARCEL, PARCEL_HTML, TRIP_HTML, ld } from './dev/resa.mjs';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
@@ -664,6 +665,18 @@ try {
     const rule = subRule('demo+lib@exemple.test', 'r1'), m = (to) => ({ from: [{ email: 'a@b.test' }], to: [{ email: to }], subject: '' });
     ok(tagOf('Librairie Roy') === 'librairie-roy' && tagOf('  Épicerie   du coin!! ') === 'epicerie-du-coin' && tagOf('---') === '' && tagOf('a'.repeat(50)).length === 40 && makeSub('demo@exemple.test', 'x') === 'demo+x@exemple.test'
       && ruleHolds(rule, m('Demo+Lib@exemple.test')) && !ruleHolds(rule, m('demo@exemple.test')), '… une nouvelle se fabrique d’un nom de site, sans accents ni espaces ; sa règle ne prend que ce qui y arrive', [tagOf('Librairie Roy'), tagOf('  Épicerie   du coin!! ')]);
+  }
+  { // Partager un dossier ou un calendrier : trois niveaux, et les droits d'accès d'IMAP
+    const round = ['box', 'cal'].every((k) => ORDER.every((l) => levelOf(k, rightsOf(k, l)) === l));
+    const acl = ORDER.map((l) => toAcl(rightsOf('box', l))).join(), back = ORDER.every((l) => levelOf('box', fromAcl(toAcl(rightsOf('box', l)))) === l);
+    const odd = [levelOf('box', { mayReadItems: true }), levelOf('box', fromAcl('lrswicd')), levelOf('cal', { mayReadItems: true, mayReadFreeBusy: true, mayRSVP: true })];
+    const dovecot = [fromAcl('lrswited'), fromAcl('lrwstipekxacd')].map((r) => levelOf('box', r)).join();
+    ok(round && acl === 'lrs,lrswite,lrswikxtea' && back && odd.every((x) => x === 'custom') && fromAcl('lrsa').mayShare && !fromAcl('lr').maySetSeen && dovecot === 'edit,all',
+      'partage : « Peut lire », « … et classer », « … tout faire » ; en IMAP lrs, lrswite, lrswikxtea ; des droits posés ailleurs restent « particuliers » ; les anciens c et d, ajoutés pour les vieux clients, ne comptent pas', { acl, odd, dovecot });
+    const d = shareDiff({ a: rightsOf('box', 'read'), b: rightsOf('box', 'edit') }, { b: rightsOf('box', 'edit'), c: rightsOf('box', 'read'), a: rightsOf('box', 'all') }), gone = shareDiff({ a: rightsOf('box', 'read') }, null);
+    const names = ['lea@exemple.test', ' bob ', 'anyone', 'Authenticated', '-lea', 'a b', 'x"y', ''].map(aclName);
+    ok(d.set.join() === 'c,a' && !d.drop.length && gone.drop.join() === 'a' && shareMap([]) === null && shareMap([{ id: 'x', rights: { mayRead: true } }]).x.mayRead && names.join('|') === 'lea@exemple.test|bob||||||',
+      '… ce qui change (donné, changé, retiré) ; personne : null ; un nom IMAP sans espace ni guillemet, pas « tout le monde »', { d, gone, names });
   }
   { // Réactions (le format de Gmail)
     const P = (x) => parseReaction(JSON.stringify(x));

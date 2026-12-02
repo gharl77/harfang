@@ -188,6 +188,12 @@ personne d'un appareil à l'autre, compte par compte.
 
 - **Dossiers** : clic droit sur un dossier (ou son bouton « ⋯ ») pour créer un sous-dossier, renommer,
   supprimer, tout marquer comme lu, vider, ou l'ajouter aux **favoris** affichés en haut.
+- **Partager un dossier** (même menu, « Partager… ») : quand votre serveur le permet (Stalwart, par exemple, ou un serveur IMAP
+  qui connaît les droits d'accès), ouvrez un de vos dossiers à une autre personne du même serveur. Cherchez-la par son nom ou son
+  adresse, puis choisissez « Peut lire », « Peut lire et classer » (ajouter, retirer, déplacer, marquer) ou « Peut tout faire »
+  (aussi les sous-dossiers, renommer, supprimer, partager à son tour). Elle le retrouve parmi ses boîtes partagées. La même
+  fenêtre montre avec qui il l'est déjà, et retire quelqu'un d'un clic. Selon le serveur, ce qu'elle lit peut paraître lu chez
+  vous aussi.
 - **Exporter, importer** : du même menu, « Exporter (.mbox) » met tout le dossier dans un fichier que les logiciels de courriel
   savent lire (Thunderbird, Apple Mail…). « Importer des messages… » prend un fichier `.mbox` (de Harfang, Thunderbird, Apple Mail,
   Google Takeout…) ou des messages `.eml` : chacun garde sa date et ses marques (lu, indicateur), et ceux que le dossier a déjà ne
@@ -459,6 +465,8 @@ ont pas.
   son « adresse secrète au format iCal » : dans Google Agenda, Paramètres → l'agenda → « Intégrer l'agenda ». Les événements
   uniques de plus de deux ans sont laissés de côté ; les séries restent.
 - **Anniversaires** : ceux de vos contacts paraissent chaque année, s'ils ont une date de naissance.
+- **Partager un calendrier** (bouton d'options → « Partager « … »… ») : sur un serveur JMAP qui le permet, ouvrez un de vos
+  calendriers à quelqu'un du même serveur : « Peut voir », « Peut modifier » ou « Peut tout faire ». Il paraît dans son agenda.
 - **Glisser** : dans la semaine et la journée, un événement se déplace en le glissant, vers une autre heure ou un autre jour, et
   s'allonge en tirant son bas ; tracer sur une plage vide crée un événement de cette durée. « Annuler » revient en arrière ; s'il a
   des invités, Harfang propose de les prévenir.

@@ -15,6 +15,11 @@ let cur = ACC; // le compte de l'appel en cours
 const owner = new Map(); // pièce → compte, quand ce n'est pas celui de la personne
 const ownerOf = (id) => owner.get(id) || ACC;
 const ME = { name: 'Camille Tremblay', email: 'demo@exemple.test' };
+// L'annuaire du serveur (JMAP Sharing, RFC 9670) : avec qui partager un dossier ou un calendrier.
+const PRINCIPALS = [{ id: 'p0', type: 'individual', ...ME }, { id: 'p1', type: 'individual', name: 'Maude Gagnon', email: 'maude@exemple.test' },
+  { id: 'p2', type: 'individual', name: 'Olivier Roy', email: 'olivier@exemple.test' }, { id: 'p3', type: 'individual', name: 'Léa Fortin', email: 'lea@exemple.test' },
+  { id: 'p4', type: 'group', name: 'Famille', email: 'famille@exemple.test' }];
+const calShares = new Map();
 const AUTH = 'Basic ' + Buffer.from('demo@exemple.test:demo').toString('base64');
 
 let state = 1;
@@ -209,7 +214,8 @@ function mailboxOut(m) {
   const unread = mine.filter((e) => !e.keywords.$seen);
   return { ...m, totalEmails: mine.length, unreadEmails: unread.length,
     totalThreads: new Set(mine.map((e) => e.threadId)).size, unreadThreads: new Set(unread.map((e) => e.threadId)).size,
-    isSubscribed: true, myRights: { mayReadItems: true, mayAddItems: true, mayRemoveItems: true, maySetSeen: true, maySetKeywords: true, mayCreateChild: true, mayRename: !m.role, mayDelete: !m.role, maySubmit: true } };
+    isSubscribed: true, myRights: { mayReadItems: true, mayAddItems: true, mayRemoveItems: true, maySetSeen: true, maySetKeywords: true, mayCreateChild: true, mayRename: !m.role, mayDelete: !m.role, maySubmit: true, mayShare: true },
+    shareWith: m.shareWith || null };
 }
 function emailOut(e, props, partProps = []) {
   const plain = { partId: 't', type: 'text/plain', ...(partProps?.includes('header:Content-Type') ? { 'header:Content-Type': ` text/plain; charset=utf-8${e.flowed ? '; format=flowed' + (e.flowed === 'delsp' ? '; delsp=yes' : '') : ''}` } : {}) };
@@ -383,7 +389,21 @@ const methods = {
     return { accountId: ACC, created, updated, destroyed };
   },
   // ----- agenda -----
-  'Calendar/get': () => ({ accountId: ACC, state: '1', notFound: [], list: [{ id: 'cal1', name: process.env.MOCK_LANG === 'en' ? 'Personal' : 'Personnel', color: '#2f5a9e', isDefault: true }, { id: 'cal2', name: process.env.MOCK_LANG === 'en' ? 'Family' : 'Famille', color: '#2f9e5b' }] }),
+  'Calendar/get': (a) => ({ accountId: ACC, state: '1', notFound: [], list: [{ id: 'cal1', name: process.env.MOCK_LANG === 'en' ? 'Personal' : 'Personnel', color: '#2f5a9e', isDefault: true }, { id: 'cal2', name: process.env.MOCK_LANG === 'en' ? 'Family' : 'Famille', color: '#2f9e5b' }]
+    .filter((c) => !a?.ids || a.ids.includes(c.id))
+    .map((c) => ({ ...c, shareWith: calShares.get(c.id) || null, myRights: { mayReadFreeBusy: true, mayReadItems: true, mayWriteAll: true, mayWriteOwn: true, mayUpdatePrivate: true, mayRSVP: true, mayShare: true, mayDelete: !c.isDefault } })) }),
+  'Calendar/set': (a) => {
+    const updated = {};
+    for (const [id, u] of Object.entries(a.update || {})) { if ('shareWith' in u) { if (u.shareWith) calShares.set(id, u.shareWith); else calShares.delete(id); } updated[id] = null; }
+    return { accountId: ACC, oldState: '1', newState: '1', updated };
+  },
+  'Principal/get': (a) => ({ accountId: ACC, state: '1', list: PRINCIPALS.filter((p) => !a.ids || a.ids.includes(p.id)).map((p) => ({ ...p, description: null, timeZone: null })),
+    notFound: (a.ids || []).filter((id) => !PRINCIPALS.some((p) => p.id === id)) }),
+  'Principal/query': (a) => {
+    const f = a.filter || {}, has = (v, s) => String(v || '').toLowerCase().includes(String(s).toLowerCase());
+    const ids = PRINCIPALS.filter((p) => (!f.text || has(p.name, f.text) || has(p.email, f.text)) && (!f.email || has(p.email, f.email)) && (!f.name || has(p.name, f.name)) && (!f.type || p.type === f.type)).map((p) => p.id);
+    return { accountId: ACC, queryState: '1', canCalculateChanges: false, position: 0, ids: ids.slice(0, a.limit || 50), total: ids.length };
+  },
   'CalendarEvent/query': (a) => {
     // L'heure d'un événement est celle de son fuseau, non celle de la machine qui fait l'essai.
     const iso = (ms) => new Date(ms).toISOString(), from = (e) => iso(startOf(e)), end = (e) => iso(startOf(e) + durMs(e.duration));
@@ -526,12 +546,13 @@ const server = http.createServer(async (req, res) => {
   // Adresses volontairement « publiques » : Harfang doit les ramener vers JMAP_URL.
   const base = 'https://courriel.public.invalid';
   if (url.pathname === '/.well-known/jmap') {
+    const sharing = !(process.env.MOCK_WITHOUT || '').split(',').includes('principals');
     return j({ username: ME.email, apiUrl: base + '/jmap/', downloadUrl: base + '/jmap/download/{accountId}/{blobId}/{name}?accept={type}',
       uploadUrl: base + '/jmap/upload/{accountId}/', eventSourceUrl: base + '/jmap/eventsource/?types={types}&closeafter={closeafter}&ping={ping}',
-      state: '1', primaryAccounts: { 'urn:ietf:params:jmap:mail': ACC, 'urn:ietf:params:jmap:submission': ACC },
-      accounts: { [ACC]: { name: ME.email, isPersonal: true, isReadOnly: false, accountCapabilities: {} },
+      state: '1', primaryAccounts: { 'urn:ietf:params:jmap:mail': ACC, 'urn:ietf:params:jmap:submission': ACC, ...(sharing ? { 'urn:ietf:params:jmap:principals': ACC } : {}) },
+      accounts: { [ACC]: { name: ME.email, isPersonal: true, isReadOnly: false, accountCapabilities: sharing ? { 'urn:ietf:params:jmap:principals': { currentUserPrincipalId: 'p0' }, 'urn:ietf:params:jmap:principals:owner': { accountIdForPrincipal: ACC, principalId: 'p0' } } : {} },
         ...(SH ? { [SH]: { name: 'info@exemple.test', isPersonal: false, isReadOnly: false, accountCapabilities: { 'urn:ietf:params:jmap:mail': {}, 'urn:ietf:params:jmap:submission': {} } } } : {}) },
-      capabilities: Object.fromEntries(['core', 'mail', 'submission', 'sieve', 'vacationresponse', 'quota', 'contacts', 'calendars'].filter((c) => !(process.env.MOCK_WITHOUT || '').split(',').includes(c)).map((c) => ['urn:ietf:params:jmap:' + c, c === 'core' ? { maxSizeUpload: 5e6 } : c === 'submission' ? { maxDelayedSend: 30 * 86400 } : {}])) });
+      capabilities: Object.fromEntries(['core', 'mail', 'submission', 'sieve', 'vacationresponse', 'quota', 'contacts', 'calendars', 'principals', 'mail:share'].filter((c) => !(process.env.MOCK_WITHOUT || '').split(',').includes(c)).map((c) => ['urn:ietf:params:jmap:' + c, c === 'core' ? { maxSizeUpload: 5e6 } : c === 'submission' ? { maxDelayedSend: 30 * 86400 } : {}])) });
   }
   if (url.pathname === '/jmap/' && req.method === 'POST') {
     const reqBody = JSON.parse((await body(req)).toString('utf8'));

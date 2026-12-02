@@ -253,6 +253,11 @@ async function jmapSession(authz, fresh = false, base = JMAP_URL) {
     maxDelayedSend: Number(raw.capabilities?.['urn:ietf:params:jmap:submission']?.maxDelayedSend ?? raw.accounts?.[accountId]?.accountCapabilities?.['urn:ietf:params:jmap:submission']?.maxDelayedSend) || 0,
     caps: Object.keys(raw.capabilities || {}),
     vapidKey: raw.capabilities?.['urn:ietf:params:jmap:webpush-vapid']?.applicationServerKey || '',
+    // Partager ses dossiers et ses calendriers (JMAP Sharing, RFC 9670) : le compte qui tient l'annuaire des personnes du
+    // serveur, et qui l'on y est.
+    principals: raw.primaryAccounts?.['urn:ietf:params:jmap:principals'] || '',
+    me: raw.accounts?.[accountId]?.accountCapabilities?.['urn:ietf:params:jmap:principals:owner']?.principalId
+      || raw.accounts?.[raw.primaryAccounts?.['urn:ietf:params:jmap:principals']]?.accountCapabilities?.['urn:ietf:params:jmap:principals']?.currentUserPrincipalId || '',
     // Les boîtes partagées avec la personne (« info@… ») : les autres comptes de courriel que le serveur lui ouvre.
     shared: Object.entries(raw.accounts || {}).filter(([id, a]) => id !== accountId && a?.accountCapabilities?.['urn:ietf:params:jmap:mail']).slice(0, 50)
       .map(([id, a]) => ({ id, name: String(a.name || id).slice(0, 200), canSubmit: !!a.accountCapabilities['urn:ietf:params:jmap:submission'], readOnly: !!a.isReadOnly })),
@@ -285,7 +290,7 @@ async function handleFeeds(req, res, url, p, person, allowed = null) {
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
   maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), ...(relay.off ? {} : { relay: true }), ...(bimi.off ? {} : { bimi: true }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
-  ...(s.shared?.length ? { shared: s.shared } : {}), ...(versions.newer() ? { newer: versions.newer() } : {}),
+  ...(s.shared?.length ? { shared: s.shared } : {}), ...(s.principals ? { principals: s.principals, me: s.me || '' } : {}), ...(versions.newer() ? { newer: versions.newer() } : {}),
 });
 
 // ---------- mode IMAP/SMTP ----------

@@ -26,7 +26,7 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
   épingler, catégories de couleur, dossiers favoris — sur un message, plusieurs ou tout un dossier, avec « Annuler » ;
   « À faire » avec échéance et rappel ; d'un compte à l'autre ; exporter et importer un dossier (`.mbox`) ; faire de la
   place (les plus gros messages, la corbeille à vider) ; si on le veut, les nouveaux expéditeurs attendent « À trier »
-  qu'on les accepte
+  qu'on les accepte ; partager un dossier ou un calendrier avec quelqu'un du même serveur
 - **Rédaction** : répondre, répondre à tous, transférer, mise en forme, images dans le texte, pièces
   jointes, brouillons automatiques, signatures, modèles à champs (`{prénom}`, `{objet}`…), « @ » pour mentionner et
   ajouter quelqu'un, annulation de l'envoi ; lire un message pendant qu'on écrit ; réponse rapide sous la conversation ;
