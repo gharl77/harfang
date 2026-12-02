@@ -11,6 +11,7 @@ import { plain } from './vcard.js';
 import { nudgeAt, nudgeWords } from './relance.js';
 import { nudgeLabel, nudgeMenu } from './nudge.js';
 import { dropRescue, keepRescue, rescueId } from './rescue.js';
+import { RECEIPT_SET, importanceOf, importanceProps, receiptTo } from './mdn.js';
 import { netDown, onNet } from './net.js';
 import { FULL, IMAGE, dataFile, dataUrl, imageFile, lasting, named, pastedFiles, spacer } from './images.js';
 
@@ -149,7 +150,7 @@ export function createComposer(ctx) {
     // « pics » : les images que le texte peut montrer (l'adresse affichée → la pièce à joindre, et le fichier si on l'a) ;
     // « old » : les versions précédentes du brouillon, à retirer ; « lost » : les enregistrements dont la réponse s'est perdue.
     c = { mode, orig: email, draftId, identityId: ids[0]?.id, to: [...to], cc: [...cc], bcc: [...bcc], atts: [...atts], subject, html: '', dirty: false, busy: false, refs: null, run: bind(), acc: ctx.accountId(),
-      pics: new Map(), old: [], lost: [], pack: null, doubt: false, tried: '', already: false, nudge: 0, seenAt: Date.now(), home: mode === 'draft' ? Object.keys(email.mailboxIds || {}) : [], safe: rescue?.id || rescueId(),
+      pics: new Map(), old: [], lost: [], pack: null, doubt: false, tried: '', already: false, nudge: 0, importance: '', receipt: false, seenAt: Date.now(), home: mode === 'draft' ? Object.keys(email.mailboxIds || {}) : [], safe: rescue?.id || rescueId(),
       refused: new Map(refused.map((r) => [String(r.email).toLowerCase(), r.why || ''])) };
     const from = email ? bodyOf(email, { edit: true }) : null;
     for (const id of from?.used || []) c.pics.set(id, { blobId: id });
@@ -158,6 +159,7 @@ export function createComposer(ctx) {
       c.atts = [...(email.attachments || []), ...from.media].filter((a) => !from.used.has(a.blobId)).map((a) => ({ blobId: a.blobId, name: attName(a), type: a.type, size: a.size }));
       if (email.inReplyTo) c.refs = { inReplyTo: email.inReplyTo, references: email.references || email.inReplyTo };
       c.nudge = nudgeAt(email) > Date.now() ? nudgeAt(email) : 0;
+      Object.assign(c, { importance: importanceOf(email), receipt: !!receiptTo(email) });
       const sender = email.from?.[0]?.email?.toLowerCase();
       c.identityId = ids.find((i) => i.email.toLowerCase() === sender)?.id || c.identityId;
     } else if (rescue) {
@@ -165,13 +167,15 @@ export function createComposer(ctx) {
       const own = new Set((rescue.pics || []).map((x) => x.blobId));
       for (const id of own) c.pics.set(id, { blobId: id });
       Object.assign(c, { mode: rescue.mode, to: rescue.to || [], cc: rescue.cc || [], bcc: rescue.bcc || [], subject: rescue.subject || '', html: sanitize(rescue.html || '', { images: 'hold', own }), atts: rescue.atts || [],
-        refs: rescue.refs || null, draftId: rescue.draftId || null, orig: rescue.origId ? { id: rescue.origId } : null, doubt: !!rescue.draftId, nudge: rescue.nudge > Date.now() ? rescue.nudge : 0, old: (rescue.old || []).filter(Boolean) });
+        refs: rescue.refs || null, draftId: rescue.draftId || null, orig: rescue.origId ? { id: rescue.origId } : null, doubt: !!rescue.draftId, nudge: rescue.nudge > Date.now() ? rescue.nudge : 0, old: (rescue.old || []).filter(Boolean),
+        importance: ['high', 'low'].includes(rescue.importance) ? rescue.importance : '', receipt: !!rescue.receipt });
       c.identityId = ids.find((i) => i.id === rescue.identityId)?.id || c.identityId;
     } else if (mode === 'again') {
       // Reprendre un message déjà parti (ou revenu) : ses destinataires, son objet, son texte et ses pièces, dans un nouveau.
       Object.assign(c, { to: [...(email.to || [])], cc: [...(email.cc || [])], bcc: [...(email.bcc || [])], subject: email.subject || '', html: sanitize(from.html, { images: 'hold', own: from.used }), orig: null });
       c.atts = filesOf(email, from).map((a) => ({ blobId: a.blobId, name: attName(a), type: a.type, size: a.size }));
       if (email.inReplyTo) c.refs = { inReplyTo: email.inReplyTo, references: email.references || email.inReplyTo };
+      Object.assign(c, { importance: importanceOf(email), receipt: !!receiptTo(email) });
       const sender = email.from?.[0]?.email?.toLowerCase();
       c.identityId = ids.find((i) => i.email.toLowerCase() === sender)?.id || c.identityId;
     } else if (mode === 'new') {
@@ -238,6 +242,7 @@ export function createComposer(ctx) {
     }
     if (!copy.textContent.trim() && !cur.subject.trim() && !cur.to.length && !copy.querySelector('img')) return dropRescue(cur.safe);
     keepRescue(cur.safe, { base: cur.run.base, mode: cur.mode, to: cur.to, cc: cur.cc, bcc: cur.bcc, subject: cur.subject, html: copy.innerHTML, pics, identityId: cur.identityId, refs: cur.refs, draftId: cur.draftId, origId: cur.orig?.id || '',
+      importance: cur.importance, receipt: cur.receipt,
       atts: cur.atts.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name, type: a.type, size: a.size })), missing: cur.atts.filter((a) => !a.blobId).map((a) => a.name) });
   }
   const shelter = debounce(shelterNow, 1200);
@@ -373,6 +378,7 @@ export function createComposer(ctx) {
         c.sendBtn,
         ctx.maxDelay?.() > 0 && ibtn('clock', t('Envoyer plus tard'), (e) => later(e.currentTarget), { class: 'comp-clock' }),
         ctx.canNudge?.() && ibtn('bell', t('Me rappeler si personne ne répond'), (e) => nudgeMenu(e.currentTarget, setNudge, c.nudge), { class: 'comp-bell', 'aria-pressed': String(!!c.nudge) }),
+        ibtn('more', t('Options du message'), (e) => optionsMenu(e.currentTarget), { class: 'comp-opts' }),
         h('button.btn.comp-attach', { type: 'button', title: t('Joindre'), 'aria-label': t('Joindre'), onclick: () => fileInput.click() }, icon('clip', 16), h('span', t('Joindre'))), fileInput,
         c.statusEl,
         ibtn('down', t('Réduire pour lire un autre message'), () => { if (c.dock) return; if (!c.touched) return close(); setDock(ctx.phone() ? 'mini' : 'float'); }, { class: 'comp-fold' }),
@@ -387,6 +393,7 @@ export function createComposer(ctx) {
         row(t('Cc'), fields.cc, 'cc'), row(t('Cci'), fields.bcc, 'bcc'),
         h('div.comp-row', subject)),
       c.nudgeEl = h('div.comp-nudge', { role: 'status', hidden: true }),
+      c.flagsEl = h('div.comp-flags', { hidden: true }),
       c.diverted && divertedNote(c),
       h('div.comp-tools', { role: 'toolbar', 'aria-label': t('Mise en forme') }, richTools(editor, touch, (files) => placeFiles(files)), h('span.tool-sep'),
         h('button.tool.tool-wide', { type: 'button', title: t('Modèles'), 'aria-label': t('Modèles'), onclick: tplMenu }, icon('template', 16), h('span', t('Modèles')))),
@@ -397,6 +404,7 @@ export function createComposer(ctx) {
       ibtn('down', t('Réduire'), () => setDock(c.dock !== 'mini' ? 'mini' : ctx.phone() ? '' : 'float'), { class: 'dock-fold' }),
       ibtn('expand', t('Reprendre en grand'), () => setDock('')), ibtn('x', t('Fermer et garder le brouillon'), () => close()));
     paintNudge();
+    paintFlags();
     suggest();
     watchPaste(editor, touch);
     ctx.host.replaceChildren(c.dockBar, el);
@@ -595,6 +603,31 @@ export function createComposer(ctx) {
     c.nudge = ms;
     paintNudge(); touch();
   }
+  // Importance et accusé de lecture : choisis dans « Options du message », rappelés sous les destinataires, retirés d'un geste.
+  function optionsMenu(anchor) {
+    const cur = c;
+    menu(anchor, [
+      { label: t('Importance haute'), checked: cur.importance === 'high', fn: () => setFlag(cur, 'importance', cur.importance === 'high' ? '' : 'high') },
+      { label: t('Importance basse'), checked: cur.importance === 'low', fn: () => setFlag(cur, 'importance', cur.importance === 'low' ? '' : 'low') },
+      '-',
+      { label: t('Demander un accusé de lecture'), checked: cur.receipt, fn: () => setFlag(cur, 'receipt', !cur.receipt) },
+    ]);
+  }
+  function setFlag(cur, key, value) {
+    if (cur !== c) return;
+    cur[key] = value;
+    paintFlags(); touch();
+  }
+  function paintFlags() {
+    const cur = c;
+    const chip = (label, off, cls = '') => h('span.comp-flag', { class: cls }, h('span', label),
+      h('button.ibtn', { type: 'button', title: t('Retirer {0}', label), 'aria-label': t('Retirer {0}', label), onclick: off }, icon('x', 14)));
+    cur.flagsEl.replaceChildren(...[
+      cur.importance && chip(cur.importance === 'high' ? t('Importance haute') : t('Importance basse'), () => setFlag(cur, 'importance', ''), cur.importance === 'high' ? 'is-high' : ''),
+      cur.receipt && chip(t('Accusé de lecture demandé'), () => setFlag(cur, 'receipt', false)),
+    ].filter(Boolean));
+    cur.flagsEl.hidden = !cur.importance && !cur.receipt;
+  }
   function paintNudge() {
     const cur = c;
     cur.nudgeEl.replaceChildren(...(cur.nudge ? [icon('bell', 14), h('span', nudgeLabel(cur.nudge)), h('button.ibtn', { type: 'button', title: t('Ne plus me le rappeler'), 'aria-label': t('Ne plus me le rappeler'), onclick: () => setNudge(0) }, icon('x', 14))] : []));
@@ -612,6 +645,8 @@ export function createComposer(ctx) {
       from: [addr({ name: ident.name, email: ident.email })], ...(ident.replyTo?.length ? { replyTo: ident.replyTo.filter((a) => a?.email).map(addr) } : {}),
       ...(cur.to.length ? { to: cur.to.map(addr) } : {}), ...(cur.cc.length ? { cc: cur.cc.map(addr) } : {}), ...(cur.bcc.length ? { bcc: cur.bcc.map(addr) } : {}),
       subject: cur.subject, ...(cur.refs || {}),
+      // L'importance, et la demande d'accusé de lecture : à l'adresse d'envoi.
+      ...importanceProps(cur.importance), ...(cur.receipt ? { [RECEIPT_SET]: [addr({ name: ident.name, email: ident.email })] } : {}),
       bodyValues: { t: { value: text }, h: { value: `<div style='${fontCss()}'>${html}</div>` } },
       textBody: [{ partId: 't', type: 'text/plain' }], htmlBody: [{ partId: 'h', type: 'text/html' }],
       ...(files.length ? { attachments: files } : {}),
@@ -653,6 +688,7 @@ export function createComposer(ctx) {
       orig: cur.orig && cur.mode !== 'draft' ? { id: cur.orig.id, mode: cur.mode } : null, drop: [cur.draftId, ...cur.old].filter(Boolean),
       lost: [...cur.lost, ...(cur.busy ? [{ subject: cur.subject, text: pack.text }] : [])].slice(-5).map((x) => ({ subject: x.subject, text: flat(x.text) })),
       edit: { mode: cur.mode, to: cur.to.map(addr), cc: cur.cc.map(addr), bcc: cur.bcc.map(addr), subject: cur.subject, html: copy.innerHTML, pics, identityId: cur.identityId, refs: cur.refs, draftId: cur.draftId, origId: cur.orig?.id || '', nudge: cur.nudge,
+        importance: cur.importance, receipt: cur.receipt,
         atts: shadow.atts.map((a) => ({ name: a.name, type: a.type, size: a.size, ...(kept(a.blobId) ? { file: a.blobId } : { blobId: a.blobId }) })) },
       made: '', triedAt: 0, askedAt: 0, why: '',
     };

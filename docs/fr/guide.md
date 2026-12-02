@@ -75,6 +75,11 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
 
   ![Un avertissement au-dessus d'un message douteux](../images/fr/prudence.jpg)
 
+- **Importance** : un message d'importance haute porte un « ! » rouge à côté de sa date ; d'importance basse, une flèche.
+- **Accusé de lecture demandé** : Harfang le dit au-dessus du message, avec **Envoyer l'accusé** et **Ne pas envoyer**. Rien
+  ne part sans vous, et la question ne revient pas ; si l'accusé irait ailleurs que chez l'expéditeur, l'adresse est dite.
+  Rien n'est demandé pour un indésirable. Réglages → Lecture → « Accusés de lecture demandés » peut les refuser tous. Un
+  accusé qui vous revient dit en clair qui a ouvert votre message.
 - **Message revenu** (« Undelivered Mail », « Delivery Status Notification ») : Harfang dit en clair, au-dessus de l'avis, à qui
   le message n'a pas été remis et pourquoi (adresse inexistante, boîte pleine, message trop gros, refusé faute de SPF, DKIM ou
   DMARC…) ; la réponse exacte du serveur se déplie. **Corriger et renvoyer** rouvre le message parti, adresses refusées marquées
@@ -188,7 +193,8 @@ passent par le serveur Harfang dans la rédaction aussi ; le message envoyé gar
 - **Plusieurs identités** : changer « De » change aussi la signature, tant que vous n'y avez pas touché. Si votre serveur
   donne à une identité une adresse de réponse ou une copie cachée, elles sont suivies ; la copie cachée se voit dans Cci,
   et peut s'y retirer.
-- **Mise en forme** : gras, italique, souligné, couleur, taille, listes, lien. Un passage collé garde ses couleurs,
+- **Mise en forme** : gras, italique, souligné, barré, couleur, surligneur, taille, listes, lien, tableau. Dans un tableau,
+  Tab passe à la case suivante (Maj+Tab : la précédente), et ajoute une ligne après la dernière. Un passage collé garde ses couleurs,
   sauf un texte presque blanc ou presque noir : il prend celle du message, pour rester lisible chez qui le reçoit.
   En thème sombre, un texte cité qui choisit ses couleurs s'affiche sur du papier blanc ; l'envoi n'en garde rien.
 - **Pièces jointes** : bouton « Joindre », ou glissez des fichiers dans la fenêtre. Une image collée ou
@@ -215,6 +221,9 @@ passent par le serveur Harfang dans la rédaction aussi ; le message envoyé gar
   aux autres. Un avis nomme l'adresse refusée et reste affiché ; « Détails » donne la raison.
 - **Modèles** : enregistrez un texte que vous réutilisez souvent, puis insérez-le d'un clic, images comprises,
   sur tous vos appareils.
+- **Options du message** (le bouton « ⋯ » de la rédaction) : **importance haute** ou **basse**, que Outlook et la plupart des
+  logiciels montrent ; et **demander un accusé de lecture**. Ce qui est choisi se rappelle sous les destinataires, se retire
+  d'un clic, et reste avec le brouillon. Un accusé n'est jamais garanti : le destinataire choisit de l'envoyer ou non.
 - **Annuler l'envoi** : si vous activez ce délai dans les réglages, un bandeau permet de rattraper le
   message pendant quelques secondes. Il part ensuite même si vous avez fermé Harfang ; s'il est refusé en votre absence, vous
   l'apprenez à l'ouverture suivante. Changer de compte ou se déconnecter le fait partir tout de suite.

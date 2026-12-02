@@ -1,7 +1,9 @@
 // Volet de lecture : ouverture d'une conversation, affichage des messages, actions sur un message.
-import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, knownAddr, knownAs, moduleCtx, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique } from './app.js';
+import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, knownAddr, knownAs, moduleCtx, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique, withHeads } from './app.js';
 import { authOf, imageHouse, listedFor, oddLinks } from './alerts.js';
 import { bounceCard } from './bounce.js';
+import { importanceOf } from './mdn.js';
+import { receiptAsk, receiptCard } from './receipts.js';
 import { otherAccounts } from './agendas.js';
 import { describeRule, makeEvent, parseIcs } from './calendar.js';
 import { applyInvite, dropInvite, findEvent, inviteChange, noteAnswer, sendRaw } from './guests.js';
@@ -76,7 +78,7 @@ export async function openRow(row) {
   }
   try {
     if (row.email.keywords.$draft) {
-      const r = await jmap([['Email/get', { accountId: S.acc, ids: [row.id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']], [], { spare: true });
+      const r = await withHeads((properties) => jmap([['Email/get', { accountId: S.acc, ids: [row.id], properties, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']], [], { spare: true }));
       if (token !== S.readToken) return;
       if (!r.e.list[0]) throw new Error('Message introuvable');
       return composer.open({ mode: 'draft', email: r.e.list[0] });
@@ -122,11 +124,7 @@ async function fetchThread(row) {
       ['Email/get', { accountId: S.acc, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), ...body }, 'e'],
     ], [], { spare: true }) : jmap([['Email/get', { accountId: S.acc, ids: only, ...body }, 'e']], [], { spare: true });
   };
-  // Ces en-têtes (désabonnement, authentification) sont un plus : si le serveur les refuse, on lit le message sans eux.
-  const read = async () => {
-    try { return await run(S.headersOk ? [...FULL_PROPS, UNSUB, AUTH] : FULL_PROPS); }
-    catch (err) { if (!S.headersOk || err.auth || err.type === 'requestTooLarge') throw err; S.headersOk = false; return run(FULL_PROPS); }
-  };
+  const read = () => withHeads(run);
   let r;
   try { r = await read(); } catch (err) {
     if (err.type !== 'requestTooLarge' || only) throw err;
@@ -247,6 +245,7 @@ function msgCard(e) {
   };
   // Seul ce message est redessiné : les autres gardent leur contenu et leur place.
   const redraw = () => { if (card.isConnected && S.thread) card.replaceWith(msgCard(e)); else renderThread(); };
+  const imp = importanceOf(e);
   const head = h('header.msg-head', { onclick: toggle, class: multi ? 'is-toggle' : '' },
     avatar(from, 'lg'),
     h('div.msg-who',
@@ -254,6 +253,7 @@ function msgCard(e) {
       open ? h('div.msg-to', recipientList(e), e[UNSUB]?.length > 0 && h('button.linkbtn.unsub', { type: 'button', onclick: () => unsubscribe(e) }, t('Se désabonner')))
         : h('div.msg-prev', e.preview || '')),
     h('div.msg-meta',
+      imp && h('span.imp', { class: 'is-' + imp, role: 'img', title: imp === 'high' ? t('Importance haute') : t('Importance basse'), 'aria-label': imp === 'high' ? t('Importance haute') : t('Importance basse') }, imp === 'high' ? '!' : '↓'),
       h('time', { datetime: e.receivedAt, title: fullDate(e.receivedAt) }, open ? fullDate(e.receivedAt) : shortDate(e.receivedAt)),
       open && h('div.msg-actions',
         ibtn('reply', t('Répondre'), () => compose('reply', e)),
@@ -272,6 +272,9 @@ function msgCard(e) {
   }
   const bounce = bounceCard(e); // un avis de non-remise, dit en clair
   if (bounce) card.append(bounce);
+  const asked = receiptAsk(e), back = receiptCard(e); // un accusé de lecture demandé, ou reçu
+  if (asked) card.append(asked);
+  if (back) card.append(back);
   const odd = alertsOf(e, body);
   if (odd.length) {
     card.append(h('div.banner.is-warn.is-alert', { role: 'note' }, icon('shield', 18), h('div.alert-text', h('strong', t('Prudence avec ce message')), odd.map((x) => h('p', tight(x)))),

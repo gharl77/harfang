@@ -27,6 +27,14 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Se reconnecter** : un compte relié par Microsoft ou Google que le fournisseur ne laisse plus entrer (application Google « en test », accès retiré) se reconnecte depuis ses réglages ou l'écran d'accueil, sans être retiré ; ses réglages restent.
 - **Essais** : 4 de plus (adresse chiffrée, rappels au choix, permissions Google, jeton présenté à l'agenda), 6 pour les comptes (rappel d'un agenda abonné Harfang fermé, agenda relié par jeton, se reconnecter) et 2 parcours d'interface (rappel d'un agenda abonné, compte Gmail).
 
+**Écrire**
+
+- **Barré, surligneur et tableaux** dans la barre de mise en forme (et celle de la signature). Dans un tableau, Tab passe à la case suivante, Maj+Tab à la précédente, et une ligne s'ajoute après la dernière. Le style est écrit dans chaque case : le destinataire voit le même tableau.
+- **Importance haute ou basse** (en-têtes « Importance » et « X-Priority », que lisent Outlook et les autres) et **demande d'accusé de lecture**, dans « Options du message » (le bouton « ⋯ » de la rédaction). Rappelées sous les destinataires, gardées avec le brouillon, la copie de secours et l'envoi hors ligne. Aussi en mode IMAP et comptes locaux.
+- **À la lecture** : un « ! » rouge pour l'importance haute, une flèche pour la basse. Un accusé demandé se propose au-dessus du message, **Envoyer l'accusé** ou **Ne pas envoyer** : rien ne part tout seul, la question ne revient pas (mot-clé « $MDNSent », que lisent aussi Thunderbird et les autres), et l'adresse est dite si l'accusé irait ailleurs que chez l'expéditeur. Jamais pour un indésirable ni à la corbeille ; Réglages → Lecture peut les refuser tous. L'accusé envoyé est en règle (RFC 8098) et ne reste pas dans les éléments envoyés.
+- Un accusé qui revient se lit en clair : « … a ouvert votre message », ou l'a supprimé sans l'ouvrir.
+- **Essais** : 4 pour l'importance et les accusés (en-têtes, accusé écrit et relu), 1 pour l'envoi IMAP de ces en-têtes ; 5 parcours d'interface (mise en forme, options gardées avec le brouillon, accusé envoyé, refusé, reçu).
+
 **Messages revenus**
 
 - **Les avis de non-remise en clair** : au-dessus d'un message revenu (« Undelivered Mail », « Delivery Status Notification »), à qui il n'a pas été remis et pourquoi, en français ou en anglais (adresse inexistante, domaine, boîte pleine ou fermée, message trop gros, refus faute de SPF, DKIM ou DMARC, filtre du destinataire…), avec la réponse exacte du serveur à déplier. Gmail, Microsoft, Postfix et les autres (RFC 3464 et 6533). L'avis lui-même n'est pas touché.
@@ -63,6 +71,14 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Google calendar and contacts, editable**, through Google sign-in, if the administrator sets it up (`OAUTH_GOOGLE_AGENDA=on`, with the CalDAV and CardDAV APIs of their Google Cloud project). Harfang links only what the person allows. Checked against a simulated server only.
 - **Reconnect**: an account linked through Microsoft or Google that the provider no longer lets in (Google application “in testing”, access revoked) reconnects from its settings or the welcome screen, without being removed; its settings stay.
 - **Tests**: 4 more (encrypted address, reminders by choice, Google permissions, token shown to the calendar), 6 for accounts (subscribed calendar reminder with Harfang closed, calendar linked by token, reconnecting) and 2 interface flows (subscribed calendar reminder, Gmail account).
+
+**Writing**
+
+- **Strikethrough, highlighter and tables** in the formatting bar (and the signature's). In a table, Tab moves to the next cell, Shift+Tab to the previous one, and a row is added after the last one. The style is written in each cell: the recipient sees the same table.
+- **High or low importance** (the “Importance” and “X-Priority” headers, read by Outlook and the others) and **read receipt request**, in “Message options” (the composer's “⋯” button). Recalled under the recipients, kept with the draft, the rescue copy and offline sending. Also in IMAP mode and local accounts.
+- **When reading**: a red “!” for high importance, an arrow for low. A requested receipt is offered above the message, **Send the receipt** or **Don’t send**: nothing is sent by itself, the question does not come back (the “$MDNSent” keyword, also read by Thunderbird and the others), and the address is shown if the receipt would go somewhere other than the sender. Never for junk or in the trash; Settings → Reading can refuse them all. The receipt sent is a proper one (RFC 8098) and does not stay in sent items.
+- A receipt that comes back reads plainly: “… opened your message”, or deleted it without opening it.
+- **Tests**: 4 for importance and receipts (headers, receipt written and read back), 1 for IMAP sending of these headers; 5 interface flows (formatting, options kept with the draft, receipt sent, refused, received).
 
 **Returned messages**
 

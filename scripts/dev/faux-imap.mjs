@@ -34,7 +34,7 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
   };
   state.box = (name) => store.get(name);
   state.count = (cmd, box) => state.log.filter((l) => (cmd instanceof RegExp ? cmd.test(l.cmd) : l.cmd === cmd) && (!box || l.box === box)).length;
-  const head = (m) => [`From: ${m.name ? `"${m.name}" ` : ''}<${m.from}>`, `To: ${m.to}`, `Subject: ${m.subject}`, `Message-ID: ${m.id}`, ...(m.reply ? [`In-Reply-To: ${m.reply}`, `References: ${m.reply}`] : []), `Date: ${m.date.toUTCString().replace('GMT', '+0000')}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: 8bit'];
+  const head = (m) => [`From: ${m.name ? `"${m.name}" ` : ''}<${m.from}>`, `To: ${m.to}`, `Subject: ${m.subject}`, `Message-ID: ${m.id}`, ...(m.reply ? [`In-Reply-To: ${m.reply}`, `References: ${m.reply}`] : []), `Date: ${m.date.toUTCString().replace('GMT', '+0000')}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: 8bit', ...(m.extra || [])];
   const raw = (m) => [...head(m), '', m.text].join('\r\n');
 
   // Découpe une ligne de commande : atomes, chaînes, littéraux (déjà lus), listes entre parenthèses.
@@ -162,7 +162,9 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
           if (state.late[args[0]]) { await new Promise((r) => setTimeout(r, state.late[args[0]])); if (sock.destroyed) return undefined; }
           if (state.refuse.has('+' + args[0])) return send(`${tag} NO [OVERQUOTA] espace plein\r\n`);
           const b = store.get(args[0]), src = args.at(-1), h = (k) => (new RegExp(`^${k}: *(.*)$`, 'im').exec(src) || [])[1] || '';
-          const row = put(b, { n: nextMsg++, subject: h('subject'), from: (/<([^>]+)>/.exec(h('from')) || [])[1] || h('from'), name: '', to: h('to'), text: src.split(/\r?\n\r?\n/).slice(1).join('\n\n'), date: new Date(), id: h('message-id'), reply: '', flags: new Set(args.find(Array.isArray) || []) });
+          // Les autres en-têtes (importance, accusé de lecture…) sont gardés tels quels.
+          const extra = src.split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/).filter((l) => /^[\w-]+:/.test(l) && !/^(?:from|to|cc|bcc|subject|message-id|in-reply-to|references|date|mime-version|content-[\w-]+)[ \t]*:/i.test(l));
+          const row = put(b, { extra, n: nextMsg++, subject: h('subject'), from: (/<([^>]+)>/.exec(h('from')) || [])[1] || h('from'), name: '', to: h('to'), text: src.split(/\r?\n\r?\n/).slice(1).join('\n\n'), date: new Date(), id: h('message-id'), reply: '', flags: new Set(args.find(Array.isArray) || []) });
           return okd(`[APPENDUID ${b.uv} ${row.uid}] `);
         }
         case 'LOGOUT': send('* BYE\r\n'); okd(); return sock.end();

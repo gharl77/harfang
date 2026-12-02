@@ -28,6 +28,7 @@ import { TODO, dueKey, dueOf, isTodo } from './afaire.js';
 import { checkTodos, dueLabel, dueTag, groupName, todoIn, todoMenu, todoNote, todoSoon, todoSource, todoable, watchTodos } from './todo.js';
 import { nudgeAt, nudgeDue } from './relance.js';
 import { snoozeBox, snoozeMenu, snoozedUntil, unsnoozed, wakeSnoozed } from './snooze.js';
+import { IMPORTANCE, PRIORITY, RECEIPT } from './mdn.js';
 import { backCheck, followBack } from './back.js';
 import { createComposer, parseMailto, sameHouse } from './compose.js';
 import { caught, keepApp, keptSince, lastingSession, notKept, noteBoxes, offline, offlineAble, offlineState, setLasting, onKept, resume, sessionOver, setOffline, settle, stockSoon } from './horsligne.js';
@@ -56,6 +57,13 @@ export { catKw };
 export const catName = (key) => prefs.catNames[key] || t(CATS.find((c) => c[0] === key)?.[1] || key);
 export const catColor = (key) => CATS.find((c) => c[0] === key)?.[2] || '#888';
 export const UNSUB = 'header:List-Unsubscribe:asURLs', AUTH = 'header:Authentication-Results:all';
+// Ces en-têtes (désabonnement, authentification, importance, accusé de lecture) sont un plus : un serveur qui les refuse donne
+// le message sans eux. « run » reçoit la liste des propriétés à demander.
+const HEADS = [UNSUB, AUTH, IMPORTANCE, PRIORITY, RECEIPT];
+export async function withHeads(run, props = FULL_PROPS) {
+  try { return await run(S.headersOk ? [...props, ...HEADS] : props); }
+  catch (err) { if (!S.headersOk || err.auth || err.net || err.type === 'requestTooLarge') throw err; S.headersOk = false; return run(props); }
+}
 export const S = {
   pos: 0, cat: null, view: 'mail', headersOk: true,
   session: null, acc: '', identities: [], boxes: new Map(), boxId: null,
@@ -1644,7 +1652,7 @@ function tellUnsent({ id, emailId, why }) {
 }
 export async function openDraft(id) {
   if (composer.resume(id)) return;
-  const r = await jmap([['Email/get', { accountId: S.acc, ids: [id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']], [], { spare: true }).catch(fail);
+  const r = await withHeads((properties) => jmap([['Email/get', { accountId: S.acc, ids: [id], properties, fetchHTMLBodyValues: true, fetchTextBodyValues: true }, 'e']], [], { spare: true })).catch(fail);
   if (r?.e.list[0]) composer.open({ mode: 'draft', email: r.e.list[0] });
   else if (r) toast(t('Ce message n’est plus là : il a été supprimé ou déplacé.'));
 }

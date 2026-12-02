@@ -196,6 +196,40 @@ try {
     i.focus(); i.value = 'personne 0007'; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(150); const hit = [...$('#harfang-contacts').options].map((o) => o.value); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); await shut(); return { before, hit };`);
   ok(r?.hit.join() === 'Personne 0007 <personne7@exemple.test>' && r.before <= 400, 'les suggestions couvrent tout le carnet, pas seulement ses premières fiches', r);
 
+  // ----- écrire : barré, surligné, tableau ; importance et accusé de lecture, gardés avec le brouillon -----
+  r = await step('mise en forme', `
+    $$('.mods button, .nav button, .rail button').find((b) => /Courriel/.test(b.getAttribute('aria-label') || b.title || b.textContent))?.click(); await until(() => rows() > 3);
+    $('.compose-btn').click(); await until(() => $('.comp-editor'));
+    const ed = $('.comp-editor'), tl = (name) => $$('.comp-tools .tool').find((b) => b.getAttribute('aria-label') === name), pickItem = (re) => until(() => $$('.menu .menu-item').find((b) => re.test(b.textContent)));
+    const subject = $('.comp-subject'); subject.value = 'Mise en forme'; subject.dispatchEvent(new Event('input', { bubbles: true }));
+    ed.focus(); getSelection().selectAllChildren(ed); getSelection().collapseToStart(); document.execCommand('insertText', false, 'Trois mots ici');
+    getSelection().selectAllChildren(ed.firstElementChild || ed); tl('Barré').click();
+    getSelection().selectAllChildren(ed.firstElementChild || ed); tl('Surligner').click(); (await pickItem(/Jaune/)).click();
+    getSelection().selectAllChildren(ed); getSelection().collapseToEnd();
+    tl('Insérer un tableau').click(); (await pickItem(/^2 × 2$/)).click();
+    const inCell = !!getSelection().anchorNode && !!(getSelection().anchorNode.nodeType === 1 ? getSelection().anchorNode : getSelection().anchorNode.parentElement).closest('td');
+    const tabKey = () => ed.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    document.execCommand('insertText', false, 'A1'); tabKey(); document.execCommand('insertText', false, 'B1'); tabKey(); tabKey(); tabKey(); document.execCommand('insertText', false, 'A3');
+    $('.comp-opts').click(); (await pickItem(/Importance haute/)).click();
+    $('.comp-status').textContent = '';
+    $('.comp-opts').click(); (await pickItem(/accusé de lecture/)).click();
+    const chips = $$('.comp-flags .comp-flag').map((c) => c.textContent);
+    await until(() => /enregistré/.test($('.comp-status').textContent), 9000);
+    const q = await jm([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-drafts' }, limit: 50 }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' },
+      properties: ['subject', 'header:Importance:asText', 'header:X-Priority:asText', 'header:Disposition-Notification-To:asAddresses', 'bodyValues', 'htmlBody'], fetchHTMLBodyValues: true }, 'g']]);
+    const d = q[1][1].list.find((m) => m.subject === 'Mise en forme'), html = Object.values(d?.bodyValues || {}).map((v) => v.value).join('');
+    await shut();
+    $$('.folder').find((f) => /Brouillons/.test(f.querySelector('.folder-name')?.textContent || '')).click();
+    (await until(() => row('Mise en forme'), 9000)).click(); await until(() => $('.comp-editor') && $('.comp-subject')?.value === 'Mise en forme', 9000); await wait(300);
+    const again = $$('.comp-flags .comp-flag').map((c) => c.textContent);
+    await shut();
+    return { chips, again, inCell, imp: d?.['header:Importance:asText'], pri: d?.['header:X-Priority:asText'], dnt: d?.['header:Disposition-Notification-To:asAddresses'], html,
+      cells: [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('td')].map((c) => c.textContent) };`);
+  ok(r?.inCell && /<strike\b|line-through/.test(r.html) && /background-color:\s*rgb\(255, 241, 118\)|background-color:\s*#fff176/i.test(r.html) && /border-collapse:\s*collapse/.test(r.html) && r.cells.join() === 'A1,B1,,,A3,',
+    'barré, surligné et tableau (Tab passe d’une case à l’autre, et ajoute une ligne après la dernière) partent avec le message', r && { ...r, html: r.html.slice(0, 900) });
+  ok(r?.chips.join() === 'Importance haute,Accusé de lecture demandé' && r.imp === 'high' && r.pri === '1 (Highest)' && r.dnt?.[0]?.email === 'demo@exemple.test' && r.again.join() === r.chips.join(),
+    'importance haute et accusé de lecture : dans les en-têtes du brouillon, et retrouvés en le rouvrant', r && { chips: r.chips, again: r.again, imp: r.imp, pri: r.pri, dnt: r.dnt });
+
   // ----- anglais -----
   r = await step('anglais', `
     const ui = await module('ui.js'), was = ui.prefs.lang; ui.prefs.lang = 'en'; const out = ['Recherche impossible : recherche refusée par le serveur', 'Suppression refusée (403)', 'Réglages trop volumineux', 'Référence introuvable', 'Serveur de courriel injoignable : délai dépassé', 'Serveur de courriel injoignable : ECONNREFUSED'].map((x) => ui.t(x)); ui.prefs.lang = was; return out;`);

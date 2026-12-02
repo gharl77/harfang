@@ -68,6 +68,17 @@ export function plainMime({ from, to, subject, text, inReplyTo = [], headers = [
   return [`From: ${person(from)}`, `To: ${person(to)}`, `Subject: ${word(subject.replace(/[\r\n]+/g, ' '))}`, `Date: ${dateLine(now)}`, `Message-ID: <${mark}@${house}>`,
     ...(refs ? [`In-Reply-To: ${refs}`, `References: ${refs}`] : []), ...headers, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', lines76(text), ''].join('\r\n');
 }
+// Un accusé de lecture (RFC 8098), envoyé à la main : une partie lisible (« text »), et celle des logiciels, qui dit quel message
+// a été affiché (« messageId », sans ses chevrons) et par quelle adresse (« from »).
+export function mdnMime({ from, to, subject, text, messageId = '', now = new Date() }) {
+  const mark = [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join(''), cut = 'harfang-' + mark, house = from.email.split('@').pop().replace(/[^\w.-]/g, '') || 'harfang.invalid';
+  const id = /^[^\s<>]+$/.test(messageId) ? `<${messageId}>` : '';
+  const report = [`Reporting-UA: ${house}; Harfang`, `Final-Recipient: rfc822; ${from.email}`, ...(id ? [`Original-Message-ID: ${id}`] : []), 'Disposition: manual-action/MDN-sent-manually; displayed'];
+  return [`From: ${person(from)}`, `To: ${person(to)}`, `Subject: ${word(subject.replace(/[\r\n]+/g, ' '))}`, `Date: ${dateLine(now)}`, `Message-ID: <${mark}@${house}>`,
+    ...(id ? [`In-Reply-To: ${id}`, `References: ${id}`] : []), 'MIME-Version: 1.0', `Content-Type: multipart/report; report-type=disposition-notification; boundary="${cut}"`, '',
+    `--${cut}`, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', lines76(text), '',
+    `--${cut}`, 'Content-Type: message/disposition-notification', '', ...report, '', `--${cut}--`, ''].join('\r\n');
+}
 // « to » : une personne, ou plusieurs.
 export function replyMime({ from, to, subject, text, ics, method = 'REPLY', inReplyTo = [], now = new Date() }) {
   const mark = [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join(''), cut = 'harfang-' + mark, house = from.email.split('@').pop().replace(/[^\w.-]/g, '') || 'harfang.invalid';

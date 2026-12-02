@@ -39,9 +39,9 @@ export function newerForm({ recurrenceRules, replyTo, participants, ...o }) {
   return { ...o, ...(recurrenceRules !== undefined ? { recurrenceRule: recurrenceRules?.[0] ?? null } : {}), ...(replyTo !== undefined ? { organizerCalendarAddress: replyTo?.imip ?? null } : {}), ...(participants !== undefined ? { participants: map(participants) } : {}) };
 }
 // ---------- envoyer ----------
-// Un courriel déjà tout écrit : il passe par les brouillons, part, et rejoint les messages envoyés.
-export async function sendRaw({ run, accountId, role, identityId, raw, name = 'message.eml' }) {
-  const up = await upload(new File([raw], name, { type: 'message/rfc822' }), run.base), drafts = role('drafts') || role('sent') || role('inbox'), sent = role('sent');
+// Un courriel déjà tout écrit : il passe par les brouillons, part, et rejoint les messages envoyés (« keep » : sinon, il s'efface).
+export async function sendRaw({ run, accountId, role, identityId, raw, name = 'message.eml', keep = true }) {
+  const up = await upload(new File([raw], name, { type: 'message/rfc822' }), run.base), drafts = role('drafts') || role('sent') || role('inbox'), sent = keep && role('sent');
   const id = (await run([['Email/import', { accountId, emails: { r: { blobId: up.blobId, mailboxIds: { [drafts.id]: true }, keywords: { $draft: true, $seen: true } } } }, 'i']])).i.created.r.id;
   try {
     await run([['EmailSubmission/set', { accountId, create: { sub: { identityId, emailId: id } }, ...(sent ? { onSuccessUpdateEmail: { '#sub': { mailboxIds: { [sent.id]: true }, keywords: { $seen: true } } } } : { onSuccessDestroyEmail: ['#sub'] }) }, 'x']]);

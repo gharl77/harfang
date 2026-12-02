@@ -72,6 +72,11 @@ the others expand with a click on their header.
 
   ![A warning above a doubtful message](../images/en/prudence.jpg)
 
+- **Importance**: a high-importance message carries a red “!” next to its date; a low-importance one, an arrow.
+- **Read receipt requested**: Harfang says so above the message, with **Send the receipt** and **Don’t send**. Nothing is
+  sent without you, and the question does not come back; if the receipt would go somewhere other than the sender, the
+  address is shown. Nothing is asked for junk. Settings → Reading → “Requested read receipts” can refuse them all. A
+  receipt that comes back to you says plainly who opened your message.
 - **Returned message** (“Undelivered Mail”, “Delivery Status Notification”): above the report, Harfang says plainly to whom the
   message was not delivered and why (address does not exist, mailbox full, message too large, refused for lack of SPF, DKIM or
   DMARC…); the server's exact answer unfolds. **Fix and send again** reopens the message you sent, refused addresses marked in
@@ -179,7 +184,8 @@ the message you send keeps their original address.
 - **Several identities**: changing “From” also changes the signature, as long as you have not edited it. If your server
   gives an identity a reply address or a blind copy, they are followed; the blind copy shows in Bcc, where it can be
   removed.
-- **Formatting**: bold, italic, underline, color, size, lists, link. A pasted passage keeps its colors, except
+- **Formatting**: bold, italic, underline, strikethrough, color, highlighter, size, lists, link, table. In a table, Tab
+  moves to the next cell (Shift+Tab: the previous one), and adds a row after the last one. A pasted passage keeps its colors, except
   nearly white or nearly black text: it takes the message's, to stay readable for whoever receives it. In the dark
   theme, quoted text that chooses its colors is shown on white paper; what you send keeps none of it.
 - **Attachments**: the “Attach” button, or drag files into the window. An image pasted or dropped into the
@@ -204,6 +210,9 @@ the message you send keeps their original address.
   to the others. A notice names the refused address and stays on screen; “Details” gives the reason.
 - **Templates**: save a text you reuse often, then insert it with one click, images included, on all your
   devices.
+- **Message options** (the composer's “⋯” button): **high** or **low importance**, which Outlook and most mail apps show;
+  and **request a read receipt**. What you chose is recalled under the recipients, removed with one click, and kept with the
+  draft. A receipt is never guaranteed: the recipient chooses whether to send it.
 - **Undo send**: if you turn this delay on in the settings, a banner lets you take the message back for a
   few seconds. It is then sent even if you have closed Harfang; if it is refused while you are away, you are told the next time you
   open it. Switching accounts or signing out sends it at once.

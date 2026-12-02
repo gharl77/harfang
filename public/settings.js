@@ -122,6 +122,8 @@ export function openSettings(ctx) {
           ctx.session?.relay ? t('Elles passent par le serveur Harfang : l’expéditeur voit le serveur, pas votre appareil ni votre navigateur. Il peut quand même savoir que le message a été ouvert. Jamais dans les indésirables.')
             : t('Les images externes peuvent indiquer à l’expéditeur que vous avez ouvert son message. Jamais dans les indésirables.')),
         allowedImages(),
+        field(t('Accusés de lecture demandés'), select('receipts', [['ask', t('Me demander chaque fois')], ['never', t('Ne jamais en envoyer')]]),
+          t('Un expéditeur peut demander d’être averti quand vous ouvrez son message. Rien ne part sans votre accord.')),
         field(t('Texte cité dans les réponses'), select('quotes', [['off', t('Toujours afficher')], ['fold', t('Replier derrière « ••• »')]]),
           t('L’historique repris sous une réponse. Rien n’est retiré du message.')),
         trusted(),

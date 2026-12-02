@@ -169,6 +169,35 @@ try {
   ok(/pas encore remis/.test(r?.said || '') && /réessaie jusqu’au/.test(r.said) && /2026/.test(r.said) && r.calm && !r.btn, 'avis de retard : sans alarme ni bouton, avec la date jusqu’où le serveur réessaie', r);
 
   // =====================================================================================================
+  // Importance, accusés de lecture : rien ne part sans qu'on le demande
+  // =====================================================================================================
+  const sentLog = async () => (await fetch('http://127.0.0.1:18898/essai?envois')).json();
+  r = await step('accusé demandé', `
+    await receive('Réunion de lundi', { from: [{ name: 'Marie Tremblay', email: 'marie@exemple.ca' }], ...text('On se voit lundi ?'), 'header:Disposition-Notification-To:asText': '"Marie Tremblay" <marie@exemple.ca>', 'header:Importance:asText': 'high' });
+    const b = await until(() => $('.banner.is-receipt'), 6000), said = (b?.textContent || '').replace(/ /g, ' '), imp = $('.msg.is-open .imp')?.getAttribute('aria-label') || '';
+    clearToasts(); b.querySelector('[data-f=accuse]').click(); await until(() => !$('.banner.is-receipt'), 6000); await until(() => toasts(), 4000);
+    const id = $('.msg.is-open')?.dataset.id, kw = (await jm([['Email/get', { accountId: 'a1', ids: [id], properties: ['keywords'] }, 'g']]))[0][1].list[0].keywords;
+    const drafts = (await jm([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-drafts' }, limit: 100 }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['subject'] }, 'g']]))[1][1].list.filter((m) => /^Lu : Réunion/.test(m.subject || '')).length;
+    return { said, imp, kw, drafts, toasts: toasts() };`);
+  const log = await sentLog();
+  ok(/Marie Tremblay demande un accusé de lecture/.test(r?.said || '') && !/irait/.test(r.said) && r.imp === 'Importance haute' && r.kw?.$mdnsent && /Accusé de lecture envoyé/.test(r.toasts) && log.includes('Lu : Réunion de lundi') && r.drafts === 0,
+    'accusé de lecture demandé : la question ; envoyé à la demande, sans rester dans les brouillons ; noté pour ne plus être redemandé', [r, log.slice(-3)]);
+  r = await step('accusé refusé', `
+    await receive('Offre spéciale', { from: [{ name: 'Boutique', email: 'info@boutique.test' }], ...text('Promo'), 'header:Disposition-Notification-To:asText': 'suivi@ailleurs.test', 'header:X-Priority:asText': '5 (Lowest)' });
+    const b = await until(() => $('.banner.is-receipt'), 6000), said = (b?.textContent || '').replace(/ /g, ' '), imp = $('.msg.is-open .imp')?.getAttribute('aria-label') || '';
+    b.querySelector('[data-f=sans-accuse]').click(); await until(() => !$('.banner.is-receipt'), 6000);
+    await show('Réunion de lundi'); await show('Offre spéciale'); await wait(300);
+    return { said, imp, again: !!$('.banner.is-receipt') };`);
+  ok(/L’accusé irait à suivi@ailleurs\.test/.test(r?.said || '') && r.imp === 'Importance basse' && !r.again && (await sentLog()).length === log.length,
+    'accusé refusé : rien ne part, et la question ne revient pas ; l’adresse où il irait est dite quand ce n’est pas l’expéditeur', r);
+  r = await step('accusé reçu', `
+    const part = await ics(['Reporting-UA: mx.exemple.ca; Outlook', 'Final-Recipient: rfc822; luc@exemple.ca', 'Original-Message-ID: <souper-1@exemple.test>', 'Disposition: manual-action/MDN-sent-manually; displayed', ''].join('\\r\\n'), 'message/disposition-notification');
+    await receive('Lu : Souper vendredi', { from: [{ email: 'luc@exemple.ca' }], ...text('Votre message a été lu.'), attachments: [{ blobId: part, type: 'message/disposition-notification', name: '' }] });
+    const b = await until(() => $('.banner.is-receipt strong') && $('.banner.is-receipt'), 6000);
+    return { said: (b?.textContent || '').replace(/ /g, ' ') };`);
+  ok(/luc@exemple\.ca a ouvert votre message/.test(r?.said || ''), 'accusé reçu : qui a ouvert le message, dit en clair', r);
+
+  // =====================================================================================================
   // Suggestions d'adresses
   // =====================================================================================================
   await step('longs envois', `for (let i = 0; i < 230; i += 46) await jm([['Email/set', { accountId: 'a1', create: Object.fromEntries(Array.from({ length: 46 }, (_, k) => ['n' + k, { mailboxIds: { 'm-sent': true }, keywords: { $seen: true }, from: [{ email: 'demo@exemple.test' }], to: [{ name: 'Personne ' + (i + k), email: 'p' + (i + k) + '@loin.test' }], subject: 'Envoi ' + (i + k), receivedAt: new Date(Date.now() - (i + k + 1) * 3600e3).toISOString(), ...text('x') }])) }, 's']]); localStorage.setItem('harfang.contacts', JSON.stringify({ ...JSON.parse(localStorage.getItem('harfang.contacts') || '{}'), learned: { a1: Date.now() }, list: [] }));`);

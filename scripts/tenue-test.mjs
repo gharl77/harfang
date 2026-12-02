@@ -24,7 +24,8 @@ import { meetingIn, meetingOf } from '../public/meet.js';
 import { choiceOf, occurrences, ruleFrom, ruleText, spread, zoneLines } from '../public/recur.js';
 import { publishedAt, ruleOf, wallToUtc, zonesIn } from '../public/ical.js';
 import { messageIdOf, originalPart, parseDsn, reasonOf, statusPart } from '../public/dsn.js';
-import { inviteIcs, replyMime } from '../public/rsvp.js';
+import { inviteIcs, mdnMime, replyMime } from '../public/rsvp.js';
+import { importanceOf, importanceProps, mdnPart, parseMdn, receiptTo, wantsReceipt } from '../public/mdn.js';
 import { isAnswer, nudgeAt, nudgeWords, reviewNudges } from '../public/relance.js';
 import { decide, ruleHolds } from '../public/ruleset.js';
 import { createPusher } from '../lib/webpush.js';
@@ -340,6 +341,29 @@ try {
       ok(statusPart(e)?.blobId === 'd' && originalPart(e)?.blobId === 'h' && !statusPart({ attachments: [{ type: 'message/rfc822' }] }) && messageIdOf('From: a\r\nMessage-ID:\r\n <x.y@z>\r\nSubject: s\r\n\r\nMessage-ID: <non@non>') === '<x.y@z>' && messageIdOf('Subject: rien\r\n\r\n') === '',
         'avis de non-remise : ses parties, et le numéro du message d’origine pris dans ses en-têtes seulement');
     }
+    // Importance et accusé de lecture : lus dans les en-têtes, quelle que soit leur écriture ; l'accusé écrit comme il faut.
+    {
+      const I = 'header:Importance:asText', P = 'header:X-Priority:asText', R = 'header:Disposition-Notification-To:asText';
+      ok(importanceOf({ [I]: 'High' }) === 'high' && importanceOf({ [I]: ' low' }) === 'low' && importanceOf({ [I]: 'normal', [P]: '1' }) === '' && importanceOf({ [P]: '2 (High)' }) === 'high'
+        && importanceOf({ [P]: '5 (Lowest)' }) === 'low' && importanceOf({ [P]: '3' }) === '' && importanceOf({}) === '' && importanceOf(null) === '' && importanceProps('high')[P] === '1 (Highest)' && importanceProps('low')[I] === 'low' && !Object.keys(importanceProps('')).length,
+        'importance : l’en-tête Importance d’abord, sinon X-Priority ; et ce qu’on écrit');
+      const mine = new Set(['moi@exemple.test']);
+      ok(receiptTo({ [R]: '"Marie Tremblay" <marie@exemple.ca>' }) === 'marie@exemple.ca' && receiptTo({ [R]: 'paul@exemple.ca' }) === 'paul@exemple.ca' && receiptTo({ [R]: 'n’importe quoi' }) === '' && receiptTo({}) === ''
+        && wantsReceipt({ [R]: '<marie@exemple.ca>', from: [{ email: 'marie@exemple.ca' }], keywords: {} }, mine) === 'marie@exemple.ca'
+        && wantsReceipt({ [R]: '<marie@exemple.ca>', from: [{ email: 'marie@exemple.ca' }], keywords: { $MDNSent: true } }, mine) === ''
+        && wantsReceipt({ [R]: '<moi@exemple.test>', from: [{ email: 'MOI@exemple.test' }], keywords: {} }, mine) === ''
+        && wantsReceipt({ [R]: '<marie@exemple.ca>', from: [{ email: 'marie@exemple.ca' }], keywords: { $draft: true } }, mine) === '',
+        'accusé de lecture : l’adresse demandée ; pas pour un accusé déjà tranché, un message à soi-même ni un brouillon');
+      const raw = mdnMime({ from: { name: 'Camille Côté', email: 'camille@exemple.test' }, to: { email: 'marie@exemple.ca' }, subject: 'Lu : Réunion de lundi', text: 'Votre message a été affiché.\r\n', messageId: 'abc.123@exemple.ca', now: new Date('2026-12-02T15:00:00Z') });
+      const head = raw.split('\r\n\r\n')[0], report = /Content-Type: message\/disposition-notification\r\n\r\n([\s\S]*?)\r\n\r\n--/.exec(raw)?.[1] || '';
+      ok(/^To: marie@exemple\.ca\r?$/m.test(head) && /^Subject: =\?UTF-8\?B\?/m.test(head) && /^In-Reply-To: <abc\.123@exemple\.ca>/m.test(head) && /multipart\/report; report-type=disposition-notification/.test(head) && !/(?<!\r)\n/.test(raw)
+        && /^Final-Recipient: rfc822; camille@exemple\.test\r?$/m.test(report) && /^Original-Message-ID: <abc\.123@exemple\.ca>\r?$/m.test(report) && /^Disposition: manual-action\/MDN-sent-manually; displayed\r?$/m.test(report) && /^Reporting-UA: exemple\.test; Harfang\r?$/m.test(report),
+        'accusé de lecture : un « multipart/report » en règle (RFC 8098), en-têtes encodés, lignes en CRLF', head);
+      const back = parseMdn('Reporting-UA: mx.exemple.ca; Outlook\r\nFinal-Recipient: rfc822;marie@exemple.ca\r\nOriginal-Message-ID: <abc.123@exemple.ca>\r\nDisposition: automatic-action/MDN-sent-automatically;\r\n deleted\r\n');
+      ok(back.recipient === 'marie@exemple.ca' && back.messageId === '<abc.123@exemple.ca>' && back.disposition === 'deleted' && parseMdn(report).disposition === 'displayed'
+        && mdnPart({ attachments: [{ type: 'text/plain' }, { type: 'message/disposition-notification', blobId: 'm' }] })?.blobId === 'm' && !mdnPart({ attachments: [] }),
+        'accusé reçu : qui, quel message, ouvert ou supprimé (lignes repliées comprises)', back);
+    }
     // Agenda et contacts Google par OAuth, sur demande de l'administrateur : seuls ceux que la personne a permis sont reliés.
     {
       const { createOauth } = await import('../lib/oauth.js'), keep = { ...process.env };
@@ -589,6 +613,19 @@ try {
   let id = await write('Envoi simple'), r = await post(id);
   ok(r.x.created?.x && smtp.sent.length === 1 && count('Sent', 'Envoi simple') === 1 && count('Drafts', 'Envoi simple') === 0, 'un envoi part, et se range', r.x);
   ok(!fs.existsSync(path.join(h.data, 'envois.json')), '… sans laisser de trace sur le disque');
+  // L'importance et la demande d'accusé de lecture partent dans les en-têtes, et se relisent dans le brouillon ; rien d'autre ne passe.
+  {
+    const made = (await h.jmap(['Email/set', { create: { d: { mailboxIds: { [box('drafts')]: true }, keywords: { $draft: true, $seen: true }, from: [{ email: 'demo@exemple.test' }], to: [{ email: 'ami@exemple.test' }], subject: 'Urgent',
+      'header:Importance:asText': 'high', 'header:X-Priority:asText': '1 (Highest)', 'header:Disposition-Notification-To:asAddresses': [{ name: 'Démo', email: 'demo@exemple.test' }], 'header:X-Autre:asText': 'non',
+      bodyValues: { t: { value: 'Vite' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's'])).s.created.d.id;
+    const back = (await h.jmap(['Email/get', { ids: [made], properties: ['header:Importance:asText', 'header:X-Priority:asText', 'header:Disposition-Notification-To:asText'] }, 'e'])).e.list[0];
+    smtp.sent.length = 0;
+    await post(made);
+    const raw = String(smtp.sent[0] || ''), top = raw.split('\r\n\r\n')[0];
+    ok(back['header:Importance:asText'] === 'high' && back['header:X-Priority:asText'] === '1 (Highest)' && /demo@exemple\.test/.test(back['header:Disposition-Notification-To:asText'] || '')
+      && /^Importance: high\r?$/m.test(top) && /^X-Priority: 1 \(Highest\)\r?$/m.test(top) && /^Disposition-Notification-To: <demo@exemple\.test>\r?$/m.test(top) && !/X-Autre/i.test(top),
+      'IMAP : importance et demande d’accusé de lecture dans le message envoyé, relues dans le brouillon ; rien d’autre ne passe', [back, top]);
+  }
 
   smtp.mood = 'lent'; smtp.wait = 2500; smtp.sent.length = 0;
   id = await write('Envoi lent');

@@ -77,7 +77,7 @@ function addEmail(o) {
     subject: o.subject || '', receivedAt: o.receivedAt || new Date().toISOString(), sentAt: o.receivedAt || new Date().toISOString(),
     messageId: o.messageId || [id + '@exemple.test'], inReplyTo: o.inReplyTo || null, references: o.references || null,
     html: o.html || null, text, flowed: o.flowed || '', attachments: o.attachments || [],
-    hasAttachment: (o.attachments || []).some((a) => a.disposition !== 'inline'), newsletter: !!o.newsletter, ...(o.listId ? { listId: o.listId } : {}), ...(o.auth ? { auth: o.auth } : {}),
+    hasAttachment: (o.attachments || []).some((a) => a.disposition !== 'inline'), newsletter: !!o.newsletter, ...(o.listId ? { listId: o.listId } : {}), ...(o.auth ? { auth: o.auth } : {}), ...(o.heads ? { heads: o.heads } : {}),
     size: 1200 + text.length + (o.html || '').length, preview: text.slice(0, 200),
   };
   emails.set(id, e);
@@ -215,7 +215,9 @@ function emailOut(e, props, partProps = []) {
   if (e.auth) { full['header:Authentication-Results:all'] = [' ' + e.auth]; delete full.auth; }
   if (e.listId) full['header:List-Id:asText'] = e.listId;
   if (e.newsletter) full['header:List-Unsubscribe:asURLs'] = ['https://exemple.test/desabonnement', 'mailto:stop@exemple.test?subject=unsubscribe'];
+  Object.assign(full, e.heads || {}); delete full.heads;
   if (!props) return full;
+  for (const p of props) if (/^header:/i.test(p) && !(p in full)) full[p] = /:all$/i.test(p) ? [] : null; // un en-tête absent, comme chez un vrai serveur
   const out = { id: e.id };
   for (const p of props) if (p in full) out[p] = full[p];
   return out;
@@ -271,7 +273,15 @@ function createEmail(o) {
   if (full) throw Object.assign(new Error('overQuota'), { set: { type: 'overQuota' } });
   const bv = o.bodyValues || {};
   const val = (parts) => (parts || []).map((p) => bv[p.partId]?.value || '').join('');
-  return addEmail({ mailboxIds: o.mailboxIds, keywords: o.keywords, from: o.from, to: o.to || [], cc: o.cc, bcc: o.bcc, replyTo: o.replyTo, subject: o.subject, receivedAt: o.receivedAt,
+  // Les autres en-têtes donnés à la création (importance, accusé de lecture…) : rendus tels quels, et sous leur forme « asText ».
+  const heads = {};
+  for (const [k, v] of Object.entries(o)) {
+    const m = /^header:([\w-]+)(?::(asText|asAddresses))?$/i.exec(k);
+    if (!m || /^(?:List-Unsubscribe|List-Id|Authentication-Results)$/i.test(m[1])) continue;
+    heads[k] = v;
+    heads[`header:${m[1]}:asText`] = m[2]?.toLowerCase() === 'asaddresses' ? (v || []).map((a) => (a.name ? `"${a.name}" <${a.email}>` : `<${a.email}>`)).join(', ') : v;
+  }
+  return addEmail({ heads, mailboxIds: o.mailboxIds, keywords: o.keywords, from: o.from, to: o.to || [], cc: o.cc, bcc: o.bcc, replyTo: o.replyTo, subject: o.subject, receivedAt: o.receivedAt,
     messageId: o.messageId, newsletter: !!o['header:List-Unsubscribe:asURLs'] || !!o.newsletter, listId: o['header:List-Id:asText'], auth: o['header:Authentication-Results'], inReplyTo: o.inReplyTo, references: o.references, html: val(o.htmlBody) || null, text: val(o.textBody) || undefined, flowed: o.flowed,
     threadId: o.inReplyTo ? [...emails.values()].find((e) => o.inReplyTo.includes(e.messageId[0]))?.threadId : undefined,
     attachments: (o.attachments || []).map((a) => { const b = blobs.get(a.blobId); return { cid: null, disposition: 'attachment', size: b.data.length, ...a, blobId: addBlob(b.type, b.data) }; }) });
@@ -427,6 +437,7 @@ const methods = {
       if (hold) submissions.set(created[k].id, { id: created[k].id, emailId, sendAt: hold, undoStatus: 'pending' });
       const upd = a.onSuccessUpdateEmail?.['#' + k];
       if (upd && emails.get(emailId)) patch(emails.get(emailId), upd);
+      if (a.onSuccessDestroyEmail?.includes('#' + k)) emails.delete(emailId);
       console.log('[mock] envoi de', emailId, '→', (emails.get(emailId)?.to || []).map((x) => x.email).join(', '));
     }
     const updated = {};
