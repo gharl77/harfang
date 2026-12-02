@@ -23,7 +23,7 @@ database.
   calendar
 - **Organizing**: delete, archive, move (menu or drag and drop), junk, flag, pin, color categories, favorite
   folders — on one message, many, or a whole folder, with undo; “To do” with due dates and reminders; from one account to
-  another; folder export and import (`.mbox`)
+  another; folder export and import (`.mbox`); making room (the largest messages, the trash to empty)
 - **Writing**: reply, reply all, forward, formatting, images in the text, attachments, automatic drafts,
   signatures, templates with fields (`{first name}`, `{subject}`…), “@” to mention and add someone, undo send; read a
   message while writing another

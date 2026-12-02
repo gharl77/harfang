@@ -25,6 +25,7 @@ import { bootLocal, renderLogin, renderProblem, signInAgain, signOut, signedOut 
 import { closeReader, imagesAllowed, newest, openRow, refreshOpenThread, renderReader, renderThreadHead } from './reader.js';
 import { setRelay } from './mailview.js';
 import { newslettersDialog } from './newsletters.js';
+import { makeRoom, roomWarning } from './place.js';
 import { exportBox, importDialog } from './bulk.js';
 import { passRows, passable } from './passage.js';
 import { scheduledDialog } from './scheduled.js';
@@ -479,7 +480,7 @@ async function markAllRead(b) {
   try { await eachLot({ inMailbox: b.id, notKeyword: '$seen' }, (ids) => ({ update: Object.fromEntries(ids.map((id) => [id, { 'keywords/$seen': true }])) })); } catch (e) { fail(e); }
   if (gen === S.gen) sync();
 }
-async function emptyBox(b) {
+export async function emptyBox(b) {
   if (needsNet()) return;
   if (!(await confirmDialog(t('Vider « {0} » ?', boxName(b)), t('Tous les messages de ce dossier seront supprimés définitivement.'), t('Vider')))) return;
   const gen = S.gen;
@@ -1485,7 +1486,7 @@ export function settingsCtx(section) {
     section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null, person: L.on ? L.user.display || L.user.name : '',
     account: accountName(), accountId: L.on ? L.active?.id || '' : '', noKeywords: S.noKeywords, calendars: has(CAP.calendars) || !!S.session.feeds, alarms: readAlarms, badgeNow, pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
-    reload: () => { closeReader(); loadList(); }, boxes: S.boxes, role, sync, away: refreshAway, goHome: () => openShared(null),
+    reload: () => { closeReader(); loadList(); }, boxes: S.boxes, role, sync, away: refreshAway, goHome: () => openShared(null), makeRoom,
   };
 }
 export const openSettings = (section) => { if (S.started) openSettingsDialog(settingsCtx(section)); };
@@ -1819,6 +1820,8 @@ export async function start(gen = S.gen) {
   for (const a of L.on ? L.accounts : []) if (a.unsent) { a.unsent = false; toast(t('« {0} » : un message n’est pas parti.', a.title), { error: true, timeout: 15 * 60e3, action: { label: t('Ouvrir'), fn: () => switchAccount(a.id) } }); }
   offerRescue().catch(() => {});
   stockSoon(5000);
+  // Une boîte presque pleine le dit, une fois par jour au plus, avec de quoi y remédier.
+  if (!viewing) setTimeout(() => { if (gen === S.gen && !netDown()) roomWarning(bind(), S.acc).then((pct) => { if (pct && gen === S.gen) toast(t('Votre boîte est pleine à {0} %.', pct), { timeout: 20000, action: { label: t('Faire de la place'), fn: makeRoom } }); }).catch(() => {}); }, 6000);
   // Un serveur IMAP ne connaît pas le nom de la personne : on l'invite une fois à l'indiquer.
   if (S.session.backend === 'imap' && S.identities[0]?.id && (!S.identities[0].name || !S.identities[0].email.includes('@')) && !prefs.nameAsked) {
     prefs.nameAsked = true; savePrefs();
@@ -1979,6 +1982,7 @@ function openCommands() {
     it(t('Actualiser'), 'refresh', refreshNow, { group: G.app }),
     it(t('Recherche avancée'), 'search', advancedSearch, { group: G.app }),
     role('inbox') && it(t('Infolettres'), 'list', newslettersDialog, { group: G.app, words: t('désabonner') }),
+    !S.session.viewing && it(t('Faire de la place'), 'trash', makeRoom, { group: G.app, words: t('espace stockage quota gros messages') }),
     S.session.maxDelayedSend > 0 && it(t('Envois programmés'), 'clock', scheduledDialog, { group: G.app }),
     nudgeable() && it(t('Relances'), 'bell', nudgesDialog, { group: G.app }),
     waiting() > 0 && it(t('En attente du réseau'), 'clock', waitingDialog, { group: G.app }),

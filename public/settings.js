@@ -404,17 +404,19 @@ export function openSettings(ctx) {
       out.push(h('div.setting.col', h('span.setting-label', t('Identité d’envoi'), h('small', t('Le nom et l’adresse qui accompagnent les messages que vous envoyez.'))),
         h('div.two', h('label.stack', h('span', t('Nom affiché')), name), h('label.stack', h('span', t('Adresse')), email)), h('div', save)));
     }
+    // « Faire de la place » : les messages les plus lourds, la corbeille et les indésirables, les infolettres (voir place.js).
+    const room = ctx.makeRoom && h('div', h('button.btn', { type: 'button', onclick: () => ctx.makeRoom() }, icon('trash', 16), h('span', t('Faire de la place…'))));
     if (has(CAP.quota)) {
-      const box = h('div.setting.col', h('span.setting-label', t('Espace utilisé')), h('p.muted', t('Chargement…')));
+      const wait = h('p.muted', t('Chargement…')), box = h('div.setting.col', h('span.setting-label', t('Espace utilisé')), wait, room);
       out.push(box);
       jmap([['Quota/get', { accountId: ctx.session.accountId, ids: null }, 'q']], [CAP.quota]).then((r) => {
         const q = r.q.list.find((x) => x.resourceType === 'octets');
-        if (!q) return box.lastChild.replaceWith(h('p.muted', t('Aucune limite définie.')));
+        if (!q) return wait.replaceWith(h('p.muted', t('Aucune limite définie.')));
         const max = q.hardLimit || q.limit || q.softLimit || 0;
-        box.lastChild.replaceWith(h('div', max ? h('progress.quota', { value: q.used, max }) : null,
+        wait.replaceWith(h('div', max ? h('progress.quota', { value: q.used, max }) : null,
           h('p.muted', max ? t('{0} utilisés sur {1}', fmtSize(q.used), fmtSize(max)) : t('{0} utilisés', fmtSize(q.used)))));
-      }).catch(() => box.remove());
-    }
+      }).catch(() => (room ? wait.remove() : box.remove()));
+    } else if (room) out.push(h('div.setting.col', h('span.setting-label', t('Faire de la place'), h('small', t('Les messages les plus lourds, la corbeille et les indésirables à vider, les infolettres.'))), room));
     if (awayKind()) {
       const on = h('input.switch', { type: 'checkbox', role: 'switch' });
       const subject = h('input.field', { type: 'text', placeholder: t('Absent du bureau'), maxlength: '200' });

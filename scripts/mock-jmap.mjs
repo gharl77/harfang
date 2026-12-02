@@ -85,7 +85,7 @@ function addEmail(o) {
     messageId: o.messageId || [id + '@exemple.test'], inReplyTo: o.inReplyTo || null, references: o.references || null,
     html: o.html || null, text, flowed: o.flowed || '', attachments: o.attachments || [],
     hasAttachment: (o.attachments || []).some((a) => a.disposition !== 'inline'), newsletter: !!o.newsletter, ...(o.listId ? { listId: o.listId } : {}), ...(o.auth ? { auth: o.auth } : {}), ...(o.heads ? { heads: o.heads } : {}),
-    size: 1200 + text.length + (o.html || '').length, preview: text.slice(0, 200),
+    size: 1200 + text.length + (o.html || '').length + (o.attachments || []).reduce((n, a) => n + (a.size || 0), 0), preview: text.slice(0, 200),
   };
   emails.set(id, e);
   return e;
@@ -251,6 +251,8 @@ function matches(e, f) {
   if (f.subject && !e.subject.toLowerCase().includes(f.subject.toLowerCase())) return false;
   if (f.before && !(e.receivedAt < f.before)) return false;
   if (f.after && !(e.receivedAt >= f.after)) return false;
+  if (f.minSize != null && !(e.size >= f.minSize)) return false;
+  if (f.maxSize != null && !(e.size < f.maxSize)) return false;
   if (f.text) {
     const hay = [e.subject, e.text, ...[...e.from, ...(e.to || [])].flatMap((x) => [x.name, x.email])].join(' ').toLowerCase();
     if (!hay.includes(f.text.toLowerCase())) return false;

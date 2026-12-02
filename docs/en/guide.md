@@ -160,6 +160,11 @@ time. They follow the person from one device to another, account by account.
 
   ![Newsletters](../images/en/infolettres.jpg)
 
+- **Make room** (Settings → Account, under “Storage used”, or the palette, `Ctrl` + `K`): the heaviest messages in all folders
+  (over 2, 5, 10 or 25 MB), with the attachment that weighs the most; check them, move them to the trash, with “Undo”. The
+  trash and junk are emptied from there, and the newsletters are one click away. A mailbox that is 90% full says so, once a
+  day, with a way to fix it.
+
 - **Folders**: right-click a folder (or its “⋯” button) to create a subfolder, rename, delete, mark all as
   read, empty, or add it to the **favorites** shown at the top.
 - **Export, import**: from the same menu, “Export (.mbox)” puts the whole folder in a file that mail programs can read
@@ -640,7 +645,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | | Categories | Name of each color (not with Outlook.com or Exchange, which keep neither tags, pins nor snoozes) |
 | | Junk | Blocked and safe senders |
 | | Rules | Automatic filing, also of what is already there |
-| | Account | Storage used, automatic out-of-office reply; with an IMAP server, your display name and sending address; passkeys (Face ID, Touch ID); connected devices |
+| | Account | Storage used and “Make room”, automatic out-of-office reply; with an IMAP server, your display name and sending address; passkeys (Face ID, Touch ID); connected devices |
 | Harfang | Mail accounts | With local accounts: your mail accounts, their title, color and order |
 | | Profile and security | Your name, your Harfang password, two-step verification, passkeys (Face ID, Touch ID), connected devices and signing them out |
 | | Administration | Administrators only: people, invitations, allowed servers, backups, sign-in log |

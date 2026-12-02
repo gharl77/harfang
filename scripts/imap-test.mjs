@@ -100,6 +100,16 @@ try {
   ok(r.q.total === 3, 'filtre non lus', r.q.total);
   r = await list({ operator: 'AND', conditions: [{ inMailbox: role('inbox').id }, { hasAttachment: true }] });
   ok(r.q.total === 2, 'filtre pièces jointes', r.q.total);
+  // Plus gros, ou plus petit, qu'un nombre d'octets (« Faire de la place ») : dans un dossier, puis dans tous.
+  r = await jmap([['Email/query', { filter: { inMailbox: role('inbox').id }, limit: 50 }, 'q'], ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: ['size'] }, 'e']]);
+  const sizes = r.e.list.map((e) => e.size).sort((x, y) => y - x), cut = sizes[1];
+  r = await jmap([['Email/query', { filter: { inMailbox: role('inbox').id, minSize: cut }, sort: [{ property: 'size', isAscending: false }], calculateTotal: true }, 'q'], ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: ['size'] }, 'e'],
+    ['Email/query', { filter: { inMailbox: role('inbox').id, maxSize: cut }, calculateTotal: true }, 'small']]);
+  ok(sizes.length > 2 && r.q.total === sizes.filter((n) => n >= cut).length && r.e.list.every((e, i, l) => e.size >= cut && (!i || l[i - 1].size >= e.size)) && r.small.total === sizes.filter((n) => n < cut).length,
+    'messages d’au moins (ou de moins de) tant d’octets, les plus gros d’abord', { sizes, got: r.e.list.map((e) => e.size), small: r.small.total });
+  let wide;
+  for (let i = 0; i < 60; i++) { wide = await jmap([['Email/query', { filter: { inMailboxOtherThan: [role('trash').id, role('junk').id], minSize: cut }, sort: [{ property: 'size', isAscending: false }], calculateTotal: true }, 'q'], ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: ['size'] }, 'e']]); if (!wide.q.searching) break; await new Promise((res) => setTimeout(res, 200)); }
+  ok(!wide.q.searching && wide.q.total >= r.q.total && wide.e.list.every((e, i, l) => e.size >= cut && (!i || l[i - 1].size >= e.size)), '… et dans tous les dossiers', { total: wide.q.total, got: wide.e.list.map((e) => e.size) });
   r = await jmap([['Email/query', { filter: { inMailbox: role('archive').id }, sort: [{ property: 'subject', isAscending: true }], position: 50, limit: 50, calculateTotal: true }, 'q'], ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: ['subject'] }, 'e']]);
   ok(r.q.total === 60 && r.e.list.length === 10 && r.e.list[0].subject === 'Dossier 51', 'tri par objet et pagination', JSON.stringify(r.e.list[0]));
   r = await list({ operator: 'AND', conditions: [{ inMailboxOtherThan: [role('trash').id, role('junk').id] }, { text: 'terrasse' }] });

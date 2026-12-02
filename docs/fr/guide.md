@@ -168,6 +168,11 @@ personne d'un appareil à l'autre, compte par compte.
 
   ![Les infolettres](../images/fr/infolettres.jpg)
 
+- **Faire de la place** (Réglages → Compte, sous « Espace utilisé », ou la palette, `Ctrl` + `K`) : les messages les plus lourds
+  de tous les dossiers (plus de 2, 5, 10 ou 25 Mo), avec la pièce jointe qui pèse ; on coche, on met à la corbeille, avec
+  « Annuler ». La corbeille et les indésirables se vident d'ici, et les infolettres sont à un clic. Une boîte pleine à 90 % le
+  dit, une fois par jour, avec de quoi y remédier.
+
 - **Dossiers** : clic droit sur un dossier (ou son bouton « ⋯ ») pour créer un sous-dossier, renommer,
   supprimer, tout marquer comme lu, vider, ou l'ajouter aux **favoris** affichés en haut.
 - **Exporter, importer** : du même menu, « Exporter (.mbox) » met tout le dossier dans un fichier que les logiciels de courriel
@@ -677,7 +682,7 @@ affichées.
 | | Catégories | Nom de chaque couleur (pas chez Outlook.com ni Exchange, qui ne gardent ni étiquettes, ni épingles, ni reports) |
 | | Indésirables | Expéditeurs bloqués et approuvés |
 | | Règles | Classement automatique, aussi sur ce qui est déjà reçu |
-| | Compte | Espace utilisé, réponse automatique d'absence ; avec un serveur IMAP, votre nom affiché et votre adresse d'envoi ; les clés d'accès (Face ID, Touch ID) ; les appareils connectés |
+| | Compte | Espace utilisé et « Faire de la place », réponse automatique d'absence ; avec un serveur IMAP, votre nom affiché et votre adresse d'envoi ; les clés d'accès (Face ID, Touch ID) ; les appareils connectés |
 | Harfang | Comptes de courriel | Avec les comptes locaux : vos comptes de courriel, leur titre, leur couleur et leur ordre |
 | | Profil et sécurité | Votre nom, votre mot de passe Harfang, la validation en deux étapes, les clés d'accès (Face ID, Touch ID), les appareils connectés et leur déconnexion |
 | | Administration | Administrateurs seulement : personnes, invitations, serveurs permis, sauvegardes, journal des connexions |

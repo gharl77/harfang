@@ -1095,6 +1095,16 @@ Object.assign(EN, {
   'Logos des expéditeurs vérifiés': 'Verified senders’ logos', 'Les montrer': 'Show them', 'Garder les initiales': 'Keep the initials',
   'Une marque qui protège son nom peut publier son logo (BIMI) : il remplace les initiales, pour un message qu’elle a bien signé. Le serveur Harfang le cherche, une fois par jour.':
     'A brand that protects its name can publish its logo (BIMI): it replaces the initials, for a message it really signed. The Harfang server looks it up, once a day.',
+  'Faire de la place': 'Make room', 'Faire de la place…': 'Make room…', 'Gros messages': 'Large messages', 'Taille des messages': 'Message size', 'Plus de {0} Mo': 'Over {0} MB',
+  'Mettre à la corbeille': 'Move to trash', 'Mettre à la corbeille : {0}': 'Move to trash: {0}', 'Supprimer : {0}': 'Delete: {0}', 'Tout cocher': 'Check all', 'Tout décocher': 'Uncheck all',
+  'Choisir « {0} »': 'Choose “{0}”', 'Ouvrir ce message': 'Open this message', 'À {0}': 'To {0}', 'Aucun message de plus de {0} Mo.': 'No message over {0} MB.',
+  'Les {0} plus gros des {1} messages de plus de {2} Mo : {3}.': 'The {0} largest of the {1} messages over {2} MB: {3}.', '{0} messages de plus de {1} Mo : {2}.': '{0} messages over {1} MB: {2}.',
+  'Un message de plus de {0} Mo : {1}.': 'One message over {0} MB: {1}.', '{0} messages mis à la corbeille': '{0} messages moved to trash', 'Message mis à la corbeille': 'Message moved to trash',
+  'Supprimer définitivement {0} messages ?': 'Permanently delete {0} messages?', 'Vide': 'Empty', 'Corbeille et indésirables': 'Trash and junk', 'Voir les infolettres': 'See the newsletters',
+  'Les plus lourds de tous vos dossiers. Ce qui va à la corbeille ne libère l’espace qu’une fois la corbeille vidée.': 'The heaviest in all your folders. What goes to the trash only frees space once the trash is emptied.',
+  'Ce qui arrive en nombre et ne se lit plus : désabonnez-vous, ou supprimez d’un coup tout ce qu’un expéditeur a envoyé.': 'What comes in bulk and no longer gets read: unsubscribe, or delete at once everything a sender sent.',
+  'Les messages les plus lourds, la corbeille et les indésirables à vider, les infolettres.': 'The heaviest messages, the trash and junk to empty, the newsletters.',
+  'Votre boîte est pleine à {0} %.': 'Your mailbox is {0}% full.', 'espace stockage quota gros messages': 'space storage quota large messages',
   'Reçu à': 'Received at', 'Ranger ce qui y arrive…': 'File what arrives there…', 'Adresse copiée : {0}': 'Address copied: {0}',
   'Sous-adresses': 'Sub-addresses', 'boutique, infolettre…': 'shop, newsletter…', 'Pour quel site': 'For which site', 'boutique': 'shop',
   'Donnez à un site une adresse rien qu’à lui : elle arrive chez vous, si votre serveur accepte les sous-adresses (la plupart le font). Une règle range ce qui y arrive ; et si elle se met à recevoir des pourriels, vous saurez qui l’a laissée filer.':

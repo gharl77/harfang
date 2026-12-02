@@ -149,6 +149,49 @@ try {
   ok(r?.said[0] === 'banque.exemple' && /vient bien de banque\.exemple/.test(r.said[1]) && r.asked && r.none, 'un message signé par le domaine de l’expéditeur (DMARC) le dit à côté du nom, et son logo (BIMI) est demandé ; pas un autre', r);
   ok(r?.off[0] === 'banque.exemple' && !r.off[1] && r.status === 404, '… « Garder les initiales » ne demande pas de logo ; une demande mal faite n’a rien', r);
 
+  // ----- faire de la place -----
+  r = await step('faire de la place', `
+    const jmap = await module('jmap.js'), place = await module('place.js');
+    const up = await jmap.upload(new File(['gros'], 'film.mp4', { type: 'video/mp4' }));
+    const big = (subject, mb, box = 'm-inbox') => make({ subject, ...text('Voir la pièce jointe.'), attachments: [{ blobId: up.blobId, name: subject + '.mp4', type: 'video/mp4', disposition: 'attachment', size: mb * 1048576 }] }, box);
+    await big('Vacances en vidéo', 12); await big('Plans du chalet', 7, 'm-chalet'); await big('Vieux film', 30, 'm-trash');
+    refresh(); await wait(500);
+    await settings('Compte');
+    const offered = !!byText('dialog[open] .btn', 'Faire de la place…'); byText('dialog[open] .btn', 'Faire de la place…').click();
+    const d = await until(() => $$('dialog[open]').find((x) => x.querySelector('.room')), 6000);
+    const lines = () => [...d.querySelectorAll('.room-row')].map((x) => x.innerText.replace(/\\s+/g, ' '));
+    await until(() => d.querySelectorAll('.room-row').length === 2 && /utilisés sur/.test(d.querySelector('.room-gauge').textContent), 9000);
+    const first = { rows: lines(), status: d.querySelector('.room-part [role=status]').textContent, bins: [...d.querySelectorAll('.room-bin')].map((x) => x.innerText.replace(/\\s+/g, ' ')) };
+    byText('.room-sizes .chipbtn', 'Plus de 10 Mo').click();
+    await until(() => d.querySelectorAll('.room-row').length === 1, 6000);
+    const ten = lines(), before = d.querySelector('.room-bin[data-role=trash]').innerText.replace(/\\s+/g, ' ');
+    clearToasts(); d.querySelector('.room-row input[type=checkbox]').click();
+    const label = d.querySelector('.room-acts .btn.danger').textContent; d.querySelector('.room-acts .btn.danger').click();
+    await until(() => !d.querySelector('.room-row') && /Aucun message de plus de 10 Mo/.test(d.querySelector('.room-part [role=status]').textContent), 6000);
+    const where = async () => Object.keys((await jm([['Email/query', { accountId: 'a1', filter: { subject: 'Vacances en vidéo' } }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['mailboxIds'] }, 'e']]))[1][1].list[0].mailboxIds).join();
+    const moved = await where(), said = toasts();
+    const after = (await until(() => d.querySelector('.room-bin[data-role=trash]').innerText.replace(/\\s+/g, ' ') !== before && d.querySelector('.room-bin[data-role=trash]').innerText.replace(/\\s+/g, ' '), 4000));
+    byText('.toast button', 'Annuler').click();
+    await until(() => d.querySelectorAll('.room-row').length === 1, 6000);
+    const back = await where();
+    byText('.room-bin[data-role=trash] .btn', 'Vider').click();
+    const ask = await until(() => dlg() !== d && dlg()); const asked = ask?.querySelector('h2')?.textContent; byText('.dlg-actions .btn', 'Vider', ask).click();
+    const emptied = await until(() => /Vide/.test(d.querySelector('.room-bin[data-role=trash]').innerText) && d.querySelector('.room-bin[data-role=trash] .btn').disabled, 8000);
+    await closeAll();
+    // Un serveur qui ne sait pas trier par taille : on trie ici ce qu'il rend. Une boîte presque pleine le dit, une fois par jour.
+    const calls = [], fake = async (c) => { const [name, args] = c[0]; calls.push(name + (args.sort ? ' trié' : '')); if (name === 'Email/query') { if (args.sort) throw Object.assign(new Error('tri'), { type: 'unsupportedSort' }); return { q: { ids: ['a', 'b'], total: 2 } }; } return { e: { list: [{ id: 'a', size: 6e6 }, { id: 'b', size: 9e6 }] } }; };
+    const sorted = (await place.biggest(fake, 'a1', 5e6)).list.map((e) => e.id).join();
+    const kept = new Map(), store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) }, full = (used) => async () => ({ q: { list: [{ resourceType: 'octets', used, hardLimit: 100 }] } });
+    const warn = [await place.roomWarning(full(50), 'a1', { store }), await place.roomWarning(full(95), 'a1', { store }), await place.roomWarning(full(95), 'a1', { store }), await place.roomWarning(full(97), 'a1', { store, now: Date.now() + 86400e3 })];
+    return { offered, first, ten, label, moved, said, before, after, back, asked, emptied: !!emptied, calls, sorted, warn };`);
+  ok(r?.offered && r.first.rows.length === 2 && /^Vacances en vidéo.*Vacances en vidéo\.mp4 12,0 Mo.*12,0 Mo$/.test(r.first.rows[0]) && /Plans du chalet.*Chalet/.test(r.first.rows[1])
+    && /2 messages de plus de 5 Mo : 19,0 Mo/.test(r.first.status) && r.first.bins.some((x) => /Éléments supprimés/.test(x)) && r.first.bins.some((x) => /Courrier indésirable 1 message/.test(x)),
+    'Faire de la place : les plus gros messages de tous les dossiers (pas ceux de la corbeille), la pièce qui pèse, la corbeille et les indésirables', r && { offered: r.offered, ...r.first });
+  ok(r?.ten.length === 1 && /Mettre à la corbeille : 12,0 Mo/.test(r.label) && r.moved === 'm-trash' && /Message mis à la corbeille/.test(r.said) && r.after && r.after !== r.before && r.back === 'm-inbox',
+    '… un seuil plus haut, puis à la corbeille ce qu’on coche (le compte de la corbeille suit) ; « Annuler » le remet où il était', r && { ten: r.ten, label: r.label, moved: r.moved, said: r.said, before: r.before, after: r.after, back: r.back });
+  ok(/Vider « Éléments supprimés » \?/.test(r?.asked) && r.emptied && r.calls.join() === 'Email/query trié,Email/query,Email/get' && r.sorted === 'b,a' && JSON.stringify(r.warn) === '[null,95,null,97]',
+    '… « Vider » demande confirmation ; un serveur qui ne trie pas par taille est trié ici ; une boîte pleine à 90 % le dit, une fois par jour', r && { asked: r.asked, emptied: r.emptied, calls: r.calls, sorted: r.sorted, warn: r.warn });
+
   // ----- réservations et colis -----
   r = await step('réservations', `
     await receive('Votre voyage à Paris', html(${JSON.stringify(TRIP_HTML)}));
