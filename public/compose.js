@@ -1000,6 +1000,9 @@ export function createComposer(ctx) {
       if (cur.atts.some((a) => a.gone)) throw new Error('Une pièce jointe n’existe plus sur le serveur : retirez-la, ou joignez-la de nouveau.');
       if (!cur.identityId) cur.identityId = await ctx.ensureIdentity();
       if (!cur.identityId) throw new Error('Aucune identité d’envoi n’existe sur le serveur pour ce compte.');
+      // Au nom d'une boîte partagée, la copie va à ses éléments envoyés.
+      const by = ctx.identities().find((i) => i.id === cur.identityId);
+      if (cur.sentId && by && ctx.sentFor) cur.sentId = ctx.sentFor(by.email) || cur.sentId;
       cur.already = false; cur.tried = '';
       const args = { accountId: cur.acc, create: { sub: { identityId: cur.identityId, emailId: cur.draftId } } };
       // Après l'envoi : le message quitte les brouillons pour les éléments envoyés. On remplace

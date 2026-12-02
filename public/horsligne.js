@@ -27,7 +27,8 @@ export const offlineAble = () => isSecureContext && 'serviceWorker' in navigator
 let lastingFlag = null;
 export const setLasting = (v) => { lastingFlag = !!v; };
 export const lastingSession = () => lastingFlag;
-export const offline = () => !!prefs.offline && offlineAble() && lastingFlag !== false;
+// Une boîte partagée ouverte n'est pas gardée : ce que l'appareil garde est la boîte de la personne.
+export const offline = () => !!prefs.offline && offlineAble() && lastingFlag !== false && !S.session?.viewing;
 // De quoi repeindre ce qui en parle (réglages, bandeau, liste). « what » : « out », ce qui attend de partir a changé ; « all », tout.
 const watchers = new Set();
 export const onKept = (fn) => { watchers.add(fn); return () => watchers.delete(fn); };

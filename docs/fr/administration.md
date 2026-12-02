@@ -274,6 +274,11 @@ du conteneur (`LOG_LEVEL=debug`) montre quelle opération a été refusée.
   ensuite, seuls les changements sont lus.
 - **Dossiers** : Brouillons, Envoyés et Corbeille sont créés à la première connexion si le serveur n'en a
   pas.
+- **Boîtes partagées** : Harfang montre les espaces de noms que le serveur annonce pour les boîtes d'autres
+  personnes et les dossiers publics (commande `NAMESPACE` ; chez Dovecot, un `namespace` de type `shared` et
+  les droits ACL). Une boîte dont le nom est une adresse (« info@exemple.com ») devient aussi une adresse
+  d'envoi : le serveur SMTP doit permettre à la personne d'écrire de cette adresse. (En mode JMAP : les
+  comptes que la session du serveur ouvre à la personne, en plus du sien.)
 - **Nombres de messages** : certains services (Outlook, Microsoft 365, Exchange) ne les donnent que dossier par
   dossier. Ils arrivent alors peu à peu après l'ouverture ; un dossier est recompté dès que vous y agissez, sinon
   toutes les cinq minutes.

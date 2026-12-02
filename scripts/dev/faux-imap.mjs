@@ -14,7 +14,8 @@ const internal = (d) => `"${String(d.getUTCDate()).padStart(2, '0')}-${MONTHS[d.
 const dayOf = (s) => { const m = /(\d+)-(\w{3})-(\d{4})/.exec(s); return Date.UTC(+m[3], MONTHS.indexOf(m[2]), +m[1]); };
 
 // « ns » et « delim » : la façon du serveur de nommer ses dossiers (« INBOX. » et « . » chez cPanel).
-export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 99, ns = '', delim = '/' } = {}) {
+// « other », « shared » : les espaces de noms des boîtes d'autres personnes et des dossiers publics (boîtes partagées).
+export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 99, ns = '', delim = '/', other = '', shared = '' } = {}) {
   const state = { log: [], slow: {}, lag: 0, cut: '', noise: null, mangle: null, refuse: new Set(), late: {}, cutAppend: '', ascii: false, idlers: new Set(), maxConn, conns: 0, peak: 0, gmail };
   let nextMsg = 1;
   const store = new Map(); // nom → { name, special, uv, next, rows: [{ uid, msg }] }
@@ -140,7 +141,7 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
       switch (name) {
         case 'CAPABILITY': send(`* CAPABILITY ${CAPS}\r\n`); return okd();
         case 'LOGIN': return args[1] === 'demo' ? okd(`[CAPABILITY ${CAPS}] `) : send(`${tag} NO [AUTHENTICATIONFAILED] refusé\r\n`);
-        case 'NAMESPACE': send(`* NAMESPACE (("${ns}" "${delim}")) NIL NIL\r\n`); return okd();
+        case 'NAMESPACE': { const one = (p) => (p ? `(("${p}" "${delim}"))` : 'NIL'); send(`* NAMESPACE (("${ns}" "${delim}")) ${one(other)} ${one(shared)}\r\n`); return okd(); }
         case 'NOOP': case 'CHECK': if (box && box.rows.length > told) send(`* ${told = box.rows.length} EXISTS\r\n`); return okd();
         case 'LIST': case 'LSUB': for (const b of store.values()) if (args.at(-1) === '*' || args.includes(b.name)) send(`* ${name} (\\HasNoChildren${b.special ? ' ' + b.special : ''}) "${delim}" ${quote(toUtf7(b.name))}\r\n`); return okd();
         case 'STATUS': { if (state.lag) await new Promise((r) => setTimeout(r, state.lag)); const b = store.get(args[0]); if (!b) return send(`${tag} NO absent\r\n`); send(`* STATUS ${quote(toUtf7(b.name))} (MESSAGES ${b.rows.length} UNSEEN ${b.rows.filter((r) => !r.msg.flags.has('\\Seen')).length})\r\n`); return okd(); }

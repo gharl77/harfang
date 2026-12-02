@@ -731,6 +731,12 @@ Object.assign(EN, {
   'Une personne semble inscrite plus d’une fois. Décochez-la si ce n’est pas la même personne.': 'One person seems to be listed more than once. Uncheck it if it is not the same person.',
   'Rien ne se perd : adresses, numéros, notes et photo passent dans la fiche gardée. La fusion ne peut pas être annulée.': 'Nothing is lost: addresses, numbers, notes and photo go into the contact that is kept. Merging cannot be undone.',
   '{0} doublons fusionnés': '{0} duplicates merged', '1 doublon fusionné': '1 duplicate merged',
+  'Boîtes partagées': 'Shared mailboxes', '{0} ({1})': '{0} ({1})', 'Ma boîte': 'My mailbox', 'Boîte partagée : {0}': 'Shared mailbox: {0}',
+  'Boîte partagée « {0} » ouverte': 'Shared mailbox “{0}” opened', 'De retour dans votre boîte': 'Back in your mailbox',
+  'Cette identité vient d’une boîte partagée : elle ne se modifie pas': 'This identity comes from a shared mailbox: it cannot be changed',
+  'Vous êtes dans la boîte partagée « {0} ». L’espace utilisé et la réponse automatique se règlent depuis votre propre boîte.': 'You are in the shared mailbox “{0}”. Storage used and automatic replies are set from your own mailbox.',
+  'Revenir à ma boîte': 'Back to my mailbox',
+  'Cette boîte partagée n’a pas de dossier d’archives : déplacez le message vers l’un de ses dossiers.': 'This shared mailbox has no archive folder: move the message to one of its folders.',
   'Conversations ignorées': 'Ignored conversations', 'Ignorée le {0}': 'Ignored on {0}', 'Ne plus ignorer « {0} »': 'Stop ignoring “{0}”',
   'Leurs messages, et ceux qui les continuent, vont aux éléments supprimés. Retirée d’ici, une conversation n’est plus ignorée ; ce qui est déjà aux éléments supprimés y reste.':
     'Their messages, and those that continue them, go to deleted items. Removed from here, a conversation is no longer ignored; what is already in deleted items stays there.',

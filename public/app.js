@@ -1,6 +1,6 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
 import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, escapeHtml, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, lang, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
-import { allCards, api, early, jmap, bind, setEmails, ref, blobUrl, dropStale, hurried, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, mailPath } from './jmap.js';
+import { allCards, api, early, jmap, bind, setEmails, ref, blobUrl, dropStale, hurried, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, setViewed, mailPath } from './jmap.js';
 import { netDown, onNet, onWake } from './net.js';
 import { follow } from './live.js';
 import { dropRescue, findRescue } from './rescue.js';
@@ -134,10 +134,15 @@ const noteCards = (cards) => {
 // L'avatar d'une personne : sa photo, si elle est dans le carnet et en a une.
 export function face(a, size = '') {
   const el = avatar(a, size), card = cardOf(a?.email);
-  if (card && has(CAP.contacts) && document.documentElement.dataset.avatars !== 'off') photoInto(el, S.acc, card.id);
+  if (card && has(CAP.contacts) && document.documentElement.dataset.avatars !== 'off') photoInto(el, homeAcc(), card.id);
   return el;
 }
 export const openContact = (id) => setView('contacts', false, { select: id });
+// Écrire au nom d'une boîte partagée : la copie de ce qui part va à ses éléments envoyés, s'il y en a.
+function sentFor(email) {
+  const e = String(email || '').trim().toLowerCase(), b = e && [...S.boxes.values()].find((x) => x.shared && x.shared.toLowerCase() === e && x.sharedRole === 'sent');
+  return b?.id || role('sent')?.id || '';
+}
 export function searchFrom(email) {
   S.searchAll = true;
   if (onePane()) closeReader();
@@ -190,20 +195,31 @@ export function knownAs(a) {
 
 // ---------- dossiers ----------
 export const role = (name) => [...S.boxes.values()].find((b) => b.role === name);
+// Une boîte partagée (« info@… », sur un serveur IMAP) a ses propres dossiers : ce qu'on y archive ou y supprime y reste, si elle
+// a de quoi le recevoir.
+const roleOf = (b) => (b?.shared ? b.sharedRole : b?.role);
+const theirRole = (name) => { const b = S.boxes.get(S.boxId); return b?.shared ? [...S.boxes.values()].find((x) => x.shared === b.shared && x.sharedRole === name) : null; };
 // Où ranger ce qu'on archive : le dossier d'archives, sinon « Tous les messages » (Gmail), sinon un dossier de ce
-// nom, au premier niveau (que certains serveurs rangent sous la boîte de réception).
-export const archiveBox = () => role('archive') || role('all') || [...S.boxes.values()].find((b) => !b.role && /^archives?$/i.test(b.name) && (!b.parentId || S.boxes.get(b.parentId)?.role === 'inbox'));
-export const boxName = (b) => (b ? (ROLE_NAME[b.role] ? t(ROLE_NAME[b.role]) : b.name) : '');
+// nom, au premier niveau (que certains serveurs rangent sous la boîte de réception). Dans une boîte partagée, ses archives à elle :
+// ce qu'on y archive ne la quitte pas pour la vôtre.
+export const archiveBox = () => (S.boxes.get(S.boxId)?.shared ? theirRole('archive')
+  : role('archive') || role('all') || [...S.boxes.values()].find((b) => !b.role && !b.shared && /^archives?$/i.test(b.name) && (!b.parentId || S.boxes.get(b.parentId)?.role === 'inbox')));
+const shortName = (b) => (ROLE_NAME[roleOf(b)] ? t(ROLE_NAME[roleOf(b)]) : b.name);
+// Le nom d'un dossier ; celui d'une boîte partagée dit à qui elle est.
+export const boxName = (b) => (!b ? '' : b.shared ? t('{0} ({1})', shortName(b), b.shared) : shortName(b));
 const parentOf = (b) => (b.parentId && S.boxes.has(b.parentId) ? b.parentId : null);
-function childrenOf(pid) {
-  const rank = (b) => { const i = ROLES.indexOf(b.role); return i < 0 ? 99 : i; };
-  return [...S.boxes.values()].filter((b) => parentOf(b) === pid)
-    .sort((a, b) => rank(a) - rank(b) || (a.sortOrder || 0) - (b.sortOrder || 0) || boxName(a).localeCompare(boxName(b), locale()));
+// Les dossiers sous « pid » ; au premier niveau, ceux de la personne, ou ceux d'une boîte partagée (« owner »).
+function childrenOf(pid, owner = '') {
+  const rank = (b) => { const i = ROLES.indexOf(roleOf(b)); return i < 0 ? 99 : i; };
+  return [...S.boxes.values()].filter((b) => parentOf(b) === pid && (pid || (b.shared || '') === owner))
+    .sort((a, b) => rank(a) - rank(b) || (a.sortOrder || 0) - (b.sortOrder || 0) || shortName(a).localeCompare(shortName(b), locale()));
 }
+const owners = () => [...new Set([...S.boxes.values()].map((b) => b.shared).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale()));
 export function flatBoxes() {
   const out = [];
-  const walk = (pid, depth) => { for (const b of childrenOf(pid)) { out.push({ box: b, depth }); walk(b.id, depth + 1); } };
-  walk(null, 0);
+  const walk = (pid, depth, owner) => { for (const b of childrenOf(pid, owner)) { out.push({ box: b, depth }); walk(b.id, depth + 1, owner); } };
+  walk(null, 0, '');
+  for (const o of owners()) walk(null, 0, o);
   return out;
 }
 export async function loadBoxes(ready = null) {
@@ -236,26 +252,53 @@ function setTitle() {
 export function renderNav() {
   if (!els.nav) return;
   const items = [];
-  const walk = (pid, depth) => {
-    for (const b of childrenOf(pid)) {
-      const kids = childrenOf(b.id);
+  const walk = (pid, depth, owner = '', into = items) => {
+    for (const b of childrenOf(pid, owner)) {
+      const kids = childrenOf(b.id, owner);
       const closed = prefs.closed.includes(b.id);
-      items.push(folderEl(b, depth, kids.length > 0, closed));
-      if (kids.length && !closed) walk(b.id, depth + 1);
+      into.push(folderEl(b, depth, kids.length > 0, closed));
+      if (kids.length && !closed) walk(b.id, depth + 1, owner, into);
     }
   };
   walk(null, 0);
+  // Les boîtes partagées : celles d'un serveur JMAP s'ouvrent à la place de la vôtre ; celles d'un serveur IMAP montrent leurs dossiers.
+  const shared = [], viewing = S.session.viewing;
+  if (viewing) shared.push(ownerEl(t('Ma boîte'), 'inbox', 'home', () => openShared(null)));
+  for (const x of sharedAccounts()) if (x.id !== S.acc) shared.push(ownerEl(x.name, 'users', 'acc:' + x.id, () => openShared(x.id)));
+  for (const o of owners()) {
+    const key = 'shared:' + o, closed = prefs.closed.includes(key), inbox = [...S.boxes.values()].find((b) => b.shared === o && b.sharedRole === 'inbox');
+    const toggle = () => { prefs.closed = closed ? prefs.closed.filter((x) => x !== key) : [...prefs.closed, key]; savePrefs(); renderNav(); };
+    shared.push(ownerEl(o, 'users', key, toggle, { closed, count: closed ? inbox?.unreadEmails || 0 : 0 }));
+    if (!closed) walk(null, 1, o, shared);
+  }
   const favs = prefs.favs.map((id) => S.boxes.get(id)).filter(Boolean), saved = savedSearches();
   keepFocus(els.nav, () => els.nav.replaceChildren(...[
     L.on && accountBar('strip'), L.on && navHead(openSettings),
     h('button.btn.primary.compose-btn', { type: 'button', onclick: () => compose('new') }, icon('compose'), h('span', t('Nouveau message'))),
     h('div.modules', { role: 'group', 'aria-label': t('Modules') }, moduleButtons()),
     todoable() && h('div.tree', { role: 'tree', 'aria-label': t('À faire') }, todoEl()),
-    favs.length > 0 && h('div.tree', { role: 'tree', 'aria-label': t('Favoris') }, h('div.nav-title', t('Favoris')), favs.map((b) => folderEl(b, 0, false, false))),
+    favs.length > 0 && h('div.tree', { role: 'tree', 'aria-label': t('Favoris') }, h('div.nav-title', t('Favoris')), favs.map((b) => folderEl(b, 0, false, false, true))),
     saved.length > 0 && h('div.tree', { role: 'tree', 'aria-label': t('Recherches enregistrées') }, h('div.nav-title', t('Recherches')), saved.map(searchEl)),
-    (favs.length > 0 || saved.length > 0) && h('div.nav-title', t('Dossiers')),
-    h('div.tree', { role: 'tree', 'aria-label': t('Dossiers') }, items),
-    h('button.navlink', { type: 'button', onclick: () => newFolder(null) }, icon('folderPlus', 16), h('span', t('Nouveau dossier')))].filter(Boolean)));
+    (favs.length > 0 || saved.length > 0 || viewing) && h('div.nav-title', viewing ? t('Boîte partagée : {0}', viewing.name) : t('Dossiers')),
+    h('div.tree', { role: 'tree', 'aria-label': viewing ? t('Boîte partagée : {0}', viewing.name) : t('Dossiers') }, items),
+    h('button.navlink', { type: 'button', onclick: () => newFolder(null) }, icon('folderPlus', 16), h('span', t('Nouveau dossier'))),
+    shared.length > 0 && h('div.nav-title', t('Boîtes partagées')),
+    shared.length > 0 && h('div.tree', { role: 'tree', 'aria-label': t('Boîtes partagées') }, shared)].filter(Boolean)));
+}
+// Une boîte partagée, dans la colonne de gauche : un clic l'ouvre (JMAP), ou montre et cache ses dossiers (IMAP).
+function ownerEl(name, ic, key, fn, { closed = null, count = 0 } = {}) {
+  const twisty = closed == null ? h('span.twisty') : h('button.twisty', { type: 'button', tabIndex: -1, 'aria-label': closed ? t('Développer') : t('Réduire'), onclick: (e) => { e.stopPropagation(); fn(); } }, icon(closed ? 'chevRight' : 'chevDown', 14));
+  const el = h('div.folder.is-owner', {
+    role: 'treeitem', tabIndex: 0, 'aria-level': '1', 'aria-expanded': closed == null ? null : String(!closed), style: '--depth:0', 'data-f': key, title: name,
+    onclick: fn,
+    onkeydown: (e) => {
+      if (e.target !== el) return;
+      if (e.key === 'Enter' || e.key === ' ' || (closed != null && ((e.key === 'ArrowRight' && closed) || (e.key === 'ArrowLeft' && !closed)))) { e.preventDefault(); fn(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); el.nextElementSibling?.focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); el.previousElementSibling?.focus(); }
+    },
+  }, twisty, icon(ic), h('span.folder-name', name), count ? h('span.badge', { 'aria-label': count > 1 ? t('{0} non lus', count) : t('1 non lu') }, String(count)) : null);
+  return el;
 }
 // ----- recherches enregistrées -----
 // Une recherche qu'on refait souvent se garde comme un dossier : un clic la relance, dans le même dossier ou dans tous.
@@ -324,9 +367,9 @@ export function showTodos() {
   loadList();
   backCheck();
 }
-function folderEl(b, depth, hasKids, closed) {
-  const active = b.id === S.boxId && !S.searchAll;
-  const count = b.role === 'drafts' ? b.totalEmails : b.unreadEmails;
+function folderEl(b, depth, hasKids, closed, full = false) {
+  const active = b.id === S.boxId && !S.searchAll, r = roleOf(b);
+  const count = r === 'drafts' ? b.totalEmails : b.unreadEmails;
   const toggle = (e) => {
     e?.stopPropagation();
     prefs.closed = closed ? prefs.closed.filter((x) => x !== b.id) : [...prefs.closed, b.id];
@@ -334,7 +377,7 @@ function folderEl(b, depth, hasKids, closed) {
   };
   const el = h('div.folder', {
     role: 'treeitem', tabIndex: 0, 'aria-selected': String(active), 'aria-level': String(depth + 1), 'aria-expanded': hasKids ? String(!closed) : null,
-    class: active ? 'is-active' : '', style: `--depth:${depth}`, 'data-f': 'box:' + b.id,
+    class: active ? 'is-active' : '', style: `--depth:${depth}`, 'data-f': 'box:' + b.id, title: b.shared ? boxName(b) : null,
     onclick: () => selectBox(b.id),
     onkeydown: (e) => {
       if (e.target !== el) return;
@@ -349,13 +392,13 @@ function folderEl(b, depth, hasKids, closed) {
     ondrop: (e) => { e.preventDefault(); el.classList.remove('is-drop'); const rows = S.dragging; S.dragging = null; if (rows) moveRows(rows, b.id); },
   },
   hasKids ? h('button.twisty', { type: 'button', tabIndex: -1, 'aria-label': closed ? t('Développer') : t('Réduire'), onclick: toggle }, icon(closed ? 'chevRight' : 'chevDown', 14)) : h('span.twisty'),
-  icon(ROLE_ICON[b.role] || 'folder'), h('span.folder-name', boxName(b)),
-  count ? h('span.badge', { 'aria-label': b.role === 'drafts' ? (count > 1 ? t('{0} brouillons', count) : t('1 brouillon')) : count > 1 ? t('{0} non lus', count) : t('1 non lu') }, String(count)) : null,
+  icon(ROLE_ICON[r] || 'folder'), h('span.folder-name', full ? boxName(b) : shortName(b)),
+  count ? h('span.badge', { 'aria-label': r === 'drafts' ? (count > 1 ? t('{0} brouillons', count) : t('1 brouillon')) : count > 1 ? t('{0} non lus', count) : t('1 non lu') }, String(count)) : null,
   ibtn('more', t('Actions du dossier « {0} »', boxName(b)), (e) => { e.stopPropagation(); folderMenu(b, e.currentTarget); }, { class: 'folder-more', tabIndex: -1 }));
   return el;
 }
 function folderMenu(b, anchor) {
-  const emptyable = b.role === 'trash' || b.role === 'junk';
+  const emptyable = roleOf(b) === 'trash' || roleOf(b) === 'junk', mine = !b.role && b.sharedRole !== 'inbox';
   menu(anchor, [
     { label: t('Marquer tout comme lu'), icon: 'mailOpen', disabled: !b.unreadEmails, fn: () => markAllRead(b) },
     emptyable && { label: t('Vider le dossier'), icon: 'trash', danger: true, disabled: !b.totalEmails, fn: () => emptyBox(b) },
@@ -366,8 +409,8 @@ function folderMenu(b, anchor) {
     { label: t('Importer des messages…'), icon: 'download', fn: () => importDialog(b) },
     '-',
     { label: t('Nouveau sous-dossier'), icon: 'folderPlus', fn: () => newFolder(b.id) },
-    !b.role && { label: t('Renommer'), icon: 'compose', fn: () => renameFolder(b) },
-    !b.role && { label: t('Supprimer le dossier'), icon: 'trash', danger: true, fn: () => deleteFolder(b) },
+    mine && b.myRights?.mayRename !== false && { label: t('Renommer'), icon: 'compose', fn: () => renameFolder(b) },
+    mine && b.myRights?.mayDelete !== false && { label: t('Supprimer le dossier'), icon: 'trash', danger: true, fn: () => deleteFolder(b) },
   ]);
 }
 async function newFolder(parentId) {
@@ -1115,6 +1158,7 @@ export async function archiveRows(rows) {
   if (!rows.length || !S.started) return;
   const a = archiveBox();
   if (a) return moveRows(rows, a.id);
+  if (S.boxes.get(S.boxId)?.shared) return toast(t('Cette boîte partagée n’a pas de dossier d’archives : déplacez le message vers l’un de ses dossiers.'), { error: true });
   if (!(await confirmDialog(t('Créer un dossier « Archives » ?'), t('Ce compte n’a pas de dossier d’archives. Harfang peut en créer un, puis y ranger ce que vous archivez.'), t('Créer'), false))) return;
   try {
     const made = (extra) => jmap([['Mailbox/set', { accountId: S.acc, create: { n: { name: t('Archives'), parentId: null, ...extra } } }, 's']]);
@@ -1127,7 +1171,7 @@ export async function archiveRows(rows) {
 export async function deleteRows(rows) {
   if (!rows.length || !S.started) return;
   const run = bind({ spare: true }), acc = S.acc, gen = S.gen;
-  const trash = role('trash');
+  const trash = theirRole('trash') || role('trash');
   const emails = rows.flatMap(scope);
   if (trash && !emails.every((m) => m.mailboxIds[trash.id])) return moveRows(rows, trash.id);
   if (isWhole(rows)) return wholeDo({ ask: [t('Supprimer définitivement {0} éléments ?', S.wholeTotal), t('Cette action est irréversible, et comprend ceux qui ne sont pas affichés.'), t('Supprimer')], destroy: true, done: (n2) => t('{0} messages supprimés', n2) });
@@ -1295,6 +1339,35 @@ function applyLayout() {
   document.body.dataset.view = S.view;
   document.body.classList.toggle('nav-closed', !prefs.navOpen);
 }
+// Un compte qui s'ouvre repart de rien : aucun geste ne peut viser l'ancien.
+function blank() {
+  Object.assign(S, { pos: 0, cat: null, view: 'mail', headersOk: true, identities: [], boxes: new Map(), boxId: null, filter: 'all', search: '', searchAll: false,
+    rows: [], nudges: 0, todo: false, due: null, total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map(), cards: new Map(), groups: [], away: null });
+  S.listToken++; S.readToken++;
+}
+// ----- boîtes partagées (JMAP) -----
+// Sur un serveur JMAP, une boîte partagée avec la personne (« info@… ») est un autre compte que le serveur lui ouvre : on l'ouvre
+// à la place de la sienne, le temps d'y travailler, et l'on revient de même. Ce que l'appareil garde hors ligne, les règles tenues
+// par Harfang et la réponse d'absence restent ceux de la boîte de la personne.
+export const sharedAccounts = () => S.session?.shared || [];
+// Le compte de la personne, même quand une boîte partagée est ouverte : son carnet, son agenda, ses photos.
+export const homeAcc = () => S.session?.home?.accountId || S.acc;
+export async function openShared(id) {
+  const home = S.session.home || { accountId: S.session.accountId, accountName: S.session.accountName, canSubmit: S.session.canSubmit };
+  const to = id || home.accountId, sh = sharedAccounts().find((x) => x.id === to);
+  if (to === S.acc || (to !== home.accountId && !sh)) return false;
+  const parked = composer?.isActive() ? await composer.park() : null;
+  if (parked === false) return false;
+  await composer?.flush();
+  const gen = ++S.gen, name = sh?.name || home.accountName || S.session.username;
+  live?.close(); live = null;
+  S.session = sh ? { ...S.session, home, accountId: sh.id, accountName: sh.name, canSubmit: sh.canSubmit && !sh.readOnly, viewing: { id: sh.id, name: sh.name } } : { ...S.session, ...home, home: null, viewing: null };
+  blank();
+  if (els.nav) renderOpening({ title: name });
+  try { if (!(await start(gen))) return false; } catch (e) { if (gen !== S.gen) return false; fail(e); if (sh) return openShared(null); return false; }
+  toast(sh ? t('Boîte partagée « {0} » ouverte', sh.name) : t('De retour dans votre boîte'));
+  return true;
+}
 // Passe à un autre compte de courriel sans recharger la page : on repart d'un état vierge pour ce compte.
 // Renvoie true une fois le compte ouvert, false si on est resté (ou revenu) ailleurs.
 let opened = null; // dernier compte ouvert pour de bon : c'est là qu'on revient si le suivant est en panne
@@ -1311,9 +1384,7 @@ export async function switchAccount(id, then) {
   live?.close(); live = null;
   L.active = acc; L.allOn = false;
   setAccount(id); scopePrefs(mailPath('/prefs'));
-  Object.assign(S, { pos: 0, cat: null, view: 'mail', headersOk: true, identities: [], boxes: new Map(), boxId: null, filter: 'all', search: '', searchAll: false,
-    rows: [], nudges: 0, todo: false, due: null, total: 0, loading: false, searching: null, skipped: 0, sel: new Set(), whole: false, work: '', noKeywords: false, openId: null, anchor: null, thread: null, imagesOk: new Set(), dragging: null, started: false, frames: new Map(), cards: new Map(), groups: [], away: null });
-  S.listToken++; S.readToken++;
+  blank();
   if (els.nav) renderOpening(acc);
   try {
     const session = await api(mailPath('/session'));
@@ -1349,7 +1420,7 @@ function renderOpening(acc) {
   applyLayout();
   els.search.value = '';
   els.alt.replaceChildren();
-  els.nav.replaceChildren(accountBar('strip'), navHead(openSettings), h('p.muted.pad', label));
+  els.nav.replaceChildren(...[L.on && accountBar('strip'), L.on && navHead(openSettings), h('p.muted.pad', label)].filter(Boolean));
   els.listHead.replaceChildren(h('div.lh-top', h('h1', { id: 'liste', tabIndex: -1 }, label)));
   els.rows.replaceChildren(...skeleton());
   els.rows.setAttribute('aria-busy', 'true');
@@ -1402,7 +1473,7 @@ export function settingsCtx(section) {
     section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null, person: L.on ? L.user.display || L.user.name : '',
     account: accountName(), accountId: L.on ? L.active?.id || '' : '', noKeywords: S.noKeywords, calendars: has(CAP.calendars) || !!S.session.feeds, alarms: readAlarms, badgeNow, pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
-    reload: () => { closeReader(); loadList(); }, boxes: S.boxes, role, sync, away: refreshAway,
+    reload: () => { closeReader(); loadList(); }, boxes: S.boxes, role, sync, away: refreshAway, goHome: () => openShared(null),
   };
 }
 export const openSettings = (section) => { if (S.started) openSettingsDialog(settingsCtx(section)); };
@@ -1410,8 +1481,8 @@ export const openSettings = (section) => { if (S.started) openSettingsDialog(set
 const contactList = () => [...contacts].reverse().map(([email, name]) => ({ name, email }));
 // De quoi tenir l'agenda et le carnet. Tout y reste au compte ouvert en ce moment, même si l'on en change ensuite.
 export function moduleCtx() {
-  const acc = S.acc;
-  return { accountId: () => acc, compose: (to) => { setView('mail').then(() => composer.open({ mode: 'new', to })); }, note: noteCards, own: !!S.session.ownBook, fail, imap: () => S.session.backend === 'imap', identities: () => S.identities, canSubmit: () => !!S.session.canSubmit, role, contacts: contactList,
+  const acc = homeAcc(), viewing = !!S.session.viewing;
+  return { accountId: () => acc, compose: (to) => { setView('mail').then(() => composer.open({ mode: 'new', to })); }, note: noteCards, own: !!S.session.ownBook, fail, imap: () => S.session.backend === 'imap', identities: () => S.identities, canSubmit: () => !viewing && !!S.session.canSubmit, role, contacts: contactList,
     run: bind(), feeds: !!S.session.feeds, openContact, openMessage: (compte, message) => openNotified({ compte, message }) };
 }
 // Un compte sans agenda montre quand même ceux auxquels on s'abonne, et ceux des autres comptes.
@@ -1422,6 +1493,8 @@ function moduleButtons() {
 }
 export async function setView(view, whole = false, more = {}) {
   if (view === S.view || !S.started) return;
+  // Le carnet et l'agenda sont ceux de la personne : on quitte d'abord la boîte partagée.
+  if (view !== 'mail' && S.session.viewing && !(await openShared(null))) return;
   // Une rédaction en cours reste sous la main, rangée ; s'il n'y a rien d'écrit, elle se ferme. (« whole » : on la reprend en grand.)
   if (!whole && composer.isActive() && !(await composer.aside())) return;
   S.view = view;
@@ -1599,6 +1672,7 @@ function buildShell() {
 // ---------- démarrage ----------
 export async function start(gen = S.gen) {
   S.acc = S.session.accountId;
+  setViewed(S.session.viewing?.id || '');
   setWho(L.on ? L.user.id : S.session.username);
   if (!L.on) setLasting(S.session.lasting);
   setCaps(S.session.caps);
@@ -1606,15 +1680,16 @@ export async function start(gen = S.gen) {
   initRules({ accountId: () => S.acc, boxes: () => S.boxes, catKeyword: catKw });
   // Réglages et adresses apprises de cette personne. Si une autre était connectée avant, sur ce navigateur, rien ne lui
   // en reste, notifications comprises.
-  const other = ownPrefs(L.on ? L.user.id : S.session.accountId);
+  const viewing = !!S.session.viewing; // une boîte partagée, ouverte à la place de la sienne
+  const other = ownPrefs(L.on ? L.user.id : S.session.home?.accountId || S.session.accountId);
   if (other || !contacts.size) loadContacts();
   if (other) { disablePush().catch(() => {}); await wipe().catch(() => {}); }
   // Ce que l'appareil garde est à cette personne ; ce qu'elle a fait hors ligne l'est d'abord sur le serveur.
-  await settle();
-  if (prefs.offline) { await Promise.race([resume(), new Promise((r) => setTimeout(r, 5000))]); refreshWaiting(); }
+  if (!viewing) await settle();
+  if (prefs.offline && !viewing) { await Promise.race([resume(), new Promise((r) => setTimeout(r, 5000))]); refreshWaiting(); }
   // L'administrateur ne le permet plus, ou la session n'est pas faite pour durer : ce que l'appareil garde s'efface, une fois parti
   // ce qui attendait.
-  if (prefs.offline && offlineAble() && (!S.session.offline || lastingSession() === false) && !netDown()) { const st = await offlineState().catch(() => null); if (st && !st.waiting && !st.changes) await setOffline('').catch(() => {}); }
+  if (prefs.offline && !viewing && offlineAble() && (!S.session.offline || lastingSession() === false) && !netDown()) { const st = await offlineState().catch(() => null); if (st && !st.waiting && !st.changes) await setOffline('').catch(() => {}); }
   if (gen !== S.gen) return false;
   // Tout ce qu'il faut pour commencer est demandé ensemble : identités et dossiers, réglages, et la première page de la boîte de
   // réception, si l'on sait déjà laquelle c'est.
@@ -1642,12 +1717,13 @@ export async function start(gen = S.gen) {
       if (!docked || !S.thread) renderReader();
     },
     sent: () => sync(),
-    // Sans identité d'envoi, le serveur refuse la soumission : on relit la liste, puis on en crée une au besoin.
+    // Sans identité d'envoi, le serveur refuse la soumission : on relit la liste, puis on en crée une au besoin (jamais dans une
+    // boîte partagée : ce n'est pas la sienne).
     ensureIdentity: async () => {
       try {
         const r = await jmap([['Identity/get', { accountId: S.acc }, 'i']]);
         if (r.i.list.length) { S.identities = r.i.list; return r.i.list[0].id; }
-        if (!S.session.username.includes('@')) return null;
+        if (!S.session.username.includes('@') || S.session.viewing) return null;
         const c = await jmap([['Identity/set', { accountId: S.acc, create: { n: { name: S.session.accountName || '', email: S.session.username } } }, 's']]);
         const id = c.s.created?.n?.id;
         if (id) S.identities = [{ id, name: S.session.accountName || '', email: S.session.username }];
@@ -1655,6 +1731,7 @@ export async function start(gen = S.gen) {
       } catch { return null; }
     },
     reopenDraft: openDraft,
+    sentFor,
   });
   await pulled;
   if (gen !== S.gen) return false;
@@ -1687,11 +1764,11 @@ export async function start(gen = S.gen) {
   nudgeSoon();
   setTimeout(() => { if (gen === S.gen) checkNudges(); }, 2500);
   todoSoon(); watchTodos();
-  if (ownRules() && S.session.rulesActive) syncSoon(); // ce qui est arrivé pendant ce temps-là attend ses règles
-  setTimeout(() => { if (gen === S.gen) refreshAway(); }, 1200);
+  if (ownRules() && S.session.rulesActive && !viewing) syncSoon(); // ce qui est arrivé pendant ce temps-là attend ses règles
+  if (!viewing) setTimeout(() => { if (gen === S.gen) refreshAway(); }, 1200);
   setTimeout(() => { if (gen === S.gen) sweepIgnored(); }, 3000); // ce qui est arrivé, Harfang fermé, dans une conversation ignorée
   // Les adresses du carnet du serveur servent de suggestions dès la rédaction.
-  if (has(CAP.contacts)) allCards(bind(), S.acc, ['name', 'emails', 'uid', 'kind', 'members']).then((list) => { if (gen === S.gen) noteCards(list); }).catch(() => {});
+  if (has(CAP.contacts)) allCards(bind(), homeAcc(), ['name', 'emails', 'uid', 'kind', 'members']).then((list) => { if (gen === S.gen) noteCards(list); }).catch(() => {});
   setTimeout(() => { if (gen === S.gen) learnSent().catch(() => {}); }, 4000);
   setKnownPeople(() => [...contacts.keys()].slice(-PEOPLE));
   // Le travailleur de service : pour les notifications, et pour la page qui paraît hors ligne.
@@ -1710,7 +1787,7 @@ export async function start(gen = S.gen) {
     L.showAll = (on = true) => setView(on ? 'all' : 'mail');
     L.switch = switchAccount;
     // Un message déposé sur la pastille d'un autre compte.
-    L.drop = (a) => { const rows = S.dragging; S.dragging = null; if (rows) passTo(rows, a); };
+    L.drop = (a) => { const rows = S.dragging; S.dragging = null; if (rows && !S.session.viewing) passTo(rows, a); };
     L.carrying = () => !!S.dragging;
     const pending = takePendingOpen();
     if (pending) openById(pending);
@@ -1718,7 +1795,7 @@ export async function start(gen = S.gen) {
   if (clicked) { const c = clicked; clicked = null; openNotified(c); }
   // Le fuseau de la personne : le serveur en a besoin pour ses rappels d'agenda.
   if (prefs.zone !== ZONE) { prefs.zone = ZONE; savePrefs(); }
-  watchReminders({ accountId: () => S.acc, open: () => setView('calendar'), elsewhere: (a = L.active) => L.on && prefs.pushOn && !!a?.watch,
+  watchReminders({ accountId: homeAcc, open: () => setView('calendar'), elsewhere: (a = L.active) => L.on && prefs.pushOn && !!a?.watch,
     // Les agendas abonnés : le serveur les rappelle quand l'un des comptes de la personne est à l'écoute.
     feedsElsewhere: () => L.on && prefs.pushOn && L.accounts.some((a) => a.watch),
     notify: (text, key, join) => { if (prefs.notify && globalThis.Notification?.permission === 'granted') showHere(text, 'rappel-' + key, () => setView('calendar'), { remind: true, join: join?.url || '' }); } });

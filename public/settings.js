@@ -19,7 +19,8 @@ import { stepsSetting } from './etapes.js';
 // Les sections des paramètres, pour la palette de commandes (Ctrl+K) : les mêmes que dans la fenêtre, et à la même condition.
 export function settingsTabs(ctx) {
   return [['look', t('Apparence'), 'image'], ['list', t('Liste des messages'), 'list'], ['notif', t('Notifications'), 'bell'], ['read', t('Lecture'), 'mailOpen'], ['write', t('Rédaction'), 'compose'],
-    ctx.session.offline && ['offline', t('Hors ligne'), 'cloudOff'], rulesAvailable() && ['junk', t('Indésirables'), 'shield'], rulesAvailable() && ['rules', t('Règles'), 'move'],
+    !ctx.session.viewing && ctx.session.offline && ['offline', t('Hors ligne'), 'cloudOff'], !ctx.session.viewing && rulesAvailable() && ['junk', t('Indésirables'), 'shield'],
+    !ctx.session.viewing && rulesAvailable() && ['rules', t('Règles'), 'move'],
     !ctx.noKeywords && ['cats', t('Catégories'), 'tag'], ['account', ctx.extraSections ? t('Ce compte de courriel') : t('Compte'), 'users'],
     ...Object.entries(ctx.extraSections || {}).map(([key, [label, ic]]) => [key, label, ic]), ['about', t('À propos'), 'info']].filter(Boolean);
 }
@@ -353,6 +354,12 @@ export function openSettings(ctx) {
 
   // ----- compte : espace utilisé, réponse automatique -----
   function account() {
+    // Une boîte partagée ouverte (serveur JMAP) : l'espace et la réponse automatique sont ceux de chaque compte ; ceux de la
+    // personne se règlent de sa propre boîte.
+    if (ctx.session.viewing) {
+      return [h('p.muted.about', t('Vous êtes dans la boîte partagée « {0} ». L’espace utilisé et la réponse automatique se règlent depuis votre propre boîte.', ctx.session.viewing.name)),
+        h('div', h('button.btn', { type: 'button', onclick: (e) => { e.currentTarget.closest('dialog')?.close(); ctx.goHome?.(); } }, icon('inbox', 16), h('span', t('Revenir à ma boîte'))))];
+    }
     const out = [h('p.muted.about', `${ctx.identities.map((i) => i.email).join(', ') || ctx.session.username}`)];
     // En mode IMAP, le serveur ne connaît ni le nom ni l'adresse d'envoi : on les règle ici.
     const me = ctx.identities[0];
@@ -415,6 +422,8 @@ export function openSettings(ctx) {
   if (!rulesAvailable()) { delete sections.junk; delete sections.rules; }
   if (ctx.noKeywords) delete sections.cats;
   if (!ctx.session.offline) delete sections.offline;
+  // Une boîte partagée ouverte : ses règles et ce que l'appareil garde ne sont pas ceux de la personne.
+  if (ctx.session.viewing) { delete sections.junk; delete sections.rules; delete sections.offline; }
   // Regroupées par sujet, pour s'y retrouver quand la liste s'allonge.
   const GROUPS = [
     [t('Affichage'), ['look', 'list', 'read']],

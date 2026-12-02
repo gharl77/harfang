@@ -7,7 +7,7 @@ import { L, refreshUnread } from './local.js';
 import { dialog, h, t, toast, undoLabel } from './ui.js';
 
 const LOT = 10;
-export const passable = () => otherAccounts().length > 0;
+export const passable = () => otherAccounts().length > 0 && !S.session?.viewing; // pas depuis une boîte partagée
 let last = { account: '', box: {}, move: true }; // ce qu'on a choisi la dernière fois
 const ORDER = ['inbox', 'archive', 'sent', 'drafts', 'junk', 'trash'];
 // Les dossiers d'un compte, dans l'ordre où on les lit.

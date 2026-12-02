@@ -235,6 +235,9 @@ async function jmapSession(authz, fresh = false, base = JMAP_URL) {
     maxDelayedSend: Number(raw.capabilities?.['urn:ietf:params:jmap:submission']?.maxDelayedSend ?? raw.accounts?.[accountId]?.accountCapabilities?.['urn:ietf:params:jmap:submission']?.maxDelayedSend) || 0,
     caps: Object.keys(raw.capabilities || {}),
     vapidKey: raw.capabilities?.['urn:ietf:params:jmap:webpush-vapid']?.applicationServerKey || '',
+    // Les boîtes partagées avec la personne (« info@… ») : les autres comptes de courriel que le serveur lui ouvre.
+    shared: Object.entries(raw.accounts || {}).filter(([id, a]) => id !== accountId && a?.accountCapabilities?.['urn:ietf:params:jmap:mail']).slice(0, 50)
+      .map(([id, a]) => ({ id, name: String(a.name || id).slice(0, 200), canSubmit: !!a.accountCapabilities['urn:ietf:params:jmap:submission'], readOnly: !!a.isReadOnly })),
   };
   sessions.set(k, { at: Date.now(), s });
   if (sessions.size > 500) sessions.delete(sessions.keys().next().value);
@@ -263,6 +266,7 @@ async function handleFeeds(req, res, url, p, person, allowed = null) {
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
   maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), ...(relay.off ? {} : { relay: true }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
+  ...(s.shared?.length ? { shared: s.shared } : {}),
 });
 
 // ---------- mode IMAP/SMTP ----------
@@ -494,7 +498,8 @@ async function handleApi(req, res, url) {
 }
 
 // De quoi parler au serveur de courriel d'un compte, et y déposer un message, pour ce que Harfang fait de lui-même.
-function toolsOf({ s, auth, creds, imap }) {
+// « acc » : un autre compte que le serveur ouvre à la personne (une boîte partagée).
+function toolsOf({ s, auth, creds, imap }, acc = s.accountId) {
   const ended = { on() {}, destroyed: false };
   const ask = async (url, body, type) => {
     const done = await turn(s, auth, CALL, ended);
@@ -504,13 +509,13 @@ function toolsOf({ s, auth, creds, imap }) {
     return r.json();
   };
   return {
-    accountId: s.accountId,
+    accountId: acc,
     call: async (methodCalls, extra = []) => (imap ? await imap.jmap(...creds, { methodCalls }) : await ask(s.apiUrl, JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail', ...extra], methodCalls }), 'application/json')).methodResponses,
-    upload: async (data) => (imap ? imap.upload(...creds, data, 'message/rfc822') : ask(s.uploadUrl.replace('{accountId}', encodeURIComponent(s.accountId)), data, 'message/rfc822')),
+    upload: async (data) => (imap ? imap.upload(...creds, data, 'message/rfc822') : ask(s.uploadUrl.replace('{accountId}', encodeURIComponent(acc)), data, 'message/rfc822')),
     // Un message entier, ou une pièce.
     download: async (blobId) => {
       if (imap) return imap.blob(...creds, blobId);
-      const target = s.downloadUrl.replace('{accountId}', encodeURIComponent(s.accountId)).replace('{blobId}', encodeURIComponent(blobId)).replace('{name}', 'message.eml').replace('{type}', encodeURIComponent('message/rfc822'));
+      const target = s.downloadUrl.replace('{accountId}', encodeURIComponent(acc)).replace('{blobId}', encodeURIComponent(blobId)).replace('{name}', 'message.eml').replace('{type}', encodeURIComponent('message/rfc822'));
       const done = await turn(s, auth, READ, ended), r = await upstream(target, { headers: { Authorization: auth.a } }, { ms: READ_MS }).finally(done);
       upstreamFailed(r);
       if (!r.ok) throw new HttpError(r.status === 404 ? 404 : 502, 'Pièce introuvable');
@@ -524,6 +529,9 @@ function toolsOf({ s, auth, creds, imap }) {
 const once = createOnce();
 async function handleMail(req, res, url, p, ctx) {
   const { auth, creds, s, imap, userKey, person } = ctx;
+  // Une boîte partagée ouverte à la place de la sienne (serveur JMAP) : ses pièces sont à son compte. Seuls les comptes que le
+  // serveur ouvre à la personne sont admis.
+  const accOf = () => { const a = url.searchParams.get('acc'); return a && !imap && s.shared?.some((x) => x.id === a) ? a : s.accountId; };
   if (p === '/api/session') {
     const unsent = holds.unseen(userKey);
     return json(res, 200, { ...publicSession(s, auth.u), ...(auth.r ? { lasting: true } : {}), ...(rules.serves(s.caps) ? { rulesActive: rules.active(userKey) } : {}), ...(unsent.length ? { unsent } : {}) }, LOCAL ? {} : device.welcome(req, auth.u, renewable(req, auth) && cookieHeader(req, seal({ ...auth, exp: Date.now() + 30 * DAY }), 30 * 86400)));
@@ -656,7 +664,7 @@ async function handleMail(req, res, url, p, ctx) {
     if (imap) return json(res, 201, imap.upload(...creds, await readBody(req, s.maxSizeUpload, SLOW), String(req.headers['content-type'] || 'application/octet-stream').slice(0, 200)));
     const done = await turn(s, auth, SEND, res);
     const poured = async function* (alive) { for await (const chunk of req) { alive(); done.beat(); yield chunk; } };
-    const r = await upstream(s.uploadUrl.replace('{accountId}', encodeURIComponent(s.accountId)), (alive) => ({
+    const r = await upstream(s.uploadUrl.replace('{accountId}', encodeURIComponent(accOf())), (alive) => ({
       method: 'POST', body: ReadableStream.from(poured(alive)), duplex: 'half',
       headers: { Authorization: auth.a, 'Content-Type': req.headers['content-type'] || 'application/octet-stream' },
     }), { ms: SILENT, gone: res, why: 'L’envoi du fichier s’est interrompu' }).finally(done).catch((e) => { res.on('finish', () => { if (!req.complete) req.destroy(); }); throw e; });
@@ -668,8 +676,8 @@ async function handleMail(req, res, url, p, ctx) {
 
   // Un dossier entier, en un seul fichier (voir lib/passage.js). S'il s'interrompt, le navigateur le sait : le fichier est coupé.
   if (p === '/api/export' && req.method === 'GET') {
-    const box = String(url.searchParams.get('box') || ''), name = (tidyName(url.searchParams.get('name') || '').replace(/["\\/:*?<>|]/g, '_').slice(0, 80) || 'courrier') + '.mbox', tools = toolsOf(ctx), alive = () => !res.destroyed;
-    const [kind, m] = (await tools.call([['Mailbox/get', { accountId: s.accountId, ids: [box], properties: ['name'] }, 'm']]))[0];
+    const box = String(url.searchParams.get('box') || ''), name = (tidyName(url.searchParams.get('name') || '').replace(/["\\/:*?<>|]/g, '_').slice(0, 80) || 'courrier') + '.mbox', tools = toolsOf(ctx, accOf()), alive = () => !res.destroyed;
+    const [kind, m] = (await tools.call([['Mailbox/get', { accountId: tools.accountId, ids: [box], properties: ['name'] }, 'm']]))[0];
     if (!box || kind === 'error' || !m.list?.length) throw new HttpError(404, 'Ce dossier n’existe plus');
     res.writeHead(200, { 'Content-Type': 'application/mbox', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Accel-Buffering': 'no' });
     const write = (data) => new Promise((go, no) => { if (res.destroyed) return no(new HttpError(499, 'Demande abandonnée')); if (res.write(data)) return go(); const over = () => { res.off('drain', over); res.off('close', over); go(); }; res.on('drain', over); res.on('close', over); return undefined; });
@@ -693,14 +701,14 @@ async function handleMail(req, res, url, p, ctx) {
     // Le navigateur garde la pièce, mais redemande chaque fois s'il peut la montrer : après une déconnexion, ou pour une
     // autre personne, la réponse est non. L'étiquette porte la personne : celle d'une autre ne vaut rien.
     // Un script de règles, lui, change sans changer d'identifiant (serveur IMAP) : il n'est jamais gardé.
-    const script = blobId.startsWith('sieve~');
-    const etag = `"${crypto.createHmac('sha256', KEY).update(JSON.stringify([userKey, s.accountId, blobId, type, rawName, url.searchParams.has('dl')])).digest('base64url').slice(0, 27)}"`;
+    const script = blobId.startsWith('sieve~'), acc = accOf();
+    const etag = `"${crypto.createHmac('sha256', KEY).update(JSON.stringify([userKey, acc, blobId, type, rawName, url.searchParams.has('dl')])).digest('base64url').slice(0, 27)}"`;
     if (!script && req.headers['if-none-match'] === etag) { res.writeHead(304, { ETag: etag, 'Cache-Control': 'private, no-cache' }); return res.end(); }
     let r = null, data = null;
     if (imap) data = await imap.blob(...creds, blobId);
     else {
       const target = s.downloadUrl
-        .replace('{accountId}', encodeURIComponent(s.accountId)).replace('{blobId}', encodeURIComponent(blobId))
+        .replace('{accountId}', encodeURIComponent(acc)).replace('{blobId}', encodeURIComponent(blobId))
         .replace('{name}', encodeURIComponent(name)).replace('{type}', encodeURIComponent(type));
       const done = await turn(s, auth, READ, res);
       r = await upstream(target, { headers: { Authorization: auth.a } }, { ms: READ_MS, gone: res }).finally(done);

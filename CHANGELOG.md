@@ -60,6 +60,13 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Fusionner les doublons** : Harfang trouve les fiches de la même personne (même adresse, même numéro, même nom dans un autre ordre ou sans accents), montre laquelle restera et y réunit le reste : adresses, numéros, notes bout à bout, photo, groupes. Les paquets se choisissent un à un.
 - **Essais** : 9 de plus (photos en vCard 2.1, 3.0 et 4.0, groupes d'Apple et de vCard 4, aller-retour d'un fichier, lignes CardDAV, doublons et fusion) et 8 parcours d'interface (photo ajoutée puis montrée partout, même dans les lignes déjà dessinées ; groupe créé ; écrire au groupe ; groupes d'une fiche ; fusion ; import d'un carnet d'Apple ; carnet tenu par Harfang).
 
+**Boîtes partagées**
+
+- **Les boîtes partagées avec vous** (« info@… », « ventes@… ») paraissent dans la colonne de gauche, sous « Boîtes partagées ». Sur un serveur IMAP (Dovecot, Cyrus…), leurs dossiers s'y déplient comme les vôtres, dossiers publics compris ; sur un serveur JMAP (Stalwart, Fastmail…), un clic ouvre la boîte à la place de la vôtre, et « Ma boîte » vous y ramène.
+- **On y travaille comme chez soi** : ce qu'on y supprime va à sa corbeille, ce qu'on y archive à ses archives (sans dossier d'archives, Harfang le dit plutôt que de sortir le message de la boîte commune). **Écrire en son nom** : son adresse s'ajoute au choix « De », et la copie de ce qui part va à ses éléments envoyés ; ses pièces jointes viennent de son compte.
+- **Ce qui reste à vous** : votre carnet, votre agenda, vos règles, votre réponse d'absence et ce que l'appareil garde hors ligne. Depuis une boîte ouverte à la place de la vôtre, l'agenda et les contacts vous ramènent d'abord chez vous.
+- **Essais** : 5 pour le mode IMAP (dossiers d'autres personnes et dossiers publics, rôles, suppression vers leur corbeille, envoi en leur nom, identité qu'on ne modifie pas) et 5 parcours d'interface sur un serveur JMAP (ouverture, pièce jointe prise à son compte et refusée ailleurs, envoi avec pièce jointe, réglages, retour pour l'agenda).
+
 **Messages revenus**
 
 - **Les avis de non-remise en clair** : au-dessus d'un message revenu (« Undelivered Mail », « Delivery Status Notification »), à qui il n'a pas été remis et pourquoi, en français ou en anglais (adresse inexistante, domaine, boîte pleine ou fermée, message trop gros, refus faute de SPF, DKIM ou DMARC, filtre du destinataire…), avec la réponse exacte du serveur à déplier. Gmail, Microsoft, Postfix et les autres (RFC 3464 et 6533). L'avis lui-même n'est pas touché.
@@ -129,6 +136,13 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - Importing an address book **keeps its groups** (they used to be left out): Apple's (iCloud, macOS Contacts) and vCard 4's, members found by the number of their card; exporting writes them both ways. On a CardDAV server, a group is written the way its card already is (a new one, Apple's way), and only the lines that change are rewritten.
 - **Merge duplicates**: Harfang finds the cards of the same person (same address, same number, same name in another order or without accents), shows which one will remain and gathers the rest into it: addresses, numbers, notes end to end, photo, groups. Sets are chosen one by one.
 - **Tests**: 9 more (photos in vCard 2.1, 3.0 and 4.0, Apple and vCard 4 groups, a file round trip, CardDAV lines, duplicates and merging) and 8 interface flows (photo added then shown everywhere, even in rows already drawn; group created; writing to the group; a card's groups; merging; importing an Apple address book; Harfang's own address book).
+
+**Shared mailboxes**
+
+- **Mailboxes shared with you** (“info@…”, “sales@…”) appear in the left column, under “Shared mailboxes”. On an IMAP server (Dovecot, Cyrus…), their folders unfold there like yours, public folders included; on a JMAP server (Stalwart, Fastmail…), a click opens the mailbox in place of yours, and “My mailbox” takes you back.
+- **Work in them as at home**: what you delete goes to their trash, what you archive to their archive (without an archive folder, Harfang says so rather than take the message out of the common mailbox). **Write on their behalf**: their address joins the “From” choice, and the copy of what you send goes to their sent items; their attachments come from their account.
+- **What stays yours**: your address book, your calendar, your rules, your out-of-office reply and what the device keeps offline. From a mailbox opened in place of yours, the calendar and contacts first take you back home.
+- **Tests**: 5 for IMAP mode (other people's folders and public folders, roles, deleting to their trash, sending on their behalf, an identity that cannot be changed) and 5 interface flows on a JMAP server (opening, attachment taken from its account and refused elsewhere, sending with an attachment, settings, going back for the calendar).
 
 **Returned messages**
 

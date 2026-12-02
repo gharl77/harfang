@@ -267,6 +267,11 @@ operation was refused.
 - **First opening** of a folder holding tens of thousands of messages takes a few seconds; afterwards only
   the changes are read.
 - **Folders**: Drafts, Sent and Trash are created at first sign-in if the server has none.
+- **Shared mailboxes**: Harfang shows the namespaces the server announces for other people's mailboxes and
+  public folders (the `NAMESPACE` command; with Dovecot, a `namespace` of type `shared` and ACL rights). A
+  mailbox named after an address (“info@example.com”) also becomes a sending address: the SMTP server must
+  let the person send from it. (In JMAP mode: the accounts the server's session opens to the person,
+  besides their own.)
 - **Message counts**: some services (Outlook, Microsoft 365, Exchange) give them only folder by folder. They then
   arrive little by little after opening; a folder is counted again as soon as you act in it, otherwise every five
   minutes.

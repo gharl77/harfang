@@ -8,6 +8,12 @@ import { isSeries, occurrences } from '../public/recur.js';
 
 const PORT = Number(process.env.MOCK_PORT) || 8790;
 const ACC = 'a1';
+// MOCK_SHARED : une boîte partagée avec la personne (« info@exemple.test »), un second compte que le serveur lui ouvre. Chaque compte a
+// ses dossiers, ses messages et ses pièces : une pièce demandée au mauvais compte est introuvable, comme sur un vrai serveur.
+const SH = process.env.MOCK_SHARED ? 'a2' : '';
+let cur = ACC; // le compte de l'appel en cours
+const owner = new Map(); // pièce → compte, quand ce n'est pas celui de la personne
+const ownerOf = (id) => owner.get(id) || ACC;
 const ME = { name: 'Camille Tremblay', email: 'demo@exemple.test' };
 const AUTH = 'Basic ' + Buffer.from('demo@exemple.test:demo').toString('base64');
 
@@ -15,11 +21,11 @@ let state = 1;
 const listeners = new Set();
 function bump() {
   state += 1;
-  const data = JSON.stringify({ '@type': 'StateChange', changed: { [ACC]: { Email: String(state), Mailbox: String(state), Thread: String(state) } } });
+  const data = JSON.stringify({ '@type': 'StateChange', changed: Object.fromEntries([ACC, SH].filter(Boolean).map((a) => [a, { Email: String(state), Mailbox: String(state), Thread: String(state) }])) });
   for (const res of listeners) res.write(`event: state\ndata: ${data}\n\n`);
 }
 
-const mailboxes = [
+let mailboxes = [
   { id: 'm-inbox', name: 'Inbox', role: 'inbox', parentId: null, sortOrder: 1 },
   { id: 'm-drafts', name: 'Drafts', role: 'drafts', parentId: null, sortOrder: 2 },
   { id: 'm-sent', name: 'Sent Items', role: 'sent', parentId: null, sortOrder: 3 },
@@ -32,13 +38,14 @@ const mailboxes = [
   { id: 'm-fact', name: process.env.MOCK_LANG === 'en' ? 'Bills' : 'Factures', role: null, parentId: null, sortOrder: 10 },
 ];
 const blobs = new Map();
-const emails = new Map();
+let emails = new Map();
 let seq = 0;
 const nid = (p) => p + (++seq).toString(36);
 
 function addBlob(type, data) {
   const id = 'b' + crypto.randomBytes(6).toString('hex');
   blobs.set(id, { type, data: Buffer.isBuffer(data) ? data : Buffer.from(data) });
+  if (cur !== ACC) owner.set(id, cur);
   return id;
 }
 // Petite image PNG fabriquée sur place (dégradé), pour éviter un fichier binaire dans le dépôt.
@@ -268,7 +275,7 @@ function resolveRefs(args, done) {
 const uploads = new Set();
 let full = false;
 function createEmail(o) {
-  const missing = (o.attachments || []).map((a) => a.blobId).filter((id) => !blobs.has(id));
+  const missing = (o.attachments || []).map((a) => a.blobId).filter((id) => !blobs.has(id) || ownerOf(id) !== cur);
   if (missing.length) throw Object.assign(new Error('blobNotFound'), { set: { type: 'blobNotFound', notFound: missing } });
   if (full) throw Object.assign(new Error('overQuota'), { set: { type: 'overQuota' } });
   const bv = o.bodyValues || {};
@@ -412,7 +419,7 @@ const methods = {
     const created = {}, notCreated = {};
     for (const [k, o] of Object.entries(a.emails || {})) {
       const b = blobs.get(o.blobId);
-      if (!b) { notCreated[k] = { type: 'blobNotFound', notFound: [o.blobId] }; continue; }
+      if (!b || ownerOf(o.blobId) !== cur) { notCreated[k] = { type: 'blobNotFound', notFound: [o.blobId] }; continue; }
       const raw = b.data.toString('utf8'), head = raw.split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, ' ');
       const get = (n) => (new RegExp(`^${n}: *(.*)$`, 'im').exec(head) || [])[1] || '', word = (s) => s.replace(/=\?UTF-8\?B\?([^?]*)\?=\s*/gi, (_, x) => Buffer.from(x, 'base64').toString('utf8'));
       const one = (s) => { const m = /^(?:"?(.*?)"?\s*)?<([^>]+)>$/.exec(word(s).trim()); return m ? { name: m[1] || null, email: m[2] } : { name: null, email: s.trim() }; };
@@ -462,6 +469,36 @@ if (process.env.MOCK_LIMIT) for (const m of ['Email/get', 'Email/set', 'Thread/g
   const real = methods[m];
   methods[m] = (a, ctx) => { if ((a.ids || []).length + Object.keys(a.update || {}).length + (a.destroy || []).length > 500) throw Object.assign(new Error('requestTooLarge'), { type: 'requestTooLarge' }); return real(a, ctx); };
 }
+if (SH) {
+  const world = { mailboxes: [
+    { id: 's-inbox', name: 'Inbox', role: 'inbox', parentId: null, sortOrder: 1 },
+    { id: 's-drafts', name: 'Drafts', role: 'drafts', parentId: null, sortOrder: 2 },
+    { id: 's-sent', name: 'Sent', role: 'sent', parentId: null, sortOrder: 3 },
+    { id: 's-trash', name: 'Trash', role: 'trash', parentId: null, sortOrder: 6 },
+    { id: 's-clients', name: 'Clients', role: null, parentId: null, sortOrder: 10 },
+  ], emails: new Map() };
+  const theirs = (fn) => {
+    const mine = { mailboxes, emails }, was = cur;
+    ({ mailboxes, emails } = world); cur = SH;
+    try { return fn(); } finally { cur = was; ({ mailboxes, emails } = mine); }
+  };
+  theirs(() => {
+    const plan = addBlob('application/pdf', PDF);
+    addEmail({ mailboxIds: { 's-inbox': true }, from: [{ name: 'Client Nord', email: 'client@ailleurs.test' }], to: [{ name: 'Info', email: 'info@exemple.test' }], subject: 'Demande de soumission',
+      receivedAt: new Date(Date.now() - 90 * 60e3).toISOString(), html: '<p>Bonjour, pouvez-vous me faire une soumission ? Le plan est joint.</p>',
+      attachments: [{ blobId: plan, name: 'plan.pdf', type: 'application/pdf', size: PDF.length, cid: null, disposition: 'attachment' }] });
+  });
+  // Ce compte-là n'a que le courrier : le reste lui est refusé, comme le ferait un vrai serveur.
+  const MAIL = /^(?:Mailbox|Email|Thread|EmailSubmission|Identity)\//;
+  for (const [name, real] of Object.entries(methods)) {
+    methods[name] = (a, ctx) => {
+      if (a?.accountId !== SH) return real(a, ctx);
+      if (!MAIL.test(name)) throw Object.assign(new Error('accountNotSupportedByMethod'), { type: 'accountNotSupportedByMethod' });
+      if (name === 'Identity/get') return { accountId: SH, state: '1', notFound: [], list: [{ id: 's-i1', name: 'Info Boréale', email: 'info@exemple.test', replyTo: null, bcc: null, textSignature: '', htmlSignature: '', mayDelete: false }] };
+      return theirs(() => ({ ...real(a, ctx), accountId: SH }));
+    };
+  }
+}
 
 function body(req) {
   return new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });
@@ -485,7 +522,8 @@ const server = http.createServer(async (req, res) => {
     return j({ username: ME.email, apiUrl: base + '/jmap/', downloadUrl: base + '/jmap/download/{accountId}/{blobId}/{name}?accept={type}',
       uploadUrl: base + '/jmap/upload/{accountId}/', eventSourceUrl: base + '/jmap/eventsource/?types={types}&closeafter={closeafter}&ping={ping}',
       state: '1', primaryAccounts: { 'urn:ietf:params:jmap:mail': ACC, 'urn:ietf:params:jmap:submission': ACC },
-      accounts: { [ACC]: { name: ME.email, isPersonal: true, isReadOnly: false, accountCapabilities: {} } },
+      accounts: { [ACC]: { name: ME.email, isPersonal: true, isReadOnly: false, accountCapabilities: {} },
+        ...(SH ? { [SH]: { name: 'info@exemple.test', isPersonal: false, isReadOnly: false, accountCapabilities: { 'urn:ietf:params:jmap:mail': {}, 'urn:ietf:params:jmap:submission': {} } } } : {}) },
       capabilities: Object.fromEntries(['core', 'mail', 'submission', 'sieve', 'vacationresponse', 'quota', 'contacts', 'calendars'].filter((c) => !(process.env.MOCK_WITHOUT || '').split(',').includes(c)).map((c) => ['urn:ietf:params:jmap:' + c, c === 'core' ? { maxSizeUpload: 5e6 } : c === 'submission' ? { maxDelayedSend: 30 * 86400 } : {}])) });
   }
   if (url.pathname === '/jmap/' && req.method === 'POST') {
@@ -505,17 +543,18 @@ const server = http.createServer(async (req, res) => {
     return j({ methodResponses: done, sessionState: '1' });
   }
   if (url.pathname.startsWith('/jmap/download/')) {
-    const blob = blobs.get(decodeURIComponent(url.pathname.split('/')[4]));
-    if (!blob) return j({ type: 'notFound' }, 404);
+    const [, , , acc, id] = url.pathname.split('/').map((x) => decodeURIComponent(x)), blob = blobs.get(id);
+    if (!blob || ownerOf(id) !== acc) return j({ type: 'notFound' }, 404);
     res.writeHead(200, { 'Content-Type': url.searchParams.get('accept') || blob.type, 'Content-Length': blob.data.length });
     return res.end(blob.data);
   }
   if (url.pathname.startsWith('/jmap/upload/') && req.method === 'POST') {
     const data = await body(req);
     const type = req.headers['content-type'] || 'application/octet-stream';
-    const blobId = addBlob(type, data);
+    const acc = decodeURIComponent(url.pathname.split('/')[3] || ACC), was = cur;
+    cur = acc; const blobId = addBlob(type, data); cur = was;
     uploads.add(blobId);
-    return j({ accountId: ACC, blobId, type, size: data.length }, 201);
+    return j({ accountId: acc, blobId, type, size: data.length }, 201);
   }
   if (url.pathname.startsWith('/jmap/eventsource/')) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });

@@ -26,6 +26,7 @@ centre, le message ouvert à droite.
 - [Réponse d'absence](#réponse-dabsence)
 - [Contacts](#contacts)
 - [Agenda](#agenda)
+- [Boîtes partagées](#boîtes-partagées)
 - [Plusieurs comptes de courriel](#plusieurs-comptes-de-courriel)
 - [Sur téléphone](#sur-téléphone)
 - [Hors ligne](#hors-ligne)
@@ -399,6 +400,27 @@ ont pas.
 - **Depuis un message** : menu « ⋯ » d'un message → « Créer un événement ». Le titre, la date et l'heure que le texte annonce
   (« mardi 8 décembre à 14 h », « demain à midi », « Dec 8 at 2:30 pm »), le lien d'une réunion et le message sont repris ; rien
   n'est enregistré avant « Enregistrer ».
+
+## Boîtes partagées
+
+Une boîte que d'autres vous ont ouverte sur le serveur — « info@… », « ventes@… », un dossier public —
+paraît dans la colonne de gauche, sous **Boîtes partagées**. Harfang ne crée pas ces partages : c'est
+l'administrateur du serveur de courriel qui les donne.
+
+- **Sur un serveur IMAP** (Dovecot, Cyrus…) : chaque boîte partagée se déplie sous son nom, avec ses
+  dossiers ; un clic sur le nom la replie, et son nombre de non-lus reste en vue. Les dossiers publics y
+  paraissent aussi.
+- **Sur un serveur JMAP** (Stalwart, Fastmail…) : un clic ouvre la boîte à la place de la vôtre. Le haut de
+  la colonne le rappelle (« Boîte partagée : info@… ») ; **Ma boîte** vous y ramène.
+- **On y travaille comme chez soi** : lire, classer, marquer. Ce qu'on y supprime va à *sa* corbeille (à la
+  vôtre si elle n'en a pas) ; ce qu'on y archive, à *ses* archives — sans dossier d'archives, Harfang le dit
+  plutôt que de sortir le message de la boîte commune.
+- **Écrire en son nom** : l'adresse de la boîte s'ajoute au choix « De », et la copie de ce qui part va à ses
+  éléments envoyés. Si le serveur d'envoi ne vous permet pas d'écrire de cette adresse, le message ne part
+  pas et Harfang le dit.
+- **Ce qui reste à vous** : votre carnet, votre agenda, vos règles, votre réponse d'absence et ce que
+  l'appareil garde hors ligne. Depuis une boîte ouverte à la place de la vôtre, **Contacts** et **Agenda**
+  vous ramènent d'abord chez vous ; un événement noté depuis un de ses messages va à votre agenda.
 
 ## Plusieurs comptes de courriel
 

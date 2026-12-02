@@ -1,5 +1,5 @@
 // La fiche d'une personne, d'un clic sur son nom dans un message : qui elle est, et ce qu'on peut faire de son adresse.
-import { S, cardOf, composer, face, fail, knownAddr, noteCard, openContact, searchFrom } from './app.js';
+import { S, cardOf, composer, face, fail, homeAcc, knownAddr, noteCard, openContact, searchFrom } from './app.js';
 import { editCard, importCards, nameParts, tellImport } from './contacts.js';
 import { CAP, blobText, has } from './jmap.js';
 import { addSender, isBlocked, isSafe, rulesAvailable } from './rules.js';
@@ -7,7 +7,7 @@ import { confirmDialog, copyText, h, menu, t, toast, who } from './ui.js';
 import { readCards } from './vcard.js';
 import { isGroup } from './fiches.js';
 
-const ctx = () => ({ accountId: () => S.acc, fail, saved: noteCard });
+const ctx = () => ({ accountId: homeAcc, fail, saved: noteCard }); // son carnet, même depuis une boîte partagée
 // « Ajouter aux contacts », la fiche déjà remplie.
 export const addPerson = (a) => editCard(ctx(), null, { fill: { ...(a.name && a.name.trim() !== a.email ? { name: nameParts(a.name) } : {}), emails: { e1: { address: a.email } } } });
 async function rule(kind, email) {

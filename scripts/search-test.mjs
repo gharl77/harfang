@@ -313,6 +313,36 @@ try {
   ok(near.join() === '601:*' && r.e.list.find((e) => e.subject === 'V2596').keywords.$seen && !r.e.list.some((e) => e.subject === 'V2595') && r.q.total === 2599, '… puis seulement ceux des messages récents, sans en perdre', [near, r.q.total]);
   heard.close();
   contacts.close();
+
+  {
+    // ===================================================================================================
+    // Boîtes partagées : les dossiers d'autres personnes (« info@… ») et les dossiers publics
+    // ===================================================================================================
+    const sh = await fauxImap({ other: 'Autres/', shared: 'Partage/', boxes: [['INBOX'], ['Sent', '\\Sent'], ['Drafts', '\\Drafts'], ['Trash', '\\Trash'],
+      ['Autres/info@exemple.test/INBOX'], ['Autres/info@exemple.test/Sent'], ['Autres/info@exemple.test/Trash'], ['Autres/info@exemple.test/Clients'], ['Autres/info@exemple.test/Clients/Québec'], ['Partage/Factures'], ['Partage/Factures/2026']] });
+    sh.add('Autres/info@exemple.test/INBOX', { subject: 'Demande de soumission', from: 'client@ailleurs.test', to: 'info@exemple.test', date: hours(2) });
+    kids.push(spawn(process.execPath, [path.join(ROOT, 'scripts/dev/smtp-sink.mjs')], { env: { ...process.env, SINK_PORT: '18923', IMAP_TEST_PORT: String(sh.port) }, stdio: 'ignore' }));
+    const ps = await harfang(18922, sh, { SMTP_HOST: '127.0.0.1', SMTP_PORT: '18923' });
+    r = await ps.jmap(['Mailbox/get', {}, 'm'], ['Identity/get', {}, 'i']);
+    const every = r.m.list, byId = Object.fromEntries(every.map((b) => [b.id, b])), theirs = every.filter((b) => b.shared), ours = every.filter((b) => !b.shared), ids = r.i.list;
+    const shape = theirs.map((b) => `${b.shared}|${b.name}|${b.sharedRole || ''}|${byId[b.parentId]?.name || ''}`).sort();
+    ok(ours.map((b) => b.role).sort().join() === 'drafts,inbox,sent,trash' && !theirs.some((b) => b.role)
+      && JSON.stringify(shape) === JSON.stringify(['Partage|2026||Factures', 'Partage|Factures||', 'info@exemple.test|Clients||', 'info@exemple.test|INBOX|inbox|', 'info@exemple.test|Québec||Clients', 'info@exemple.test|Sent|sent|', 'info@exemple.test|Trash|trash|']),
+      'boîtes partagées : leurs dossiers à part, chacune avec sa boîte de réception, ses envoyés et sa corbeille ; les vôtres gardent leurs rôles', shape);
+    ok(ids.map((x) => x.email + (x.shared ? ' (partagée)' : '')).join() === 'demo@exemple.test,info@exemple.test (partagée)' && theirs.find((b) => b.sharedRole === 'inbox')?.myRights?.mayDelete === false,
+      '… une boîte partagée qui porte une adresse devient une identité d’envoi (un dossier public, non) ; sa boîte de réception ne se supprime pas', ids);
+    const theirBox = (role) => theirs.find((b) => b.shared === 'info@exemple.test' && b.sharedRole === role);
+    const found = await ps.page({ inMailbox: theirBox('inbox').id }), first = found.e?.list?.[0];
+    await ps.jmap(['Email/set', { update: { [first.id]: { mailboxIds: { [theirBox('trash').id]: true } } } }, 's']);
+    ok(first?.subject === 'Demande de soumission' && sh.box('Autres/info@exemple.test/Trash').rows.length === 1 && !sh.box('Autres/info@exemple.test/INBOX').rows.length && !sh.box('Trash').rows.length,
+      '… on y lit et on y range comme ailleurs : ce qu’on y supprime va à sa corbeille, pas à la vôtre', first);
+    const made = (await ps.jmap(['Email/set', { create: { d: { mailboxIds: { [ours.find((b) => b.role === 'drafts').id]: true }, keywords: { $draft: true, $seen: true }, from: [{ email: 'info@exemple.test' }], to: [{ email: 'client@ailleurs.test' }], subject: 'Votre soumission', bodyValues: { t: { value: 'Bonjour' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's'])).s?.created?.d?.id;
+    r = await ps.raw(['EmailSubmission/set', { create: { sub: { identityId: ids.find((x) => x.shared)?.id, emailId: made } }, onSuccessUpdateEmail: { '#sub': { mailboxIds: { [theirBox('sent').id]: true }, keywords: { $seen: true } } } }, 'x']);
+    ok(!!made && !!r.methodResponses?.[0]?.[1]?.created?.sub && sh.box('Autres/info@exemple.test/Sent').rows.length === 1 && !sh.box('Sent').rows.length && !sh.box('Drafts').rows.length,
+      '… et l’on écrit en son nom : la copie va à ses éléments envoyés', r.methodResponses);
+    r = await ps.raw(['Identity/set', { update: { [ids.find((x) => x.shared).id]: { name: 'Pirate' } } }, 'x']);
+    ok(r.methodResponses?.[0]?.[1]?.notUpdated && (await ps.jmap(['Identity/get', {}, 'i'])).i.list[0].email === 'demo@exemple.test', '… son identité ne se modifie pas, et ne remplace jamais la vôtre', r.methodResponses);
+  }
 } catch (e) { failed++; console.error('ERREUR', e); }
 console.log(`${passed} réussis, ${failed} échoués`);
 kids.forEach((k) => k.kill());

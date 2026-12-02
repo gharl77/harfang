@@ -105,7 +105,7 @@ export function signInAgain(resume) {
       const r = await fetch('/api/session', { cache: 'no-store' }).catch(() => null);
       if (!r?.ok) return false;
       const s = await r.json();
-      const same = L.on ? s.user?.id === L.user.id && (!L.active || s.accounts.some((a) => a.id === L.active.id)) : s.accountId === S.acc && s.username === S.session.username;
+      const same = L.on ? s.user?.id === L.user.id && (!L.active || s.accounts.some((a) => a.id === L.active.id)) : s.accountId === (S.session.home?.accountId || S.acc) && s.username === S.session.username;
       if (!same) { S.leaving = true; location.reload(); return false; }
       signed = true; dlg.close();
       return true;

@@ -1,5 +1,5 @@
 // Volet de lecture : ouverture d'une conversation, affichage des messages, actions sur un message.
-import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, face, fail, isDark, isJunk, junkPatch, knownAddr, knownAs, moduleCtx, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique, withHeads } from './app.js';
+import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, face, fail, homeAcc, isDark, isJunk, junkPatch, knownAddr, knownAs, moduleCtx, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique, withHeads } from './app.js';
 import { authOf, imageHouse, listedFor, oddLinks } from './alerts.js';
 import { bounceCard } from './bounce.js';
 import { importanceOf } from './mdn.js';
@@ -544,12 +544,12 @@ async function keepInvite(ev, att, text) {
     await applyInvite(calCtx(), there, change);
     return 'changed';
   }
-  const c = await jmap([['Calendar/get', { accountId: S.acc, ids: null }, 'c']], [CAP.calendars]), free = c.c.list.filter(writable), cal = free.find((x) => x.isDefault) || free[0];
+  const c = await jmap([['Calendar/get', { accountId: homeAcc(), ids: null }, 'c']], [CAP.calendars]), free = c.c.list.filter(writable), cal = free.find((x) => x.isDefault) || free[0];
   if (!cal) throw new Error('Aucun calendrier sur le serveur');
   try { return (await addInvite(cal, ev, att, text)) ? 'new' : 'part'; } catch (err) { if (/existe déjà/.test(err.message)) return 'same'; throw err; }
 }
-// L'agenda du compte ouvert, pour ce qui s'y note depuis un message.
-const calCtx = () => ({ accountId: () => S.acc, imap: () => S.session.backend === 'imap', identities: () => S.identities, role });
+// L'agenda de la personne, pour ce qui s'y note depuis un message (même lu dans une boîte partagée).
+const calCtx = () => ({ accountId: homeAcc, imap: () => S.session.backend === 'imap', identities: () => S.identities, role });
 // Range l'invitation dans l'agenda, répétitions comprises. Un serveur JMAP qui sait lire le fichier le fait mieux que nous ;
 // sinon, on lui décrit la répétition, dans l'une ou l'autre forme de la norme. Rend faux si seule la première date a été prise.
 const KEPT = ['@type', 'uid', 'sequence', 'title', 'description', 'descriptionContentType', 'start', 'timeZone', 'duration', 'showWithoutTime', 'locations', 'virtualLocations', 'links', 'recurrenceRules', 'recurrenceRule', 'recurrenceOverrides', 'excludedRecurrenceRules', 'timeZones'];
@@ -574,7 +574,7 @@ async function addInvite(cal, ev, att, text) {
   }
   for (const one of tries) {
     try {
-      await jmap([['CalendarEvent/set', { accountId: S.acc, create: { n: one } }, 's']], [CAP.calendars]);
+      await jmap([['CalendarEvent/set', { accountId: homeAcc(), create: { n: one } }, 's']], [CAP.calendars]);
       return !ev.repeats || one !== base;
     } catch (e) { if (one === tries.at(-1) || !(e.jmap || e.type)) throw e; }
   }

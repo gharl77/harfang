@@ -25,6 +25,7 @@ message on the right.
 - [Out-of-office reply](#out-of-office-reply)
 - [Contacts](#contacts)
 - [Calendar](#calendar)
+- [Shared mailboxes](#shared-mailboxes)
 - [Several mail accounts](#several-mail-accounts)
 - [On a phone](#on-a-phone)
 - [Offline](#offline)
@@ -377,6 +378,26 @@ If your mail server offers no address book (Gmail, Outlook…), **Harfang keeps 
 - **From a message**: a message's “⋯” menu → “Create an event”. The title, the date and time the text announces (“Tuesday,
   December 8 at 2 pm”, “tomorrow at noon”, “mardi 8 décembre à 14 h”), a meeting link and the message are carried over; nothing is
   saved before “Save”.
+
+## Shared mailboxes
+
+A mailbox others opened to you on the server — “info@…”, “sales@…”, a public folder — appears in the
+left column, under **Shared mailboxes**. Harfang does not create these shares: the mail server's
+administrator grants them.
+
+- **On an IMAP server** (Dovecot, Cyrus…): each shared mailbox unfolds under its name, with its folders; a
+  click on the name folds it, and its unread count stays in view. Public folders appear there too.
+- **On a JMAP server** (Stalwart, Fastmail…): a click opens the mailbox in place of yours. The top of the
+  column says so (“Shared mailbox: info@…”); **My mailbox** takes you back.
+- **Work in it as at home**: read, file, mark. What you delete there goes to *its* trash (to yours if it has
+  none); what you archive, to *its* archive — without an archive folder, Harfang says so rather than take
+  the message out of the common mailbox.
+- **Write on its behalf**: the mailbox's address joins the “From” choice, and the copy of what you send goes
+  to its sent items. If the sending server does not let you write from that address, the message does not
+  go and Harfang says so.
+- **What stays yours**: your address book, your calendar, your rules, your out-of-office reply and what the
+  device keeps offline. From a mailbox opened in place of yours, **Contacts** and **Calendar** first take you
+  back home; an event noted from one of its messages goes to your calendar.
 
 ## Several mail accounts
 

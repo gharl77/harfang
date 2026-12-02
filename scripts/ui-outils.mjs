@@ -1,7 +1,7 @@
 // Ce que Harfang fait pour les comptes dont le serveur ne le fait pas, et les outils de la boîte, dans un vrai navigateur : le carnet
 // d'adresses, la fiche de l'expéditeur, les règles et la réponse d'absence tenues par Harfang, une règle appliquée à l'existant, les
 // relances, les infolettres, les adresses « mailto: » d'ailleurs, le partage d'un téléphone ; les photos, les groupes et les doublons
-// du carnet.
+// du carnet ; une boîte partagée qu'un serveur JMAP ouvre à la personne.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
 import fs from 'node:fs';
 import { pilot, HELP, PREFS, sleep } from './dev/pilote.mjs';
@@ -294,6 +294,49 @@ try {
     const paul = (await cards()).find((c) => c.name.full === 'Paul Voisin'), uri = Object.values(paul.media || {})[0]?.uri || '';
     return { avis: toasts(), membres: $$('.c-member .c-member-main > :first-child').map((x) => x.textContent).join(), uid: paul.uid, photo: uri.slice(0, 23) + ' ' + await sizeOf(uri) };`);
   ok(/3 contacts importés/.test(r?.avis || '') && r.membres === 'Paul Voisin,Rita Voisine' && r.uid === 'AAA-111' && r.photo === 'data:image/jpeg;base64, 256x256', 'un carnet d’Apple s’importe avec ses groupes (membres retrouvés, un membre disparu ignoré) ; une grosse photo est réduite', r);
+
+  // ----- une boîte partagée : un autre compte que le serveur JMAP ouvre à la personne -----
+  await open(18916, 18915, { MOCK_SHARED: '1' });
+  r = await step('boîte partagée : l’ouvrir', `
+    await until(() => rows() > 3); clearToasts();
+    const titres = $$('.nav-title').map((x) => x.textContent);
+    byText('.folder.is-owner', 'info@exemple.test').click(); await until(() => toasts().includes('ouverte'), 8000); await until(() => row('Demande de soumission'), 6000);
+    return { titres, avis: toasts(), lignes: rows(), nav: $$('.nav-title').map((x) => x.textContent), retour: !!byText('.folder.is-owner', 'Ma boîte'),
+      dossiers: $$('.folder:not(.is-owner) .folder-name').map((x) => x.textContent) };`);
+  ok(r?.titres.includes('Boîtes partagées') && r.avis.includes('Boîte partagée « info@exemple.test » ouverte') && r.lignes === 1 && r.nav.includes('Boîte partagée : info@exemple.test') && r.retour
+    && r.dossiers.includes('Clients') && !r.dossiers.includes('Projets'), 'une boîte partagée (serveur JMAP) s’ouvre d’un clic à la place de la vôtre, avec ses dossiers ; « Ma boîte » y ramène', r);
+  r = await step('boîte partagée : pièce jointe', `
+    row('Demande de soumission').click(); await until(() => $('.att a.att-open'), 6000);
+    const href = $('.att a.att-open').getAttribute('href'), bon = await fetch(href), debut = (await bon.text()).slice(0, 5);
+    const autre = await fetch(href.replace('acc=a2', 'acc=a9')), sans = await fetch(href.replace('&acc=a2', ''));
+    return { href, statut: bon.status, debut, autre: autre.status, sans: sans.status };`);
+  ok(r?.href.includes('acc=a2') && r.statut === 200 && r.debut === '%PDF-' && r.autre === 404 && r.sans === 404,
+    '… ses pièces jointes viennent de son compte, et d’aucun autre que le serveur ne vous ouvre', r);
+  r = await step('boîte partagée : écrire', `
+    clearToasts(); $('.compose-btn').click(); await until(() => $('.comp-editor'));
+    const de = $('.comp-from') ? [...$('.comp-from').options].map((o) => o.textContent).join('|') : '';
+    const i = $('[data-row=to] input'); i.focus(); i.value = 'client@ailleurs.test'; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(100);
+    type($('.comp-subject'), 'Votre soumission'); $('.comp-editor').focus(); document.execCommand('insertText', false, 'Voici notre prix.');
+    const app = await module('app.js'); app.composer.attach([new File(['prix : 100 $'], 'prix.txt', { type: 'text/plain' })]);
+    await until(() => $('.comp-atts .att') && !$('.comp-atts .att.is-pending'), 8000); await wait(700);
+    $('.comp-bar .btn.primary').click(); await until(() => toasts().includes('Message envoyé'), 12000);
+    const leurs = (await api('/api/jmap', { using: [], methodCalls: [['Email/query', { accountId: 'a2', filter: { inMailbox: 's-sent' } }, 'q'],
+      ['Email/get', { accountId: 'a2', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['subject', 'from', 'attachments'] }, 'e']] })).methodResponses[1][1].list;
+    const miens = (await api('/api/jmap', { using: [], methodCalls: [['Email/query', { accountId: 'a1', filter: { subject: 'Votre soumission' } }, 'q']] })).methodResponses[0][1].ids;
+    return { de, avis: toasts(), envoyes: leurs.map((e) => e.subject + ' / ' + e.from?.[0]?.email + ' / ' + (e.attachments || []).map((x) => x.name).join()), miens: miens.length };`);
+  ok(r?.envoyes?.includes('Votre soumission / info@exemple.test / prix.txt') && r.miens === 0, '… on y écrit en son nom, pièce jointe comprise ; la copie va à ses éléments envoyés, rien dans votre boîte', r);
+  r = await step('boîte partagée : réglages', `
+    await settings('Compte'); const onglets = $$('.set-tab').map((x) => x.textContent.trim()), texte = dlg().textContent;
+    clearToasts(); byText('dialog button', 'Revenir à ma boîte').click(); await until(() => toasts().includes('De retour dans votre boîte'), 8000); await until(() => rows() > 3, 6000);
+    return { onglets, texte: texte.slice(0, 600), nav: $$('.nav-title').map((x) => x.textContent), ouvert: !!dlg() };`);
+  ok(r && !r.onglets.includes('Règles') && !r.onglets.includes('Indésirables') && r.texte.includes('boîte partagée « info@exemple.test »') && !r.nav.some((x) => x.startsWith('Boîte partagée :')) && !r.ouvert,
+    '… ses réglages renvoient à votre boîte (ses règles n’y paraissent pas), et un clic y ramène', r);
+  r = await step('boîte partagée : agenda', `
+    clearToasts(); byText('.folder.is-owner', 'info@exemple.test').click(); await until(() => toasts().includes('ouverte'), 8000); await until(() => row('Demande de soumission'), 6000);
+    clearToasts(); await view('Agenda'); await until(() => toasts().includes('De retour dans votre boîte'), 8000); await until(() => $('.cal-grid'), 6000);
+    const app = await module('app.js');
+    return { avis: toasts(), agenda: !!$('.cal-grid'), viewing: app.S.session.viewing || null, acc: app.S.acc };`);
+  ok(r?.agenda && r.viewing === null && r.acc === 'a1', '… l’agenda et le carnet restent les vôtres : y aller vous ramène d’abord à votre boîte', r);
 } catch (e) { crash(e); }
 
 await finish();

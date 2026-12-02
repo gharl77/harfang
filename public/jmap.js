@@ -220,8 +220,13 @@ export async function allCards(run, accountId, properties = null) {
   return list;
 }
 
+// Une boîte partagée ouverte à la place de la sienne (serveur JMAP) : ses pièces, et ce qu'on y joint, sont à son compte.
+let viewed = '';
+export const setViewed = (id) => { viewed = id || ''; };
+const accOf = (base) => (viewed && base === mailBase ? 'acc=' + encodeURIComponent(viewed) : '');
 export function blobUrl(blobId, name = 'fichier', type = '', download = false, base = mailBase) {
-  return `${base}/blob/${encodeURIComponent(blobId)}/${encodeURIComponent(name || 'fichier')}?type=${encodeURIComponent(type || '')}${download ? '&dl=1' : ''}`;
+  const acc = accOf(base);
+  return `${base}/blob/${encodeURIComponent(blobId)}/${encodeURIComponent(name || 'fichier')}?type=${encodeURIComponent(type || '')}${download ? '&dl=1' : ''}${acc ? '&' + acc : ''}`;
 }
 // La pièce que désigne une adresse, si c'en est une. Couper et coller une image rend son adresse complète.
 export function blobOf(src) {
@@ -259,7 +264,7 @@ export async function upload(file, base = mailBase, { onProgress = null, signal 
       signal?.addEventListener('abort', () => { const i = queued.indexOf(go); if (i >= 0) { queued.splice(i, 1); no(Object.assign(new Error('Annulé'), { aborted: true })); } });
     });
   } else uploads++;
-  try { return await api(base + '/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' }, send: post(onProgress), ...(signal ? { signal } : {}) }); } finally {
+  try { return await api(base + '/upload' + (accOf(base) ? '?' + accOf(base) : ''), { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' }, send: post(onProgress), ...(signal ? { signal } : {}) }); } finally {
     const next = queued.shift();
     if (next) next(); else uploads--;
   }
