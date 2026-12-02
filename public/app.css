@@ -1084,6 +1084,13 @@ select.field { appearance: none; -webkit-appearance: none; padding-inline-end: 3
 .alert-acts .linkbtn { text-align: start; }
 .invite-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .invite-acts:empty, .invite-said:empty { display: none; }
+/* avis de non-remise : à qui, pourquoi ; « remis » ou « pas encore » sans alarme */
+.banner.is-bounce.is-calm { border-color: var(--border); background: var(--surface-2); }
+.banner.is-bounce.is-calm > .ico { color: var(--muted); }
+.bounce-list { margin: 2px 0 0; padding-inline-start: 18px; display: grid; gap: 3px; }
+.bounce-raw > summary { cursor: pointer; color: var(--muted); width: fit-content; }
+.bounce-raw > p { margin: 4px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.chip.is-refused { background: color-mix(in oklab, var(--danger) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--danger) 60%, transparent); }
 
 /* ---------- ouverture ---------- */
 .boot { flex: 1; display: grid; place-content: center; justify-items: center; gap: 18px; }

@@ -72,6 +72,11 @@ the others expand with a click on their header.
 
   ![A warning above a doubtful message](../images/en/prudence.jpg)
 
+- **Returned message** (“Undelivered Mail”, “Delivery Status Notification”): above the report, Harfang says plainly to whom the
+  message was not delivered and why (address does not exist, mailbox full, message too large, refused for lack of SPF, DKIM or
+  DMARC…); the server's exact answer unfolds. **Fix and send again** reopens the message you sent, refused addresses marked in
+  red: you only need to correct them. If it is no longer in your sent items, the copy the report carries is taken up as a draft.
+  A delay report (“the server is trying again”) says so without alarm, with the date until which the server will keep trying.
 - **Links**: an email address opens Harfang's editor; a link to another part of the message leads there.
 - **Signed or encrypted message**: a signature (S/MIME or PGP) is mentioned below the message; Harfang does not verify it. An
   encrypted message cannot be read here: Harfang says so, and its content stays as an attachment. A message without text says so too.

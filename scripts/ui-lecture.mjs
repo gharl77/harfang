@@ -134,6 +134,41 @@ try {
   await step('fin sélection', `$('.reader .empty-actions .btn:last-child')?.click(); await open(/réception/); clearToasts();`);
 
   // =====================================================================================================
+  // Avis de non-remise : dits en clair ; « Corriger et renvoyer » reprend le message parti
+  // =====================================================================================================
+  const DSN = (lines) => `await ics([${lines.map((l) => J(l)).join(', ')}, ''].join('\\r\\n'), 'message/delivery-status')`;
+  r = await step('avis de non-remise', `
+    await make({ subject: 'Souper vendredi', from: [{ email: 'demo@exemple.test' }], to: [{ name: 'Marie', email: 'marie.tremblay@exemple.ca' }, { email: 'luc@exemple.ca' }], messageId: ['souper-1@exemple.test'], ...text('On se voit à 18 h ?') }, 'm-sent', { $seen: true });
+    const ds = ${DSN(['Reporting-MTA: dns; mx.exemple.test', '', 'Final-Recipient: rfc822; marie.tremblay@exemple.ca', 'Action: failed', 'Status: 5.1.1', 'Diagnostic-Code: smtp; 550-5.1.1 The email account that you tried to reach does not exist. Please try', ' 550-5.1.1 double-checking the address.'])};
+    const hd = await ics(['From: demo@exemple.test', 'To: marie.tremblay@exemple.ca, luc@exemple.ca', 'Subject: Souper vendredi', 'Message-ID: <souper-1@exemple.test>', '', ''].join('\\r\\n'), 'text/rfc822-headers');
+    await receive('Undelivered Mail Returned to Sender', { from: [{ name: 'Mail Delivery System', email: 'MAILER-DAEMON@mx.exemple.test' }], ...text('Your message could not be delivered.'), attachments: [{ blobId: ds, type: 'message/delivery-status', name: '' }, { blobId: hd, type: 'text/rfc822-headers', name: '' }] });
+    const b = await until(() => $('.banner.is-bounce .bounce-list') && $('.banner.is-bounce'), 6000), said = (b?.textContent || '').replace(/ /g, ' '), calm = b?.classList.contains('is-calm');
+    b.querySelector('[data-f=renvoyer]').click(); await until(() => $('.composer') && $('.comp-subject')?.value, 6000); await wait(300);
+    const chips = $$('.composer .recips .chip').map((c) => ({ t: c.textContent, bad: c.classList.contains('is-refused'), title: c.title }));
+    const out = { said, calm, chips, subj: $('.comp-subject').value, body: $('.comp-editor').innerText, focus: document.activeElement === $('.recips input') };
+    await closeAll(); return out;`);
+  ok(/n’a pas pu être remis/.test(r?.said || '') && /marie\.tremblay@exemple\.ca/.test(r.said) && /n’existe pas chez son fournisseur/.test(r.said) && /double-checking the address/.test(r.said) && !r.calm,
+    'avis de non-remise : à qui, pourquoi en clair, et la réponse du serveur', r);
+  ok(r?.subj === 'Souper vendredi' && /18 h/.test(r.body) && r.chips.find((c) => /Marie/.test(c.t))?.bad && /n’existe pas/.test(r.chips.find((c) => /Marie/.test(c.t))?.title || '') && r.chips.some((c) => /luc@/.test(c.t) && !c.bad) && r.focus,
+    '« Corriger et renvoyer » reprend le message parti, l’adresse refusée marquée', r);
+  r = await step('avis : message joint', `
+    const ds = ${DSN(['Reporting-MTA: dns; mx.exemple.test', '', 'Final-Recipient: rfc822; jean@boite-pleine.test', 'Action: failed', 'Status: 5.2.2', 'Diagnostic-Code: smtp; 552 5.2.2 Mailbox full'])};
+    const eml = await ics(['From: demo@exemple.test', 'To: jean@boite-pleine.test', 'Subject: Photos du chalet', 'Message-ID: <photos-1@ailleurs.test>', 'Content-Type: text/plain; charset=utf-8', '', 'Voici les photos.', ''].join('\\r\\n'), 'message/rfc822');
+    await receive('Delivery Status Notification (Failure)', { from: [{ email: 'mailer-daemon@exemple.test' }], ...text('Delivery failed.'), attachments: [{ blobId: ds, type: 'message/delivery-status', name: '' }, { blobId: eml, type: 'message/rfc822', name: '' }] });
+    const b = await until(() => $('.banner.is-bounce .bounce-list') && $('.banner.is-bounce'), 6000), said = (b?.textContent || '').replace(/ /g, ' ');
+    clearToasts(); b.querySelector('[data-f=renvoyer]').click(); await until(() => $('.composer') && $('.comp-subject')?.value, 8000); await wait(300);
+    const out = { said, subj: $('.comp-subject').value, chips: $$('.composer .recips .chip').map((c) => [c.textContent, c.classList.contains('is-refused')]), toasts: toasts() };
+    await closeAll(); return out;`);
+  ok(/pleine/.test(r?.said || '') && r.subj === 'Photos du chalet' && r.chips.some(([x, bad]) => /jean@/.test(x) && bad) && /repris comme brouillon/.test(r.toasts),
+    'avis de non-remise : le message joint, absent des envoyés, est repris comme brouillon', r);
+  r = await step('avis : pas encore remis', `
+    const ds = ${DSN(['Reporting-MTA: dns; mx.exemple.test', '', 'Final-Recipient: rfc822; paul@lent.test', 'Action: delayed', 'Status: 4.4.1', 'Will-Retry-Until: Fri, 04 Dec 2026 10:00:00 +0000', 'Diagnostic-Code: smtp; 421 4.4.1 Connection timed out'])};
+    await receive('Delivery Status Notification (Delay)', { from: [{ email: 'mailer-daemon@exemple.test' }], ...text('Delayed.'), attachments: [{ blobId: ds, type: 'message/delivery-status', name: '' }] });
+    const b = await until(() => $('.banner.is-bounce .bounce-list') && $('.banner.is-bounce'), 6000);
+    return { said: (b?.textContent || '').replace(/ /g, ' '), calm: b?.classList.contains('is-calm'), btn: !!b?.querySelector('[data-f=renvoyer]') };`);
+  ok(/pas encore remis/.test(r?.said || '') && /réessaie jusqu’au/.test(r.said) && /2026/.test(r.said) && r.calm && !r.btn, 'avis de retard : sans alarme ni bouton, avec la date jusqu’où le serveur réessaie', r);
+
+  // =====================================================================================================
   // Suggestions d'adresses
   // =====================================================================================================
   await step('longs envois', `for (let i = 0; i < 230; i += 46) await jm([['Email/set', { accountId: 'a1', create: Object.fromEntries(Array.from({ length: 46 }, (_, k) => ['n' + k, { mailboxIds: { 'm-sent': true }, keywords: { $seen: true }, from: [{ email: 'demo@exemple.test' }], to: [{ name: 'Personne ' + (i + k), email: 'p' + (i + k) + '@loin.test' }], subject: 'Envoi ' + (i + k), receivedAt: new Date(Date.now() - (i + k + 1) * 3600e3).toISOString(), ...text('x') }])) }, 's']]); localStorage.setItem('harfang.contacts', JSON.stringify({ ...JSON.parse(localStorage.getItem('harfang.contacts') || '{}'), learned: { a1: Date.now() }, list: [] }));`);

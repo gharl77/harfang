@@ -1,6 +1,7 @@
 // Volet de lecture : ouverture d'une conversation, affichage des messages, actions sur un message.
 import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, fail, isDark, isJunk, junkPatch, knownAddr, knownAs, moduleCtx, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique } from './app.js';
 import { authOf, imageHouse, listedFor, oddLinks } from './alerts.js';
+import { bounceCard } from './bounce.js';
 import { otherAccounts } from './agendas.js';
 import { describeRule, makeEvent, parseIcs } from './calendar.js';
 import { applyInvite, dropInvite, findEvent, inviteChange, noteAnswer, sendRaw } from './guests.js';
@@ -269,6 +270,8 @@ function msgCard(e) {
     card.append(h('div.banner.is-junk', icon('junk', 16), h('span', t('Ce message est dans le courrier indésirable.')),
       h('button.linkbtn', { type: 'button', onclick: () => moveOne(e, role('inbox').id) }, t('Ce n’est pas un indésirable'))));
   }
+  const bounce = bounceCard(e); // un avis de non-remise, dit en clair
+  if (bounce) card.append(bounce);
   const odd = alertsOf(e, body);
   if (odd.length) {
     card.append(h('div.banner.is-warn.is-alert', { role: 'note' }, icon('shield', 18), h('div.alert-text', h('strong', t('Prudence avec ce message')), odd.map((x) => h('p', tight(x)))),

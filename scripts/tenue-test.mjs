@@ -23,6 +23,7 @@ import { createBook } from '../lib/carnet.js';
 import { meetingIn, meetingOf } from '../public/meet.js';
 import { choiceOf, occurrences, ruleFrom, ruleText, spread, zoneLines } from '../public/recur.js';
 import { publishedAt, ruleOf, wallToUtc, zonesIn } from '../public/ical.js';
+import { messageIdOf, originalPart, parseDsn, reasonOf, statusPart } from '../public/dsn.js';
 import { inviteIcs, replyMime } from '../public/rsvp.js';
 import { isAnswer, nudgeAt, nudgeWords, reviewNudges } from '../public/relance.js';
 import { decide, ruleHolds } from '../public/ruleset.js';
@@ -315,6 +316,30 @@ try {
     feeds.forget('p');
     ok(!fs.readdirSync(path.join(fdir, 'agendas')).length, '… une personne retirée n’en laisse rien');
     feedSrv.close(); fs.rmSync(fdir, { recursive: true, force: true });
+    // Avis de non-remise, de serveurs divers : à qui, ce qui s'est passé, pourquoi en un mot.
+    {
+      const gmail = parseDsn(['Reporting-MTA: dns; googlemail.com', 'Arrival-Date: Wed, 02 Dec 2026 10:00:00 -0800', '', 'Final-Recipient: rfc822; marie@exemple.ca', 'Action: failed', 'Status: 5.1.1',
+        'Remote-MTA: dns; mx.exemple.ca.', 'Diagnostic-Code: smtp; 550-5.1.1 The email account that you tried to reach does not exist. Please try', ' 550-5.1.1 double-checking the recipient\'s email address for typos or',
+        ' 550 5.1.1  https://support.google.com/mail/?p=NoSuchUser x - gsmtp', ''].join('\r\n'));
+      const postfix = parseDsn(['Reporting-MTA: dns; mail.exemple.test', 'X-Postfix-Queue-ID: 4ABC', '', 'Final-Recipient: rfc822; paul@lent.test', 'Original-Recipient: rfc822;paul@lent.test', 'Action: delayed',
+        'Status: 4.4.1', 'Will-Retry-Until: Fri, 04 Dec 2026 10:00:00 +0000', 'Diagnostic-Code: X-Postfix; connect to mx.lent.test[192.0.2.1]:25: Connection timed out', '',
+        'Final-Recipient: rfc822; zoe@pleine.test', 'Action: failed', 'Status: 5.2.2', 'Diagnostic-Code: smtp; 552 5.2.2 <zoe@pleine.test>: Mailbox full', ''].join('\n'));
+      const outlook = parseDsn(['Reporting-MTA: dns;BN8PR00MB0000.namprd00.prod.outlook.com', '', 'Final-recipient: RFC822; luc@exemple.test', 'Action: failed', 'Status: 5.7.26',
+        'Diagnostic-code: smtp;550 5.7.26 This message does not have authentication information or fails to pass authentication checks (SPF or DKIM)', '',
+        'Final-Recipient: rfc822; ana@exemple.test', 'Action: failed', 'Status: 5.7.1', 'Diagnostic-Code: smtp; 550 5.7.1 Unauthenticated email is not accepted due to domain DMARC policy', ''].join('\r\n'));
+      const odd = parseDsn(['Final-Recipient: utf-8; jos\\x{E9}@exemple.test', 'Action: failed', 'Status: 5.0.0', 'Diagnostic-Code: smtp; 550 No such user here', '', 'Final-Recipient: rfc822; ok@exemple.test', 'Action: delivered', 'Status: 2.0.0', ''].join('\r\n'));
+      const g = gmail.recipients[0], p = postfix.recipients, o = outlook.recipients;
+      ok(gmail.reporter === 'googlemail.com' && g.address === 'marie@exemple.ca' && g.action === 'failed' && g.status === '5.1.1' && reasonOf(g) === 'mailbox' && /^The email account that you tried to reach does not exist\. Please try double-checking/.test(g.diagnostic) && !/550/.test(g.diagnostic),
+        'avis de non-remise (Gmail) : l’adresse, le code, la réponse sans ses numéros répétés', g);
+      ok(p.length === 2 && p[0].action === 'delayed' && reasonOf(p[0]) === 'later' && p[0].until === Date.parse('2026-12-04T10:00:00Z') && reasonOf(p[1]) === 'full' && p[1].address === 'zoe@pleine.test',
+        'avis de non-remise (Postfix) : un retard avec sa date limite, une boîte pleine', p);
+      ok(o.map(reasonOf).join() === 'unauthenticated,unauthenticated' && o[0].address === 'luc@exemple.test', 'avis de non-remise (Microsoft) : SPF, DKIM ou DMARC, par le code ou par la réponse', o.map(reasonOf));
+      ok(odd.recipients[0].address === 'josé@exemple.test' && reasonOf(odd.recipients[0]) === 'mailbox' && reasonOf(odd.recipients[1]) === 'delivered' && parseDsn('').recipients.length === 0 && parseDsn('n’importe quoi\n\nrien: là').recipients.length === 0,
+        'avis de non-remise : adresse en UTF-8, code vague lu dans la réponse, avis de remise, texte quelconque', odd.recipients.map(reasonOf));
+      const e = { attachments: [{ type: 'text/plain' }, { type: 'message/delivery-status', blobId: 'd' }, { type: 'text/rfc822-headers', blobId: 'h' }] };
+      ok(statusPart(e)?.blobId === 'd' && originalPart(e)?.blobId === 'h' && !statusPart({ attachments: [{ type: 'message/rfc822' }] }) && messageIdOf('From: a\r\nMessage-ID:\r\n <x.y@z>\r\nSubject: s\r\n\r\nMessage-ID: <non@non>') === '<x.y@z>' && messageIdOf('Subject: rien\r\n\r\n') === '',
+        'avis de non-remise : ses parties, et le numéro du message d’origine pris dans ses en-têtes seulement');
+    }
     // Agenda et contacts Google par OAuth, sur demande de l'administrateur : seuls ceux que la personne a permis sont reliés.
     {
       const { createOauth } = await import('../lib/oauth.js'), keep = { ...process.env };

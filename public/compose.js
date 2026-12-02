@@ -139,7 +139,8 @@ export function createComposer(ctx) {
 
   // Renvoie false si le message en cours n'a pas pu être mis à l'abri : il reste alors à l'écran.
   // « moved » : le brouillon d'un autre compte, dont ce message est la suite ; il n'est retiré qu'une fois celui-ci enregistré.
-  async function open({ mode = 'new', email = null, to = [], cc = [], bcc = [], subject = '', body = '', atts = [], draftId = null, moved = null, rescue = null } = {}) {
+  // « refused » : des adresses qu'un avis de non-remise dit refusées, marquées pour être corrigées.
+  async function open({ mode = 'new', email = null, to = [], cc = [], bcc = [], subject = '', body = '', atts = [], draftId = null, moved = null, rescue = null, refused = [] } = {}) {
     if (c && !(await close())) return false;
     const ids = ctx.identities();
     const me = myEmails();
@@ -148,7 +149,8 @@ export function createComposer(ctx) {
     // « pics » : les images que le texte peut montrer (l'adresse affichée → la pièce à joindre, et le fichier si on l'a) ;
     // « old » : les versions précédentes du brouillon, à retirer ; « lost » : les enregistrements dont la réponse s'est perdue.
     c = { mode, orig: email, draftId, identityId: ids[0]?.id, to: [...to], cc: [...cc], bcc: [...bcc], atts: [...atts], subject, html: '', dirty: false, busy: false, refs: null, run: bind(), acc: ctx.accountId(),
-      pics: new Map(), old: [], lost: [], pack: null, doubt: false, tried: '', already: false, nudge: 0, seenAt: Date.now(), home: mode === 'draft' ? Object.keys(email.mailboxIds || {}) : [], safe: rescue?.id || rescueId() };
+      pics: new Map(), old: [], lost: [], pack: null, doubt: false, tried: '', already: false, nudge: 0, seenAt: Date.now(), home: mode === 'draft' ? Object.keys(email.mailboxIds || {}) : [], safe: rescue?.id || rescueId(),
+      refused: new Map(refused.map((r) => [String(r.email).toLowerCase(), r.why || ''])) };
     const from = email ? bodyOf(email, { edit: true }) : null;
     for (const id of from?.used || []) c.pics.set(id, { blobId: id });
     if (mode === 'draft') {
@@ -165,6 +167,13 @@ export function createComposer(ctx) {
       Object.assign(c, { mode: rescue.mode, to: rescue.to || [], cc: rescue.cc || [], bcc: rescue.bcc || [], subject: rescue.subject || '', html: sanitize(rescue.html || '', { images: 'hold', own }), atts: rescue.atts || [],
         refs: rescue.refs || null, draftId: rescue.draftId || null, orig: rescue.origId ? { id: rescue.origId } : null, doubt: !!rescue.draftId, nudge: rescue.nudge > Date.now() ? rescue.nudge : 0, old: (rescue.old || []).filter(Boolean) });
       c.identityId = ids.find((i) => i.id === rescue.identityId)?.id || c.identityId;
+    } else if (mode === 'again') {
+      // Reprendre un message déjà parti (ou revenu) : ses destinataires, son objet, son texte et ses pièces, dans un nouveau.
+      Object.assign(c, { to: [...(email.to || [])], cc: [...(email.cc || [])], bcc: [...(email.bcc || [])], subject: email.subject || '', html: sanitize(from.html, { images: 'hold', own: from.used }), orig: null });
+      c.atts = filesOf(email, from).map((a) => ({ blobId: a.blobId, name: attName(a), type: a.type, size: a.size }));
+      if (email.inReplyTo) c.refs = { inReplyTo: email.inReplyTo, references: email.references || email.inReplyTo };
+      const sender = email.from?.[0]?.email?.toLowerCase();
+      c.identityId = ids.find((i) => i.email.toLowerCase() === sender)?.id || c.identityId;
     } else if (mode === 'new') {
       // Texte repris d'un autre compte : il arrive sans son ancienne signature, on met celle de ce compte.
       c.html = body ? sanitize(body, { images: 'hold' }) + signatureHtml(c.identityId) : signatureHtml(c.identityId);
@@ -267,7 +276,8 @@ export function createComposer(ctx) {
     const box = h('div.recips', { onclick: (e) => { if (e.target === box) input.focus(); } }, input);
     const paint = () => {
       box.querySelectorAll('.chip').forEach((n) => n.remove());
-      input.before(...arr.map((a, i) => h('span.chip', { title: a.email }, h('span', who(a)), a.name && who(a) !== a.email && !ctx.known(a.email) && addressOf(a.email),
+      input.before(...arr.map((a, i) => h('span.chip', { title: c?.refused?.get(a.email.toLowerCase()) ? `${a.email} — ${c.refused.get(a.email.toLowerCase())}` : a.email, class: c?.refused?.has(a.email.toLowerCase()) ? 'is-refused' : '' },
+        h('span', who(a)), a.name && who(a) !== a.email && !ctx.known(a.email) && addressOf(a.email),
         h('button', { type: 'button', 'aria-label': t('Retirer {0}', who(a)), onclick: () => { arr.splice(i, 1); paint(); touch(); input.focus(); } }, icon('x', 12)))));
     };
     const commit = () => {
@@ -402,7 +412,7 @@ export function createComposer(ctx) {
       if (editor.clientWidth <= 760 && need > room + 4) editor.style.setProperty('--cite', String(Math.max(.4, room / need).toFixed(3)));
     };
     new ResizeObserver(fitCite).observe(editor);
-    (c.mode === 'new' || c.mode === 'forward' ? fields.to.input : editor).focus();
+    (c.mode === 'new' || c.mode === 'forward' || c.mode === 'again' ? fields.to.input : editor).focus();
     if (c.mode === 'reply' || c.mode === 'replyAll') { const sel = getSelection(); sel.collapse(editor, 0); }
   }
 

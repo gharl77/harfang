@@ -27,6 +27,13 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Se reconnecter** : un compte relié par Microsoft ou Google que le fournisseur ne laisse plus entrer (application Google « en test », accès retiré) se reconnecte depuis ses réglages ou l'écran d'accueil, sans être retiré ; ses réglages restent.
 - **Essais** : 4 de plus (adresse chiffrée, rappels au choix, permissions Google, jeton présenté à l'agenda), 6 pour les comptes (rappel d'un agenda abonné Harfang fermé, agenda relié par jeton, se reconnecter) et 2 parcours d'interface (rappel d'un agenda abonné, compte Gmail).
 
+**Messages revenus**
+
+- **Les avis de non-remise en clair** : au-dessus d'un message revenu (« Undelivered Mail », « Delivery Status Notification »), à qui il n'a pas été remis et pourquoi, en français ou en anglais (adresse inexistante, domaine, boîte pleine ou fermée, message trop gros, refus faute de SPF, DKIM ou DMARC, filtre du destinataire…), avec la réponse exacte du serveur à déplier. Gmail, Microsoft, Postfix et les autres (RFC 3464 et 6533). L'avis lui-même n'est pas touché.
+- **Corriger et renvoyer** : le message parti se rouvre comme un nouveau, avec son texte et ses pièces jointes ; les adresses refusées sont marquées en rouge. S'il n'est plus dans les éléments envoyés, celui que l'avis porte est repris comme brouillon.
+- Un avis de retard se dit sans alarme, avec la date jusqu'où le serveur réessaie.
+- **Essais** : 5 pour la lecture des avis (Gmail, Postfix, Microsoft, adresses en UTF-8, codes vagues) et 4 parcours d'interface (échec, renvoi corrigé, message joint repris, retard).
+
 **Tenue**
 
 - **Une fuite corrigée en mode IMAP** : une demande qui dépendait d'une autre déjà en échec (l'agenda d'un compte qui n'en a pas, par exemple) laissait derrière elle une minuterie qui ne s'arrêtait jamais ; il s'en ajoutait une toutes les dix minutes par compte, chacune avec une erreur au journal.
@@ -56,6 +63,13 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Google calendar and contacts, editable**, through Google sign-in, if the administrator sets it up (`OAUTH_GOOGLE_AGENDA=on`, with the CalDAV and CardDAV APIs of their Google Cloud project). Harfang links only what the person allows. Checked against a simulated server only.
 - **Reconnect**: an account linked through Microsoft or Google that the provider no longer lets in (Google application “in testing”, access revoked) reconnects from its settings or the welcome screen, without being removed; its settings stay.
 - **Tests**: 4 more (encrypted address, reminders by choice, Google permissions, token shown to the calendar), 6 for accounts (subscribed calendar reminder with Harfang closed, calendar linked by token, reconnecting) and 2 interface flows (subscribed calendar reminder, Gmail account).
+
+**Returned messages**
+
+- **Delivery failure reports made plain**: above a returned message (“Undelivered Mail”, “Delivery Status Notification”), to whom it was not delivered and why, in English or French (address does not exist, domain, mailbox full or closed, message too large, refused for lack of SPF, DKIM or DMARC, recipient's filter…), with the server's exact answer to unfold. Gmail, Microsoft, Postfix and the others (RFC 3464 and 6533). The report itself is not altered.
+- **Fix and send again**: the message you sent reopens as a new one, with its text and attachments; refused addresses are marked in red. If it is no longer in your sent items, the copy the report carries is taken up as a draft.
+- A delay report says so without alarm, with the date until which the server keeps trying.
+- **Tests**: 5 for reading reports (Gmail, Postfix, Microsoft, UTF-8 addresses, vague codes) and 4 interface flows (failure, corrected resend, attached message taken up, delay).
 
 **Resilience**
 

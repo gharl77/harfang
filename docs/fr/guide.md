@@ -75,6 +75,11 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
 
   ![Un avertissement au-dessus d'un message douteux](../images/fr/prudence.jpg)
 
+- **Message revenu** (« Undelivered Mail », « Delivery Status Notification ») : Harfang dit en clair, au-dessus de l'avis, à qui
+  le message n'a pas été remis et pourquoi (adresse inexistante, boîte pleine, message trop gros, refusé faute de SPF, DKIM ou
+  DMARC…) ; la réponse exacte du serveur se déplie. **Corriger et renvoyer** rouvre le message parti, adresses refusées marquées
+  en rouge : il reste à les corriger. S'il n'est plus dans les éléments envoyés, celui que l'avis porte est repris comme
+  brouillon. Un avis de retard (« le serveur réessaie ») le dit sans alarme, avec la date jusqu'où le serveur essaiera.
 - **Liens** : une adresse de courriel ouvre la rédaction de Harfang ; un lien vers une autre partie du message y mène.
 - **Message signé ou chiffré** : une signature (S/MIME ou PGP) se mentionne sous le message ; Harfang ne la vérifie pas. Un message
   chiffré ne se lit pas ici : Harfang le dit, et son contenu reste en pièce jointe. Un message sans texte le dit aussi.
