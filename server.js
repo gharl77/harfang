@@ -454,7 +454,7 @@ function pipeBody(r, res) {
 function opened(req, res, { s, name, authz, remember, typed, by = '' }) {
   log('info', 'connexion.ok', { utilisateur: mask(name), ip: clientIp(req), duree: remember ? '30j' : 'session', ...(by ? { par: by } : authz.startsWith('Bearer') ? { par: 'jeton' } : {}) });
   const days = remember ? 30 : 1;
-  const token = seal({ u: name, a: authz, r: remember ? 1 : 0, t: Date.now(), sid: crypto.randomBytes(9).toString('base64url'), exp: Date.now() + days * DAY });
+  const token = seal({ u: name, a: authz, r: remember ? 1 : 0, t: devices.stamp(keyNo(name)), sid: crypto.randomBytes(9).toString('base64url'), exp: Date.now() + days * DAY });
   return json(res, 200, { ...publicSession(s, name), ...(remember ? { lasting: true } : {}) }, { 'Set-Cookie': [cookieHeader(req, token, remember ? days * 86400 : null), device.header(req, typed)] });
 }
 // Les clés d'accès (Face ID, Touch ID…) du mode à serveur fixe. Chacune ouvre l'adresse et le mot de passe (ou le jeton) de la
