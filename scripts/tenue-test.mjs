@@ -18,7 +18,7 @@ import { alarmsOf, alarmText, startOf } from '../public/alarms.js';
 import { authOf, imageHouse, listedFor, OPEN_MAIL } from '../public/alerts.js';
 import { pieces } from '../public/find.js';
 import { inviteOf } from '../public/rsvp.js';
-import { boxWanted, excerpt, fromHtml, fromWanted, notice, quietNow } from '../public/notice.js';
+import { boxWanted, buttons, codeIn, excerpt, fromHtml, fromWanted, notice, quietNow } from '../public/notice.js';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
 import { createBook } from '../lib/carnet.js';
 import { meetingIn, meetingOf } from '../public/meet.js';
@@ -590,6 +590,37 @@ try {
   ok(said({ account: '', detail: 'subject' }) === 'Léa Fortin | Souper' && /^Rappel\s: Souper$/.test(notice({ ...mail, reminder: true }).body) && notice({ others: 4, account: 'Travail' }).title === '4 autres nouveaux courriels (Travail)', '… un seul compte, un rappel, plusieurs arrivées');
   const wide = notice({ ...mail, from: { name: 'Association des copropriétaires du boulevard de la Rive-Nord', email: 'a@b.c' }, detail: 'subject' }), fake = notice({ ...mail, from: { name: 'support@banque.test', email: 'pirate@x.test' } });
   ok(wide.title.endsWith('… (Travail)') && wide.title.length < 60 && fake.title === 'pirate@x.test (Travail)' && !/harfang/i.test(JSON.stringify([wide, fake, said({}), said({ detail: 'none' })])), '… un long nom laisse voir le compte, une fausse adresse montre la vraie, et Harfang n’est jamais nommé', [wide, fake]);
+
+  // Les codes à usage unique : trouvés dans l'objet, le texte ou un encadré ; pas les autres codes.
+  const CODES = [
+    ['482913 is your Instagram code', 'Hi, someone tried to log in.', '482913'],
+    ['Votre code de vérification', 'Bonjour,\n\nVoici votre code de vérification : 482 913\n\nIl expire dans 10 minutes.', '482913'],
+    ['Microsoft account security code', 'Please use the following security code for the Microsoft account.\n\nSecurity code: 4829\n\nIf you don’t recognize the account, remove it.', '4829'],
+    ['Your sign-in code', 'Use the following one-time passcode:\n\n482913\n\nIf you didn’t request this code, call 1 800 555 1234.', '482913'],
+    ['Connexion à votre compte', 'Entrez ce code pour vous connecter :\n\n  4 8 2 9 1 3  \n\nCe code expire dans 15 minutes.', '482913'],
+    ['Code de sécurité', 'Votre code de sécurité est le X7K9P2. Ne le partagez avec personne.', 'X7K9P2'],
+    ['Google verification code', 'G-482913 is your Google verification code.', '482913'],
+    ['Confirm your email', 'Your confirmation code is 2024. It expires in 10 minutes.', '2024'],
+    ['Sign in to Slack', 'Your confirmation code is below — enter it in your open browser window.\n\nQ4X-9PZ\n\nIf you didn’t request this email, ignore it.', 'Q4X-9PZ'],
+  ];
+  const NOT_CODES = [
+    ['Soldes d’hiver', 'Utilisez le code promo SAVE20 dès maintenant sur votre commande.'],
+    ['Votre colis est en route', 'Code de suivi : 1Z999AA10123456784. Connectez-vous à votre compte pour le suivre.'],
+    ['Mise à jour', 'Notre code de conduite a été mis à jour le 12 mars 2026. Consultez votre compte.'],
+    ['Facture', 'Code client : 482913. Montant : 1250 $. Connectez-vous à votre compte.'],
+    ['Erreur', 'Error code 5001 occurred while signing in to your account.'],
+    ['Nouvelle adresse', 'Votre nouveau code postal est H2X 1Y4. Mettez à jour votre compte.'],
+    ['Reçu', 'Code d’autorisation : 482913. Merci de votre achat. Votre compte a été débité.'],
+    ['Appel', 'Pour toute question, composez le 1 800 555 1234 ; votre code client vous sera demandé. Votre compte est à jour.'],
+    ['Votre code', ''],
+  ];
+  const missed = CODES.filter(([subject, text, want]) => codeIn({ subject, text }) !== want), wrong = NOT_CODES.filter(([subject, text]) => codeIn({ subject, text }));
+  ok(!missed.length, 'code à usage unique : dans l’objet, le texte ou un encadré, en chiffres ou en lettres, en français comme en anglais', missed.map(([s, x]) => s + ' → ' + codeIn({ subject: s, text: x })));
+  ok(!wrong.length, '… mais pas un code promo, postal, client, de suivi, d’erreur ou d’autorisation, ni un numéro de téléphone', wrong.map(([s, x]) => s + ' → ' + codeIn({ subject: s, text: x })));
+  const coded = notice({ ...mail, code: '482913', detail: 'subject' });
+  ok(coded.body === 'Code\u00a0: 482913\nSouper' && notice({ ...mail, code: '482913', detail: 'sender' }).body === 'Nouveau courriel' && notice({ ...mail, code: '482913', detail: 'none' }).body === ''
+    && buttons({ mail: true, code: true, room: 2 }).map((b) => b.action + ':' + b.title).join() === 'copy:Copier le code,read:Marquer comme lu' && buttons({ mail: true, room: 2 }).map((b) => b.action).join() === 'archive,read',
+  '… dit en premier dans la notification, avec un bouton pour le copier ; rien de plus si l’appareil ne montre pas l’objet', coded);
 
   {
   // Quand, de qui, de quels dossiers

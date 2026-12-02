@@ -14,11 +14,11 @@ const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.ur
 const ALL = [...JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts['test:ui'].matchAll(/scripts\/(ui-[\w-]+)\.mjs/g)].map((m) => m[1]);
 // Leur durée chez GitHub, en minutes (décembre 2026), pour faire des parts égales ; une suite nouvelle compte pour une minute.
 const MINUTES = { 'ui-gardefous': 5.6, 'ui-reseau': 3.3, 'ui-gestes': 2.4, 'ui-horsligne': 1.5, 'ui-lecture': 1, 'ui-agenda': 1, 'ui-comptes': 0.9,
-  'ui-test': 0.8, 'ui-images': 0.8, 'ui-outils': 0.7, 'ui-cles': 0.6, 'ui-entretien': 0.6, 'ui-contenu': 0.45 };
+  'ui-test': 0.8, 'ui-images': 0.8, 'ui-outils': 0.7, 'ui-cles': 0.6, 'ui-entretien': 0.6, 'ui-contenu': 0.45, 'ui-courrier': 0.5 };
 // Celles qui se jouent dans WebKit ; leurs contrôles propres à Chrome y sont sautés, en le disant. Le réseau (ui-reseau) et les clés
 // d'accès (ui-cles) n'y sont pas : leurs parcours reposent sur ce que seul Chrome sait imiter (réseau coupé, appareil simulé).
 const SAFARI = ['ui-test', 'ui-gardefous', 'ui-contenu', 'ui-gestes', 'ui-lecture', 'ui-agenda', 'ui-outils', 'ui-comptes', 'ui-horsligne', 'ui-images',
-  'ui-entretien'];
+  'ui-entretien', 'ui-courrier'];
 
 const args = process.argv.slice(2), safari = args.includes('--safari'), part = args.find((a) => /^\d+\/\d+$/.test(a));
 if (args.some((a) => a !== '--safari' && a !== part)) { console.error('Usage : node scripts/dev/series.mjs [--safari] [2/4]'); process.exit(2); }

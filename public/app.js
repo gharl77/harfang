@@ -1,5 +1,5 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
-import { h, icon, ibtn, t, toast, menu, closeMenu, dialog, escapeHtml, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, lang, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
+import { h, icon, ibtn, t, toast, copyText, menu, closeMenu, dialog, escapeHtml, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, lang, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
 import { allCards, api, early, jmap, bind, setEmails, ref, blobUrl, dropStale, hurried, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, setViewed, mailPath } from './jmap.js';
 import { netDown, onNet, onWake } from './net.js';
 import { follow } from './live.js';
@@ -17,7 +17,7 @@ import { cardName, isGroup, peopleOf } from './fiches.js';
 import { photoInto } from './photos.js';
 import { applyChoices, pushSupported, enablePush, disablePush, reportPush, rules, setBadge, setKnownPeople, showHere, shownNotices } from './push.js';
 import { ZONE, readAlarms, reminded, tellAlarm, watchReminders } from './reminders.js';
-import { boxWanted, fromWanted, notice, quietNow } from './notice.js';
+import { boxWanted, codeIn, fromWanted, notice, quietNow } from './notice.js';
 import { mountCalendar } from './calendar.js';
 import { attachPull, attachSwipe } from './gestures.js';
 import { plainCopy } from './paste.js';
@@ -1210,7 +1210,10 @@ export async function sync() {
     if (inbox && inbox.unreadEmails > before && document.hidden && prefs.notify && !prefs.pushOn && globalThis.Notification?.permission === 'granted' && !quietNow(r) && boxWanted(r, here, inbox.id, inbox.id)) {
       const said = { account: accountName(), detail: prefs.notifDetail, lang: lang() };
       const news = S.boxId === inbox.id && !S.search ? S.rows.filter((x) => !had.has(x.id) && !x.back && rowUnread(x)).slice(0, 3).reverse() : [];
-      for (const { email: e } of news.filter((x) => fromWanted(r, x.email.from?.[0]))) showHere(notice({ ...said, from: e.from?.[0], subject: e.subject, text: e.preview }), e.id, () => openById(e.id), { account: here, mail: true });
+      for (const { email: e } of news.filter((x) => fromWanted(r, x.email.from?.[0]))) {
+        const code = ['none', 'sender'].includes(said.detail) ? '' : codeIn({ subject: e.subject, text: e.preview });
+        showHere(notice({ ...said, from: e.from?.[0], subject: e.subject, text: e.preview, code }), e.id, () => openById(e.id), { account: here, mail: true, code });
+      }
       if (!news.length && r.people === 'all') showHere(notice({ ...said, detail: 'none' }), 'arrivee');
     }
   } catch {}
@@ -1272,16 +1275,24 @@ async function openNotified({ compte = '', message = '', agenda = false, ecrire 
   if (message) openById(message);
 }
 // Une arrivée pendant qu'on a Harfang sous les yeux : la liste la montre, si c'est elle qu'on regarde ; sinon, un mot.
-function arrived({ title, body, compte = '', message = '', rappel = '', reunion = '' }) {
+// Un code à usage unique s'annonce toujours, avec de quoi le copier.
+function arrived({ title, body, compte = '', message = '', rappel = '', reunion = '', code = '' }) {
   if (!S.started) return;
   if (rappel) { if (!reminded(rappel)) tellAlarm({ title, body }, rappel, () => openNotified({ compte, agenda: true }), reunion ? { url: reunion } : null); return; }
   const here = !L.on || !compte || compte === L.active?.id, inbox = S.boxes.get(S.boxId)?.role === 'inbox' && !S.search && S.view === 'mail' && !composer.isOpen();
   if (here) syncSoon();
   if (L.on) refreshUnread().then(badgeNow, () => {});
-  if (!(here && inbox && !(mobile.matches && document.body.classList.contains('reading')))) toast([title, body?.split('\n')[0]].filter(Boolean).join(' — '), { timeout: 9000, ...(message ? { action: { label: t('Ouvrir'), fn: () => openNotified({ compte, message }) } } : {}) });
+  const acts = [code && { label: t('Copier le code'), fn: () => copyText(code, t('Code copié : {0}', code)) }, message && { label: t('Ouvrir'), fn: () => openNotified({ compte, message }) }].filter(Boolean);
+  if (code || !(here && inbox && !(mobile.matches && document.body.classList.contains('reading')))) toast([title, body?.split('\n')[0]].filter(Boolean).join(' — '), { timeout: code ? 60000 : 9000, action: acts });
+}
+// « Copier le code », choisi dans une notification : copié si le navigateur le permet sans geste ; sinon, un mot pour le faire.
+async function copyNotified(code) {
+  if (await copyText(code, t('Code copié : {0}', code), true)) return;
+  toast(t('Code : {0}', code), { timeout: 60000, action: { label: t('Copier'), fn: () => copyText(code, t('Code copié : {0}', code)) } });
 }
 navigator.serviceWorker?.addEventListener('message', (e) => {
   if (e.data?.arrivee) arrived(e.data.arrivee);
+  else if (typeof e.data?.copie === 'string') copyNotified(e.data.copie);
   else if (e.data?.compte != null || e.data?.message || e.data?.agenda) openNotified(e.data);
 });
 // Une mise à jour du serveur doit atteindre les pages déjà ouvertes : on compare la version servie

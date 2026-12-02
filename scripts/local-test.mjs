@@ -225,6 +225,12 @@ try {
     await choose({ detail: 'none', lang: 'en' }); await arrive([['Discret', 'secret']]);
     got2 = await told(1);
     ok(got2.length === 1 && got2[0].title === 'New email (Perso)' && got2[0].body === '' && !/Discret|secret|Maude/.test(JSON.stringify(got2)), '… et rien du message, pas même à l’envoi, si on ne veut aucun détail', JSON.stringify(got2));
+    await choose({ detail: 'subject', lang: 'fr' }); await arrive([['Votre code de connexion', 'Bonjour,\r\n\r\nEntrez ce code pour vous connecter :\r\n\r\n482913\r\n\r\nIl expire dans 10 minutes.']]);
+    got2 = await told(1);
+    ok(got2.length === 1 && got2[0].code === '482913' && /^Code\s: 482913\nVotre code de connexion$/.test(got2[0].body), 'un code à usage unique : dit en premier, et de quoi le copier', JSON.stringify(got2));
+    await choose({ detail: 'sender' }); await arrive([['Votre code de connexion', 'Entrez ce code pour vous connecter : 482913']]);
+    got2 = await told(1);
+    ok(got2.length === 1 && !got2[0].code && !/482913/.test(JSON.stringify(got2)), '… mais rien de lui à un appareil qui ne montre que l’expéditeur', JSON.stringify(got2));
     await choose({ detail: 'n’importe quoi' }); await arrive(Array.from({ length: 7 }, (_, i) => ['Rafale ' + i, 'x']));
     got2 = await told(5);
     ok(got2.length === 5 && got2[0].title === '3 autres nouveaux courriels (Perso)' && got2.slice(1).map((x) => x.body).join() === 'Rafale 3,Rafale 4,Rafale 5,Rafale 6', 'sept d’un coup : les quatre derniers, et combien d’autres', JSON.stringify(got2.map((x) => [x.title, x.body])));

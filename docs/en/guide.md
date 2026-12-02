@@ -85,6 +85,9 @@ the others expand with a click on their header.
   DMARC…); the server's exact answer unfolds. **Fix and send again** reopens the message you sent, refused addresses marked in
   red: you only need to correct them. If it is no longer in your sent items, the copy the report carries is taken up as a draft.
   A delay report (“the server is trying again”) says so without alarm, with the date until which the server will keep trying.
+- **One-time code**: when a message gives a code to type in (verification, sign-in, forgotten password), Harfang shows it
+  above the message with **Copy code**. Other codes (promo, postal, customer, tracking, error) are not taken for one, and a
+  doubtful or junk message offers none. The message itself is not changed.
 - **Links**: an email address opens Harfang's editor; a link to another part of the message leads there.
 - **Signed or encrypted message**: a signature (S/MIME or PGP) is mentioned below the message; Harfang does not verify it. An
   encrypted message cannot be read here: Harfang says so, and its content stays as an attachment. A message without text says so too.
@@ -576,8 +579,11 @@ your eyes.
 What you choose can be read on the lock screen. With local accounts, what must not be shown is not sent to the device.
 
 - **A click opens the message** itself, in its account.
-- **Buttons**, on Android and on computers: **Archive** and **Mark as read**, without opening Harfang; **Join**, on the reminder of an
-  online meeting. (Safari and iPhones show none.)
+- **A one-time code** is read first (“Code: 482913”), as soon as the notification shows the subject; never with “Sender only” or
+  “No details”.
+- **Buttons**, on Android and on computers: **Archive** and **Mark as read**, without opening Harfang; **Copy code** instead of
+  “Archive” when the message gives one (Harfang comes to the front and copies it); **Join**, on the reminder of an online meeting.
+  (Safari and iPhones show none.) With Harfang open, a code's arrival is announced in the page, with **Copy code**.
 - **One message, one notification.** If more than five arrive at once, the latest are shown, and a line says how many others
   there are. The one for a message you have read goes away, here or at the next arrival.
 - **Unread count on the icon**: on Harfang's icon, once installed. It is turned off in the same place.

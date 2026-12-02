@@ -88,6 +88,9 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
   DMARC…) ; la réponse exacte du serveur se déplie. **Corriger et renvoyer** rouvre le message parti, adresses refusées marquées
   en rouge : il reste à les corriger. S'il n'est plus dans les éléments envoyés, celui que l'avis porte est repris comme
   brouillon. Un avis de retard (« le serveur réessaie ») le dit sans alarme, avec la date jusqu'où le serveur essaiera.
+- **Code à usage unique** : quand un message donne un code à recopier (validation, connexion, mot de passe oublié), Harfang le
+  montre au-dessus du message avec **Copier le code**. Les autres codes (promo, postal, client, de suivi, d'erreur) ne sont pas
+  pris pour tels, et un message douteux ou indésirable n'en propose pas. Le message, lui, n'est pas modifié.
 - **Liens** : une adresse de courriel ouvre la rédaction de Harfang ; un lien vers une autre partie du message y mène.
 - **Message signé ou chiffré** : une signature (S/MIME ou PGP) se mentionne sous le message ; Harfang ne la vérifie pas. Un message
   chiffré ne se lit pas ici : Harfang le dit, et son contenu reste en pièce jointe. Un message sans texte le dit aussi.
@@ -606,8 +609,12 @@ Ce que vous choisissez peut se lire sur l'écran verrouillé. Avec les comptes l
 n'est pas envoyé à l'appareil.
 
 - **Un clic ouvre le message** lui-même, dans son compte.
-- **Des boutons**, sur Android et sur ordinateur : **Archiver** et **Marquer comme lu**, sans ouvrir Harfang ; **Rejoindre**, sur le
-  rappel d'une réunion en ligne. (Safari et les iPhone n'en montrent pas.)
+- **Un code à usage unique** se lit en premier (« Code : 482913 »), dès que la notification montre l'objet ; jamais avec
+  « Expéditeur seulement » ni « Aucun détail ».
+- **Des boutons**, sur Android et sur ordinateur : **Archiver** et **Marquer comme lu**, sans ouvrir Harfang ; **Copier le code** à la
+  place d'« Archiver » quand le message en donne un (Harfang se met au premier plan et le copie) ; **Rejoindre**, sur le rappel d'une
+  réunion en ligne. (Safari et les iPhone n'en montrent pas.) Harfang ouvert, l'arrivée d'un code s'annonce dans la page, avec
+  **Copier le code**.
 - **Un message, une notification.** S'il en arrive plus de cinq à la fois, les derniers sont montrés, et une ligne dit combien
   il y en a d'autres. Celle d'un message lu s'en va, ici ou à la prochaine arrivée.
 - **Nombre de non lus sur l'icône** : sur l'icône de Harfang, une fois installé. Il se désactive au même endroit.

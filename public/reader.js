@@ -23,10 +23,11 @@ import { attName, bodyOf, filesOf, isBlank, mailFrame } from './mailview.js';
 import { findMoment } from './moment.js';
 import { plainText } from './plaintext.js';
 import { aloneOf, flowedOf, shapeOf, tidyName, unflow } from './parts.js';
+import { codeIn, fromHtml } from './notice.js';
 import { addCardFile, isCardFile, personCard } from './person.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
 import { editRule } from './settings.js';
-import { confirmDialog, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, lang, locale, menu, prefs, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
+import { confirmDialog, copyText, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, lang, locale, menu, prefs, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
 
 // ---------- lecture ----------
 // Les images externes d'un message : à montrer d'emblée, ou à demander. « why » dit pourquoi l'on demande : 'junk' (il est dans
@@ -282,6 +283,8 @@ function msgCard(e) {
       h('div.alert-acts', role('junk') && !isJunk(e) && h('button.linkbtn', { type: 'button', onclick: () => reportPhishing(e) }, t('Signaler un hameçonnage')), h('button.linkbtn', { type: 'button', onclick: () => { calm().add(e.id); keepCalm(); redraw(); } }, t('Masquer')),
         h('button.linkbtn', { type: 'button', onclick: () => trust(e, redraw) }, t('Ne plus avertir pour {0}', e.from[0].email)))));
   }
+  const code = !odd.length && !isJunk(e) && !shape.sealed ? codeOf(e) : '';
+  if (code) card.append(codeCard(code));
   const ics = (e.attachments || []).find((a) => a.type === 'text/calendar' || /\.ics$/i.test(a.name || ''));
   if (ics) card.append(inviteCard(ics, e));
   const atts = filesOf(e, body), note = (...kids) => card.append(h('p.msg-note', kids));
@@ -309,6 +312,23 @@ function msgCard(e) {
     }), atts.length > 1 && h('button.linkbtn', { type: 'button', onclick: () => downloadAll(atts) }, t('Tout télécharger ({0})', atts.length))));
   }
   return card;
+}
+// Le code à usage unique que donne un message (validation, connexion), à copier d'un geste. Le message lui-même reste tel quel ; un
+// message douteux ou indésirable n'en propose pas.
+const codes = new WeakMap();
+export function codeOf(e) {
+  if (codes.has(e)) return codes.get(e);
+  const value = (p) => e.bodyValues?.[p.partId]?.value;
+  const plain = (e.textBody || []).filter((p) => p.type === 'text/plain' && value(p) != null);
+  const parts = plain.length ? plain : (e.htmlBody || []).filter((p) => /^text\//.test(p.type || '') && value(p) != null);
+  const code = codeIn({ subject: e.subject, text: parts.map((p) => (p.type === 'text/html' ? fromHtml(value(p).slice(0, 80000)) : value(p))).join('\n') });
+  codes.set(e, code);
+  return code;
+}
+const copyCode = (code) => copyText(code, t('Code copié : {0}', code));
+function codeCard(code) {
+  return h('div.banner.is-code', icon('key', 16), h('span', t('Code à usage unique :'), ' ', h('strong.otp', { translate: 'no' }, code)),
+    h('button.linkbtn', { type: 'button', onclick: () => copyCode(code) }, t('Copier le code')));
 }
 // Le texte d'un courriel qui n'est ni du texte simple, ni du HTML : lu comme une pièce, il devient celui du message. Faux tant qu'on
 // l'attend ; s'il ne se laisse pas lire, il reste en pièce jointe.

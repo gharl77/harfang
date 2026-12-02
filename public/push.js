@@ -127,10 +127,11 @@ export async function testNotification(account) {
 }
 // Une arrivée, montrée par la page elle-même (notifications en arrière-plan absentes). Un téléphone n'accepte que celles du
 // travailleur de service ; un ordinateur, les deux.
-// « account » : le compte ouvert, avec des comptes locaux ; « mail » : un courriel, qu'on peut archiver de là ; « join » : une réunion.
-export async function showHere({ title, body }, email, open, { remind = false, account: from = '', mail = false, join = '' } = {}) {
-  const options = { ...LOOK, body, tag: 'harfang-page-' + email, lang: lang(), data: { account: from, email: remind ? '' : email, remind: remind ? email : '', join }, ...(remind ? { requireInteraction: true } : {}) };
-  const actions = buttons({ mail, join, lang: lang(), room: globalThis.Notification?.maxActions || 0 });
+// « account » : le compte ouvert, avec des comptes locaux ; « mail » : un courriel, qu'on peut archiver de là ; « join » : une réunion ;
+// « code » : le code à usage unique qu'il donne.
+export async function showHere({ title, body }, email, open, { remind = false, account: from = '', mail = false, join = '', code = '' } = {}) {
+  const options = { ...LOOK, body, tag: 'harfang-page-' + email, lang: lang(), data: { account: from, email: remind ? '' : email, remind: remind ? email : '', join, code }, ...(remind ? { requireInteraction: true } : {}) };
+  const actions = buttons({ mail, join, lang: lang(), room: globalThis.Notification?.maxActions || 0, code: !!code });
   const reg = await navigator.serviceWorker?.getRegistration('/').catch(() => null);
   if (reg?.active) return reg.showNotification(title, { ...options, ...(actions.length ? { actions } : {}) });
   try { const n = new Notification(title, options); n.onclick = () => { window.focus(); n.close(); open?.(); }; } catch { /* téléphone sans travailleur de service */ }

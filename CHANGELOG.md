@@ -81,6 +81,11 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - Un avis de retard se dit sans alarme, avec la date jusqu'où le serveur réessaie.
 - **Essais** : 5 pour la lecture des avis (Gmail, Postfix, Microsoft, adresses en UTF-8, codes vagues) et 4 parcours d'interface (échec, renvoi corrigé, message joint repris, retard).
 
+**Ce que font les autres**
+
+- **Codes à usage unique** : quand un message donne un code à recopier (validation, connexion, mot de passe oublié), il paraît au-dessus du message avec **Copier le code** ; le message n'est pas touché. Il se lit aussi en premier dans la notification (« Code : 482913 »), dès qu'elle montre l'objet, avec un bouton **Copier le code** sur Android et sur ordinateur ; Harfang ouvert, son arrivée s'annonce dans la page. Les codes promo, postaux, clients, de suivi ou d'erreur, les numéros de téléphone et les messages douteux ou indésirables n'en proposent pas. Avec les comptes locaux, le code n'est envoyé qu'aux appareils qui montrent l'objet.
+- **Essais** : 3 pour les codes (30 messages de vrais services, en français et en anglais, codes et faux amis ; la notification et ses boutons), 2 pour les comptes à l'écoute (le code envoyé, ou pas) et 4 parcours d'interface, dans une nouvelle suite, `ui-courrier`.
+
 **Tenue**
 
 - **Une fuite corrigée en mode IMAP** : une demande qui dépendait d'une autre déjà en échec (l'agenda d'un compte qui n'en a pas, par exemple) laissait derrière elle une minuterie qui ne s'arrêtait jamais ; il s'en ajoutait une toutes les dix minutes par compte, chacune avec une erreur au journal.
@@ -173,6 +178,11 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Fix and send again**: the message you sent reopens as a new one, with its text and attachments; refused addresses are marked in red. If it is no longer in your sent items, the copy the report carries is taken up as a draft.
 - A delay report says so without alarm, with the date until which the server keeps trying.
 - **Tests**: 5 for reading reports (Gmail, Postfix, Microsoft, UTF-8 addresses, vague codes) and 4 interface flows (failure, corrected resend, attached message taken up, delay).
+
+**What others do**
+
+- **One-time codes**: when a message gives a code to type in (verification, sign-in, forgotten password), it shows above the message with **Copy code**; the message is not touched. It is also read first in the notification (“Code: 482913”), as soon as it shows the subject, with a **Copy code** button on Android and on computers; with Harfang open, its arrival is announced in the page. Promo, postal, customer, tracking or error codes, phone numbers, and doubtful or junk messages offer none. With local accounts, the code is sent only to devices that show the subject.
+- **Tests**: 3 for codes (30 messages from real services, in French and English, codes and false friends; the notification and its buttons), 2 for watched accounts (the code sent, or not) and 4 interface flows, in a new suite, `ui-courrier`.
 
 **Resilience**
 

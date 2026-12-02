@@ -18,7 +18,7 @@ database.
 
 - **Reading**: grouped conversations, external images blocked except from people you know (and relayed by the
   server), attachment preview, replies to invitations, one-click unsubscribe, a warning before a misleading link
-  or a doubtful sender
+  or a doubtful sender, one-time codes copied in one click (also from the notification)
 - **Organizing**: delete, archive, move (menu or drag and drop), junk, flag, pin, color categories, favorite
   folders — on one message, many, or a whole folder, with undo; “To do” with due dates and reminders; from one account to
   another; folder export and import (`.mbox`)

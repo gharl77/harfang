@@ -1086,6 +1086,11 @@ Object.assign(EN, {
   'Cet appareil n’est plus connecté': 'This device is no longer signed in', 'Pour cet appareil-ci, utilisez « Se déconnecter »': 'For this device, use “Sign out”',
 });
 
+// Les codes à usage unique.
+Object.assign(EN, {
+  'Code à usage unique :': 'One-time code:', 'Copier le code': 'Copy code', 'Code copié : {0}': 'Code copied: {0}', 'Code : {0}': 'Code: {0}',
+});
+
 // Une nouvelle version publiée.
 Object.assign(EN, {
   'Harfang {0} est publié.': 'Harfang {0} is out.', 'Voir les nouveautés': 'See what’s new', 'Une nouvelle version est publiée : {0}.': 'A new version is out: {0}.',

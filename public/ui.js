@@ -312,12 +312,13 @@ export function placeToasts(except = null) {
   const top = [...document.querySelectorAll('dialog[open]')].filter((d) => d !== except).pop() || document.body;
   if (toastHost && toastHost.parentElement !== top) top.append(toastHost);
 }
+// « action » : un bouton ({ label, fn }), ou plusieurs.
 export function toast(msg, { action, timeout = 6000, error = false, onClose = null } = {}) {
   toastHost ||= h('div.toasts', { role: 'status', 'aria-live': 'polite' });
   placeToasts();
   const close = () => el.remove();
   const el = h('div.toast', { class: error ? 'is-error' : '', role: error ? 'alert' : null }, h('span', msg),
-    action && h('button.linkbtn', { type: 'button', onclick: () => { close(); onClose?.(); action.fn(); } }, action.label),
+    [action].flat().filter(Boolean).map((a) => h('button.linkbtn', { type: 'button', onclick: () => { close(); onClose?.(); a.fn(); } }, a.label)),
     ibtn('x', t('Fermer'), () => { close(); onClose?.(); }));
   if (timeout > 60e3) el.dataset.stay = '1';
   toastHost.append(el);
@@ -424,6 +425,7 @@ export async function copyText(text, done, quiet = false) {
     box.remove(); back?.focus?.({ preventScroll: true });
   }
   if (ok || !quiet) toast(ok ? done : t('Copie impossible dans ce navigateur.'), { error: !ok });
+  return ok;
 }
 
 // ---------- formats ----------

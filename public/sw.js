@@ -114,11 +114,11 @@ const LOOK = { icon: '/harfang-180.png', badge: '/badge-96.png', dir: 'auto' };
 // l'abonnement. Ailleurs, on se tait quand la page est sous les yeux : elle montre elle-même ce qui arrive.
 const UA = self.navigator.userAgent, MUST = /iPhone|iPad|iPod/.test(UA) || (/AppleWebKit/.test(UA) && !/Chrome|Chromium|Android/.test(UA));
 const inFront = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((c) => c.visibilityState === 'visible' && c.focused);
-async function show({ title, body = '' }, { account = '', email = '', tag, at, lang, remind = '', acts = 0, join = '' } = {}) {
+async function show({ title, body = '' }, { account = '', email = '', tag, at, lang, remind = '', acts = 0, join = '', code = '' } = {}) {
   const page = !MUST && await inFront();
-  if (page) return page.postMessage({ arrivee: { title, body, compte: account, message: email, rappel: remind, reunion: join } });
-  const list = buttons({ mail: !!(acts && email), join, lang, room: self.Notification?.maxActions || 0 });
-  return self.registration.showNotification(title, { ...LOOK, body, tag: tag || 'harfang-courriel', data: { account, email, remind, join }, ...(list.length ? { actions: list } : {}), ...(remind ? { requireInteraction: true } : {}), ...(lang ? { lang } : {}), ...(at ? { timestamp: at } : {}) });
+  if (page) return page.postMessage({ arrivee: { title, body, compte: account, message: email, rappel: remind, reunion: join, code } });
+  const list = buttons({ mail: !!(acts && email), join, lang, room: self.Notification?.maxActions || 0, code: !!code });
+  return self.registration.showNotification(title, { ...LOOK, body, tag: tag || 'harfang-courriel', data: { account, email, remind, join, code }, ...(list.length ? { actions: list } : {}), ...(remind ? { requireInteraction: true } : {}), ...(lang ? { lang } : {}), ...(at ? { timestamp: at } : {}) });
 }
 // Rien de nouveau à dire : une notification muette, refermée aussitôt (voir plus haut).
 async function hush(set) {
@@ -146,7 +146,8 @@ async function arrivals(set) {
   // La boîte de réception, ou les dossiers choisis sur cet appareil.
   const chosen = boxesWanted(set.rules, '') || [inbox.id], where = chosen.length === 1 ? { inMailbox: chosen[0] } : { operator: 'OR', conditions: chosen.map((id) => ({ inMailbox: id })) };
   if (!chosen.length) return [];
-  const filter = { operator: 'AND', conditions: [where, { notKeyword: '$seen' }] }, sort = [{ property: 'receivedAt', isAscending: false }], whole = set.detail === 'text';
+  // Le texte est lu dès que l'objet se montre : un code à usage unique s'y trouve souvent plus loin que l'aperçu.
+  const filter = { operator: 'AND', conditions: [where, { notKeyword: '$seen' }] }, sort = [{ property: 'receivedAt', isAscending: false }], whole = !['none', 'sender'].includes(set.detail);
   const r = await call([
     ['Email/query', { accountId: s.accountId, filter, sort, limit: 40 }, 'all'],
     ['Email/query', { accountId: s.accountId, filter, sort, limit: 8 }, 'q'],
@@ -186,8 +187,9 @@ async function onPush(event) {
   if (!news) { await show({ title: words(set.lang).mail }, { lang: set.lang }); return; }
   if (!news.length || quietNow(set.rules)) { await hush(set); return; }
   for (const e of news.slice(-5)) {
-    const text = set.detail === 'text' ? (e.textBody || []).map((p) => { const v = e.bodyValues?.[p.partId]?.value || ''; return p.type === 'text/html' ? fromHtml(v) : v; }).join('\n') || e.preview : e.preview;
-    await show(notice({ from: e.from?.[0], subject: e.subject, text, detail: set.detail, lang: set.lang }), { email: e.id, tag: tagOf('', e.id), at: Date.parse(e.receivedAt) || 0, lang: set.lang, acts: 1 });
+    const all = (e.textBody || []).map((p) => { const v = e.bodyValues?.[p.partId]?.value || ''; return p.type === 'text/html' ? fromHtml(v) : v; }).join('\n') || e.preview || '';
+    const text = set.detail === 'text' ? all : e.preview, code = ['none', 'sender'].includes(set.detail) ? '' : codeIn({ subject: e.subject, text: all });
+    await show(notice({ from: e.from?.[0], subject: e.subject, text, detail: set.detail, lang: set.lang, code }), { email: e.id, tag: tagOf('', e.id), at: Date.parse(e.receivedAt) || 0, lang: set.lang, acts: 1, code });
   }
 }
 self.addEventListener('push', (event) => event.waitUntil(onPush(event)));
@@ -219,7 +221,7 @@ async function act(what, account, email) {
 // Un clic ouvre le message lui-même, dans le compte qui l'a reçu.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const { account = '', email = '', remind = '', join = '' } = event.notification.data || {};
+  const { account = '', email = '', remind = '', join = '', code = '' } = event.notification.data || {};
   if (event.action === 'join' && /^https:/.test(join)) { event.waitUntil(self.clients.openWindow(join)); return; }
   event.waitUntil((async () => {
     if ((event.action === 'archive' || event.action === 'read') && email) {
@@ -228,6 +230,8 @@ self.addEventListener('notificationclick', (event) => {
     }
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const page = list.find((c) => c.focused) || list.find((c) => c.visibilityState === 'visible') || list[0];
+    // « Copier le code » : la page le copie, une fois au premier plan. Sans page ouverte, le message s'ouvre, et son code avec.
+    if (event.action === 'copy' && code && page && 'focus' in page) { await page.focus().catch(() => {}); page.postMessage({ copie: code }); return undefined; }
     if (page && 'focus' in page) { page.postMessage({ compte: account, message: email, agenda: !!remind }); return page.focus(); }
     const q = new URLSearchParams({ ...(account ? { compte: account } : {}), ...(email ? { message: email } : {}), ...(remind ? { vue: 'agenda' } : {}) }).toString();
     return self.clients.openWindow('/' + (q ? '?' + q : ''));
