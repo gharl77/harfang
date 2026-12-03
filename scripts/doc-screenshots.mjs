@@ -117,8 +117,7 @@ async function captureLocal(lang, browser) {
     await browser.viewport(1360, 860);
     await browser.run(`await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } });`);
   } finally {
-    for (const k of kids) k.kill();
-    try { fs.rmSync(data, { recursive: true, force: true }); } catch {}
+    await stop(kids, data);
     await sleep(400);
   }
 }
@@ -260,9 +259,14 @@ async function capture(lang, browser) {
     await browser.shot(file('telephone-message'));
     await browser.run(`await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } });`);
   } finally {
-    for (const k of kids) k.kill();
-    fs.rmSync(data, { recursive: true, force: true });
+    await stop(kids, data);
   }
+}
+
+// Les serveurs finissent d'écrire avant qu'on efface leur dossier ; un dossier qui résiste ne fait pas échouer les images.
+async function stop(kids, data) {
+  await Promise.all(kids.map((k) => (k.exitCode !== null || k.signalCode ? null : new Promise((done) => { k.once('exit', done); k.kill(); setTimeout(done, 3000); }))));
+  try { fs.rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
 }
 
 const browser = await launchChrome();
