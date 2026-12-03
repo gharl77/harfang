@@ -2,7 +2,9 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.5 — 3 décembre 2026
+
+Deux corrections : une réponse rapide qui pouvait partir deux fois, et une bibliothèque signalée par `npm audit`.
 
 - **Réponse rapide** : une réponse envoyée ne revient plus dans sa case quand la conversation se redessine pendant l'envoi
   (on aurait pu l'envoyer deux fois). Vu par les essais dans Safari, sur un poste lent ; un essai le provoque maintenant à
@@ -12,6 +14,8 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
   GHSA-x3ff-w252-2g7j), qu'apportait standardwebhooks, une bibliothèque de celle d'Anthropic. Elle revient à sa version
   1.3.0, qui s'en passe. Harfang n'utilisait pas la partie touchée (la vérification des webhooks) et l'assistant Claude
   marche comme avant ; `npm audit` ne trouve plus rien.
+
+Two fixes: a quick reply that could be sent twice, and a library flagged by `npm audit`.
 
 - **Quick reply**: a sent reply no longer comes back into its box when the conversation is redrawn while it is being sent
   (it could have been sent twice). Caught by the tests in Safari, on a slow machine; a test now makes it happen every time.
