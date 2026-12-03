@@ -3,7 +3,7 @@
 import { api } from './jmap.js';
 import { deviceLabel } from './cles.js';
 import { currentEndpoint } from './push.js';
-import { confirmDialog, fullDate, h, icon, shortDate, t, toast } from './ui.js';
+import { confirmDialog, fullDate, h, icon, shortDate, t, toast, whenShown } from './ui.js';
 
 export function devicesSetting() {
   const box = h('div.setting.col', { id: 'appareils' });
@@ -42,6 +42,6 @@ export function devicesSetting() {
     } catch (e) { box.replaceChildren(head, h('p.form-error', t(e.message))); }
   };
   box.replaceChildren(head, h('p.muted', t('Chargement…')));
-  load();
+  whenShown(box, load);
   return box;
 }

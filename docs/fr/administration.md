@@ -285,7 +285,7 @@ demande est facturée par Anthropic, selon la longueur de la conversation envoy�
 Dans les deux cas, une demande envoie le texte des messages de la conversation lue, sans l'historique cité ni les
 destinataires, les plus récents d'abord, jusqu'à `ASSISTANT_MAX_CHARS` caractères ; ce que le modèle écrit passe à la page au
 fil, et rien n'est gardé. Une demande à la fois par personne, trois en tout. Chaque personne peut masquer l'assistant
-(Réglages → Lecture → « Assistant »). Un refus du modèle (clé, modèle introuvable, surcharge, conversation trop longue) se lit
+(Paramètres → Lecture → « Proposer de résumer une conversation et de rédiger une réponse »). Un refus du modèle (clé, modèle introuvable, surcharge, conversation trop longue) se lit
 dans la page et, avec sa raison, au journal (`assistant.refus`).
 
 ## Serveurs de courriel
@@ -308,7 +308,7 @@ dans la page et, avec sa raison, au journal (`assistant.refus`).
 | Espace utilisé | si le serveur l'indique | si le serveur l'indique |
 | Envoi différé | si le serveur sait retenir un message (c'est le cas de Stalwart) | non |
 | Partager un dossier avec quelqu'un du même serveur | si le serveur l'offre (c'est le cas de Stalwart), en cherchant la personne dans son annuaire ; un calendrier aussi | si le serveur connaît les droits d'accès (ACL : Dovecot avec son greffon `acl`, Cyrus…), en donnant l'adresse de la personne |
-| Nom affiché et adresse d'envoi | fournis par le serveur | réglés par chaque personne dans **Réglages → Compte** |
+| Nom affiché et adresse d'envoi | fournis par le serveur | réglés par chaque personne dans **Paramètres → Compte** |
 
 Harfang ne montre que ce que le serveur sait faire : les sections sans objet sont masquées ou expliquées.
 
@@ -421,26 +421,26 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
 
 - **Premier lancement** : la première personne qui ouvre Harfang crée le compte **administrateur**. Faites-le
   dès le démarrage du conteneur.
-- **Personnes** : l'administrateur crée les autres dans **Réglages → Administration**, et peut changer leur
+- **Personnes** : l'administrateur crée les autres dans **Paramètres → Administration**, et peut changer leur
   rôle, les désactiver, réinitialiser leur mot de passe ou les supprimer. Le dernier administrateur ne peut
   pas se retirer ses propres droits.
-- **Comptes de courriel** : chaque personne ajoute les siens dans **Réglages → Comptes de courriel** — un
+- **Comptes de courriel** : chaque personne ajoute les siens dans **Paramètres → Comptes de courriel** — un
   serveur JMAP, Gmail, iCloud, Fastmail ou tout serveur IMAP — et donne à chacun un titre et une couleur de
   pastille. Harfang vérifie les identifiants avant d'enregistrer. L'administrateur ne peut pas lire le
   courriel des autres.
-- **Serveurs permis** : par défaut, chacun peut ajouter n'importe quel serveur. Dans **Réglages →
+- **Serveurs permis** : par défaut, chacun peut ajouter n'importe quel serveur. Dans **Paramètres →
   Administration**, l'administrateur peut limiter les autres à une liste de noms de serveurs. Rappelez-vous
   que Harfang se connecte aux serveurs que les gens saisissent : sur une installation partagée, une liste
   évite qu'on le dirige vers des machines de votre réseau interne.
 - **Invitations** : plutôt que de choisir vous-même le mot de passe de quelqu'un, créez un lien d'invitation
-  dans **Réglages → Administration**. La personne choisit son nom d'utilisateur et son mot de passe ; le lien
+  dans **Paramètres → Administration**. La personne choisit son nom d'utilisateur et son mot de passe ; le lien
   sert une fois et expire après sept jours.
-- **Validation en deux étapes** : chaque personne peut l'activer dans **Réglages → Profil et sécurité** (un code
+- **Validation en deux étapes** : chaque personne peut l'activer dans **Paramètres → Profil et sécurité** (un code
   à 6 chiffres donné par une application d'authentification, plus huit codes de secours). Si quelqu'un perd
   son téléphone, l'administrateur peut la retirer de son compte.
 - **Journal des connexions** : les dernières connexions, acceptées et refusées, avec leur adresse, sont
-  listées au bas de **Réglages → Administration**.
-- **État du service** : le haut de **Réglages → Administration** montre la version, la durée de
+  listées au bas de **Paramètres → Administration**.
+- **État du service** : le haut de **Paramètres → Administration** montre la version, la durée de
   fonctionnement, la mémoire utilisée, le nombre de comptes à l'écoute et d'appareils abonnés, les dernières
   notifications envoyées et les avertissements récents — le premier endroit où regarder quand quelque chose
   semble clocher.
@@ -457,8 +457,8 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
   lu, archiver ou supprimer un message, et un clic l'ouvre dans son compte.
 - **Les notifications quand Harfang est fermé** : avec les comptes locaux, Harfang les envoie lui-même, pour
   tous les types de comptes — Gmail et les autres serveurs IMAP compris. Chaque personne choisit, compte par
-  compte, **« Me prévenir des nouveaux courriels de ce compte quand Harfang est fermé »** (Réglages → Comptes
-  de courriel → Régler), puis active les notifications sur chaque appareil (Réglages → Notifications). Un appareil
+  compte, **« Me prévenir des nouveaux courriels de ce compte quand Harfang est fermé »** (Paramètres → Comptes
+  de courriel → Régler), puis active les notifications sur chaque appareil (Paramètres → Notifications). Un appareil
   est prévenu pour tous les comptes à l'écoute ; la notification nomme l'expéditeur et, entre parenthèses, le compte,
   et un clic ouvre le message. Chaque appareil choisit ce qu'elle montre, de « aucun détail » au texte du message.
 
@@ -583,7 +583,7 @@ Dans Portainer : ouvrez le stack, **Update the stack**, cochez **Re-pull image**
 Les pages déjà ouvertes détectent la nouvelle version et se rechargent d'elles-mêmes dès que cela ne
 dérange pas ; si quelqu'un est en train d'écrire, un bandeau lui propose de recharger.
 
-Quand une nouvelle version est publiée, Harfang le dit une fois, puis dans **Réglages → À propos** (avec les
+Quand une nouvelle version est publiée, Harfang le dit une fois, puis dans **Paramètres → À propos** (avec les
 comptes locaux, aux administrateurs, aussi dans **Administration**), avec un lien vers ses nouveautés.
 `UPDATE_CHECK=off` s'en passe.
 
@@ -600,7 +600,7 @@ Le volume `/data` contient :
 |---|---|
 | `session.key` | La clé qui chiffre les sessions. Si elle disparaît, tout le monde doit se reconnecter. |
 | `sessions-fermees.json` | Les sessions fermées par une déconnexion, jusqu'à leur échéance : un témoin de connexion copié avant n'ouvre plus rien. |
-| `appareils.json` | Les appareils connectés de chacun (Réglages → Compte, ou Profil et sécurité) : le genre d'appareil et de navigateur, le début et la dernière activité de chaque session. Ni nom (la personne y est un numéro) ni adresse IP. |
+| `appareils.json` | Les appareils connectés de chacun (Paramètres → Compte, ou Profil et sécurité) : le genre d'appareil et de navigateur, le début et la dernière activité de chaque session. Ni nom (la personne y est un numéro) ni adresse IP. |
 | `prefs/` | Un fichier par personne : signatures et modèles (images comprises), dossiers favoris, noms des catégories, préférences de lecture. |
 | `identities/` | Comptes IMAP seulement. Un fichier par personne : nom affiché et adresse d'envoi. |
 | `carnets/` | Un fichier par personne : le carnet d'adresses que Harfang tient pour les comptes qui n'en ont pas, en clair (les noms, adresses et téléphones qu'elle y a mis). Lisible du seul utilisateur du conteneur. |
@@ -621,7 +621,7 @@ supprimez-le.
 copie cohérente de la base, des réglages, des carnets, des tâches et des règles de chacun. Les sept derniers jours et quatre dimanches sont gardés. La clé
 `session.key` n'y est pas : une copie égarée n'ouvre aucune session et ne permet pas de lire les mots de passe gardés pour
 l'écoute. (Pour les garder après une panne, conservez `session.key` ou `SESSION_SECRET` à part.) Copiez ce dossier sur un autre
-appareil : il disparaîtrait avec le disque. Avec les comptes locaux, **Réglages → Administration** les liste, en fait une tout de
+appareil : il disparaîtrait avec le disque. Avec les comptes locaux, **Paramètres → Administration** les liste, en fait une tout de
 suite, les télécharge, et permet d'y revenir. `BACKUP=off` les désactive.
 
 **Disque plein, base abîmée.** Harfang le dit dans l'interface et dans ses journaux. Disque plein, on peut encore se connecter et lire ;
@@ -692,7 +692,7 @@ Les principaux événements :
 Les journaux ne contiennent **jamais** de mot de passe ni de contenu de courriel ; les adresses y sont
 abrégées (`ca…@example.com`).
 
-Côté navigateur, chaque personne peut activer **Réglages → Apparence → Mode débogage** : le détail de
+Côté navigateur, chaque personne peut activer **Paramètres → À propos → Mode débogage** : le détail de
 chaque opération s'écrit alors dans la console du navigateur. Les erreurs imprévues y sont toujours
 écrites, et signalées au journal du serveur sous `client.erreur-js`.
 
@@ -794,8 +794,8 @@ Pour signaler une faille, voir [SECURITY.md](../../SECURITY.md).
 | « Serveur de courriel injoignable » | `JMAP_URL` est fausse, ou pointe vers Harfang lui-même. | Vérifiez qu'elle répond : `curl -i <JMAP_URL>/.well-known/jmap` |
 | « Serveur de courriel injoignable » (mode IMAP) | Nom, port ou sécurité erronés. | Le port 993 va avec `tls`, le port 143 avec `starttls`. Une erreur de certificat signifie que le nom ne correspond pas au certificat. |
 | « Identifiants refusés » | Mauvais mot de passe, ou double authentification. | Utilisez un mot de passe d'application. |
-| « Envoi refusé par le serveur » | `SMTP_PORT` ou `SMTP_SECURITY` erronés, ou le serveur refuse l'adresse d'envoi. | Le port 587 va avec `starttls`, le port 465 avec `tls`. Vérifiez l'adresse dans **Réglages → Compte** ; la ligne `envoi.echec` du journal donne la réponse du serveur. |
-| Les messages partent sans nom | Mode IMAP : le serveur ne le connaît pas. | Chaque personne l'indique dans **Réglages → Compte**. |
+| « Envoi refusé par le serveur » | `SMTP_PORT` ou `SMTP_SECURITY` erronés, ou le serveur refuse l'adresse d'envoi. | Le port 587 va avec `starttls`, le port 465 avec `tls`. Vérifiez l'adresse dans **Paramètres → Compte** ; la ligne `envoi.echec` du journal donne la réponse du serveur. |
+| Les messages partent sans nom | Mode IMAP : le serveur ne le connaît pas. | Chaque personne l'indique dans **Paramètres → Compte**. |
 | « Trop de tentatives » | Limite de connexions atteinte. | Attendez 10 minutes. |
 | Les nouveaux courriels tardent | Le proxy coupe ou met en tampon le flux en direct. | Voir [Derrière un proxy inverse](#derrière-un-proxy-inverse) ; le journal montre `direct.interrompu`. |
 | Pas de notification | Voir ci-dessous. | |
@@ -806,7 +806,7 @@ Pour signaler une faille, voir [SECURITY.md](../../SECURITY.md).
 1. Harfang doit être servi en **HTTPS**.
 2. Sur **iPhone ou iPad**, il faut d'abord l'ajouter à l'écran d'accueil (bouton Partager → *Sur l'écran
    d'accueil*), puis l'ouvrir depuis cette icône.
-3. Dans **Réglages → Notifications**, activez les notifications. La ligne d'état indique où en est l'abonnement,
+3. Dans **Paramètres → Notifications**, activez les notifications. La ligne d'état indique où en est l'abonnement,
    et « Afficher un essai » vérifie que l'appareil sait afficher une notification.
 4. Le journal du conteneur montre l'état de chaque appareil (`client.push-etat`) et chaque notification
    reçue (`client.sw-push`) :

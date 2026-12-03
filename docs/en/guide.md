@@ -83,7 +83,7 @@ the others expand with a click on their header.
 - **Importance**: a high-importance message carries a red “!” next to its date; a low-importance one, an arrow.
 - **Read receipt requested**: Harfang says so above the message, with **Send the receipt** and **Don’t send**. Nothing is
   sent without you, and the question does not come back; if the receipt would go somewhere other than the sender, the
-  address is shown. Nothing is asked for junk. Settings → Reading → “Requested read receipts” can refuse them all. A
+  address is shown. Nothing is asked for junk. Settings → Reading → “Ask me about read receipts”, turned off, refuses them all. A
   receipt that comes back to you says plainly who opened your message.
 - **Returned message** (“Undelivered Mail”, “Delivery Status Notification”): above the report, Harfang says plainly to whom the
   message was not delivered and why (address does not exist, mailbox full, message too large, refused for lack of SPF, DKIM or
@@ -103,20 +103,21 @@ the others expand with a click on their header.
 - **Links**: an email address opens Harfang's editor; a link to another part of the message leads there. A link to a web page
   opens without its tracking parameters (`utm_source`, `fbclid`, `gclid`…), and without the detour through Google, Facebook or
   YouTube when the target address is written in it: the site does not learn which newsletter you came from. The message itself
-  keeps its links, and security detours an organization wants (Outlook Safe Links) stay. Settings → Reading → “Opened links”:
-  “As they are” does without it.
+  keeps its links, and security detours an organization wants (Outlook Safe Links) stay. Settings → Reading → “Open links without their
+  tracking parameters”, turned off, does without it.
 - **Translate** (if the administrator installed a translator): a message written in another language than Harfang's says so
   above its text, with **Translate to English**. The translation takes the text's place, formatting, links and images included,
   and **Show original** goes back; the message itself is not changed. “Don't offer it again for this language” remembers;
   the message's “⋯” menu always translates, even without an offer. Only the message's text goes to your server's translator,
-  nowhere else. Settings → Reading → “Translation”: offer it or not, into which language, and the languages no longer offered.
+  nowhere else. Settings → Reading → “Offer to translate a message written in another language”, “Translate to”, and the languages
+  no longer offered.
 - **Assistant** (if the administrator chose one): the sparkle in a conversation's header, or “Summarize the conversation” in a
   message's “⋯” menu, writes its summary above its messages: a few lines, to copy or redo. **Suggest a reply…** (same menu, or
   the sparkle in the quick reply) writes a draft from what you want to say (“yes for Thursday, ask what time”); **Reply with
   this text** puts it in the compose window, above the quoted message — or in the quick reply —, where you read it over before
   sending. The assistant can be wrong: what it writes is read apart, never in place of a message. Only the conversation you are
   reading goes to the model (without the quoted history or the recipients), and only when you ask; the summary says who wrote
-  it. Settings → Reading → “Assistant”: offer it or not.
+  it. Settings → Reading → “Offer to summarize a conversation and draft a reply”, turned off, hides it.
 - **Signed or encrypted message**: a signature (S/MIME or PGP) is mentioned below the message; Harfang does not verify it. An
   encrypted message cannot be read here: Harfang says so, and its content stays as an attachment. A message without text says so too.
 - **Very long conversation**: beyond what your server returns at once (500 messages as a rule), its hundred most
@@ -182,7 +183,7 @@ time. They follow the person from one device to another, account by account.
   (over 2, 5, 10 or 25 MB), with the attachment that weighs the most; check them, move them to the trash, with “Undo”.
   Below, those who send the most of these large messages, to delete at once. The trash and junk are emptied from there, and the newsletters are one click away. A mailbox that is 90% full says so, once a
   day, with a way to fix it.
-- **New senders to screen** (Settings → Reading → “New senders”: “Screen them first”): the first message from someone who
+- **New senders to screen** (Settings → Reading → “Screen new senders first”): the first message from someone who
   never wrote to you, and whom you never wrote to, goes to a “To screen” folder rather than the inbox. A notice above the
   inbox says how many are waiting; “Screen them” shows them, by sender. **Accept** brings their messages back to the inbox,
   where the next ones will arrive; **Refuse** blocks them (with the server's rules, if it has them) and moves their messages
@@ -696,19 +697,34 @@ What you choose can be read on the lock screen. With local accounts, what must n
 
 ## Settings
 
-The settings button is at the top right (on a phone: in the account menu).
+The **Settings** button (the gear) is at the top right (on a phone: in the account menu).
 
 ![Settings](../images/en/reglages.jpg)
 
-The sections are grouped by subject. Those your mail server cannot serve are not shown.
+The sections are grouped by subject, on the left; those your mail server cannot serve are not shown. With the keyboard, the
+arrow keys move from one section to the next.
+
+- **Search settings**, at the top of the list, looks through every section: a setting's name, its help and its choices,
+  regardless of accents. `Enter` opens the first result: its section opens, and the setting lights up for a moment. `Esc`
+  clears the search.
+- **Everything applies at once** and saves itself: the header says “Saving…”, then “Saved”. Without a network it says
+  “Waiting for the network”: your settings are kept on the device, and reach the server when the network is back. Two-way
+  choices are switches.
+- **“This device only”** marks the settings that stay on the device where you make them (style, density, language,
+  shortcuts, text size…); the others follow you from one device to another.
+- What has its own **Save** button (your name, your password, the automatic reply, the sending identity) waits for that
+  button: changing section or closing the window first asks “Discard your changes?”.
+- The **language** changes when the page reloads: once chosen, **Reload now** applies it, whenever you like.
+- On a **phone**, settings take the whole screen: the list of sections, then the chosen section, with “‹ Settings” to go
+  back (the Back button and `Esc` go back too).
 
 | Group | Section | Content |
 |---|---|---|
-| Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
+| Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts |
 | | Accessibility | Text size (up to 200%), more legible or dyslexia font, reduced motion, high contrast, screen reader announcements |
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover, quick steps |
-| | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, requested read receipts, quoted text, opened links (without tracking parameters), translation, assistant, verified senders’ logos, new senders to screen, senders without warnings, ignored conversations |
-| Mail | Composing | Font, undo send, forgotten attachment, default reply, addresses on other sites, signature, templates and their fields |
+| | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, read receipts, folded quoted text, links opened without tracking parameters, translation offer, assistant, verified senders’ logos, new senders screened first, senders without warnings, ignored conversations |
+| Mail | Composing | Font, undo send, forgotten attachments, reply all by default, addresses on other sites, signature, templates and their fields |
 | | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
 | | Offline | Keep messages, and their attachments, on this device to open without a network; what is waiting for the network |
 | | Categories | Name of each color (not with Outlook.com or Exchange, which keep neither tags, pins nor snoozes) |
@@ -718,7 +734,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | Harfang | Mail accounts | With local accounts: your mail accounts, their title, color and order |
 | | Profile and security | Your name, your Harfang password, two-step verification, passkeys (Face ID, Touch ID), connected devices and signing them out |
 | | Administration | Administrators only: people, invitations, allowed servers, backups, sign-in log |
-| | About | The Harfang version (and the notice when a new one is out), how it is running, the open account and what it offers, links to help |
+| | About | The Harfang version (and the notice when a new one is out), how it is running, the open account and what it offers, links to help, debug mode |
 
 ![The signature and its formatting bar](../images/en/reglages-redaction.jpg)
 

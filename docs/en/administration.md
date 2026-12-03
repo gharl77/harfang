@@ -280,7 +280,7 @@ length of the conversation sent and of what is written.
 Either way, a request sends the text of the messages of the conversation being read, without the quoted history or the
 recipients, the most recent first, up to `ASSISTANT_MAX_CHARS` characters; what the model writes reaches the page as it is
 written, and nothing is kept. One request at a time per person, three in all. Each person can hide the assistant
-(Settings → Reading → “Assistant”). A refusal from the model (key, model not found, overload, conversation too long) shows in
+(Settings → Reading → “Offer to summarize a conversation and draft a reply”). A refusal from the model (key, model not found, overload, conversation too long) shows in
 the page and, with its reason, in the log (`assistant.refus`).
 
 ## Mail servers
@@ -675,7 +675,7 @@ Event names are in French. The main ones:
 
 Logs **never** contain a password or any email content; addresses are shortened (`ca…@example.com`).
 
-On the browser side, each person can turn on **Settings → Appearance → Debug mode**: the detail of every
+On the browser side, each person can turn on **Settings → About → Debug mode**: the detail of every
 operation is then written to the browser console. Unexpected errors are always written there, and reported
 to the server log as `client.erreur-js`.
 

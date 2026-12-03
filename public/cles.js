@@ -2,7 +2,7 @@
 // l'empreinte ne quittent jamais l'appareil : Harfang ne reçoit qu'une signature, et un secret que l'appareil refait chaque fois
 // (l'extension « PRF » ; voir lib/cles.js). Le mot de passe reste toujours possible.
 import { api } from './jmap.js';
-import { confirmDialog, fullDate, h, icon, t, toast } from './ui.js';
+import { confirmDialog, fullDate, h, icon, t, toast, whenShown } from './ui.js';
 
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const bin = (s) => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(s).length + 3) % 4)), (c) => c.charCodeAt(0));
@@ -244,6 +244,6 @@ export function keysSetting() {
     } catch (e) { box.replaceChildren(head, h('p.form-error', t(e.message))); }
   };
   box.replaceChildren(head, h('p.muted', t('Chargement…')));
-  load();
+  whenShown(box, load);
   return box;
 }

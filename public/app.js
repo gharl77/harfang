@@ -1516,7 +1516,7 @@ export function settingsCtx(section) {
     section, session: S.session, identities: S.identities, extraSections: L.on ? localSections() : null, person: L.on ? L.user.display || L.user.name : '',
     account: accountName(), accountId: L.on ? L.active?.id || '' : '', noKeywords: S.noKeywords, calendars: has(CAP.calendars) || !!S.session.feeds, alarms: readAlarms, badgeNow, pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
-    reload: () => { closeReader(); loadList(); }, boxes: S.boxes, role, sync, away: refreshAway, goHome: () => openShared(null), makeRoom, setScreening,
+    reload: () => { closeReader(); loadList(); }, boxes: S.boxes, role, sync, away: refreshAway, goHome: () => openShared(null), makeRoom, setScreening, shortcuts: showShortcuts,
   };
 }
 export const openSettings = (section) => { if (S.started) openSettingsDialog(settingsCtx(section)); };

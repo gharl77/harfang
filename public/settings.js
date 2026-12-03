@@ -1,5 +1,5 @@
 // Panneau des réglages, organisé par sections comme dans Outlook et Gmail.
-import { h, icon, ibtn, t, toast, dialog, confirmDialog, copyText, prefs, prefsRoom, savePrefs, fmtSize, fullDate, signatureFor, lang } from './ui.js';
+import { h, icon, ibtn, t, toast, dialog, confirmDialog, copyText, prefs, prefsRoom, savePrefs, flushPrefs, onPrefsSync, deviceOnly, whenShown, markSaved, fmtSize, fullDate, signatureFor, lang } from './ui.js';
 import { richTools } from './richtext.js';
 import { applyChoices, pushSupported, enablePush, disablePush, pushStatus, sampleNotice, testNotification, reportPush } from './push.js';
 import { jmap, has, CAP, diag, debugOn, setDebug } from './jmap.js';
@@ -34,20 +34,45 @@ export function settingsTabs(ctx) {
 
 export function openSettings(ctx) {
   const fail = (e) => toast(t(e?.message || 'Erreur'), { error: true });
-  const field = (label, control, help) => h('label.setting', h('span.setting-label', label, help && h('small', help)), control);
-  const select = (key, options, after) => h('select.field', { onchange: (e) => { prefs[key] = e.target.value; savePrefs(); ctx.refresh(); after?.(); } },
+  let seq = 0;
+  const uid = (p) => `set-${p}${++seq}`;
+  // Un réglage : un nom court, sa commande, et l'aide à part, que le lecteur d'écran lit après le nom (aria-describedby).
+  // « Cet appareil seulement » : ce réglage ne suit pas la personne sur ses autres appareils (voir deviceOnly).
+  const field = (label, control, help) => {
+    const key = control.dataset?.pref, here = key && deviceOnly(key) && h('span.here', { id: uid('d') }, t('Cet appareil seulement'));
+    const tip = help && h('small.setting-help', { id: uid('h') }, help);
+    // Un bouton garde son propre nom ; l'étiquette le décrit.
+    const own = !/^(INPUT|SELECT|TEXTAREA)$/.test(control.tagName), name = own ? h('span.setting-label', { id: uid('n') }, label) : h('label.setting-label', { for: control.id ||= uid('c') }, label);
+    const said = [control.getAttribute('aria-describedby'), own && name.id, here?.id, tip?.id].filter(Boolean).join(' ');
+    if (said) control.setAttribute('aria-describedby', said);
+    return h('div.setting', h('div.setting-text', h('span.setting-name', name, here), tip), control);
+  };
+  const select = (key, options, after) => h('select.field', { 'data-pref': key, onchange: (e) => { prefs[key] = e.target.value; savePrefs(); ctx.refresh(); after?.(); } },
     options.map(([v, l]) => h('option', { value: v, selected: prefs[key] === v }, l)));
-  const pane = h('div.set-pane');
+  // Deux états : un interrupteur, qui s'applique aussitôt. « on » et « off » : les valeurs gardées.
+  const toggle = (key, after, on = 'on', off = 'off') => h('input.switch', { type: 'checkbox', role: 'switch', 'data-pref': key, checked: prefs[key] === on,
+    onchange: (e) => { prefs[key] = e.target.checked ? on : off; savePrefs(); ctx.refresh(); after?.(e.target); } });
 
   const sections = {
-    look: [t('Apparence'), 'image', () => [
-      field(t('Style'), select('theme', [['dark', t('BD nocturne (sombre)')], ['light', t('Ligne claire (clair)')], ['auto', t('Selon le système')]])),
-      field(t('Densité de la liste'), select('density', [['roomy', t('Aérée')], ['cozy', t('Confortable')], ['compact', t('Compacte')]])),
-      field(t('Langue'), select('lang', [['', t('Selon le navigateur')], ['fr', 'Français'], ['en', 'English']], () => location.reload())),
-      field(t('Raccourcis clavier à une touche'), select('keys', [['on', t('Activés')], ['off', t('Désactivés')]]), t('Par exemple R pour répondre. Les flèches et Échap restent actifs.')),
-      field(t('Mode débogage'), h('input.switch', { type: 'checkbox', role: 'switch', checked: debugOn(), onchange: (e) => setDebug(e.target.checked) }),
-        t('Écrit le détail de chaque opération dans la console du navigateur. Utile pour chercher une panne.')),
-    ]],
+    look: [t('Apparence'), 'image', () => {
+      // Changer de langue recharge Harfang : seulement quand on le demande, pas au simple choix dans la liste.
+      const was = prefs.lang;
+      const apply = h('div.set-apply', { hidden: true }, h('span', t('Harfang se recharge pour changer de langue.')),
+        h('button.btn.primary', { type: 'button', onclick: () => {
+          prefs.lang = pick.value; savePrefs();
+          Promise.race([flushPrefs(true), new Promise((r) => setTimeout(r, 1500))]).finally(() => location.reload());
+        } }, t('Recharger maintenant')));
+      const pick = h('select.field', { 'data-pref': 'lang', onchange: () => { apply.hidden = pick.value === was; } },
+        [['', t('Selon le navigateur')], ['fr', 'Français'], ['en', 'English']].map(([v, l]) => h('option', { value: v, selected: was === v, lang: v || null }, l)));
+      return [
+        field(t('Style'), select('theme', [['dark', t('BD nocturne (sombre)')], ['light', t('Ligne claire (clair)')], ['auto', t('Selon le système')]])),
+        field(t('Densité de la liste'), select('density', [['roomy', t('Aérée')], ['cozy', t('Confortable')], ['compact', t('Compacte')]])),
+        field(t('Langue'), pick), apply,
+        field(t('Raccourcis clavier à une touche'), toggle('keys'), [t('Par exemple R pour répondre. Les flèches et Échap restent actifs.'),
+          ctx.shortcuts && [' ', h('button.linkbtn.inline-link', { type: 'button', onclick: () => ctx.shortcuts() }, t('Voir les raccourcis'))]]),
+        h('p.muted.set-note', t('« Cet appareil seulement » : le réglage reste sur cet appareil. Les autres vous suivent d’un appareil à l’autre.')),
+      ];
+    }],
     // Voir acces.js. Les courriels reçus n'en changent pas : ils grandissent seulement avec le reste.
     access: [t('Accessibilité'), 'access', () => [
       field(t('Taille du texte'), select('textSize', SIZES.map((v) => [v, v === '100' ? t('{0} % (normale)', v) : t('{0} %', v)])),
@@ -56,16 +81,15 @@ export function openSettings(ctx) {
         t('Pour la dyslexie : OpenDyslexic si elle est installée sur l’appareil, sinon Comic Neue, avec plus d’espace entre les lettres, les mots et les lignes, sans capitales ni italiques imposées. Les courriels reçus gardent leur police.')),
       field(t('Mouvement'), select('motion', [['auto', t('Selon le système')], ['reduce', t('Réduit : sans animations')]])),
       field(t('Contraste'), select('contrast', [['auto', t('Selon le système')], ['more', t('Élevé')]]), t('Texte secondaire, bordures et contours plus francs ; liens soulignés.')),
-      field(t('Lecteur d’écran'), select('announce', [['on', t('Annoncer les nouveaux messages et les résultats d’une recherche')], ['off', t('Ne rien annoncer de plus')]]),
-        t('Ce qui arrive dans la liste ouverte, et le nombre de résultats d’une recherche, sont dits sans rien montrer.')),
-      h('p.muted', t('La taille du texte est propre à cet appareil ; le reste vous suit d’un appareil à l’autre.')),
+      field(t('Annoncer les nouveaux messages et les résultats d’une recherche'), toggle('announce'),
+        t('Pour un lecteur d’écran : ce qui arrive dans la liste ouverte, et le nombre de résultats d’une recherche, sont dits sans rien montrer.')),
     ]],
     list: [t('Liste des messages'), 'list', () => {
       const QUICK = [['archive', t('Archiver')], ['trash', t('Supprimer')], ['read', t('Lu / non lu')], ['flag', t('Indicateur')], ['todo', t('À faire')], ['pin', t('Épingler')], ['junk', t('Indésirable')]];
       return [
         field(t('Aperçu du texte'), select('preview', [['0', t('Aucun')], ['1', t('1 ligne')], ['2', t('2 lignes')]])),
-        field(t('Photo ou initiales de l’expéditeur'), select('avatars', [['on', t('Afficher')], ['off', t('Masquer')]])),
-        field(t('Regrouper par conversation'), select('threads', [['on', t('Oui')], ['off', t('Non, un message par ligne')]], ctx.reload)),
+        field(t('Photo ou initiales de l’expéditeur'), toggle('avatars')),
+        field(t('Regrouper par conversation'), toggle('threads', ctx.reload), t('Sinon, un message par ligne.')),
         field(t('Trier par'), select('sort', [['date', t('Date')], ['from', t('Expéditeur')], ['subject', t('Objet')], ['size', t('Taille')]], ctx.reload)),
         h('div.setting.col', h('span.setting-label', t('Actions rapides au survol'), h('small', t('Les boutons qui apparaissent sur une ligne de la liste.'))),
           h('div.checks', QUICK.map(([key, label]) => h('label.inline', h('input.check', { type: 'checkbox', checked: prefs.quick.includes(key),
@@ -74,7 +98,7 @@ export function openSettings(ctx) {
       ];
     }],
     notif: [t('Notifications'), 'bell', () => {
-      const notify = h('input.switch', { type: 'checkbox', role: 'switch', checked: prefs.notify && globalThis.Notification?.permission === 'granted', disabled: !globalThis.Notification,
+      const notify = h('input.switch', { type: 'checkbox', role: 'switch', 'data-pref': 'notify', checked: prefs.notify && globalThis.Notification?.permission === 'granted', disabled: !globalThis.Notification,
         onchange: async () => {
           if (notify.checked && Notification.permission !== 'granted') notify.checked = (await Notification.requestPermission()) === 'granted';
           prefs.notify = notify.checked; savePrefs(); more.hidden = !notify.checked;
@@ -101,7 +125,7 @@ export function openSettings(ctx) {
             setTimeout(paintPush, 2500);
           } }, t('Réabonner cet appareil'))].filter(Boolean));
       };
-      paintPush();
+      whenShown(pushLine, paintPush);
       // Ce qu'elles montrent, avec un exemple : on voit tout de suite ce qu'on choisit.
       const card = h('div.notice', { role: 'img' });
       const paintCard = () => {
@@ -117,7 +141,7 @@ export function openSettings(ctx) {
           t('Avec l’expéditeur, sur cet appareil. Ce que vous choisissez peut se lire sur l’écran verrouillé.')),
         card,
         apple && h('p.muted.notice-apple', t('Sous le titre, l’iPhone et l’iPad ajoutent d’eux-mêmes « from » et le nom de l’icône : aucun site ne peut l’enlever. Ce nom se choisit en ajoutant Harfang à l’écran d’accueil.')),
-        'setAppBadge' in navigator && field(t('Nombre de non lus sur l’icône'), h('input.switch', { type: 'checkbox', role: 'switch', checked: prefs.notifBadge, onchange: (e) => { prefs.notifBadge = e.target.checked; savePrefs(); ctx.badgeNow?.(); changed(); } }),
+        'setAppBadge' in navigator && field(t('Nombre de non lus sur l’icône'), h('input.switch', { type: 'checkbox', role: 'switch', 'data-pref': 'notifBadge', checked: prefs.notifBadge, onchange: (e) => { prefs.notifBadge = e.target.checked; savePrefs(); ctx.badgeNow?.(); changed(); } }),
           t('Sur l’icône de Harfang, une fois installé (écran d’accueil, Dock, barre des tâches).')));
       // Quand, de qui, de quels dossiers : sur cet appareil.
       const quietRow = h('div.quiet-hours', { hidden: !prefs.notifQuiet }, ...[['notifFrom', t('De')], ['notifTo', t('à')]].map(([key, label]) => h('label.inline', h('span', label), h('input.field', { type: 'time', value: prefs[key], required: true, onchange: (e) => { if (!e.target.value) return; prefs[key] = e.target.value; savePrefs(); changed(); } }))));
@@ -129,7 +153,7 @@ export function openSettings(ctx) {
         savePrefs(); changed();
       } }), h('span', ctx.boxName(box))));
       more.append(
-        field(t('Heures calmes'), h('input.switch', { type: 'checkbox', role: 'switch', checked: prefs.notifQuiet, onchange: (e) => { prefs.notifQuiet = e.target.checked; quietRow.hidden = !prefs.notifQuiet; savePrefs(); changed(); } }), t('Aucune notification de courriel pendant ces heures. Les rappels d’agenda, eux, arrivent.')),
+        field(t('Heures calmes'), h('input.switch', { type: 'checkbox', role: 'switch', 'data-pref': 'notifQuiet', checked: prefs.notifQuiet, onchange: (e) => { prefs.notifQuiet = e.target.checked; quietRow.hidden = !prefs.notifQuiet; savePrefs(); changed(); } }), t('Aucune notification de courriel pendant ces heures. Les rappels d’agenda, eux, arrivent.')),
         quietRow,
         field(t('De qui'), select('notifPeople', [['all', t('Tout le monde')], ['known', t('Mes contacts et les personnes à qui j’ai écrit')], ['list', t('Seulement ces adresses')]], () => { listBox.hidden = prefs.notifPeople !== 'list'; changed(); })),
         listBox,
@@ -138,8 +162,8 @@ export function openSettings(ctx) {
         field(t('Notifications de nouveaux courriels'), notify, t('Même quand Harfang est fermé, si l’appareil le permet. Sur iPhone, ajoutez d’abord Harfang à l’écran d’accueil.')),
         more,
         pushLine,
-        ctx.calendars && field(t('Rappels d’agenda'), select('remind', [['off', t('Jamais')], ['own', t('Ceux que l’événement demande')], ['0', t('À l’heure, si l’événement n’en demande pas')], ['5', t('5 minutes avant, si l’événement n’en demande pas')], ['10', t('10 minutes avant, si l’événement n’en demande pas')], ['15', t('15 minutes avant, si l’événement n’en demande pas')], ['30', t('30 minutes avant, si l’événement n’en demande pas')], ['60', t('1 heure avant, si l’événement n’en demande pas')]], () => ctx.alarms?.()),
-          ctx.extraSections ? t('Harfang ouvert, ou fermé pour les comptes à l’écoute.') : t('Pendant que Harfang est ouvert.')),
+        ctx.calendars && field(t('Rappels d’agenda'), select('remind', [['off', t('Jamais')], ['own', t('Ceux que l’événement demande')], ['0', t('À l’heure')], ['5', t('5 minutes avant')], ['10', t('10 minutes avant')], ['15', t('15 minutes avant')], ['30', t('30 minutes avant')], ['60', t('1 heure avant')]], () => ctx.alarms?.()),
+          [t('Pour un événement qui n’en demande pas : les autres gardent le leur.'), ' ', ctx.extraSections ? t('Harfang ouvert, ou fermé pour les comptes à l’écoute.') : t('Pendant que Harfang est ouvert.')]),
         ...(ctx.notifExtra?.() || []),
       ];
     }],
@@ -153,24 +177,24 @@ export function openSettings(ctx) {
           ctx.session?.relay ? t('Elles passent par le serveur Harfang : l’expéditeur voit le serveur, pas votre appareil ni votre navigateur. Il peut quand même savoir que le message a été ouvert. Jamais dans les indésirables.')
             : t('Les images externes peuvent indiquer à l’expéditeur que vous avez ouvert son message. Jamais dans les indésirables.')),
         allowedImages(),
-        field(t('Accusés de lecture demandés'), select('receipts', [['ask', t('Me demander chaque fois')], ['never', t('Ne jamais en envoyer')]]),
-          t('Un expéditeur peut demander d’être averti quand vous ouvrez son message. Rien ne part sans votre accord.')),
-        field(t('Texte cité dans les réponses'), select('quotes', [['off', t('Toujours afficher')], ['fold', t('Replier derrière « ••• »')]]),
+        field(t('Me demander pour les accusés de lecture'), toggle('receipts', null, 'ask', 'never'),
+          t('Un expéditeur peut demander d’être averti quand vous ouvrez son message. Sinon, il n’en reçoit jamais : rien ne part sans votre accord.')),
+        field(t('Replier le texte cité derrière « ••• »'), toggle('quotes', null, 'fold', 'off'),
           t('L’historique repris sous une réponse. Rien n’est retiré du message.')),
-        field(t('Liens ouverts'), select('cleanLinks', [['on', t('Sans leurs paramètres de suivi')], ['off', t('Tels quels')]]),
+        field(t('Ouvrir les liens sans leurs paramètres de suivi'), toggle('cleanLinks'),
           t('Un lien perd ce qui dit d’où vous venez (utm_source, fbclid…), et le détour d’un service qui note le clic (Google, Facebook…). Le message n’est pas modifié.')),
-        ctx.session.translate && field(t('Traduction'), select('translateOffer', [['on', t('Proposer de traduire un message écrit dans une autre langue')], ['off', t('Ne pas le proposer')]]),
+        ctx.session.translate && field(t('Proposer de traduire un message écrit dans une autre langue'), toggle('translateOffer'),
           t('Par le traducteur de votre serveur. Le menu « ⋯ » d’un message traduit toujours ; le message n’est pas modifié.')),
         ctx.session.translate && field(t('Traduire vers'), select('translateTo', [['', t('La langue de Harfang ({0})', langName(lang()))],
           ...languagesNow().filter((l) => baseLang(l.code) !== baseLang(lang())).map((l) => [l.code, langName(l.code)]).sort((x, y) => x[1].localeCompare(y[1], lang()))])),
         ctx.session.translate && neverList(),
-        ctx.session.assistant && field(t('Assistant'), select('assistant', [['on', t('Proposer de résumer une conversation et de rédiger une réponse')], ['off', t('Ne pas le proposer')]]),
+        ctx.session.assistant && field(t('Proposer de résumer une conversation et de rédiger une réponse'), toggle('assistant'),
           ctx.session.assistant.where === 'claude' ? t('Par Claude, d’Anthropic. Le texte d’une conversation ne lui est envoyé que lorsque vous demandez un résumé ou un brouillon.')
             : t('Par « {0} », le modèle choisi par votre administrateur. Le texte d’une conversation ne lui est envoyé que lorsque vous demandez un résumé ou un brouillon.', ctx.session.assistant.model)),
-        ctx.session.bimi && field(t('Logos des expéditeurs vérifiés'), select('bimi', [['on', t('Les montrer')], ['off', t('Garder les initiales')]]),
+        ctx.session.bimi && field(t('Logos des expéditeurs vérifiés'), toggle('bimi'),
           t('Une marque qui protège son nom peut publier son logo (BIMI) : il remplace les initiales, pour un message qu’elle a bien signé. Le serveur Harfang le cherche, une fois par jour.')),
-        !ctx.session.viewing && ctx.setScreening && field(t('Nouveaux expéditeurs'), select('screen', [['off', t('Dans la boîte de réception')], ['on', t('À trier d’abord')]], async () => {
-          try { await ctx.setScreening(prefs.screen === 'on'); ctx.refresh(); } catch (e) { prefs.screen = 'off'; savePrefs(); toast(t(e.message), { error: true }); }
+        !ctx.session.viewing && ctx.setScreening && field(t('Trier d’abord les nouveaux expéditeurs'), toggle('screen', async (el) => {
+          try { await ctx.setScreening(prefs.screen === 'on'); ctx.refresh(); } catch (e) { prefs.screen = 'off'; el.checked = false; savePrefs(); toast(t(e.message), { error: true }); }
         }), t('Le premier message de quelqu’un qui ne vous a jamais écrit, et à qui vous n’avez jamais écrit, attend dans « À trier » que vous l’acceptiez. Seuls les messages qui arrivent ensuite sont triés.')),
         trusted(),
         ignoredList(),
@@ -201,8 +225,8 @@ export function openSettings(ctx) {
         field(t('Taille du texte'), select('fontSize', [['10', '10 pt'], ['11', '11 pt'], ['12', '12 pt'], ['14', '14 pt']])),
         field(t('Annuler l’envoi'), select('undoSend', [['0', t('Désactivé')], ['5', t('5 secondes')], ['10', t('10 secondes')], ['20', t('20 secondes')], ['30', t('30 secondes')]]),
           t('Délai pendant lequel vous pouvez rattraper un message. Il part ensuite même si vous fermez Harfang.')),
-        field(t('Pièce jointe oubliée'), select('attachCheck', [['on', t('Demander avant d’envoyer')], ['off', t('Ne pas vérifier')]]), t('Quand le message parle d’une pièce jointe et qu’il n’en a pas.')),
-        field(t('Réponse par défaut'), select('replyAll', [['off', t('Répondre')], ['on', t('Répondre à tous')]]), t('S’applique à la touche R.')),
+        field(t('Vérifier les pièces jointes oubliées'), toggle('attachCheck'), t('Harfang demande avant d’envoyer un message qui parle d’une pièce jointe et n’en a pas.')),
+        field(t('Répondre à tous par défaut'), toggle('replyAll'), t('S’applique à la touche R.')),
         // Les liens « mailto: » des autres sites : le navigateur demande lui-même son accord.
         isSecureContext && navigator.registerProtocolHandler && field(t('Adresses des autres sites'), h('button.btn', { type: 'button', onclick: () => { try { navigator.registerProtocolHandler('mailto', location.origin + '/?mailto=%s'); toast(t('Votre navigateur vous demande maintenant son accord. S’il ne demande rien, c’est déjà fait, ou refusé dans ses réglages.'), { timeout: 9000 }); } catch (e) { fail(e); } } }, t('Les ouvrir avec Harfang')), t('Cliquer une adresse de courriel, ailleurs sur le Web, ouvrira un nouveau message ici.')),
         ...sigs,
@@ -226,7 +250,7 @@ export function openSettings(ctx) {
   function away() {
     if (!offlineAble()) return [h('p.muted', t('Ce navigateur ne le permet pas ici : Harfang doit être ouvert par une adresse https.'))];
     if (lastingSession() === false) return [h('p.muted', t('Pour garder des messages sur cet appareil, cochez « Rester connecté sur cet appareil » en vous connectant : c’est dire qu’il est à vous.'))];
-    const line = h('p.muted.push-state'), tools = h('div.btn-row'), pick = h('select.field', { onchange: async () => {
+    const line = h('p.muted.push-state'), tools = h('div.btn-row'), pick = h('select.field', { 'data-pref': 'offline', onchange: async () => {
       const want = pick.value, st = await offlineState().catch(() => ({ waiting: 0, changes: 0 }));
       if (!want && st.waiting + st.changes && !(await confirmDialog(t('Ne plus rien garder ?'), t('Ce qui attend le réseau sur cet appareil sera perdu : {0} messages, {1} changements.', st.waiting, st.changes), t('Tout effacer')))) { pick.value = prefs.offline; return; }
       if (want && netDown()) { pick.value = prefs.offline; toast(t('Hors ligne : cette action demande le réseau.'), { error: true }); return; }
@@ -245,10 +269,10 @@ export function openSettings(ctx) {
     };
     tools.append(h('button.btn', { type: 'button', onclick: () => { if (netDown()) toast(t('Hors ligne : cette action demande le réseau.'), { error: true }); else stock({ force: true }).catch(fail); } }, icon('refresh', 16), h('span', t('Mettre à jour'))),
       h('button.btn', { type: 'button', onclick: () => { pick.value = ''; pick.onchange(); } }, icon('trash', 16), h('span', t('Tout effacer'))));
-    const off = onKept(() => { if (line.isConnected) paint(); else if (shownOnce) off(); });
-    let shownOnce = false;
-    requestAnimationFrame(() => { shownOnce = true; });
-    paint();
+    whenShown(line, () => {
+      const off = onKept(() => { if (line.isConnected) paint(); else off(); });
+      paint();
+    });
     return [
       field(t('Garder sur cet appareil'), pick, t('Harfang s’ouvre alors sans réseau, sur cet appareil seulement.')),
       line, tools,
@@ -337,7 +361,7 @@ export function openSettings(ctx) {
     const paint = () => box.replaceChildren(...(ownRules() ? [h('p.muted', WHO())] : []),
       block('blocked', t('Expéditeurs bloqués'), t('Leurs messages vont directement dans le courrier indésirable.')),
       block('safe', t('Expéditeurs approuvés'), t('Leurs messages ne vont jamais aux indésirables et leurs images s’affichent toujours. Vos règles s’appliquent à eux aussi.')));
-    loadRules().then(paint).catch((e) => box.replaceChildren(h('p.form-error', t(e.message))));
+    whenShown(box, () => loadRules().then(paint).catch((e) => box.replaceChildren(h('p.form-error', t(e.message)))));
     return [box];
   }
   // Sous-adresses : une adresse rien qu'à un site (vous+boutique@…), et la règle qui range ce qui y arrive.
@@ -375,7 +399,7 @@ export function openSettings(ctx) {
             if (await confirmDialog(t('Supprimer la règle « {0} » ?', r.name), t('Les messages déjà classés ne bougent pas.'), t('Supprimer'))) act(() => deleteRule(r.id));
           }))) : h('p.muted', t('Aucune règle. Créez-en une ici, ou depuis un message avec « … → Créer une règle ».'))), subMaker(paint));
     };
-    loadRules().then(paint).catch((e) => box.replaceChildren(h('p.form-error', t(e.message))));
+    whenShown(box, () => loadRules().then(paint).catch((e) => box.replaceChildren(h('p.form-error', t(e.message)))));
     return [box];
   }
 
@@ -409,6 +433,8 @@ export function openSettings(ctx) {
       s.newer && (!ctx.extraSections || ctx.extraSections.admin) ? newerLine(s.newer) : null,
       h('dl.about-list', rows.flatMap(([k, v]) => [h('dt', k), h('dd', v || '—')])),
       h('div.btn-row', h('button.btn', { type: 'button', onclick: copy }, icon('clip', 16), h('span', t('Copier ces informations')))),
+      field(t('Mode débogage'), h('input.switch', { type: 'checkbox', role: 'switch', 'data-pref': 'debug', checked: debugOn(), onchange: (e) => setDebug(e.target.checked) }),
+        t('Écrit le détail de chaque opération dans la console du navigateur. Utile pour chercher une panne.')),
       h('div.setting.col', h('span.setting-label', t('Aide et documentation')),
         h('div.about-links', link(t('Guide d’utilisation'), `${REPO}/blob/main/docs/${lang()}/guide.md`), link(t('Nouveautés de chaque version'), `${REPO}/blob/main/CHANGELOG.md`),
           link(t('Code source'), REPO), link(t('Signaler un problème'), `${REPO}/issues`))),
@@ -436,11 +462,12 @@ export function openSettings(ctx) {
           await jmap([['Identity/set', { accountId: ctx.session.accountId, update: { [me.id]: { name: name.value.trim(), email: email.value.trim() } } }, 's']]);
           me.name = name.value.trim(); me.email = email.value.trim();
           out[0].textContent = me.email;
+          markSaved(save);
           toast(t('Identité enregistrée'));
         } catch (e) { fail(e); }
         save.disabled = false;
       } }, t('Enregistrer'));
-      out.push(h('div.setting.col', h('span.setting-label', t('Identité d’envoi'), h('small', t('Le nom et l’adresse qui accompagnent les messages que vous envoyez.'))),
+      out.push(h('div.setting.col', { 'data-save': '' }, h('span.setting-label', t('Identité d’envoi'), h('small', t('Le nom et l’adresse qui accompagnent les messages que vous envoyez.'))),
         h('div.two', h('label.stack', h('span', t('Nom affiché')), name), h('label.stack', h('span', t('Adresse')), email)), h('div', save)));
     }
     // « Faire de la place » : les messages les plus lourds, la corbeille et les indésirables, les infolettres (voir place.js).
@@ -448,37 +475,44 @@ export function openSettings(ctx) {
     if (has(CAP.quota)) {
       const wait = h('p.muted', t('Chargement…')), box = h('div.setting.col', h('span.setting-label', t('Espace utilisé')), wait, room);
       out.push(box);
-      jmap([['Quota/get', { accountId: ctx.session.accountId, ids: null }, 'q']], [CAP.quota]).then((r) => {
+      whenShown(box, () => jmap([['Quota/get', { accountId: ctx.session.accountId, ids: null }, 'q']], [CAP.quota]).then((r) => {
         const q = r.q.list.find((x) => x.resourceType === 'octets');
         if (!q) return wait.replaceWith(h('p.muted', t('Aucune limite définie.')));
         const max = q.hardLimit || q.limit || q.softLimit || 0;
-        wait.replaceWith(h('div', max ? h('progress.quota', { value: q.used, max }) : null,
-          h('p.muted', max ? t('{0} utilisés sur {1}', fmtSize(q.used), fmtSize(max)) : t('{0} utilisés', fmtSize(q.used)))));
-      }).catch(() => (room ? wait.remove() : box.remove()));
+        const used = max ? t('{0} utilisés sur {1}', fmtSize(q.used), fmtSize(max)) : t('{0} utilisés', fmtSize(q.used));
+        return wait.replaceWith(h('div', max ? h('progress.quota', { value: q.used, max, 'aria-label': t('Espace utilisé'), 'aria-valuetext': used }) : null, h('p.muted', used)));
+      }).catch(() => (room ? wait.remove() : box.remove())));
     } else if (room) out.push(h('div.setting.col', h('span.setting-label', t('Faire de la place'), h('small', t('Les messages les plus lourds, la corbeille et les indésirables à vider, les infolettres.'))), room));
     if (awayKind()) {
-      const on = h('input.switch', { type: 'checkbox', role: 'switch' });
+      // Elle se règle d'un coup, avec « Enregistrer » : une case à cocher plutôt qu'un interrupteur, qui s'appliquerait aussitôt.
+      const on = h('input.check', { type: 'checkbox' });
       const subject = h('input.field', { type: 'text', placeholder: t('Absent du bureau'), maxlength: '200' });
       const text = h('textarea.field', { rows: 5, placeholder: t('Votre message d’absence') });
       const from = h('input.field', { type: 'date' }), to = h('input.field', { type: 'date' });
+      const said = h('p.form-error', { id: uid('e'), role: 'alert', hidden: true });
+      // Ce qui ne va pas se dit sous les champs, et le champ en cause le sait (aria-invalid).
+      const wrong = (el, msg) => { said.textContent = msg; said.hidden = !msg; for (const x of [text, to]) { if (x === el) x.setAttribute('aria-invalid', 'true'); else x.removeAttribute('aria-invalid'); } if (el) { el.setAttribute('aria-describedby', said.id); el.focus(); } };
       const save = h('button.btn.primary', { type: 'button', disabled: true, onclick: async () => {
-        if (on.checked && !text.value.trim()) { text.focus(); return toast(t('Écrivez d’abord votre message d’absence.'), { error: true }); }
-        if (from.value && to.value && to.value < from.value) { to.focus(); return toast(t('La fin doit suivre le début.'), { error: true }); }
+        if (on.checked && !text.value.trim()) return wrong(text, t('Écrivez d’abord votre message d’absence.'));
+        if (from.value && to.value && to.value < from.value) return wrong(to, t('La fin doit suivre le début.'));
+        wrong(null, '');
         save.disabled = true;
         try {
           if (await writeAway(ctx.session.accountId, { on: on.checked, subject: subject.value.trim(), text: text.value, from: from.value, to: to.value })) { toast(on.checked ? t('Réponse automatique activée') : t('Réponse automatique désactivée')); ctx.away?.(); }
+          markSaved(save);
         } catch (e) { fail(e); }
         save.disabled = false;
         return undefined;
       } }, t('Enregistrer'));
-      out.push(h('div.setting.col', { id: 'absence' }, h('span.setting-label', t('Réponse automatique d’absence'), h('small', awayKind() === 'harfang' ? t('Envoyée par Harfang, une fois par semaine à chaque personne qui vous écrit : en tout temps si ce compte est à l’écoute, sinon pendant que Harfang est ouvert.') : t('Envoyée une fois à chaque personne qui vous écrit pendant la période.'))),
+      const block = h('div.setting.col', { id: 'absence', 'data-save': '' }, h('span.setting-label', t('Réponse automatique d’absence'), h('small', awayKind() === 'harfang' ? t('Envoyée par Harfang, une fois par semaine à chaque personne qui vous écrit : en tout temps si ce compte est à l’écoute, sinon pendant que Harfang est ouvert.') : t('Envoyée une fois à chaque personne qui vous écrit pendant la période.'))),
         h('label.inline', on, h('span', t('Activer la réponse automatique'))),
         h('div.two', h('label.stack', h('span', t('Du')), from), h('label.stack', h('span', t('Au')), to)),
-        subject, text, h('div', save)));
-      readAway(ctx.session.accountId).then((v) => {
+        h('label.stack', h('span', t('Objet')), subject), h('label.stack', h('span', t('Message')), text), said, h('div', save));
+      out.push(block);
+      whenShown(block, () => readAway(ctx.session.accountId).then((v) => {
         on.checked = v.on; subject.value = v.subject; text.value = v.text; from.value = v.from; to.value = v.to;
         save.disabled = false;
-      }).catch(fail);
+      }).catch((e) => { said.hidden = false; said.textContent = t('Impossible de lire la réponse automatique : {0}', t(e.message)); }));
     }
     // Les clés d'accès et les appareils connectés : en mode comptes locaux, ils sont dans « Profil et sécurité ».
     if (!ctx.extraSections) out.push(keysSetting(), devicesSetting());
@@ -499,24 +533,186 @@ export function openSettings(ctx) {
     ['Harfang', ['accounts', 'profile', 'admin', 'about']],
   ].map(([label, keys]) => [label, keys.filter((k) => sections[k])]).filter(([, keys]) => keys.length);
   let current = ctx.section && sections[ctx.section] ? ctx.section : 'look';
-  const nav = h('div.set-nav', { role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': t('Sections des paramètres') });
-  // Flèches haut et bas pour passer d'une section à l'autre, comme dans tout jeu d'onglets.
-  nav.addEventListener('keydown', (e) => {
-    if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
-    const tabs = [...nav.querySelectorAll('.set-tab')], i = tabs.indexOf(document.activeElement);
-    const j = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-    e.preventDefault(); tabs[j].click(); nav.querySelectorAll('.set-tab')[j].focus();
-  });
-  const show = (key) => {
-    current = key;
-    nav.replaceChildren(...GROUPS.flatMap(([label, keys]) => [GROUPS.length > 1 && h('div.set-group', { role: 'presentation' }, label),
-      ...keys.map((k) => h('button.set-tab', { type: 'button', role: 'tab', 'data-key': k, 'aria-selected': String(k === key), tabIndex: k === key ? 0 : -1, onclick: () => show(k) }, icon(sections[k][1], 16), h('span', sections[k][0])))]).filter(Boolean));
-    pane.replaceChildren(h('h3', sections[key][0]), ...sections[key][2]().filter(Boolean));
-    pane.scrollTop = 0;
-    requestAnimationFrame(() => nav.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' })); // au téléphone, les onglets défilent
+  // Écran large : les sections en onglets à gauche, la section choisie à droite. Au téléphone, ou dans une fenêtre étroite :
+  // la liste des sections, puis la section choisie en pleine page, avec de quoi revenir à la liste (comme les réglages du
+  // téléphone). Le bouton Retour et Échap y reviennent aussi, avant de fermer.
+  const compact = matchMedia('(max-width: 860px)'), tabbed = () => !compact.matches;
+  let step = ctx.section ? 'detail' : 'list', query = '', index = null, typing = 0, calm = 0;
+  const said = h('p.sr', { role: 'status' });
+  const state = h('span.set-state', { 'aria-hidden': 'true' });
+  const back = h('button.btn.set-back', { type: 'button', 'aria-label': t('Retour aux paramètres'), onclick: () => toList() }, icon('chevLeft', 16), h('span', t('Paramètres')));
+  const search = h('input.field.set-search', { type: 'search', placeholder: t('Rechercher un réglage'), 'aria-label': t('Rechercher dans les paramètres'), autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' });
+  const nav = h('div.set-nav'), found = h('div.set-found', { hidden: true }), body = h('div.set-section');
+  const pane = h('div.set-pane', { id: 'set-pane' }, body);
+  const side = h('div.set-side', h('div.set-find', icon('search', 16), search), nav);
+  const root = h('div.settings2', side, pane);
+
+  // ----- ce qui est écrit et pas encore enregistré (blocs à bouton Enregistrer : « data-save ») -----
+  const dirty = new Set();
+  root.addEventListener('input', (e) => { const b = e.target.closest?.('[data-save]'); if (b) dirty.add(b); });
+  root.addEventListener('set-saved', (e) => dirty.delete(e.target));
+  const unsaved = () => [...dirty].filter((b) => b.isConnected);
+  const leaveOk = async () => {
+    const open = unsaved();
+    if (open.length && !(await confirmDialog(t('Abandonner vos changements ?'), t('Ce que vous avez changé dans « {0} » n’est pas enregistré.', nameOf(open[0]) || open[0].getAttribute('aria-label') || ''), t('Abandonner')))) return false;
+    dirty.clear();
+    return true;
   };
-  show(current);
-  return dialog({ title: t('Paramètres'), ok: t('Fermer'), cancel: null, wide: true, body: h('div.settings2', nav, pane) });
+  // Sans rien à perdre, tout se fait aussitôt (sans attendre une promesse) : le curseur suit l'onglet choisi.
+  const guard = (fn) => (unsaved().length ? leaveOk().then((ok) => ok && fn()) : fn());
+
+  // ----- un réglage : son nom (sans l'aide), son aide ; un bloc à plusieurs commandes se lit comme un groupe nommé -----
+  function nameOf(el) {
+    const lab = el.querySelector(':scope > .setting-text .setting-label, :scope > .setting-label, :scope > summary');
+    if (!lab) return '';
+    const c = lab.cloneNode(true);
+    c.querySelectorAll('small, .here').forEach((x) => x.remove());
+    return c.textContent.replace(/\s+/g, ' ').trim();
+  }
+  const helpOf = (el) => [...el.querySelectorAll(':scope > .setting-text > .setting-help, :scope > .setting-label > small, :scope > summary > small')].map((x) => x.textContent).join(' ');
+  const tidy = (top) => {
+    for (const block of top.querySelectorAll('div.setting.col')) {
+      const lab = block.querySelector(':scope > .setting-label');
+      if (!lab || block.hasAttribute('role')) continue;
+      const tip = lab.querySelector(':scope > small');
+      block.setAttribute('role', 'group');
+      if (tip) { tip.id ||= uid('h'); block.setAttribute('aria-label', nameOf(block)); block.setAttribute('aria-describedby', tip.id); } else { lab.id ||= uid('g'); block.setAttribute('aria-labelledby', lab.id); }
+    }
+  };
+
+  // ----- la liste des sections, et la section montrée -----
+  const paintNav = () => {
+    const tabs = tabbed(), had = nav.contains(document.activeElement);
+    for (const [k, v] of Object.entries({ role: tabs ? 'tablist' : 'group', 'aria-orientation': tabs ? 'vertical' : null, 'aria-label': t('Sections des paramètres') })) { if (v) nav.setAttribute(k, v); else nav.removeAttribute(k); }
+    nav.replaceChildren(...GROUPS.flatMap(([label, keys]) => [GROUPS.length > 1 && (tabs ? h('div.set-group', { 'aria-hidden': 'true' }, label) : h('h3.set-group', label)),
+      ...keys.map((k) => h('button.set-tab', { type: 'button', id: `set-tab-${k}`, 'data-key': k, role: tabs ? 'tab' : null, 'aria-selected': tabs ? String(!query && k === current) : null,
+        'aria-controls': tabs ? 'set-pane' : null, tabIndex: !tabs || k === current ? 0 : -1, onclick: () => go(k) },
+      icon(sections[k][1], 16), h('span', sections[k][0]), h('span.set-chev', icon('chevRight', 16))))]).filter(Boolean));
+    if (had) nav.querySelector(`[data-key="${current}"]`)?.focus({ preventScroll: true });
+  };
+  const paintPane = () => {
+    const tabs = tabbed(), results = !!query && tabs;
+    pane.setAttribute('role', tabs && !results ? 'tabpanel' : 'region');
+    if (results) { pane.setAttribute('aria-label', t('Résultats de la recherche')); pane.removeAttribute('aria-labelledby'); } else { pane.removeAttribute('aria-label'); pane.setAttribute('aria-labelledby', tabs ? `set-tab-${current}` : 'set-title'); }
+  };
+  // Tout ce qui dépend de l'étape, de la recherche et de la largeur.
+  const paint = () => {
+    const tabs = tabbed();
+    root.dataset.step = step;
+    found.hidden = !query; body.hidden = !!query && tabs; nav.hidden = !!query && !tabs;
+    (tabs ? pane : side).append(found);
+    paintNav(); paintPane();
+    if (query) paintFound(); else { found.replaceChildren(); said.textContent = ''; }
+  };
+  const show = (key) => {
+    current = key; step = 'detail';
+    body.replaceChildren(h('h3', { id: 'set-title', tabIndex: -1 }, sections[key][0]), ...sections[key][2]().filter(Boolean));
+    tidy(body);
+    paint();
+    pane.scrollTop = 0;
+    if (!tabbed()) body.querySelector('h3').focus({ preventScroll: true });
+  };
+  const clearSearch = () => { clearTimeout(typing); query = ''; search.value = ''; };
+  // Une section : celle qui est déjà là garde ce qu'on y a fait ; une autre remplace la première, sans rien perdre en silence.
+  const go = (key) => {
+    if (key === current && body.childElementCount && (tabbed() || step === 'detail')) { clearSearch(); step = 'detail'; paint(); return true; }
+    return guard(() => { clearSearch(); show(key); return true; });
+  };
+  const toList = () => guard(() => {
+    step = 'list';
+    body.replaceChildren();
+    paint();
+    const item = nav.querySelector(`[data-key="${current}"]`);
+    item?.focus({ preventScroll: true }); item?.scrollIntoView({ block: 'nearest' });
+  });
+  // Flèches haut et bas pour passer d'un onglet à l'autre (écran large).
+  nav.addEventListener('keydown', (e) => {
+    if (!tabbed() || !['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
+    const tabs = [...nav.querySelectorAll('.set-tab')], i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    const j = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    e.preventDefault();
+    go(tabs[j].dataset.key);
+  });
+
+  // ----- chercher un réglage, dans toutes les sections -----
+  const fold = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  // Les sections sont construites sans être montrées : rien n'est demandé au serveur (voir whenShown).
+  const indexAll = () => {
+    const out = [], seen = new Set();
+    for (const [key, [where, , make]] of Object.entries(sections)) {
+      out.push({ key, name: '', where, words: fold(where) });
+      let probe;
+      try { probe = h('div', make()); } catch { continue; }
+      for (const el of probe.querySelectorAll('.setting')) {
+        const name = nameOf(el);
+        if (!name || seen.has(key + '\n' + name)) continue;
+        seen.add(key + '\n' + name);
+        out.push({ key, name, where, words: fold([name, helpOf(el), ...[...el.querySelectorAll('option')].map((o) => o.textContent), where].join(' ')) });
+      }
+    }
+    return out;
+  };
+  const paintFound = () => {
+    index ||= indexAll();
+    const terms = fold(query).split(/\s+/).filter(Boolean), named = (x) => terms.every((w) => fold(x.name || x.where).includes(w));
+    const hits = index.filter((x) => terms.every((w) => x.words.includes(w))).sort((a, b) => named(b) - named(a)).slice(0, 50);
+    const msg = !hits.length ? t('Aucun réglage ne correspond à « {0} ».', query) : hits.length > 1 ? t('{0} réglages trouvés', hits.length) : t('Un réglage trouvé');
+    said.textContent = msg;
+    found.replaceChildren(...[tabbed() && h('h3', t('Résultats de la recherche')), h('p.muted', { 'aria-hidden': 'true' }, msg),
+      hits.length && h('div.set-hits', hits.map((x) => h('button.set-hit', { type: 'button', onclick: () => reach(x) }, icon(sections[x.key][1], 16),
+        h('span.set-hit-text', h('strong', x.name || x.where), x.name && h('small', x.where)))))].filter(Boolean));
+  };
+  // Le réglage trouvé : sa section s'ouvre, il se montre un moment et reçoit le curseur.
+  const reach = async (x) => {
+    if (!(await go(x.key))) return;
+    const el = x.name && [...body.querySelectorAll('.setting')].find((s) => nameOf(s) === x.name);
+    if (!el) return body.querySelector('h3')?.focus();
+    el.scrollIntoView({ block: 'center' });
+    el.classList.add('is-found');
+    setTimeout(() => el.classList.remove('is-found'), 2400);
+    return (el.querySelector('input, select, textarea, button, summary, [contenteditable="true"]') || el).focus({ preventScroll: true });
+  };
+  search.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { query = search.value.trim(); paint(); }, 150); });
+  search.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && search.value) { e.preventDefault(); clearSearch(); paint(); } // Échap vide d'abord la recherche
+    else if (e.key === 'Enter') { e.preventDefault(); clearTimeout(typing); query = search.value.trim(); paint(); found.querySelector('.set-hit')?.click(); }
+    else if (e.key === 'ArrowDown' && found.querySelector('.set-hit')) { e.preventDefault(); found.querySelector('.set-hit').focus(); }
+  });
+  found.addEventListener('keydown', (e) => {
+    const list = [...found.querySelectorAll('.set-hit')], i = list.indexOf(document.activeElement);
+    if (i < 0 || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    (e.key === 'ArrowDown' ? list[i + 1] : list[i - 1] || search)?.focus();
+  });
+
+  // ----- l'enregistrement : chaque changement s'applique et s'enregistre de lui-même ; l'en-tête le dit -----
+  const SYNC = { saving: t('Enregistrement…'), saved: t('Enregistré'), waiting: t('En attente du réseau') };
+  onPrefsSync((s) => {
+    clearTimeout(calm);
+    state.textContent = SYNC[s] || ''; state.dataset.state = s;
+    if (s === 'saved') calm = setTimeout(() => { state.textContent = ''; }, 3000);
+    if (s === 'waiting') said.textContent = t('Vos réglages sont gardés sur cet appareil ; ils iront au serveur au retour du réseau.');
+  });
+  // La largeur change (téléphone tourné, fenêtre élargie) : la même section, à la manière de la nouvelle largeur.
+  const relayout = () => { if (tabbed()) step = 'detail'; if (step === 'detail' && !body.childElementCount) show(current); else paint(); };
+  compact.addEventListener('change', relayout);
+  if (tabbed() || step === 'detail') show(current); else paint();
+  const shown = dialog({ title: t('Paramètres'), body: root, ok: null, cancel: null, close: true, wide: true, className: 'settings-dlg', head: [back, state, said],
+    // Retour et Échap, au téléphone : d'abord la liste des sections. Rien d'écrit ne se perd sans qu'on le dise.
+    beforeClose: async (why) => {
+      if (why !== 'x' && !tabbed() && step === 'detail') { await toList(); return false; }
+      return leaveOk();
+    },
+    onOpen: () => {
+      // Au clavier sur un grand écran : on peut chercher tout de suite. Ailleurs, sans ouvrir le clavier de l'écran.
+      const to = !tabbed() ? (step === 'list' ? nav.querySelector('.set-tab') : body.querySelector('h3'))
+        : !ctx.section && matchMedia('(pointer: fine)').matches ? search : nav.querySelector('[aria-selected="true"]');
+      to?.focus({ preventScroll: true });
+      requestAnimationFrame(() => nav.querySelector(`[data-key="${current}"]`)?.scrollIntoView({ block: 'nearest' }));
+    } });
+  shown.finally(() => { compact.removeEventListener('change', relayout); onPrefsSync(null); clearTimeout(calm); clearTimeout(typing); });
+  return shown;
 }
 
 // ----- règles : résumé lisible et éditeur -----

@@ -81,7 +81,7 @@ pour les boîtes concernées : ils sont parfois désactivés par défaut.
       # OAUTH_MICROSOFT_TENANT: "identifiant-de-l-organisation"   # seulement pour une seule organisation
 ```
 
-Redéployez. Dans Harfang, **Réglages → Comptes de courriel → Ajouter un compte de courriel** propose alors
+Redéployez. Dans Harfang, **Paramètres → Comptes de courriel → Ajouter un compte de courriel** propose alors
 « Outlook.com, Hotmail, Microsoft 365 » dans la liste des fournisseurs.
 
 ![L'ajout d'un compte de courriel](../images/fr/ajout-compte.jpg)
@@ -134,7 +134,7 @@ depuis Harfang :
 ```
 
 À la connexion, Google demande alors la permission pour le courriel, l'agenda et les contacts ; on peut refuser
-l'agenda ou les contacts, Harfang ne relie que ce qui est permis. Un compte connecté avant : **Réglages →
+l'agenda ou les contacts, Harfang ne relie que ce qui est permis. Un compte connecté avant : **Paramètres →
 Comptes de courriel → Régler → Se reconnecter**.
 
 Ce lien avec l'agenda et les contacts de Google n'a été vérifié qu'avec un serveur simulé.

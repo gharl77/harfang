@@ -1,6 +1,6 @@
 // Mode comptes locaux : la personne se connecte à Harfang, puis passe d'un compte de courriel à l'autre.
 // Barre de comptes (pastilles), ajout et réglage d'un compte, profil, administration.
-import { h, t, icon, toast, dialog, placeToasts, confirmDialog, copyText, fullDate, shortDate, who, undoLabel, prefs, keepFocus, dayToUtc, fmtSize, locale } from './ui.js';
+import { h, t, icon, toast, dialog, placeToasts, confirmDialog, copyText, fullDate, shortDate, who, undoLabel, prefs, keepFocus, dayToUtc, fmtSize, locale, whenShown, markSaved } from './ui.js';
 import { api, jmap, ref, setEmails } from './jmap.js';
 import { currentEndpoint } from './push.js';
 import { devicesSetting } from './appareils.js';
@@ -465,17 +465,19 @@ export function localSections() {
       h('div', h('button.btn.primary', { type: 'button', onclick: () => accountDialog() }, icon('plus', 16), t('Ajouter un compte de courriel'))),
     ]],
     profile: [t('Profil et sécurité'), 'shield', () => {
-      const display = h('input.field', { type: 'text', maxlength: '120', value: L.user.display || '' });
+      const display = h('input.field', { type: 'text', id: 'set-display', maxlength: '120', autocomplete: 'name', value: L.user.display || '' });
       const cur = h('input.field', { type: 'password', autocomplete: 'current-password' }), next = h('input.field', { type: 'password', autocomplete: 'new-password', minlength: '10' });
       return [
         h('p.muted.about', t('Connecté à Harfang en tant que {0}', L.user.name) + (L.user.role === 'admin' ? ' · ' + t('administrateur') : '')),
-        h('div.setting.col', h('span.setting-label', t('Votre nom')), display, h('div', h('button.btn', { type: 'button', onclick: async () => {
-          try { L.user = (await api('/api/me', { method: 'PATCH', body: JSON.stringify({ display: display.value }) })).user; toast(t('Nom enregistré')); } catch (e) { fail(e); }
+        h('div.setting.col', { 'data-save': '' }, h('label.setting-label', { for: 'set-display' }, t('Votre nom')), display, h('div', h('button.btn', { type: 'button', onclick: async (e) => {
+          const b = e.currentTarget;
+          try { L.user = (await api('/api/me', { method: 'PATCH', body: JSON.stringify({ display: display.value }) })).user; markSaved(b); toast(t('Nom enregistré')); } catch (ex) { fail(ex); }
         } }, t('Enregistrer')))),
-        h('div.setting.col', h('span.setting-label', t('Mot de passe Harfang'), h('small', t('Il protège aussi les mots de passe de vos comptes de courriel. Ne l’oubliez pas : s’il doit être réinitialisé, ceux-ci devront être saisis de nouveau.'))),
+        h('div.setting.col', { 'data-save': '' }, h('span.setting-label', t('Mot de passe Harfang'), h('small', t('Il protège aussi les mots de passe de vos comptes de courriel. Ne l’oubliez pas : s’il doit être réinitialisé, ceux-ci devront être saisis de nouveau.'))),
           h('div.two', h('label.stack', h('span', t('Mot de passe actuel')), cur), h('label.stack', h('span', t('Nouveau mot de passe')), next)),
-          h('div', h('button.btn', { type: 'button', onclick: async () => {
-            try { await api('/api/me/password', { method: 'POST', body: JSON.stringify({ current: cur.value, next: next.value, endpoint: await currentEndpoint() }) }); cur.value = next.value = ''; toast(t('Mot de passe changé')); } catch (e) { fail(e); }
+          h('div', h('button.btn', { type: 'button', onclick: async (e) => {
+            const b = e.currentTarget;
+            try { await api('/api/me/password', { method: 'POST', body: JSON.stringify({ current: cur.value, next: next.value, endpoint: await currentEndpoint() }) }); cur.value = next.value = ''; markSaved(b); toast(t('Mot de passe changé')); } catch (ex) { fail(ex); }
           } }, t('Changer le mot de passe')))),
         totpSetting(),
         keysSetting(),
@@ -562,23 +564,23 @@ function adminSection() {
         h('button.btn', { type: 'button', onclick: () => userDialog(u, load) }, t('Régler')))));
     } catch (e) { list.replaceChildren(h('p.form-error', t(e.message))); }
   };
-  load();
+  whenShown(list, load);
   // Quels serveurs de courriel les autres personnes peuvent-elles ajouter ?
   const mode = h('select.field', h('option', { value: 'any' }, t('N’importe quel serveur')), h('option', { value: 'list' }, t('Seulement les serveurs de la liste')));
   const hosts = h('textarea.field', { rows: 4, placeholder: 'mail.example.com\nimap.gmail.com\nsmtp.gmail.com', spellcheck: 'false' });
   const save = h('button.btn', { type: 'button', disabled: true, onclick: async () => {
-    try { const r = await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ servers: mode.value, allowed: hosts.value.split(/[\s,;]+/).filter(Boolean) }) }); hosts.value = r.allowed.join('\n'); toast(t('Réglage enregistré')); } catch (e) { fail(e); }
+    try { const r = await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ servers: mode.value, allowed: hosts.value.split(/[\s,;]+/).filter(Boolean) }) }); hosts.value = r.allowed.join('\n'); markSaved(save); toast(t('Réglage enregistré')); } catch (e) { fail(e); }
   } }, t('Enregistrer'));
   const sync = () => { hosts.disabled = mode.value !== 'list'; };
   mode.onchange = sync;
-  api('/api/admin/settings').then((r) => { mode.value = r.servers; hosts.value = r.allowed.join('\n'); save.disabled = false; sync(); }).catch(fail);
+  whenShown(mode, () => api('/api/admin/settings').then((r) => { mode.value = r.servers; hosts.value = r.allowed.join('\n'); save.disabled = false; sync(); }).catch(fail));
   return [
     statusPanel(),
     h('p.muted', t('Vous créez les personnes qui peuvent se connecter à Harfang. Chacune ajoute ensuite ses propres comptes de courriel, que vous ne pouvez pas lire.')),
     list,
     h('div', h('button.btn.primary', { type: 'button', onclick: () => userDialog(null, load) }, icon('plus', 16), t('Créer une personne'))),
     inviteSetting(load),
-    h('div.setting.col', h('span.setting-label', t('Serveurs de courriel permis'), h('small', t('S’applique aux personnes qui ne sont pas administrateurs. Un nom de serveur par ligne ; pour Gmail ou iCloud, indiquez le serveur de réception et celui d’envoi.'))),
+    h('div.setting.col', { 'data-save': '' }, h('span.setting-label', t('Serveurs de courriel permis'), h('small', t('S’applique aux personnes qui ne sont pas administrateurs. Un nom de serveur par ligne ; pour Gmail ou iCloud, indiquez le serveur de réception et celui d’envoi.'))),
       mode, hosts, h('div', save)),
     h('div.setting.col', h('span.setting-label', t('Sauvegarde'), h('small', t('Une copie de la base de Harfang : personnes, comptes de courriel et réglages de sécurité. Les mots de passe y restent chiffrés. « Restaurer » remplace la base actuelle par celle d’un fichier.'))),
       h('div.btn-row', h('a.btn', { href: '/api/admin/backup', download: '' }, icon('download', 16), t('Télécharger la sauvegarde')),
@@ -591,17 +593,17 @@ function adminSection() {
 function statusPanel() {
   const box = h('div.setting.col', h('span.setting-label', t('État du service')), h('p.muted', t('Chargement…')));
   const since = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 60 ? t('{0} min', m) : m < 2880 ? t('{0} h', Math.round(m / 60)) : t('{0} jours', Math.round(m / 1440)); };
-  api('/api/admin/status').then((s) => {
+  whenShown(box, () => api('/api/admin/status').then((s) => {
     const tile = (label, value) => h('div.stat', h('small', label), h('b', String(value)));
     box.replaceChildren(h('span.setting-label', t('État du service')),
       h('div.stats', tile(t('Version'), s.version), tile(t('En marche depuis'), since(s.started)), tile(t('Mémoire'), fmtSize(s.memory)),
         tile(t('Personnes'), s.people), tile(t('Comptes à l’écoute'), s.listening), tile(t('Appareils abonnés'), s.devices)),
-      s.newer ? newerLine(s.newer) : null,
+      ...(s.newer ? [newerLine(s.newer)] : []),
       h('details', h('summary', t('Dernières notifications envoyées ({0})', s.pushes.length)),
         h('div.log-list', s.pushes.length ? s.pushes.map((p) => h('div.log-row', h('time', fullDate(new Date(p.at).toISOString())), h('b', p.who), h('span', t('{0} appareil(s)', p.devices)), h('small', ''))) : h('p.muted', t('Aucune depuis le démarrage.')))),
       h('details', { open: s.issues.length > 0 && s.issues.length < 6 ? '' : null }, h('summary', t('Avertissements récents ({0})', s.issues.length)),
         h('div.log-list', s.issues.length ? s.issues.map((i) => h('div.log-row', { class: i.level === 'error' ? 'is-bad' : '' }, h('time', fullDate(new Date(i.at).toISOString())), h('b', i.event), h('span', i.detail), h('small', i.who))) : h('p.muted', t('Aucun depuis le démarrage.')))));
-  }).catch((e) => box.replaceChildren(h('p.form-error', t(e.message))));
+  }).catch((e) => box.replaceChildren(h('p.form-error', t(e.message)))));
   return box;
 }
 // Restauration : remplace toute la base. On redemande le mot de passe, et tout le monde devra se reconnecter.
@@ -630,7 +632,7 @@ function backupList() {
     !list.length && h('p.muted', t('Aucune pour l’instant : la première se fera cette nuit.')),
   ].filter(Boolean));
   const ask = (method = 'GET') => api('/api/admin/backups', { method }).then(paint);
-  ask().catch((e) => box.replaceChildren(h('p.form-error', t(e.message))));
+  whenShown(box, () => ask().catch((e) => box.replaceChildren(h('p.form-error', t(e.message)))));
   const now = h('button.btn', { type: 'button', onclick: async () => { now.disabled = true; try { await ask('POST'); toast(t('Sauvegarde faite')); } catch (e) { fail(e); } now.disabled = false; } }, icon('plus', 16), t('Sauvegarder maintenant'));
   return h('div.setting.col', h('span.setting-label', t('Sauvegardes automatiques'), h('small', t('Chaque nuit, dans le dossier de données (« sauvegardes ») : la base et les réglages de chacun. Les sept derniers jours et quatre dimanches sont gardés. Copiez ce dossier sur un autre appareil pour survivre à une panne de disque.'))), box, h('div', now));
 }
@@ -653,7 +655,7 @@ function inviteSetting() {
         h('button.btn', { type: 'button', onclick: async () => { try { await api(`/api/admin/invites/${i.id}`, { method: 'DELETE' }); load(); } catch (e) { fail(e); } } }, t('Annuler l’invitation')))));
     } catch {}
   };
-  load();
+  whenShown(list, load);
   const note = h('input.field', { type: 'text', maxlength: '120', placeholder: t('Pour qui ? (facultatif)') });
   const out = h('p.totp-key', { hidden: true });
   return h('div.setting.col', h('span.setting-label', t('Inviter par lien'), h('small', t('La personne invitée choisit elle-même son nom d’utilisateur et son mot de passe. Le lien sert une fois et expire après sept jours.'))),

@@ -75,6 +75,12 @@ export function forgetPerson() {
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
 const SYNCED = ['cleanLinks', 'bimi', 'translateOffer', 'translateTo', 'translateNever', 'assistant', 'uiFont', 'motion', 'contrast', 'announce', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
+// Un réglage qui n'est pas dans cette liste reste sur cet appareil : la fenêtre Paramètres le dit.
+export const deviceOnly = (key) => !SYNCED.includes(key);
+// Où en est l'enregistrement sur le serveur : « saving », « saved », ou « waiting » (il réessaiera, au retour du réseau).
+let syncState = 'saved', syncSeen = () => {};
+const setSync = (s) => { if (s !== syncState) { syncState = s; syncSeen(s); } };
+export const onPrefsSync = (fn) => { syncSeen = fn || (() => {}); return syncState; };
 // Avec plusieurs comptes de courriel, ceux-ci sont propres à chaque compte ; le reste suit la personne.
 const PER_ACCOUNT = ['screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'favs', 'snoozeBox', 'hiddenCals', 'todoOn', 'searches', 'ignored', 'steps'];
 // Un lieu où des réglages sont gardés : son adresse, lesquels, ce que le serveur en a (« base »), et les retouches
@@ -96,11 +102,13 @@ export const scopePrefs = (path) => {
 // Les retouches sont relevées aussitôt (le compte ouvert peut changer juste après) ; elles partent l'une après l'autre.
 export function flushPrefs(keep = false) {
   clearTimeout(pushTimer); pushTimer = 0;
-  return Promise.all(places().map((s) => {
+  const all = Promise.all(places().map((s) => {
     s.unsent.push(...diffPrefs(s.base, prefs, s.keys));
     s.base = pick(prefs, s.keys);
     return (s.sending ||= deliver(s, keep).finally(() => { s.sending = null; }));
   }));
+  all.then(() => setSync(pushTimer ? 'saving' : places().some((s) => s.unsent.length) ? 'waiting' : 'saved'));
+  return all;
 }
 let tooBig = false;
 async function deliver(s, keep) {
@@ -135,6 +143,7 @@ function adopt(s, remote) {
 function pushPrefs() {
   clearTimeout(pushTimer);
   pushTimer = setTimeout(flushPrefs, 1200);
+  setSync('saving');
 }
 export async function pullPrefs() {
   const own = mine;
@@ -409,9 +418,13 @@ export function menu(anchor, items, head = null) {
 
 // ---------- dialogues ----------
 // « save » : l'enregistrement lui-même. La fenêtre reste ouverte tant qu'il n'a pas abouti (il rend faux), avec ce qu'on y a écrit.
-export function dialog({ title, body, ok = t('OK'), cancel = t('Annuler'), danger = false, wide = false, onOpen, save = null }) {
+// « close » : un bouton Fermer (×) dans l'en-tête, et rien en bas si ni « ok » ni « cancel » ; Entrée ne ferme plus la fenêtre.
+// « head » : ce qui s'ajoute à l'en-tête. « beforeClose » : rend faux pour garder la fenêtre ouverte, qu'on la ferme par Échap,
+// par ×, d'un clic à côté ou par le bouton Retour (voir back.js).
+let dlgSeq = 0;
+export function dialog({ title, body, ok = t('OK'), cancel = t('Annuler'), danger = false, wide = false, onOpen, save = null, close = false, head = null, beforeClose = null, className = '' }) {
   return new Promise((resolve) => {
-    let result = null, busy = false;
+    let result = null, busy = false, asking = false;
     const okBtn = ok && h('button.btn.primary', { type: 'submit', class: danger ? 'danger' : '' }, ok);
     const submit = async () => {
       if (!save) { result = true; return dlg.close(); }
@@ -422,18 +435,38 @@ export function dialog({ title, body, ok = t('OK'), cancel = t('Annuler'), dange
       if (done && dlg.open) { result = true; dlg.close(); }
       return undefined;
     };
-    const form = h('form', { method: 'dialog', onsubmit: (e) => { e.preventDefault(); submit(); } },
-      h('h2', title), h('div.dlg-body', body),
-      h('div.dlg-actions',
+    // Fermer, après avoir demandé à « beforeClose » : une seule question à la fois.
+    // « why » : « x », « escape », « outside » (clic à côté) ou « back » (bouton Retour).
+    const leave = async (why) => {
+      if (asking || !dlg.open) return;
+      if (beforeClose) {
+        asking = true;
+        let go = false;
+        try { go = (await beforeClose(why)) !== false; } finally { asking = false; }
+        if (!go) return;
+      }
+      if (dlg.open) dlg.close();
+    };
+    const heading = h('h2', { id: `dlg-t${++dlgSeq}` }, title);
+    const form = h('form', { method: 'dialog', onsubmit: (e) => { e.preventDefault(); if (okBtn || !close) submit(); } },
+      close ? h('div.dlg-head', heading, head, ibtn('x', t('Fermer'), () => leave('x'), { class: 'dlg-x' })) : heading, h('div.dlg-body', body),
+      (okBtn || cancel) && h('div.dlg-actions',
         cancel && h('button.btn', { type: 'button', onclick: () => dlg.close() }, cancel),
         okBtn));
-    const dlg = h('dialog.dlg', { class: wide ? 'wide' : '', 'aria-label': typeof title === 'string' ? title : null, onclose: () => { placeToasts(dlg); dlg.remove(); resolve(result); } }, form);
+    const dlg = h('dialog.dlg', { class: [wide ? 'wide' : '', className].join(' ').trim(), 'aria-label': typeof title === 'string' ? title : null, 'aria-labelledby': typeof title === 'string' ? null : heading.id, onclose: () => { placeToasts(dlg); dlg.remove(); resolve(result); } }, form);
+    // Le bouton Retour passe par la même garde.
+    dlg.tryClose = () => leave('back');
+    if (beforeClose) {
+      dlg.addEventListener('cancel', (e) => { e.preventDefault(); leave('escape'); });
+      // Échap d'abord : sans cela, un deuxième Échap sans clic entre les deux fermerait la fenêtre sans demander.
+      dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); leave('escape'); } });
+    }
     // Un clic à côté ferme la fenêtre, s'il a vraiment commencé et fini à côté (sélectionner le texte d'un champ
     // en débordant n'est pas un clic à côté) et si rien n'a été saisi dans un formulaire.
     let outside = false, typed = false;
     dlg.addEventListener('pointerdown', (e) => { outside = e.target === dlg; });
     if (ok && cancel) dlg.addEventListener('input', () => { typed = true; });
-    dlg.addEventListener('click', (e) => { if (e.target === dlg && outside && !typed) dlg.close(); });
+    dlg.addEventListener('click', (e) => { if (e.target === dlg && outside && !typed) leave('outside'); });
     document.body.append(dlg);
     dlg.showModal();
     placeToasts();
@@ -441,6 +474,12 @@ export function dialog({ title, body, ok = t('OK'), cancel = t('Annuler'), dange
   });
 }
 export const confirmDialog = (title, text, ok, danger = true) => dialog({ title, body: h('p', text), ok, danger });
+// Ce qui charge quelque chose (du serveur, de l'appareil) n'a lieu qu'une fois l'élément affiché : la recherche des
+// paramètres construit les sections pour y chercher, sans les montrer et sans rien demander au serveur.
+export const whenShown = (el, fn) => queueMicrotask(() => { if (el.isConnected) fn(); });
+// Un bloc à bouton Enregistrer (« data-save ») : ce qui y est écrit l'est maintenant. La fenêtre Paramètres demande avant de
+// laisser perdre ce qui ne l'est pas.
+export const markSaved = (el) => el?.closest?.('[data-save]')?.dispatchEvent(new Event('set-saved', { bubbles: true }));
 export async function promptDialog(title, label, value = '') {
   const input = h('input.field', { type: 'text', value, required: true, maxlength: '120', autocomplete: 'off' });
   const okd = await dialog({ title, body: h('label.stack', h('span', label), input), onOpen: () => input.select() });

@@ -34,7 +34,7 @@ centre, le message ouvert à droite.
 - [Appareils connectés](#appareils-connectés)
 - [Hors ligne](#hors-ligne)
 - [Notifications](#notifications)
-- [Réglages](#réglages)
+- [Paramètres](#paramètres)
 - [Accessibilité](#accessibilité)
 - [Raccourcis clavier](#raccourcis-clavier)
 
@@ -52,7 +52,7 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
   « infolettre.librairie.ca » ; jamais Gmail, Outlook, iCloud ni les autres services où chacun peut avoir une adresse).
   Elles ne s'affichent jamais d'elles-mêmes dans les indésirables, ni quand votre serveur n'a pas pu confirmer
   l'expéditeur ; votre propre adresse, la plus souvent usurpée, ne suffit que si le serveur a confirmé le message. Les
-  pixels espions (images minuscules ou cachées) ne sont jamais chargés. Le choix et la liste sont dans Réglages → Lecture.
+  pixels espions (images minuscules ou cachées) ne sont jamais chargés. Le choix et la liste sont dans Paramètres → Lecture.
 - **Par le serveur Harfang** : les images affichées passent par votre serveur Harfang, comme chez Gmail, Fastmail ou
   Proton. L'expéditeur voit le serveur, pas votre appareil ni votre navigateur, ni l'endroit d'où vous lisez (à moins
   que vous ne lisiez là où se trouve le serveur). Il peut quand même savoir que le message a été ouvert, et quand.
@@ -79,14 +79,14 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
   authentifier l'expéditeur, ou quand quelqu'un porte le nom d'un de vos correspondants avec une autre adresse. Le message,
   lui, n'est pas modifié. « Signaler un hameçonnage » l'écarte ; « Masquer » retire l'avertissement de ce message ; « Ne plus
   avertir pour… » vaut pour tous ceux de cet expéditeur, tant que votre serveur confirme que c'est bien lui (la liste est dans
-  Réglages → Lecture).
+  Paramètres → Lecture).
 
   ![Un avertissement au-dessus d'un message douteux](../images/fr/prudence.jpg)
 
 - **Importance** : un message d'importance haute porte un « ! » rouge à côté de sa date ; d'importance basse, une flèche.
 - **Accusé de lecture demandé** : Harfang le dit au-dessus du message, avec **Envoyer l'accusé** et **Ne pas envoyer**. Rien
   ne part sans vous, et la question ne revient pas ; si l'accusé irait ailleurs que chez l'expéditeur, l'adresse est dite.
-  Rien n'est demandé pour un indésirable. Réglages → Lecture → « Accusés de lecture demandés » peut les refuser tous. Un
+  Rien n'est demandé pour un indésirable. Paramètres → Lecture → « Me demander pour les accusés de lecture », éteint, les refuse tous. Un
   accusé qui vous revient dit en clair qui a ouvert votre message.
 - **Message revenu** (« Undelivered Mail », « Delivery Status Notification ») : Harfang dit en clair, au-dessus de l'avis, à qui
   le message n'a pas été remis et pourquoi (adresse inexistante, boîte pleine, message trop gros, refusé faute de SPF, DKIM ou
@@ -98,7 +98,7 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
   pris pour tels, et un message douteux ou indésirable n'en propose pas. Le message, lui, n'est pas modifié.
 - **Expéditeur vérifié** : quand le domaine de l'expéditeur a signé l'envoi (DMARC), ce domaine se lit à côté de son nom
   (« ✓ banque.com ») : c'est lui qu'il faut regarder, pas le nom affiché, qui peut être n'importe quoi. Une marque qui protège
-  son nom peut aussi publier son logo (BIMI) : il remplace alors ses initiales. Réglages → Lecture → « Logos des expéditeurs
+  son nom peut aussi publier son logo (BIMI) : il remplace alors ses initiales. Paramètres → Lecture → « Logos des expéditeurs
   vérifiés » s'en passe.
 - **Réservations et colis** : quand un message décrit un vol, un hôtel, une table au restaurant, un spectacle, une voiture de
   location, un train ou un colis à la façon que lit Gmail (schema.org), une carte le résume au-dessus du message : les heures
@@ -108,22 +108,22 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
 - **Liens** : une adresse de courriel ouvre la rédaction de Harfang ; un lien vers une autre partie du message y mène. Un lien vers
   une page web s'ouvre sans ses paramètres de suivi (`utm_source`, `fbclid`, `gclid`…), et sans le détour par Google, Facebook ou
   YouTube quand l'adresse visée y est écrite : le site ne sait pas de quelle infolettre vous venez. Le message, lui, garde ses liens,
-  et les détours de sécurité voulus par une organisation (Safe Links d'Outlook) restent. Réglages → Lecture → « Liens ouverts » :
-  « Tels quels » s'en passe.
+  et les détours de sécurité voulus par une organisation (Safe Links d'Outlook) restent. Paramètres → Lecture → « Ouvrir les liens sans
+  leurs paramètres de suivi », éteint, s'en passe.
 - **Traduire** (si l'administrateur a installé un traducteur) : un message écrit dans une autre langue que celle de Harfang le
   dit au-dessus de son texte, avec **Traduire en français**. La traduction prend la place du texte, mise en forme, liens et
   images compris, et **Afficher l'original** y revient ; le message, lui, n'est pas modifié. « Ne plus le proposer pour cette
   langue » s'en souvient ; le menu « ⋯ » du message traduit toujours, même sans proposition. Seul le texte du message part au
-  traducteur de votre serveur, rien ailleurs. Réglages → Lecture → « Traduction » : proposer ou non, vers quelle langue, et les
-  langues qu'on ne propose plus.
+  traducteur de votre serveur, rien ailleurs. Paramètres → Lecture → « Proposer de traduire un message écrit dans
+  une autre langue », « Traduire vers », et les langues qu'on ne propose plus.
 - **Assistant** (si l'administrateur en a choisi un) : l'étincelle de l'en-tête d'une conversation, ou « Résumer la
   conversation » dans le menu « ⋯ » d'un message, en écrit le résumé en tête de ses messages : quelques lignes, à copier ou à
   refaire. **Proposer une réponse…** (même menu, ou l'étincelle de la réponse rapide) écrit un brouillon d'après ce que vous
   voulez dire (« oui pour jeudi, demander l'heure ») ; **Répondre avec ce texte** le met dans la rédaction, au-dessus du message
   cité — ou dans la réponse rapide —, où vous le relisez avant d'envoyer. L'assistant peut se tromper : ce qu'il écrit se lit à
   part, jamais à la place d'un message. Seule la conversation que vous lisez part au modèle (sans l'historique cité ni les
-  destinataires), et seulement quand vous le demandez ; le résumé dit qui l'a écrit. Réglages → Lecture → « Assistant » : le
-  proposer ou non.
+  destinataires), et seulement quand vous le demandez ; le résumé dit qui l'a écrit. Paramètres → Lecture → « Proposer de résumer
+  une conversation et de rédiger une réponse », éteint, le cache.
 - **Message signé ou chiffré** : une signature (S/MIME ou PGP) se mentionne sous le message ; Harfang ne la vérifie pas. Un message
   chiffré ne se lit pas ici : Harfang le dit, et son contenu reste en pièce jointe. Un message sans texte le dit aussi.
 - **Conversation très longue** : au-delà de ce que votre serveur rend d'un coup (500 messages d'ordinaire), ses
@@ -156,12 +156,12 @@ La barre du haut agit sur le message ouvert, ou sur tous les messages cochés.
 | À faire | Donne au message une échéance : aujourd'hui, demain, une date et une heure, ou sans échéance (voir [À faire](#à-faire)) |
 | Vers un autre compte | Dans « Déplacer » : le message passe dans un de vos autres comptes (voir [Plusieurs comptes](#plusieurs-comptes-de-courriel)) |
 | Reporter | Depuis le menu « ⋯ » ou le clic droit : le message quitte la boîte de réception et y revient, non lu, à l'heure choisie. Il y reste en tête, sous « De retour », jusqu'à ce que vous le classiez (ou trois jours après l'avoir lu). En attendant, il est dans le dossier « Reportés », que vous pouvez renommer |
-| Ignorer la conversation | Depuis le menu « ⋯ » d'un message : la conversation va aux éléments supprimés, et les réponses qui la continuent la rejoignent dès que Harfang les voit arriver. Harfang fermé, le serveur s'en charge pour les comptes à l'écoute (comptes locaux), sans notification. Ce que vous avez envoyé reste où il est. « Annuler » dans le bandeau ; depuis les éléments supprimés, « Ne plus ignorer la conversation » la ramène dans la boîte de réception. La liste se revoit dans Réglages → Lecture |
+| Ignorer la conversation | Depuis le menu « ⋯ » d'un message : la conversation va aux éléments supprimés, et les réponses qui la continuent la rejoignent dès que Harfang les voit arriver. Harfang fermé, le serveur s'en charge pour les comptes à l'écoute (comptes locaux), sans notification. Ce que vous avez envoyé reste où il est. « Annuler » dans le bandeau ; depuis les éléments supprimés, « Ne plus ignorer la conversation » la ramène dans la boîte de réception. La liste se revoit dans Paramètres → Lecture |
 
 Un bandeau « Annuler » apparaît après un déplacement ou une suppression.
 
 **Étapes rapides**, comme dans Outlook : plusieurs actions d'un seul geste. Par exemple « Terminé » (marquer comme lu, puis
-archiver), « Répondre et supprimer », ou « Transférer à » une adresse choisie d'avance. On les crée dans **Réglages → Liste des
+archiver), « Répondre et supprimer », ou « Transférer à » une adresse choisie d'avance. On les crée dans **Paramètres → Liste des
 messages**, à partir d'un modèle ou d'une étape vierge, ou depuis le bouton en forme d'éclair de la barre du haut. On les lance
 de ce bouton, du clic droit sur un message, de la palette (`Ctrl` + `K`) ou de leur raccourci, `Ctrl` + `Maj` + `1` à `9`. Quel que
 soit l'ordre choisi, Harfang pose d'abord les marques (lu, indicateur, épingle, catégorie), ouvre ensuite la réponse ou le
@@ -188,12 +188,12 @@ personne d'un appareil à l'autre, compte par compte.
   d'abord, sans avoir à retrouver le message qui les porte. Par genre (images, PDF, documents, autres), reçus ou envoyés, et par
   recherche (nom du fichier, expéditeur, objet). Un fichier s'ouvre sur place ou se télécharge ; « Ouvrir le message » mène au
   message. Ni la corbeille, ni les indésirables, ni les brouillons ; ni les logos glissés dans le texte, ni les invitations.
-- **Faire de la place** (Réglages → Compte, sous « Espace utilisé », ou la palette, `Ctrl` + `K`) : les messages les plus lourds
+- **Faire de la place** (Paramètres → Compte, sous « Espace utilisé », ou la palette, `Ctrl` + `K`) : les messages les plus lourds
   de tous les dossiers (plus de 2, 5, 10 ou 25 Mo), avec la pièce jointe qui pèse ; on coche, on met à la corbeille, avec
   « Annuler ». Dessous, ceux qui envoient le plus de ces gros messages, à supprimer d'un coup. La corbeille et les
   indésirables se vident d'ici, et les infolettres sont à un clic. Une boîte pleine à 90 % le
   dit, une fois par jour, avec de quoi y remédier.
-- **Nouveaux expéditeurs à trier** (Réglages → Lecture → « Nouveaux expéditeurs » : « À trier d'abord ») : le premier message
+- **Nouveaux expéditeurs à trier** (Paramètres → Lecture → « Trier d'abord les nouveaux expéditeurs ») : le premier message
   de quelqu'un qui ne vous a jamais écrit, et à qui vous n'avez jamais écrit, va dans un dossier « À trier » plutôt que dans
   la boîte de réception. Un avis au-dessus de la boîte de réception dit combien attendent ; « Les trier » les montre, par
   expéditeur. **Accepter** ramène ses messages dans la boîte de réception, où arriveront les suivants ; **Refuser** le bloque
@@ -293,7 +293,7 @@ passent par le serveur Harfang dans la rédaction aussi ; le message envoyé gar
 - **Pièces jointes** : bouton « Joindre », ou glissez des fichiers dans la fenêtre. Une image collée ou
   déposée dans le texte, ou choisie avec le bouton « Insérer une image », y reste, à l'endroit du curseur. Une pièce qui monte
   montre où elle en est, et s'annule ; coupée en route, elle repart quand le réseau revient. Si vous annoncez une pièce
-  jointe et qu'il n'y en a pas, Harfang demande avant d'envoyer (à désactiver dans Réglages → Rédaction). Une
+  jointe et qu'il n'y en a pas, Harfang demande avant d'envoyer (à désactiver dans Paramètres → Rédaction). Une
   pièce reste valable aussi longtemps que vous
   écrivez. Si le serveur la perd malgré tout, elle est barrée et marquée « introuvable » : votre texte est
   quand même enregistré, mais le message ne part pas sans que vous l'ayez retirée ou jointe de nouveau.
@@ -339,7 +339,7 @@ Ctrl + Entrée envoie le message.
   programmés**, dans le menu en haut à droite, liste ce qui attend et permet de l'annuler : le message
   retourne dans les brouillons.
 
-Avec un serveur IMAP, le nom qui accompagne vos messages est celui que vous indiquez dans **Réglages →
+Avec un serveur IMAP, le nom qui accompagne vos messages est celui que vous indiquez dans **Paramètres →
 Compte** : Harfang vous le rappelle une fois s'il manque.
 
 ## Relances
@@ -384,11 +384,11 @@ ou touche `T`. Aujourd'hui, demain, cette semaine, la semaine prochaine, une dat
   s'appliquent à lui comme aux autres.
 - **Signaler un hameçonnage** : marque le message et l'écarte.
 
-Les deux listes se gèrent dans **Réglages → Indésirables**, par adresse ou par domaine (`@exemple.com`).
+Les deux listes se gèrent dans **Paramètres → Indésirables**, par adresse ou par domaine (`@exemple.com`).
 
 ## Règles
 
-Les règles classent automatiquement les nouveaux messages. Elles se trouvent dans **Réglages → Règles**.
+Les règles classent automatiquement les nouveaux messages. Elles se trouvent dans **Paramètres → Règles**.
 
 ![L'éditeur de règle](../images/fr/regle.jpg)
 
@@ -411,14 +411,14 @@ pendant que Harfang est ouvert. Il ne touche qu'à ce qui arrive après la créa
 vous-même en place y reste.
 
 **Sous-adresses** : « vous+boutique@exemple.com » arrive chez « vous@exemple.com », si votre serveur les accepte (la plupart le
-font). Donnez-en une à chaque site : au bas de **Réglages → Règles**, tapez son nom, copiez l'adresse, et « Ranger ce qui y
+font). Donnez-en une à chaque site : au bas de **Paramètres → Règles**, tapez son nom, copiez l'adresse, et « Ranger ce qui y
 arrive… » ouvre l'éditeur avec la condition déjà remplie. Un message reçu à une sous-adresse le dit sous son en-tête (« Reçu à
 vous+boutique@… »), avec les mêmes boutons. Si elle se met à recevoir des pourriels, vous saurez qui l'a laissée filer, et une
 règle peut tout jeter.
 
 ## Réponse d'absence
 
-Dans **Réglages → Compte** : un objet, un texte, et les dates s'il y en a. Tant qu'elle répond, un bandeau au-dessus de la boîte de
+Dans **Paramètres → Compte** : un objet, un texte, et les dates s'il y en a. Tant qu'elle répond, un bandeau au-dessus de la boîte de
 réception le rappelle, et permet de l'arrêter.
 
 Quand le serveur de courriel n'en offre pas, Harfang répond lui-même, si le compte est à l'écoute ou pendant qu'il est ouvert : au
@@ -543,7 +543,7 @@ y rattachez vos comptes de courriel — autant que vous voulez.
 
 ![Deux comptes de courriel dans la barre de comptes](../images/fr/comptes.jpg)
 
-- **En ajouter un** : la pastille « + », ou **Réglages → Comptes de courriel**. Choisissez le fournisseur,
+- **En ajouter un** : la pastille « + », ou **Paramètres → Comptes de courriel**. Choisissez le fournisseur,
   donnez au compte un **titre** et une **couleur de pastille**, puis saisissez son adresse et son mot de
   passe. Gmail et iCloud demandent un mot de passe d'application plutôt que votre mot de passe habituel.
   Les champs facultatifs « Contacts (CardDAV) » et « Agenda (CalDAV) » attendent l'adresse d'un serveur
@@ -558,7 +558,7 @@ y rattachez vos comptes de courriel — autant que vous voulez.
   ![L'ajout d'un compte de courriel](../images/fr/ajout-compte.jpg)
 - **Passer de l'un à l'autre** : la barre de gauche montre une pastille par compte, avec son titre et son
   nombre de non-lus. Un clic ouvre ce compte ; celui qui est ouvert est rappelé au-dessus des dossiers. Leur
-  ordre se change dans **Réglages → Comptes de courriel**, en glissant un compte ou avec les flèches. Si un
+  ordre se change dans **Paramètres → Comptes de courriel**, en glissant un compte ou avec les flèches. Si un
   compte ne peut pas s'ouvrir, Harfang dit pourquoi et revient à celui que vous lisiez. Pendant l'ouverture
   d'un compte lent, vous pouvez en choisir un autre sans attendre.
 - **Écrire depuis un autre compte** : dans un nouveau message, la ligne « De » liste vos comptes ; ce que
@@ -579,14 +579,14 @@ y rattachez vos comptes de courriel — autant que vous voulez.
   dossier par dossier, ou par [exportation et importation](#trier-et-organiser).)
 
   ![Vers un autre compte](../images/fr/passage.jpg)
-- **Notifications quand Harfang est fermé** : dans **Réglages → Comptes de courriel → Régler**, cochez « Me
+- **Notifications quand Harfang est fermé** : dans **Paramètres → Comptes de courriel → Régler**, cochez « Me
   prévenir des nouveaux courriels de ce compte quand Harfang est fermé » pour les comptes voulus, puis
-  activez les notifications dans **Réglages → Notifications** sur chaque appareil. Cela vaut aussi pour Gmail.
-- **Validation en deux étapes** : dans **Réglages → Profil et sécurité**, vous pouvez exiger à chaque connexion
+  activez les notifications dans **Paramètres → Notifications** sur chaque appareil. Cela vaut aussi pour Gmail.
+- **Validation en deux étapes** : dans **Paramètres → Profil et sécurité**, vous pouvez exiger à chaque connexion
   un code à 6 chiffres donné par une application d'authentification. Lisez avec cette application le code QR
   que Harfang affiche, et conservez les codes de secours qu'il vous remet.
-- **Changer un titre, une couleur ou un mot de passe** : **Réglages → Comptes de courriel → Régler**.
-- **Votre mot de passe Harfang** se change dans **Réglages → Profil et sécurité**. Il protège aussi les mots de
+- **Changer un titre, une couleur ou un mot de passe** : **Paramètres → Comptes de courriel → Régler**.
+- **Votre mot de passe Harfang** se change dans **Paramètres → Profil et sécurité**. Il protège aussi les mots de
   passe de vos comptes de courriel : s'il est un jour réinitialisé par l'administrateur, vous devrez les
   saisir de nouveau.
 
@@ -630,7 +630,7 @@ Sur un appareil où vous l'activez, Harfang s'ouvre sans mot de passe : votre vi
 l'appareil suffisent — Face ID ou Touch ID sur iPhone, iPad et Mac, Windows Hello, l'empreinte d'un téléphone Android, une clé
 de sécurité. Le mot de passe reste toujours possible.
 
-- **L'activer** : **Réglages → Compte** (avec les comptes locaux : **Profil et sécurité**) → **Activer sur cet appareil**.
+- **L'activer** : **Paramètres → Compte** (avec les comptes locaux : **Profil et sécurité**) → **Activer sur cet appareil**.
   Certains navigateurs, dont Safari, demandent une seconde fois : **Confirmer avec Face ID ou Touch ID**.
 - **Entrer** : à l'écran de connexion, **Se connecter avec Face ID ou Touch ID** (le nom suit l'appareil). Sur un appareil
   qui ne s'en est encore jamais servi ici — votre clé vient d'un trousseau partagé entre vos appareils, par exemple —, le lien
@@ -650,7 +650,7 @@ de sécurité. Le mot de passe reste toujours possible.
 
 ## Appareils connectés
 
-**Réglages → Compte** (avec les comptes locaux : **Profil et sécurité**) → **Appareils connectés** : les appareils et
+**Paramètres → Compte** (avec les comptes locaux : **Profil et sécurité**) → **Appareils connectés** : les appareils et
 navigateurs où Harfang est ouvert à votre nom — « iPhone · Safari », « Mac · Chrome » —, avec le moment où chacun s'est
 connecté et sa dernière activité. Celui que vous tenez est marqué **cet appareil**.
 
@@ -666,7 +666,7 @@ Sans réseau, un bandeau le dit, les messages déjà lus se relisent, et ce que 
 reprend son aspect d'avant ; le réseau revenu, tout se remet à jour de lui-même. Ouvert sans réseau, ou pendant que son serveur
 redémarre, Harfang attend et s'ouvre dès que possible.
 
-Pour aller plus loin, **Réglages → Hors ligne** propose de garder des messages sur cet appareil : « Les messages », ou « Messages et
+Pour aller plus loin, **Paramètres → Hors ligne** propose de garder des messages sur cet appareil : « Les messages », ou « Messages et
 pièces jointes ». Harfang s'ouvre alors même sans réseau — dans l'avion, dans le métro — avec vos derniers messages.
 
 ![Hors ligne : les messages gardés sur l'appareil, et un message qui attend le réseau](../images/fr/hors-ligne.jpg)
@@ -693,7 +693,7 @@ pièces jointes ». Harfang s'ouvre alors même sans réseau — dans l'avion, d
 
 ## Notifications
 
-Dans **Réglages → Notifications**, activez « Notifications de nouveaux courriels ». Vous êtes alors averti même
+Dans **Paramètres → Notifications**, activez « Notifications de nouveaux courriels ». Vous êtes alors averti même
 quand Harfang est fermé, si l'appareil le permet.
 
 Sur iPhone et iPad, il faut d'abord installer Harfang sur l'écran d'accueil, puis activer le réglage depuis
@@ -738,22 +738,36 @@ n'est pas envoyé à l'appareil.
 - **Sur iPhone et iPad**, le système ajoute de lui-même « from » et le nom de l'icône sous le titre. Aucun site ne peut
   l'enlever ; ce nom se choisit en ajoutant Harfang à l'écran d'accueil (« Courriel », par exemple).
 
-## Réglages
+## Paramètres
 
-Le bouton de réglages est en haut à droite (sur téléphone : dans le menu du compte).
+Le bouton **Paramètres** (la roue dentée) est en haut à droite (sur téléphone : dans le menu du compte).
 
-![Les réglages](../images/fr/reglages.jpg)
+![Les paramètres](../images/fr/reglages.jpg)
 
-Les sections sont regroupées par sujet. Celles que votre serveur de courriel ne peut pas servir ne sont pas
-affichées.
+Les sections sont regroupées par sujet, à gauche ; celles que votre serveur de courriel ne peut pas servir ne sont pas
+affichées. Au clavier, les flèches passent d'une section à l'autre.
+
+- **Rechercher un réglage**, en haut de la liste, cherche dans toutes les sections : le nom d'un réglage, son aide et ses
+  choix, sans se soucier des accents (« accuse » trouve les accusés de lecture). `Entrée` ouvre le premier résultat : sa
+  section s'ouvre, et le réglage s'éclaire un instant. `Échap` vide la recherche.
+- **Tout s'applique aussitôt** et s'enregistre de lui-même : l'en-tête dit « Enregistrement… », puis « Enregistré ». Sans
+  réseau, il dit « En attente du réseau » : vos réglages sont gardés sur l'appareil, et partent au serveur à son retour. Les
+  choix à deux états sont des interrupteurs.
+- **« Cet appareil seulement »** marque les réglages qui restent sur l'appareil où vous les faites (style, densité, langue,
+  raccourcis, taille du texte…) ; les autres vous suivent d'un appareil à l'autre.
+- Ce qui a son propre bouton **Enregistrer** (votre nom, votre mot de passe, la réponse automatique, l'identité d'envoi)
+  attend ce bouton : changer de section ou fermer la fenêtre avant demande d'abord « Abandonner vos changements ? ».
+- La **langue** change au rechargement de la page : une fois choisie, **Recharger maintenant** l'applique, quand vous voulez.
+- Sur un **téléphone**, les paramètres prennent tout l'écran : la liste des sections, puis la section choisie, avec
+  « ‹ Paramètres » pour revenir (le bouton Retour et `Échap` y reviennent aussi).
 
 | Groupe | Section | Contenu |
 |---|---|---|
-| Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
+| Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis |
 | | Accessibilité | Taille du texte (jusqu'à 200 %), police plus lisible ou pour la dyslexie, mouvement réduit, contraste élevé, annonces du lecteur d'écran |
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol, étapes rapides |
-| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, liens ouverts (sans paramètres de suivi), traduction, assistant, logos des expéditeurs vérifiés, nouveaux expéditeurs à trier, expéditeurs sans avertissement, conversations ignorées |
-| Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles et leurs champs |
+| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture, texte cité replié, liens ouverts sans paramètres de suivi, traduction proposée, assistant, logos des expéditeurs vérifiés, nouveaux expéditeurs triés d'abord, expéditeurs sans avertissement, conversations ignorées |
+| Courriel | Rédaction | Police, annulation de l'envoi, pièces jointes oubliées, répondre à tous par défaut, adresses des autres sites, signature, modèles et leurs champs |
 | | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
 | | Hors ligne | Garder des messages, et leurs pièces jointes, sur cet appareil pour s'ouvrir sans réseau ; ce qui attend le réseau |
 | | Catégories | Nom de chaque couleur (pas chez Outlook.com ni Exchange, qui ne gardent ni étiquettes, ni épingles, ni reports) |
@@ -763,7 +777,7 @@ affichées.
 | Harfang | Comptes de courriel | Avec les comptes locaux : vos comptes de courriel, leur titre, leur couleur et leur ordre |
 | | Profil et sécurité | Votre nom, votre mot de passe Harfang, la validation en deux étapes, les clés d'accès (Face ID, Touch ID), les appareils connectés et leur déconnexion |
 | | Administration | Administrateurs seulement : personnes, invitations, serveurs permis, sauvegardes, journal des connexions |
-| | À propos | La version de Harfang (et l'avis quand une nouvelle est publiée), le mode de fonctionnement, le compte ouvert et ce qu'il offre, les liens vers l'aide |
+| | À propos | La version de Harfang (et l'avis quand une nouvelle est publiée), le mode de fonctionnement, le compte ouvert et ce qu'il offre, les liens vers l'aide, le mode débogage |
 
 ![La signature et sa barre de mise en forme](../images/fr/reglages-redaction.jpg)
 
@@ -778,7 +792,7 @@ d'adresse ni de nom.
 
 ![La section À propos](../images/fr/a-propos.jpg)
 
-**Adresses des autres sites** (Réglages → Rédaction, là où le navigateur le permet) : cliquer une adresse de courriel ailleurs sur le
+**Adresses des autres sites** (Paramètres → Rédaction, là où le navigateur le permet) : cliquer une adresse de courriel ailleurs sur le
 Web ouvre alors un nouveau message dans Harfang.
 
 Vos signatures, modèles, favoris, catégories, préférences de lecture, étapes rapides, recherches enregistrées et conversations
@@ -796,7 +810,7 @@ Le style « Ligne claire » est le pendant clair du style par défaut :
 
 ## Accessibilité
 
-Dans **Réglages → Accessibilité** :
+Dans **Paramètres → Accessibilité** :
 
 - **Taille du texte**, de 100 à 200 % : toute l'interface grandit, icônes et messages compris, comme avec le zoom du
   navigateur. Une fenêtre devenue trop étroite prend la disposition du téléphone ; sur un téléphone, la taille s'arrête là où
@@ -834,7 +848,7 @@ clavier (voir [Raccourcis clavier](#raccourcis-clavier)).
 | `Échap` | Fermer ou annuler |
 | `?` | Afficher cette liste |
 
-Les raccourcis à une seule touche se désactivent dans **Réglages → Apparence**.
+Les raccourcis à une seule touche se désactivent dans **Paramètres → Apparence**.
 
 **Palette de commandes** (`Ctrl` + `K`, ou `⌘` + `K` sur Mac) : tapez quelques lettres de ce que vous voulez faire, puis
 `Entrée`. Un dossier où aller, une action sur le message ouvert (« archiver », « déplacer vers projets »), une étape rapide, une

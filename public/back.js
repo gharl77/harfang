@@ -33,7 +33,8 @@ export function followBack(open) {
     if (moving) { moving = false; return backCheck(); }
     if (n > 0) {
       const over = [...document.querySelectorAll('dialog[open]')].pop();
-      if (closeMenu()) { /* ce qui est par-dessus d'abord */ } else if (over) over.close();
+      // Une fenêtre peut vouloir demander avant de se fermer, ou revenir d'abord en arrière en elle-même (voir dialog()).
+      if (closeMenu()) { /* ce qui est par-dessus d'abord */ } else if (over) (over.tryClose ? over.tryClose() : over.close());
       else for (const close of layers().slice(-n).reverse()) { closing++; Promise.resolve(close()).catch(() => {}).finally(() => { closing--; backCheck(); }); }
     }
     return backCheck();

@@ -1254,3 +1254,23 @@ Object.assign(EN, {
   'Harfang {0} est publié.': 'Harfang {0} is out.', 'Voir les nouveautés': 'See what’s new', 'Une nouvelle version est publiée : {0}.': 'A new version is out: {0}.',
   'Comment mettre à jour': 'How to update',
 });
+
+// La fenêtre Paramètres : recherche, interrupteurs, réglages propres à l'appareil, enregistrement.
+Object.assign(EN, {
+  'Cet appareil seulement': 'This device only', 'Harfang se recharge pour changer de langue.': 'Harfang reloads to change language.', 'Recharger maintenant': 'Reload now',
+  'Voir les raccourcis': 'See the shortcuts',
+  '« Cet appareil seulement » : le réglage reste sur cet appareil. Les autres vous suivent d’un appareil à l’autre.': '“This device only”: the setting stays on this device. The others follow you from one device to another.',
+  'Pour un lecteur d’écran : ce qui arrive dans la liste ouverte, et le nombre de résultats d’une recherche, sont dits sans rien montrer.': 'For a screen reader: what arrives in the open list, and the number of search results, are spoken without showing anything.',
+  'Sinon, un message par ligne.': 'Otherwise, one message per row.', 'À l’heure': 'At the time',
+  'Pour un événement qui n’en demande pas : les autres gardent le leur.': 'For an event that doesn’t ask for one: the others keep their own.',
+  'Me demander pour les accusés de lecture': 'Ask me about read receipts',
+  'Un expéditeur peut demander d’être averti quand vous ouvrez son message. Sinon, il n’en reçoit jamais : rien ne part sans votre accord.': 'A sender can ask to be told when you open their message. Otherwise they never get one: nothing is sent without your consent.',
+  'Replier le texte cité derrière « ••• »': 'Fold quoted text behind “•••”', 'Ouvrir les liens sans leurs paramètres de suivi': 'Open links without their tracking parameters',
+  'Trier d’abord les nouveaux expéditeurs': 'Screen new senders first', 'Vérifier les pièces jointes oubliées': 'Check for forgotten attachments',
+  'Harfang demande avant d’envoyer un message qui parle d’une pièce jointe et n’en a pas.': 'Harfang asks before sending a message that mentions an attachment and has none.',
+  'Répondre à tous par défaut': 'Reply all by default', 'Impossible de lire la réponse automatique : {0}': 'Couldn’t read the automatic reply: {0}',
+  'Retour aux paramètres': 'Back to settings', 'Rechercher un réglage': 'Search settings', 'Rechercher dans les paramètres': 'Search in settings',
+  'Abandonner vos changements ?': 'Discard your changes?', 'Ce que vous avez changé dans « {0} » n’est pas enregistré.': 'What you changed in “{0}” isn’t saved.', 'Abandonner': 'Discard',
+  'Résultats de la recherche': 'Search results', 'Aucun réglage ne correspond à « {0} ».': 'No setting matches “{0}”.', '{0} réglages trouvés': '{0} settings found', 'Un réglage trouvé': 'One setting found',
+  'Enregistré': 'Saved', 'Vos réglages sont gardés sur cet appareil ; ils iront au serveur au retour du réseau.': 'Your settings are kept on this device; they’ll reach the server when the network is back.',
+});

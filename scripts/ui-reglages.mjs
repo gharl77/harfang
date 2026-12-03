@@ -1,0 +1,127 @@
+// La fenêtre Paramètres : onglets et noms pour le lecteur d'écran, interrupteurs qui s'appliquent aussitôt, enregistrement qui se
+// dit, recherche dans toutes les sections (sans rien demander au serveur), clavier, rien d'écrit qui se perde sans qu'on le dise,
+// langue sans rechargement imposé, et au téléphone la liste des sections puis la section choisie.
+// Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
+import { pilot, HELP, PREFS, ENGINE } from './dev/pilote.mjs';
+
+const { browser, start, up, tmp, ok, step: raw, crash, finish } = await pilot(9355);
+const MORE = HELP + `
+  const module = (name) => import(document.querySelector('script[type=module]').src.replace('app.js', name));
+  const open = async () => { $('.top-actions .ibtn[aria-label="Paramètres"]').click(); return until(() => dlg()?.querySelector('.set-tab') && dlg()); };
+  const tab = (k) => $('.set-tab[data-key="' + k + '"]');
+  const setting = (label) => $$('.setting', dlg()).find((x) => x.querySelector('.setting-label')?.textContent === label);
+  const answer = async (label) => { const d = await until(() => dlg()?.classList.contains('settings-dlg') ? null : dlg(), 3000); const q = d?.querySelector('h2')?.textContent; byText('.dlg-actions button', label, d)?.click(); await wait(250); return q; };
+  // Ce que le code des paramètres demande au serveur (et pas le reste de l'application, qui vit sa vie).
+  const watch = () => { const seen = [], f0 = window.fetch; window.fetch = function (u) { if (/settings|cles|appareils|local/.test(new Error().stack)) seen.push(String(u)); return f0.apply(this, arguments); }; return () => { window.fetch = f0; return seen; }; };
+`;
+const step = (label, body) => raw(label, body, MORE);
+const A = 'http://127.0.0.1:18990';
+
+try {
+  start('scripts/mock-jmap.mjs', { MOCK_PORT: '18991', MOCK_LANG: 'fr', MOCK_CONTROL: '1' });
+  start('server.js', { PORT: '18990', JMAP_URL: 'http://127.0.0.1:18991', IMAP_HOST: '', DATA_DIR: tmp('harfang-reglages-'), LOG_LEVEL: 'off' });
+  await up(18991); await up(18990);
+  await browser.viewport(1360, 860); await browser.open(A + '/', 900);
+  await browser.run(PREFS + `await fetch('/api/login', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'demo@exemple.test', password: 'demo', remember: false }) });`);
+  await browser.open(A + '/', 2500);
+
+  // ----- la fenêtre, ses onglets, ses noms -----
+  let r = await step('ouverture', `await until(() => rows() > 3); window.__page = 1; const d = await open(); await wait(200);
+    const a = document.activeElement, nav = $('.set-nav', d), pane = $('.set-pane', d), sel = $('.set-tab[aria-selected="true"]', d);
+    // Chaque commande d'un réglage a une étiquette, et son aide en description.
+    const loose = $$('.setting > .field, .setting > .switch', d).filter((c) => !(c.labels?.length || c.getAttribute('aria-describedby')) || (c.getAttribute('aria-describedby') || '').split(' ').some((id) => !document.getElementById(id)));
+    return { head: $('.dlg-head h2', d)?.textContent, x: $('.dlg-x', d)?.getAttribute('aria-label'), foot: !!$('.dlg-actions', d), focus: a.className,
+      nav: nav.getAttribute('role') + '/' + nav.getAttribute('aria-orientation'), sel: sel?.id, controls: sel?.getAttribute('aria-controls'), pane: pane.getAttribute('role') + '/' + pane.getAttribute('aria-labelledby'),
+      groups: $$('.set-group', d).every((g) => g.getAttribute('aria-hidden') === 'true'), loose: loose.length,
+      style: !!setting('Style')?.querySelector('.here'), styleSaid: (setting('Style')?.querySelector('select').getAttribute('aria-describedby') || '').split(' ').map((id) => document.getElementById(id)?.textContent).join(' | ') };`);
+  ok(r?.head === 'Paramètres' && r.x === 'Fermer' && !r.foot, 'paramètres : un titre et ×, en haut ; plus de bouton « Fermer » en bas', r);
+  ok(r && (ENGINE === 'webkit' ? /set-search|set-tab/ : /set-search/).test(r.focus), '… au clavier sur un grand écran, le curseur est dans « Rechercher un réglage »', r?.focus);
+  ok(r?.nav === 'tablist/vertical' && r.sel === 'set-tab-look' && r.controls === 'set-pane' && r.pane === 'tabpanel/set-tab-look' && r.groups,
+    '… des onglets verticaux qui commandent le panneau, et le panneau porte le nom de l’onglet ; les titres de groupe ne gênent pas le lecteur d’écran', r);
+  ok(r?.loose === 0 && r.style && r.styleSaid === 'Cet appareil seulement', '… chaque réglage a une étiquette et son aide en description ; « Cet appareil seulement » se voit et se dit', r && { loose: r.loose, style: r.style, said: r.styleSaid });
+
+  // ----- un interrupteur s'applique aussitôt, et l'en-tête dit l'enregistrement -----
+  r = await step('interrupteur', `const ui = await module('ui.js'); tab('read').click(); await wait(300);
+    const sw = setting('Replier le texte cité derrière « ••• »')?.querySelector('.switch[role=switch]'), was = ui.prefs.quotes;
+    sw.click(); await wait(100); const now = ui.prefs.quotes, saying = $('.set-state').textContent;
+    await until(() => $('.set-state').textContent === 'Enregistré', 6000); const said = $('.set-state').textContent;
+    const server = (await api('/api/prefs', null, 'GET')).prefs?.quotes;
+    sw.click(); await wait(100); const back = ui.prefs.quotes; await until(() => $('.set-state').textContent === 'Enregistré', 6000);
+    return { was, now, saying, said, server, back, switches: $$('.set-pane .switch[role=switch]').length, selects: $$('.set-pane select').length };`);
+  ok(r?.was === 'off' && r.now === 'fold' && r.back === 'off' && r.server === 'fold' && r.switches >= 4, 'lecture : les choix à deux états sont des interrupteurs, qui s’appliquent aussitôt et vont au serveur', r);
+  ok(r?.saying === 'Enregistrement…' && r.said === 'Enregistré', '… et l’en-tête dit « Enregistrement… », puis « Enregistré »', r && { saying: r.saying, said: r.said });
+
+  // ----- chercher un réglage -----
+  r = await step('recherche', `const stop = watch(), s = $('.set-search');
+    type(s, 'accuse'); await until(() => $('.set-hit')); const hits = $$('.set-hit').map((b) => [b.querySelector('strong').textContent, b.querySelector('small')?.textContent]);
+    const said = $('.dlg-head .sr[role=status]').textContent;
+    type(s, 'sombre'); await wait(400); const sombre = $$('.set-hit strong').map((x) => x.textContent);
+    type(s, 'zzzz'); await wait(400); const none = $('.set-found').textContent;
+    const pane = $('.set-pane').getAttribute('role') + '/' + $('.set-pane').getAttribute('aria-label');
+    type(s, 'accuse'); await wait(400); key('Enter'); await wait(400);
+    const a = document.activeElement, tabNow = $('.set-tab[aria-selected="true"]')?.dataset.key, flash = !!$('.setting.is-found');
+    return { hits, said, sombre, none, pane, tabNow, focus: a.getAttribute('role') + ' ' + (a.closest('.setting')?.querySelector('.setting-label')?.textContent || ''), flash, cleared: s.value, asked: stop() };`);
+  ok(r?.hits?.length === 1 && r.hits[0].join() === 'Me demander pour les accusés de lecture,Lecture' && r.said === 'Un réglage trouvé' && r.sombre.includes('Style') && /Aucun réglage ne correspond à « zzzz »/.test(r.none) && r.pane === 'region/Résultats de la recherche',
+    'recherche : sans accents, dans les noms, les aides et les choix ; le nombre se dit ; rien ne correspond se dit aussi', r);
+  ok(r?.tabNow === 'read' && r.focus === 'switch Me demander pour les accusés de lecture' && r.flash && r.cleared === '', '… Entrée mène au réglage trouvé, qui se montre et reçoit le curseur', r);
+  ok(r && !r.asked.length, '… et chercher ne demande rien au serveur (les sections sont construites sans être montrées)', r?.asked);
+  r = await step('Échap dans la recherche', `const s = $('.set-search'); type(s, 'police'); await wait(300); s.focus(); key('Escape'); await wait(200); return { open: !!dlg(), value: s.value, tab: $('.set-tab[aria-selected="true"]')?.dataset.key };`);
+  ok(r?.open && r.value === '' && r.tab === 'read', '… Échap vide la recherche sans fermer la fenêtre', r);
+
+  // ----- clavier entre les onglets -----
+  r = await step('flèches', `tab('look').click(); tab('look').focus(); key('ArrowDown'); await wait(200); const a = document.activeElement; key('End'); await wait(200);
+    return { next: a.dataset.key, selected: a.getAttribute('aria-selected'), end: document.activeElement.dataset.key, last: $$('.set-tab').pop().dataset.key };`);
+  ok(r?.next === 'access' && r.selected === 'true' && r.end === r.last, 'onglets : flèches, Début et Fin ; le curseur suit l’onglet choisi', r);
+
+  // ----- rien d'écrit ne se perd sans qu'on le dise -----
+  r = await step('réponse automatique', `tab('account').click(); const box = await until(() => $('#absence')); await until(() => !box.querySelector('.btn.primary').disabled);
+    const subject = box.querySelector('input[type=text]'), text = box.querySelector('textarea'), on = box.querySelector('input[type=checkbox]');
+    const labels = [subject, text].map((x) => x.labels?.[0]?.textContent).join();
+    on.click(); type(text, ''); box.querySelector('.btn.primary').click(); await wait(200);
+    const error = box.querySelector('.form-error:not([hidden])')?.textContent, invalid = text.getAttribute('aria-invalid'), focus = document.activeElement === text, toast = toasts();
+    type(text, 'Je suis absente jusqu’au 5.'); subject.focus(); subject.form.requestSubmit(); await wait(300);
+    const afterEnter = !!dlg()?.classList.contains('settings-dlg');
+    text.focus(); key('Escape'); const q1 = await answer('Annuler');
+    tab('look').click(); const q2 = await answer('Annuler'); const still = $('.set-tab[aria-selected="true"]')?.dataset.key, kept = $('#absence textarea')?.value;
+    $('.dlg-x').click(); const q3 = await answer('Abandonner');
+    return { check: on.type === 'checkbox' && !on.matches('[role=switch]'), labels, error, invalid, focus, toast, afterEnter, q1, q2, still, kept, q3, closed: !dlg() };`);
+  ok(r?.check && r.labels === 'Objet,Message' && r.error === 'Écrivez d’abord votre message d’absence.' && r.invalid === 'true' && r.focus && !r.toast,
+    'réponse automatique : une case (elle attend « Enregistrer »), « Objet » et « Message » étiquetés ; l’erreur se dit sous le champ, qui reçoit le curseur', r);
+  ok(r?.afterEnter && r.q1 === 'Abandonner vos changements ?' && r.q2 === r.q1 && r.still === 'account' && r.kept === 'Je suis absente jusqu’au 5.' && r.q3 === r.q1 && r.closed,
+    '… Entrée ne ferme pas la fenêtre ; Échap, un autre onglet et × demandent avant de perdre ce qui est écrit', r);
+
+  // ----- la langue, et le mode débogage à sa place -----
+  r = await step('langue', `await open(); tab('look').click(); await wait(200); const l = setting('Langue').querySelector('select');
+    l.value = 'en'; l.dispatchEvent(new Event('change', { bubbles: true })); await wait(300);
+    const apply = $('.set-apply'), out = { page: window.__page, shown: !apply.hidden, text: apply.textContent, kept: JSON.parse(localStorage.getItem('harfang.prefs')).lang, lang: l.querySelector('option[value=en]').lang };
+    l.value = 'fr'; l.dispatchEvent(new Event('change', { bubbles: true })); await wait(100); out.hidden = apply.hidden;
+    out.debugLook = !!setting('Mode débogage'); tab('about').click(); await wait(200); out.debugAbout = !!setting('Mode débogage')?.querySelector('.switch');
+    out.keys = !!setting('Raccourcis clavier à une touche'); tab('look').click(); await wait(200); setting('Raccourcis clavier à une touche').querySelector('.linkbtn').click(); out.shortcuts = await until(() => dlg() && !dlg().classList.contains('settings-dlg') && dlg().getAttribute('aria-label'));
+    await closeAll(); return out;`);
+  ok(r?.page === 1 && r.shown && r.text === 'Harfang se recharge pour changer de langue.Recharger maintenant' && r.kept === 'fr' && r.hidden && r.lang === 'en',
+    'langue : la choisir ne recharge rien ; « Recharger maintenant » le fait, quand on veut', r);
+  ok(r && !r.debugLook && r.debugAbout && r.shortcuts === 'Raccourcis clavier', '… le mode débogage est dans « À propos », et « Voir les raccourcis » les montre', r);
+
+  // ----- téléphone : la liste, puis la section -----
+  await browser.viewport(390, 844, true);
+  await browser.open(A + '/', 2500);
+  r = await step('téléphone', `await until(() => rows() > 3); const d = await open(); await wait(300);
+    const out = { step: $('.settings2').dataset.step, pane: $('.set-pane').offsetHeight, nav: $('.set-nav').getAttribute('role'), groups: $$('.set-group').map((g) => g.tagName).join(), back: $('.set-back').offsetHeight, focus: document.activeElement.textContent.trim(), full: Math.round(d.getBoundingClientRect().height) >= innerHeight - 2 };
+    tab('read').click(); await wait(300);
+    Object.assign(out, { step2: $('.settings2').dataset.step, back2: $('.set-back').offsetHeight > 0, h3: document.activeElement.tagName + ' ' + document.activeElement.textContent, region: $('.set-pane').getAttribute('role') + '/' + $('.set-pane').getAttribute('aria-labelledby') });
+    const sw = setting('Me demander pour les accusés de lecture'), b = sw.getBoundingClientRect(), s = sw.querySelector('.switch').getBoundingClientRect();
+    out.beside = Math.abs((s.top + s.bottom) / 2 - (b.top + b.bottom) / 2) < 12 && s.right <= innerWidth;
+    key('Escape'); await wait(300); Object.assign(out, { step3: $('.settings2')?.dataset.step, open3: !!dlg(), focus3: document.activeElement.textContent.trim() });
+    key('Escape'); await wait(300); out.closed = !dlg();
+    await open(); await wait(200); type($('.set-search'), 'langue'); await until(() => $('.set-hit'));
+    Object.assign(out, { navHidden: $('.set-nav').hidden, inSide: !!$('.set-side .set-hit') }); $('.set-hit').click(); await wait(400);
+    out.found = document.activeElement.tagName + ' ' + (document.activeElement.closest('.setting')?.querySelector('.setting-label')?.textContent || '');
+    $('.set-back').click(); await wait(300); out.backTo = $('.settings2').dataset.step;
+    await closeAll(); return out;`);
+  ok(r?.step === 'list' && r.pane === 0 && r.nav === 'group' && r.groups === 'H3,H3,H3' && r.back === 0 && r.focus === 'Apparence' && r.full,
+    'téléphone : en pleine page, d’abord la liste des sections, par groupes titrés', r);
+  ok(r?.step2 === 'detail' && r.back2 && r.h3 === 'H3 Lecture' && r.region === 'region/set-title' && r.beside, '… la section choisie en pleine page, « ‹ Paramètres » pour revenir ; l’interrupteur reste à côté de son nom', r);
+  ok(r?.step3 === 'list' && r.open3 && r.focus3 === 'Lecture' && r.closed, '… Échap (comme le bouton Retour) revient d’abord à la liste, puis ferme', r);
+  ok(r?.navHidden && r.inSide && r.found === 'SELECT Langue' && r.backTo === 'list', '… la recherche y remplace la liste, et mène au réglage', r);
+} catch (e) { crash(e); }
+await finish();

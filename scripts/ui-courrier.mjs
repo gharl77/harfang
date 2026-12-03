@@ -236,8 +236,8 @@ try {
   r = await step('nouveaux expéditeurs', `
     const tri = await module('trier.js'), ui = await module('ui.js'), rules = await module('rules.js');
     await settings('Lecture');
-    const pick = [...dlg().querySelectorAll('select.field')].find((s) => [...s.options].some((o) => o.value === 'on' && /trier/i.test(o.textContent)));
-    const offered = !!pick; pick.value = 'on'; pick.dispatchEvent(new Event('change'));
+    const pick = [...dlg().querySelectorAll('.setting')].find((x) => x.querySelector('.setting-label')?.textContent === 'Trier d’abord les nouveaux expéditeurs')?.querySelector('.switch[role=switch]');
+    const offered = !!pick && !pick.checked; pick.click();
     await until(() => tri.screenBox() && ui.prefs.screen === 'on' && ui.prefs.screenSince, 6000);
     const box = tri.screenBox(), folder = box?.name; await closeAll(); await wait(30);
     const from = (name, email) => [{ name, email }];
@@ -523,9 +523,10 @@ try {
     const closed = !box();
     // Réglages → Lecture : l'assistant se masque.
     await settings('Lecture');
-    const wrap = [...dlg().querySelectorAll('.setting')].find((x) => x.querySelector('.setting-label')?.firstChild?.textContent === 'Assistant');
-    const hint = wrap?.querySelector('small')?.textContent, pick = wrap?.querySelector('select');
-    pick.value = 'off'; pick.dispatchEvent(new Event('change'));
+    const named = (x) => x.querySelector('.setting-label')?.textContent === 'Proposer de résumer une conversation et de rédiger une réponse';
+    const wrap = [...dlg().querySelectorAll('.setting')].find(named);
+    const hint = wrap?.querySelector('small')?.textContent, pick = wrap?.querySelector('.switch[role=switch]');
+    if (pick.checked) pick.click();
     await closeAll(); await wait(300);
     const gone = !$('[data-f="rd-assist"]');
     $$('.msg-actions .ibtn').filter((b) => b.getAttribute('aria-label') === 'Autres actions').pop().click();
@@ -533,8 +534,8 @@ try {
     const inMenu = $$('.menu .menu-item').some((b) => /Résumer|Proposer une réponse/.test(b.textContent));
     await closeAll();
     await settings('Lecture');
-    const pick2 = [...dlg().querySelectorAll('.setting')].find((x) => x.querySelector('.setting-label')?.firstChild?.textContent === 'Assistant')?.querySelector('select');
-    pick2.value = 'on'; pick2.dispatchEvent(new Event('change'));
+    const pick2 = [...dlg().querySelectorAll('.setting')].find(named)?.querySelector('.switch[role=switch]');
+    if (!pick2.checked) pick2.click();
     await closeAll(); await wait(300);
     return { label, first, busy, said, foot, kept, copied, closed, hint, gone, inMenu, back: !!$('[data-f="rd-assist"]') };`);
   let heard = (await model()).slice(asked);
