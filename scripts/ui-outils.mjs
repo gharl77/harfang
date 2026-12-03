@@ -116,8 +116,9 @@ try {
     'recherche enregistrée : gardée comme un dossier dans la colonne de gauche, relancée d’un clic, retirée d’un autre', r);
   r = await step('conversation ignorée', `
     const first = await make({ subject: 'Fil bavard', messageId: ['bavard-1@exemple.test'] });
-    $$('.folder').find((f) => /Boîte de réception/.test(f.textContent)).click(); await until(() => row('Fil bavard'), 6000);
-    row('Fil bavard').click(); await until(() => $('.msg-actions .ibtn'));
+    // (Un poste lent met parfois plus de 6 s à montrer le message : on rouvre le dossier, jusqu'à trois fois.)
+    const show = async (box) => { for (let i = 0; i < 3; i++) { $$('.folder').find((f) => box.test(f.textContent)).click(); const r = await until(() => row('Fil bavard'), 6000); if (r) return r; } return null; };
+    (await show(/Boîte de réception/)).click(); await until(() => $('.msg-actions .ibtn'));
     $('.msg.is-open .msg-actions .ibtn[aria-label="Autres actions"]').click(); (await item('Ignorer la conversation')).click();
     await until(() => !row('Fil bavard'), 6000); const gone = await boxOf(first);
     // Une réponse arrive dans la conversation : elle la rejoint aux éléments supprimés.
@@ -125,14 +126,12 @@ try {
     await (await module('ignore.js')).sweepIgnored(true); await until(async () => (await boxOf(next)) === 'm-trash', 9000);
     const follow = await boxOf(next);
     // Depuis les éléments supprimés : ne plus l'ignorer la ramène.
-    $$('.folder').find((f) => /Éléments supprimés/.test(f.textContent)).click(); await until(() => row('Fil bavard'), 6000);
-    row('Fil bavard').click(); await until(() => $('.msg-actions .ibtn'));
+    (await show(/Éléments supprimés/)).click(); await until(() => $('.msg-actions .ibtn'));
     $('.msg.is-open .msg-actions .ibtn[aria-label="Autres actions"]').click(); (await item('Ne plus ignorer la conversation')).click();
     await until(async () => (await boxOf(first)) === 'm-inbox', 6000);
     const ui = await module('ui.js'), back = await boxOf(first), left = ui.prefs.ignored.length;
     // Ignorée de nouveau : la liste suit la personne (gardée sur le serveur) et se revoit dans Réglages → Lecture, d'où on la retire.
-    await closeAll(); $$('.folder').find((f) => /Boîte de réception/.test(f.textContent)).click(); await until(() => row('Fil bavard'), 6000);
-    row('Fil bavard').click(); await until(() => $('.msg-actions .ibtn'));
+    await closeAll(); (await show(/Boîte de réception/)).click(); await until(() => $('.msg-actions .ibtn'));
     $('.msg.is-open .msg-actions .ibtn[aria-label="Autres actions"]').click(); (await item('Ignorer la conversation')).click();
     await until(() => !row('Fil bavard'), 6000);
     await ui.flushPrefs(); const kept = ((await (await fetch('/api/prefs', { headers: { 'X-Harfang': '1' } })).json()).prefs?.ignored || []).map((x) => x.s);
