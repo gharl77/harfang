@@ -39,6 +39,7 @@ import { FLIGHT, PARCEL, PARCEL_HTML, TRIP_HTML, ld } from './dev/resa.mjs';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
 import { createBook } from '../lib/carnet.js';
+import { createTasks } from '../lib/taches.js';
 import { meetingIn, meetingOf } from '../public/meet.js';
 import { choiceOf, occurrences, ruleFrom, ruleText, spread, zoneLines } from '../public/recur.js';
 import { publishedAt, ruleOf, wallToUtc, zonesIn } from '../public/ical.js';
@@ -58,12 +59,13 @@ import { createOnce } from '../lib/une-fois.js';
 import { createFeeds, inside, tidyUrl, trimFeed } from '../lib/agendas.js';
 import { createImapBackend } from '../lib/imap.js';
 import { createRelay, sniff } from '../lib/relais.js';
-import { cardToJs, jsToCard } from '../lib/dav.js';
+import { cardToJs, jsToCard, jsToTodo, todoToJs } from '../lib/dav.js';
 import { cardKey, photoMedia, readCards, writeCards } from '../public/vcard.js';
 import { duplicates, holds, keeperOf, membersOf, mergeCards, newUid, peopleOf, photoOf, regroup, withPhoto } from '../public/fiches.js';
 import { findMoment } from '../public/moment.js';
 import { mboxEntry, splitter, tidyMessage } from '../public/mbox.js';
 import { dueGroup, dueNow, dueOf, todoWords } from '../public/afaire.js';
+import { dueHere, isDone, nextTime, priorityName, sortTasks } from '../public/tache.js';
 import { transfer } from '../lib/passage.js';
 import { createKeys, keyFile } from '../lib/cles.js';
 import { openStore } from '../lib/store.js';
@@ -242,6 +244,74 @@ try {
     ok(hurt[0] === 'error' && fs.readFileSync(file, 'utf8') === '{"cards":', '… un fichier abîmé n’est pas remplacé par un carnet vide', JSON.stringify(hurt));
     const off = createBook({ dataDir: dir, log: () => {}, env: { ADDRESS_BOOK: 'off' } });
     ok(book.serves([]) && !book.serves(['urn:ietf:params:jmap:contacts']) && !off.serves([]) && book.asked([['ContactCard/get', {}, 'x']]) && !book.asked([['ContactCard/get', {}, 'x'], ['Email/get', {}, 'y']]), '… seulement pour qui n’en a pas, et si on le veut');
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // ---------- tâches : VTODO ↔ tâche (JMAP Tasks), la liste tenue par Harfang, et qui les garde ----------
+  {
+    const cal = (...lines) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Essai//FR', ...lines, 'END:VCALENDAR'].join('\r\n');
+    const full = cal('BEGIN:VTODO', 'UID:t-1', 'RECURRENCE-ID;VALUE=DATE:20261217', 'SUMMARY:Une fois autrement', 'DUE;VALUE=DATE:20261218', 'END:VTODO',
+      'BEGIN:VTODO', 'UID:t-1', 'DTSTAMP:20261201T120000Z', 'SUMMARY:Payer la facture\\, vite', 'DESCRIPTION:Ligne 1\\nLigne 2', 'DUE;VALUE=DATE:20261210', 'STATUS:IN-PROCESS', 'PERCENT-COMPLETE:40', 'PRIORITY:1',
+      'RRULE:FREQ=WEEKLY', 'CATEGORIES:Maison', 'RELATED-TO:parent-1', 'X-APPLE-SORT-ORDER:12', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER;RELATED=END:-PT15M', 'DESCRIPTION:Rappel', 'END:VALARM', 'END:VTODO');
+    const a = todoToJs(full, 'i1', 'l1');
+    ok(a.title === 'Payer la facture, vite' && a.description === 'Ligne 1\nLigne 2' && a.due === '2026-12-10T00:00:00' && a.showWithoutTime && a.timeZone === null && a.progress === 'in-process' && a.percentComplete === 40 && a.priority === 1
+      && a.recurrenceRules?.[0]?.frequency === 'weekly' && a.relatedTo?.['parent-1']?.relation?.parent && a.alerts?.a1?.trigger?.relativeTo === 'end' && a.taskListIds.l1, 'tâche lue d’un VTODO : titre, notes, jour, état, avancement, priorité, répétition, rappel, parent ; pas son exception', a);
+    const timed = (...lines) => todoToJs(cal('BEGIN:VTODO', 'UID:x', ...lines, 'END:VTODO'), 'i', 'l');
+    const tz = timed('DTSTART;TZID=America/Toronto:20261210T150000', 'DUE;TZID=America/Toronto:20261210T160000'), utc = timed('DUE:20261210T210000Z', 'COMPLETED:20261209T100000Z'), span = timed('DTSTART:20261210T090000', 'DURATION:PT2H');
+    ok(tz.due === '2026-12-10T16:00:00' && tz.start === '2026-12-10T15:00:00' && tz.timeZone === 'America/Toronto' && !tz.showWithoutTime && utc.timeZone === 'Etc/UTC' && utc.due === '2026-12-10T21:00:00' && utc.progress === 'completed'
+      && utc.progressUpdated === '2026-12-09T10:00:00.000Z' && span.due === '2026-12-10T11:00:00' && span.timeZone === null, '… à une heure : dans son fuseau, en heure universelle, flottante ; un début et une durée font l’échéance ; faite sans « STATUS »', [tz, utc, span]);
+    const done = jsToTodo({ ...a, title: 'Payer la facture', progress: 'completed', progressUpdated: '2026-12-02T15:00:00Z' }, full).text, lines = done.split('\r\n');
+    const kept = ['DUE;VALUE=DATE:20261210', 'PRIORITY:1', 'RRULE:FREQ=WEEKLY', 'CATEGORIES:Maison', 'RELATED-TO:parent-1', 'X-APPLE-SORT-ORDER:12', 'TRIGGER;RELATED=END:-PT15M', 'RECURRENCE-ID;VALUE=DATE:20261217', 'SUMMARY:Une fois autrement'];
+    ok(lines.includes('SUMMARY:Payer la facture') && lines.includes('STATUS:COMPLETED') && lines.includes('COMPLETED:20261202T150000Z') && lines.includes('PERCENT-COMPLETE:100') && kept.every((l) => lines.includes(l)) && !lines.includes('DTSTAMP:20261201T120000Z')
+      && lines.filter((l) => l === 'BEGIN:VTODO').length === 2, 'faite : son état et quand ; tout le reste gardé (rappel, répétition, catégorie, exception, ce qu’une autre application y a mis)', lines);
+    const reopened = jsToTodo({ ...todoToJs(done, 'i1', 'l1'), progress: 'needs-action' }, done).text;
+    ok(/STATUS:NEEDS-ACTION/.test(reopened) && !/^COMPLETED:|PERCENT-COMPLETE/m.test(reopened) && /UID:t-1/.test(reopened), '… rouverte : ni moment ni avancement', reopened);
+    const fresh = jsToTodo({ title: 'Neuve', due: '2026-07-10T09:30:00', timeZone: 'Europe/Paris', showWithoutTime: false, priority: 5, recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'weekly', byDay: [{ '@type': 'NDay', day: 'fr' }] }] }).text, again = todoToJs(fresh, 'n', 'l');
+    const still = jsToTodo({ ...again, recurrenceRules: null }, fresh).text;
+    ok(/DUE;TZID=Europe\/Paris:20260710T093000/.test(fresh) && /BEGIN:VTIMEZONE\r\nTZID:Europe\/Paris/.test(fresh) && /PRIORITY:5/.test(fresh) && /STATUS:NEEDS-ACTION/.test(fresh) && /CREATED:/.test(fresh) && /\r\nRRULE:FREQ=WEEKLY;BYDAY=FR\r\n/.test(fresh)
+      && again.due === '2026-07-10T09:30:00' && again.recurrenceRules?.[0]?.byDay?.[0]?.day === 'fr' && !/RRULE/.test(still), 'tâche nouvelle : à son heure, son fuseau décrit, sa répétition ; elle se relit pareil ; sans répétition, la règle s’en va', [fresh, still]);
+    const plumber = cal('BEGIN:VTODO', 'UID:t-2', 'SUMMARY:Plombier', 'DTSTART;TZID=America/Toronto:20261210T150000', 'DUE;TZID=America/Toronto:20261210T160000', 'END:VTODO');
+    const moved = jsToTodo({ ...todoToJs(plumber, 'i2', 'l1'), due: '2026-12-11T16:00:00', start: '2026-12-12T09:00:00' }, plumber).text, renamed = jsToTodo({ ...todoToJs(plumber, 'i2', 'l1'), title: 'Plombier !' }, plumber).text;
+    ok(/DUE;TZID=America\/Toronto:20261211T160000/.test(moved) && !/DTSTART/.test(moved.split('BEGIN:VTODO')[1]) && /DTSTART;TZID=America\/Toronto:20261210T150000/.test(renamed) && !/VTIMEZONE/.test(renamed) && /SUMMARY:Plombier !/.test(renamed),
+      '… déplacée : un début après l’échéance tombe ; un titre changé laisse les heures telles quelles', [moved, renamed]);
+    const weekly = { '@type': 'RecurrenceRule', frequency: 'weekly' };
+    ok(nextTime({ due: '2026-12-04T00:00:00', showWithoutTime: true, recurrenceRules: [weekly] })?.due === '2026-12-11T00:00:00'
+      && JSON.stringify(nextTime({ due: '2026-12-10T16:00:00', start: '2026-12-10T15:00:00', timeZone: 'America/Toronto', recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'monthly' }] })) === '{"due":"2027-01-10T16:00:00","start":"2027-01-10T15:00:00"}'
+      && nextTime({ due: '2026-03-07T10:00:00', timeZone: 'America/Toronto', recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'daily' }] })?.due === '2026-03-08T10:00:00'
+      && nextTime({ due: '2026-12-04T00:00:00', recurrenceRules: [{ ...weekly, unreadable: true }] }) === null && nextTime({ due: '2026-12-04T00:00:00' }) === null && nextTime({ due: '2026-12-04T00:00:00', showWithoutTime: true, recurrenceRules: [{ ...weekly, count: 1 }] }) === null,
+      'faite, une tâche qui se répète revient à sa prochaine date (même heure au changement d’heure) ; sans prochaine fois, ou d’une règle illisible : rien');
+    ok(dueHere({ due: '2026-12-10T16:00:00', timeZone: 'America/Toronto' }, 'Europe/Paris') === '2026-12-10T22:00' && dueHere({ due: '2026-12-10T00:00:00', showWithoutTime: true, timeZone: 'America/Toronto' }, 'Europe/Paris') === '2026-12-10'
+      && sortTasks([{ id: 'a', title: 'B' }, { id: 'b', title: 'A', due: '2026-12-10T00:00:00', showWithoutTime: true, priority: 9 }, { id: 'c', title: 'C', due: '2026-12-10T00:00:00', showWithoutTime: true, priority: 1 }, { id: 'd', title: 'D', due: '2026-12-09T23:00:00' }], 'America/Toronto').map((x) => x.id).join() === 'd,c,b,a'
+      && [1, 4, 5, 6, 9, 0].map(priorityName).join() === 'high,high,medium,low,low,' && isDone({ progress: 'cancelled' }) && !isDone({}), '… l’échéance à l’heure d’ici ; le plus pressé d’abord, puis le plus important ; la priorité en trois mots');
+    // La liste tenue par Harfang.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-taches-')), tasks = createTasks({ dataDir: dir, log: () => {}, env: {} });
+    const ask = async (calls, who = 'a@x.test', dav = null) => (await tasks.answer(who, calls, 'acc', dav)).methodResponses;
+    let r = await ask([['Task/set', { create: { a: { title: 'Payer l’électricité', due: '2026-12-10T00:00:00', showWithoutTime: true, priority: 1 }, b: { title: 'Sans date' }, c: { title: 'Mauvaise date', due: '2026-12-10' }, d: { title: 'Faite', progress: 'completed' } } }, 's'],
+      ['TaskList/get', {}, 'l'], ['Task/query', { filter: { progress: ['needs-action', 'in-process'] } }, 'q'], ['Task/get', { '#ids': { resultOf: 'q', name: 'Task/query', path: '/ids' } }, 'g']]);
+    const [s, l, , g] = r.map((x) => x[1]);
+    ok(Object.keys(s.created).join() === 'a,b,d' && s.notCreated?.c?.type === 'invalidProperties' && s.notCreated.c.description === 'Date invalide' && l.list[0].keptBy === 'harfang' && l.list[0].isDefault
+      && g.list.map((x) => x.title).join() === 'Payer l’électricité,Sans date' && g.list.every((x) => x.taskListIds.harfang && x.uid && x.created), 'liste de Harfang : créées, ou refusée avec sa raison ; les ouvertes par échéance, sans échéance à la fin', r);
+    const [ida, idd] = [s.created.a.id, s.created.d.id];
+    r = await ask([['Task/set', { update: { [ida]: { progress: 'completed', percentComplete: 100, '__proto__/x': 1, 'relatedTo/p1': { '@type': 'Relation', relation: { parent: true } } }, [idd]: { progress: 'needs-action' }, nope: { title: 'x' } } }, 's'],
+      ['Task/get', { ids: [ida, idd] }, 'g'], ['Task/query', { filter: { text: 'electricite' } }, 't']]);
+    const [s2, g2, t2] = r.map((x) => x[1]), [ta, td] = g2.list;
+    ok(ida in (s2.updated || {}) && s2.notUpdated?.nope?.type === 'notFound' && ta.progress === 'completed' && ta.progressUpdated && ta.relatedTo?.p1 && {}.x === undefined && td.progress === 'needs-action' && !td.progressUpdated && t2.ids.join() === ida,
+      '… cochée, elle note quand ; rouverte, elle l’oublie ; une recherche sans accents ; rien de piégé dans une retouche', r);
+    const file = path.join(dir, 'taches', fs.readdirSync(path.join(dir, 'taches'))[0]);
+    ok((fs.statSync(file).mode & 0o777) === 0o600 && !(await ask([['Task/get', { ids: null }, 'g']], 'b@x.test'))[0][1].list.length, '… à chacun la sienne, lisible de lui seul');
+    fs.writeFileSync(file, '{"tasks":');
+    const hurt = (await ask([['Task/set', { create: { n: { title: 'X' } } }, 's']]))[0];
+    ok(hurt[0] === 'error' && fs.readFileSync(file, 'utf8') === '{"tasks":', '… un fichier abîmé n’est pas remplacé par une liste vide', hurt);
+    // Qui les garde : le serveur d'agenda s'il a des listes de tâches, sinon Harfang ; en panne, il le dit sans changer de liste.
+    const seen = [], far = (lists, fail = false) => ({ taskLists: async () => { if (fail) throw Object.assign(new Error('Accès refusé'), { status: 401 }); return lists; }, call: async (name) => { seen.push(name); return { accountId: 'acc', list: [], notFound: [] }; } });
+    await ask([['TaskList/get', {}, 'l']], 'c@x.test', far([{ id: 'x' }]));
+    const none = await ask([['TaskList/get', {}, 'l']], 'c@x.test', far([])), down = await ask([['Task/set', { create: { n: { title: 'x' } } }, 's'], ['Task/query', {}, 'q']], 'd@x.test', far([], true));
+    ok(seen.join() === 'TaskList/get' && none[0][1].list[0].keptBy === 'harfang' && down.length === 2 && down.every((x) => x[0] === 'error' && x[1].type === 'forbidden') && fs.readdirSync(path.join(dir, 'taches')).filter((f) => f.endsWith('.json')).length === 1,
+      'qui les garde : le serveur d’agenda s’il a des listes, sinon Harfang ; en panne, il le dit sans rien écrire ailleurs', [none, down]);
+    const off = createTasks({ dataDir: dir, log: () => {}, env: { TASKS: 'off' } });
+    ok(tasks.serves([]) && !tasks.serves(['urn:ietf:params:jmap:tasks']) && !off.serves([]) && tasks.asked([['Task/get', {}, 'x'], ['TaskList/get', {}, 'y']]) && !tasks.asked([['Task/get', {}, 'x'], ['Email/get', {}, 'y']]) && !tasks.asked([]),
+      '… seulement pour qui n’en a pas, et si on le veut');
+    tasks.forget('a@x.test');
+    ok(!fs.existsSync(file), 'un compte supprimé : ses tâches aussi');
     fs.rmSync(dir, { recursive: true, force: true });
   }
   const turn = String.fromCharCode(0x202e), odd = tidyMail({ subject: 'Votre ' + turn + 'erutcaf', from: [{ name: 'Banque ' + turn + 'x', email: 'a@b.c' }], to: [{ name: null, email: 'd@e.f' }] });

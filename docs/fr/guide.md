@@ -26,6 +26,7 @@ centre, le message ouvert à droite.
 - [Réponse d'absence](#réponse-dabsence)
 - [Contacts](#contacts)
 - [Agenda](#agenda)
+- [Tâches](#tâches)
 - [Boîtes partagées](#boîtes-partagées)
 - [Plusieurs comptes de courriel](#plusieurs-comptes-de-courriel)
 - [Sur téléphone](#sur-téléphone)
@@ -489,6 +490,30 @@ ont pas.
 - **Depuis un message** : menu « ⋯ » d'un message → « Créer un événement ». Le titre, la date et l'heure que le texte annonce
   (« mardi 8 décembre à 14 h », « demain à midi », « Dec 8 at 2:30 pm »), le lien d'une réunion et le message sont repris ; rien
   n'est enregistré avant « Enregistrer ».
+- **Les tâches** qui ont une échéance y paraissent à leur date (voir [Tâches](#tâches)) ; le bouton d'options les cache comme un
+  calendrier.
+
+## Tâches
+
+Des choses à faire qui ne viennent pas d'un courriel : payer une facture, rappeler le plombier, sortir le recyclage. Bouton
+**Tâches**, à côté de l'agenda. (Pour un message à traiter, voir [À faire](#à-faire).)
+
+![Les tâches, rangées par échéance](../images/fr/taches.jpg)
+
+- **Ajouter** : écrivez une ligne en haut de la liste, puis Entrée. « Nouvelle tâche » donne aussi une échéance (un jour, et une heure
+  si vous voulez), une priorité et des notes.
+- **Rangées par échéance** : en retard, aujourd'hui, demain, cette semaine, plus tard, sans échéance. Un « ! » marque une priorité
+  haute. Un clic sur une tâche ouvre sa fiche.
+- **Cocher** une tâche la retire de la liste ; « Annuler » la remet. Une tâche qui **se répète** passe plutôt à sa prochaine date.
+  Le bouton d'options montre aussi les **tâches faites**, pour en rouvrir une.
+- **Plusieurs listes** (courses, maison…) : le menu du haut n'en montre qu'une, ou toutes ; une tâche change de liste dans sa fiche.
+- **Dans l'agenda**, une tâche qui a une échéance paraît à sa date ; un clic ouvre sa fiche.
+- **Où elles sont gardées** : sur votre serveur d'agenda, s'il garde des tâches (un serveur JMAP qui les offre, ou CalDAV :
+  Nextcloud, Radicale…). Vos autres appareils et vos applications de tâches qui s'y branchent les voient aussi. Sinon (Gmail, par
+  exemple), Harfang les garde pour vous : vous les retrouvez partout où vous ouvrez Harfang, mais pas ailleurs. Le bas de la liste
+  dit lequel des deux.
+- Une répétition se règle dans votre application de tâches : Harfang la suit, et garde tels quels les rappels, sous-tâches et
+  catégories qu'une autre application y a mis. Il ne prévient pas encore à l'échéance d'une tâche.
 
 ## Boîtes partagées
 

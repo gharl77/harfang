@@ -21,6 +21,7 @@ const DEFAULTS = {
   // pour lesquelles on ne le propose plus.
   translateOffer: 'on', translateTo: '', translateNever: [],
   assistant: 'on', // l'assistant (voir assistant.js), si l'administrateur en a installé un : le proposer (« on ») ou non (« off »)
+  taskList: '', tasksDone: 'off', // tâches (voir taches.js) : la liste montrée (« » : toutes) ; montrer celles qui sont faites
   // Nouveaux expéditeurs à trier (voir trier.js) : « on » ou « off », depuis quand, le dossier, les adresses acceptées et refusées.
   screen: 'off', screenSince: '', screenBox: '', screenOk: [], screenNo: [],
   searches: [], // recherches enregistrées, montrées comme des dossiers : { id, name, q, all, box }
@@ -294,6 +295,9 @@ const ICONS = {
   cake: P('M4 21v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7M3 21h18') + P('M4 16.500c2 1.500 3.300 1.500 5.300 0s3.400-1.500 5.400 0 3.300 1.500 5.300 0') + P('M12 12V8M12 5.500c-.900-.800-.900-1.700 0-2.800.900 1.100.900 2 0 2.800z'),
   plus: P('M12 5v14M5 12h14'),
   todo: '<circle cx="12" cy="12" r="9"/>' + P('m8 12.500 3 3 5.500-6.500'),
+  circle: '<circle cx="12" cy="12" r="9"/>',
+  tasks: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/>' + P('m8 12.500 3 3 5-6.500'),
+  note: P('M6 3h8l4 4v14H6z') + P('M14 3v4h4') + P('M9 12h6M9 16h4'),
   cloudOff: P('M7.200 18.500h9.600a4.100 4.100 0 0 0 .900-8.100A6 6 0 0 0 6.300 10.500a4.050 4.050 0 0 0 .900 8z') + P('m4 3.500 16 17'),
   bell: P('M6 9a6 6 0 0 1 12 0c0 5 2 6.500 2 6.500H4S6 14 6 9') + P('M10 19a2 2 0 0 0 4 0'),
   up: P('m6 14 6-6 6 6'), down: P('m6 10 6 6 6-6'),

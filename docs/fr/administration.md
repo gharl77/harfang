@@ -148,6 +148,7 @@ Tout se règle par des variables d'environnement.
 | `UPDATE_CHECK` | `off` : ne pas demander à GitHub, une fois par jour, si une nouvelle version de Harfang est publiée. Rien d'autre n'est envoyé que la version en marche. La page le dit une fois par version, puis dans « À propos » ; avec les comptes locaux, aux administrateurs seulement. | `on` dans l'image Docker |
 | `BACKUP` | `off` pour ne pas faire de sauvegarde chaque nuit (voir [Données et sauvegarde](#données-et-sauvegarde)). | — |
 | `ADDRESS_BOOK` | `off` pour que Harfang ne tienne pas lui-même un carnet d'adresses quand le serveur de courriel n'en offre pas. | — |
+| `TASKS` | `off` pour que Harfang ne s'occupe pas des [tâches](guide.md#tâches) : le module ne paraît alors que si le serveur JMAP les offre lui-même. Sinon, Harfang passe par le serveur d'agenda (CalDAV) s'il en garde, ou les garde lui-même. | — |
 | `RULES` | `off` pour que Harfang n'applique pas lui-même les règles, les expéditeurs bloqués et approuvés et la réponse d'absence quand le serveur de courriel n'en offre pas. | — |
 | `FEEDS` | `off` pour ne pas permettre de s'abonner à un agenda par son adresse (`.ics`). | — |
 | `FEEDS_PRIVATE` | `on` pour permettre de s'abonner à une adresse du réseau local (un serveur de la maison, par exemple). Par défaut, Harfang refuse d'aller chercher un agenda sur son propre réseau, redirections comprises : une adresse piégée ne doit pas lui servir à y frapper. | — |
@@ -173,6 +174,7 @@ chaque personne se connecte à Harfang et y rattache plusieurs comptes de courri
 | Variable | Rôle | Valeur par défaut |
 |---|---|---|
 | `JMAP_URL` | Adresse du serveur : `https://mail.example.com` (Harfang y cherche alors `/.well-known/jmap`), ou l'adresse complète de sa ressource de session quand le fournisseur en donne une. | — |
+| `CALDAV_URL` | Facultatif : le service d'agenda (CalDAV) du même serveur, pour les **tâches**, quand le serveur JMAP ne les offre pas lui-même mais que son agenda CalDAV en garde. Harfang s'y présente avec le même accès que pour JMAP ; il cherche `/.well-known/caldav` à cette adresse. Sans elle, Harfang garde les tâches lui-même. | — |
 
 **Serveurs IMAP et SMTP**
 
@@ -300,6 +302,7 @@ dans la page et, avec sa raison, au journal (`assistant.refus`).
 | Règles, expéditeurs bloqués et approuvés | par le serveur, s'il offre Sieve ; sinon, par Harfang | par le serveur, s'il offre ManageSieve (Dovecot, Cyrus, mailcow…) ; sinon, par Harfang (Gmail, iCloud…) |
 | Contacts | ceux du serveur, s'il en offre ; sinon, un carnet tenu par Harfang | ceux d'une adresse CardDAV (iCloud, mailcow, Nextcloud, Radicale…) ; sinon, un carnet tenu par Harfang (Gmail…) |
 | Agenda | si le serveur l'offre | si une adresse CalDAV est indiquée (iCloud, mailcow, Nextcloud, Radicale… — pas Gmail, dont l'agenda se suit en agenda abonné, par son adresse iCal) |
+| Tâches | celles du serveur, s'il les offre ; sinon celles de son agenda CalDAV (`CALDAV_URL`), s'il en garde ; sinon, une liste tenue par Harfang | celles de l'adresse CalDAV, si elle en garde (Nextcloud, Radicale, mailcow…) ; sinon, une liste tenue par Harfang (Gmail…) |
 | Réponse automatique d'absence | par le serveur, s'il l'offre ; sinon, par Harfang | par le serveur, s'il offre ManageSieve ; sinon, par Harfang |
 | Relances (« si personne ne répond ») | oui | si le serveur accepte les mots-clés (Gmail, Dovecot… — pas Outlook) |
 | Espace utilisé | si le serveur l'indique | si le serveur l'indique |
@@ -359,7 +362,7 @@ connexion chez le fournisseur (OAuth), offerte avec les comptes locaux : voir
 ### Ce qui a été vérifié
 
 Les contrôles automatiques portent sur le protocole de Stalwart (JMAP) et sur un vrai serveur Dovecot
-(IMAP), avec et sans les extensions IMAP facultatives. Les autres serveurs ci-dessus suivent les mêmes
+(IMAP), avec et sans les extensions IMAP facultatives ; les contacts, l'agenda et les tâches en CalDAV, sur un vrai serveur Radicale. Les autres serveurs ci-dessus suivent les mêmes
 normes et devraient fonctionner, mais n'ont pas tous été essayés : si l'un d'eux se comporte mal, le journal
 du conteneur (`LOG_LEVEL=debug`) montre quelle opération a été refusée.
 
@@ -601,6 +604,7 @@ Le volume `/data` contient :
 | `prefs/` | Un fichier par personne : signatures et modèles (images comprises), dossiers favoris, noms des catégories, préférences de lecture. |
 | `identities/` | Comptes IMAP seulement. Un fichier par personne : nom affiché et adresse d'envoi. |
 | `carnets/` | Un fichier par personne : le carnet d'adresses que Harfang tient pour les comptes qui n'en ont pas, en clair (les noms, adresses et téléphones qu'elle y a mis). Lisible du seul utilisateur du conteneur. |
+| `taches/` | Un fichier par personne : les tâches que Harfang garde pour les comptes dont ni le serveur de courriel ni le serveur d'agenda n'en gardent, en clair. Lisible du seul utilisateur du conteneur. |
 | `regles/` | Un fichier par compte dont Harfang applique les règles : les règles, les expéditeurs bloqués et approuvés, la réponse d'absence et à qui elle a été envoyée. En clair ; lisible du seul utilisateur du conteneur. |
 | `agendas/` | Un dossier par personne : la liste de ses agendas abonnés, et leur dernier contenu (des événements publics, en clair). La sauvegarde de la nuit garde la liste, pas le contenu, qui se relit au besoin. |
 | `envois.json` | Comptes IMAP seulement, et seulement le temps de ranger un message qui vient de partir : où est son brouillon. Aucun contenu, aucune adresse. |
@@ -610,11 +614,11 @@ Le volume `/data` contient :
 | `sauvegardes/` | Les sauvegardes faites chaque nuit (voir ci-dessous). |
 
 Aucun courriel n'y est écrit, ni aucun mot de passe sous une forme lisible. Avec les comptes locaux, retirer un
-compte de courriel ou supprimer une personne efface aussi ses fichiers de `prefs/`, `identities/`, `carnets/` et `regles/`. Pour sauvegarder, copiez le volume ; pour repartir de zéro,
+compte de courriel ou supprimer une personne efface aussi ses fichiers de `prefs/`, `identities/`, `carnets/`, `taches/` et `regles/`. Pour sauvegarder, copiez le volume ; pour repartir de zéro,
 supprimez-le.
 
 **Sauvegarde automatique.** Chaque nuit, après 3 h (heure du conteneur), Harfang range dans `/data/sauvegardes/harfang-AAAA-MM-JJ` une
-copie cohérente de la base, des réglages, des carnets et des règles de chacun. Les sept derniers jours et quatre dimanches sont gardés. La clé
+copie cohérente de la base, des réglages, des carnets, des tâches et des règles de chacun. Les sept derniers jours et quatre dimanches sont gardés. La clé
 `session.key` n'y est pas : une copie égarée n'ouvre aucune session et ne permet pas de lire les mots de passe gardés pour
 l'écoute. (Pour les garder après une panne, conservez `session.key` ou `SESSION_SECRET` à part.) Copiez ce dossier sur un autre
 appareil : il disparaîtrait avec le disque. Avec les comptes locaux, **Réglages → Administration** les liste, en fait une tout de
@@ -672,7 +676,8 @@ Les principaux événements :
 | `export`, `export.interrompu` | Un dossier exporté en `.mbox` (combien de messages), ou dont l'exportation s'est interrompue |
 | `regles.appliquees`, `regles.refus`, `regles.echec` | Règles appliquées par Harfang : à combien de messages, ce que le serveur a refusé, ou pourquoi elles n'ont pas pu l'être |
 | `absence.reponse`, `absence.echec` | Réponse d'absence envoyée par Harfang, ou qui n'a pas pu partir |
-| `carnet.illisible`, `carnet.ecriture`, `regles.illisibles`, `regles.ecriture` | Un fichier de `carnets/` ou de `regles/` est abîmé, ou n'a pas pu être écrit. Un fichier abîmé n'est jamais remplacé : remettez-le d'une sauvegarde |
+| `carnet.illisible`, `carnet.ecriture`, `taches.illisible`, `taches.ecriture`, `regles.illisibles`, `regles.ecriture` | Un fichier de `carnets/`, de `taches/` ou de `regles/` est abîmé, ou n'a pas pu être écrit. Un fichier abîmé n'est jamais remplacé : remettez-le d'une sauvegarde |
+| `taches.agenda` | Le serveur d'agenda n'a pas dit ses listes de tâches (refus, panne) : la page le dit, et rien n'est écrit ailleurs en attendant |
 | `client.push-etat`, `client.sw-push` | État des notifications d'un appareil, et notification qu'il a reçue |
 | `client.erreur-js` | Erreur imprévue signalée par un navigateur |
 | `http` | Un appel (au niveau `debug` seulement, ou pour les erreurs du serveur) |

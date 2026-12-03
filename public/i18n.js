@@ -1224,6 +1224,31 @@ Object.assign(EN, {
   'L’assistant ne trouve pas ce modèle (ASSISTANT_MODEL) ou cette adresse (ASSISTANT_URL)': 'The assistant cannot find this model (ASSISTANT_MODEL) or this address (ASSISTANT_URL)',
 });
 
+// Les tâches (voir taches.js et lib/taches.js).
+Object.assign(EN, {
+  'Tâches': 'Tasks', 'Tâche': 'Task', 'liste à faire': 'to-do list', 'Nouvelle tâche': 'New task', 'Ajouter une tâche…': 'Add a task…', 'Ajouter une tâche': 'Add a task',
+  'Options des tâches': 'Task options', 'Montrer les tâches faites': 'Show done tasks', 'Toutes les listes': 'All lists', 'Liste': 'List',
+  'Priorité': 'Priority', 'Aucune': 'None', 'Haute': 'High', 'Moyenne': 'Medium', 'Basse': 'Low', 'Priorité haute': 'High priority',
+  'Faite': 'Done', 'Faites': 'Done', 'Se répète': 'Repeats', 'la répétition se modifie dans votre application de tâches.': 'the repeat is changed in your task app.',
+  'Tâche faite': 'Task done', 'Tâche rouverte': 'Task reopened', 'Tâche supprimée': 'Task deleted', 'Prochaine fois : {0}': 'Next time: {0}',
+  'Rouvrir': 'Reopen', 'Rouvrir « {0} »': 'Reopen “{0}”', 'Marquer comme faite': 'Mark as done', 'Marquer « {0} » comme faite': 'Mark “{0}” as done',
+  'Toutes ses prochaines fois aussi. Cette action est irréversible.': 'All its next times too. This cannot be undone.',
+  'Cette liste est en lecture seule.': 'This list is read-only.', 'Aucune liste de tâches où écrire': 'No task list to write to',
+  'Aucune liste de tâches sur votre serveur d’agenda.': 'No task list on your calendar server.', 'Les tâches n’ont pas pu être lues.': 'The tasks could not be read.',
+  'Rien à faire pour l’instant.': 'Nothing to do for now.',
+  'Cette tâche se répète d’une façon que Harfang ne sait pas lire : cochez-la dans votre application de tâches.': 'This task repeats in a way Harfang cannot read: check it off in your task app.',
+  'Ces tâches sont gardées par Harfang : vous les retrouvez sur tous vos appareils où vous ouvrez Harfang, mais pas dans d’autres applications.':
+    'Harfang keeps these tasks: you find them on every device where you open Harfang, but not in other apps.',
+  'Ces tâches sont celles de votre serveur : vos autres appareils et applications de tâches les voient aussi.': 'These tasks are your server’s: your other devices and task apps see them too.',
+  // ce que dit le serveur
+  'Les tâches ne peuvent pas être lues sur le serveur': 'The tasks cannot be read on the server', 'La liste de tâches est pleine': 'The task list is full',
+  'La tâche n’a pas pu être enregistrée sur le serveur': 'The task could not be saved on the server', 'Cette tâche n’existe plus': 'This task no longer exists',
+  'Cette tâche est trop volumineuse': 'This task is too large', 'Aucune liste de tâches sur le serveur': 'No task list on the server', 'Tâche invalide': 'Invalid task',
+  'Titre invalide': 'Invalid title', 'Notes invalides': 'Invalid notes', 'Date invalide': 'Invalid date', 'Fuseau invalide': 'Invalid time zone',
+  'État invalide': 'Invalid status', 'Priorité invalide': 'Invalid priority', 'Avancement invalide': 'Invalid progress',
+  'Cette répétition se modifie dans votre application d’agenda': 'This repeat is changed in your calendar app',
+});
+
 // Une nouvelle version publiée.
 Object.assign(EN, {
   'Harfang {0} est publié.': 'Harfang {0} is out.', 'Voir les nouveautés': 'See what’s new', 'Une nouvelle version est publiée : {0}.': 'A new version is out: {0}.',

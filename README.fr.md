@@ -39,6 +39,8 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
 - **Contacts** : le carnet d'adresses du serveur ou, s'il n'en a pas, celui que Harfang tient ; la fiche d'une personne d'un clic
 - **Agenda** : mois, semaine et journée heure par heure, répétitions, invités, réunions en ligne, rappels ¹ ; ceux de tous vos
   comptes ensemble, agendas abonnés (`.ics`), anniversaires, glisser pour déplacer, un événement tiré d'un message
+- **Tâches** : des choses à faire en dehors des courriels, par échéance, en plusieurs listes, montrées aussi dans l'agenda ; celles
+  de votre serveur d'agenda, que vos autres appareils voient, ou sinon une liste tenue par Harfang
 - **En direct** : les nouveaux courriels arrivent sans recharger ; notifications même application fermée, qui
   montrent ce que vous voulez du message, quand vous voulez, de qui vous voulez ¹
 - **Hors ligne** : rien de ce que vous écrivez n'est perdu, et tout reprend de soi-même ; au choix, l'appareil garde vos derniers

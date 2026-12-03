@@ -1,0 +1,197 @@
+// Tâches : des choses à faire, indépendantes des courriels. Le serveur d'agenda les garde (JMAP Tasks, ou CalDAV) et vos autres
+// appareils les voient ; à défaut, Harfang les garde pour vous (voir lib/taches.js). Le module « Tâches », sa fiche, et ce que
+// l'agenda en montre. Ce qui se calcule sans la page est dans tache.js.
+import { CAP, bind, has, ref } from './jmap.js';
+import { LOCAL_TZ, addDays, describeRule, spanOf, upFirst } from './caltime.js';
+import { dueGroup, wallNow } from './afaire.js';
+import { OPEN, PRIORITY, dueHere, isDone, nextTime, priorityName, repeats, sortTasks } from './tache.js';
+import { dueLabel } from './todo.js';
+import { confirmDialog, dialog, h, ibtn, icon, menu, prefs, savePrefs, t, toast, undoLabel } from './ui.js';
+
+export const tasksHere = () => has(CAP.tasks);
+const GROUPS = ['late', 'today', 'tomorrow', 'week', 'later', 'none'];
+const groupName = (g) => ({ late: t('En retard'), today: t('Aujourd’hui'), tomorrow: t('Demain'), week: t('Cette semaine'), later: t('Plus tard'), none: t('Sans échéance') })[g];
+const writable = (l) => l?.myRights?.mayWrite !== false;
+const titleOf = (x) => x.title || t('(sans titre)');
+const here = () => wallNow('');
+
+// Les listes, ce qui reste à faire, et, si on le demande, ce qui vient d'être fait.
+async function readTasks(run, accountId, done = false) {
+  const r = await run([['TaskList/get', { accountId, ids: null }, 'l'],
+    ['Task/query', { accountId, filter: { progress: OPEN }, sort: [{ property: 'due', isAscending: true }], limit: 2000 }, 'q'],
+    ['Task/get', { accountId, '#ids': ref('q', 'Task/query', '/ids') }, 't'],
+    ...(done ? [['Task/query', { accountId, filter: { progress: ['completed'] }, sort: [{ property: 'updated', isAscending: false }], limit: 50 }, 'dq'],
+      ['Task/get', { accountId, '#ids': ref('dq', 'Task/query', '/ids') }, 'dt']] : [])], [CAP.tasks]);
+  return { lists: [...(r.l.list || [])].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)), open: r.t.list || [], done: done ? r.dt.list || [] : [] };
+}
+const setTasks = (run, accountId, what) => run([['Task/set', { accountId, ...what }, 's']], [CAP.tasks]).then((r) => {
+  const no = Object.values({ ...r.s.notCreated, ...r.s.notUpdated, ...r.s.notDestroyed })[0];
+  if (no) throw Object.assign(new Error(no.description || t('Le serveur n’accepte pas cette modification')), { jmap: no.type });
+  return r.s;
+});
+
+// Faite : elle sort de la liste. Une tâche qui se répète revient plutôt à sa prochaine date. Rend de quoi revenir en arrière.
+async function finish(run, accountId, x) {
+  if (repeats(x)) {
+    const next = nextTime(x);
+    if (!next && x.recurrenceRules.some((r) => r.unreadable)) throw new Error(t('Cette tâche se répète d’une façon que Harfang ne sait pas lire : cochez-la dans votre application de tâches.'));
+    if (next) {
+      await setTasks(run, accountId, { update: { [x.id]: next } });
+      return { said: t('Prochaine fois : {0}', dueLabel(dueHere({ ...x, ...next }, LOCAL_TZ))), back: { ...(x.due ? { due: x.due } : {}), ...(x.start ? { start: x.start } : {}) } };
+    }
+  }
+  await setTasks(run, accountId, { update: { [x.id]: { progress: 'completed', progressUpdated: new Date().toISOString() } } });
+  return { said: t('Tâche faite'), back: { progress: x.progress || 'needs-action', progressUpdated: null } };
+}
+
+// La fiche d'une tâche : nouvelle (« x » vide) ou à modifier. Rend vrai si quelque chose a changé.
+export async function editTask({ run, accountId, lists, x = null, list = '', fail }) {
+  const mine = lists.filter(writable), home = (x && lists.find((l) => x.taskListIds?.[l.id])) || lists.find((l) => l.id === list && writable(l)) || mine.find((l) => l.isDefault) || mine[0];
+  if (!home) { toast(t('Aucune liste de tâches où écrire'), { error: true }); return false; }
+  const locked = !!x && !writable(home), due = x ? dueHere(x, LOCAL_TZ) : '';
+  const name = h('input.field', { type: 'text', required: true, maxlength: '1000', value: x?.title || '', autocomplete: 'off', disabled: locked });
+  const day = h('input.field', { type: 'date', 'aria-label': t('Échéance'), value: due.slice(0, 10), disabled: locked, oninput: () => { hour.disabled = locked || !day.value; } });
+  const hour = h('input.field', { type: 'time', 'aria-label': t('Heure (facultative)'), value: due.slice(11, 16), disabled: locked || !due });
+  const pick = h('select.field', { 'aria-label': t('Liste'), disabled: locked || !!x?.recurrenceRules?.some((r) => r.unreadable) }, (locked ? [home] : mine).map((l) => h('option', { value: l.id, selected: l === home }, l.name)));
+  const prio = h('select.field', { 'aria-label': t('Priorité'), disabled: locked }, [['', t('Aucune')], ['high', t('Haute')], ['medium', t('Moyenne')], ['low', t('Basse')]].map(([v, label]) => h('option', { value: v, selected: v === priorityName(x?.priority) }, label)));
+  const notes = h('textarea.field', { rows: 4, maxlength: '50000', disabled: locked }, x?.description || '');
+  const done = h('input.check', { type: 'checkbox', checked: !!x && isDone(x), disabled: locked });
+  let dlg = null, changed = false;
+  const del = x && !locked && h('button.btn.danger-text', { type: 'button', onclick: async () => {
+    if (!(await confirmDialog(t('Supprimer « {0} » ?', titleOf(x)), repeats(x) ? t('Toutes ses prochaines fois aussi. Cette action est irréversible.') : t('Cette action est irréversible.'), t('Supprimer')))) return;
+    try { await setTasks(run, accountId, { destroy: [x.id] }); changed = true; toast(t('Tâche supprimée')); dlg.close(); } catch (e) { fail(e); }
+  } }, icon('trash', 16), t('Supprimer'));
+  const save = async () => {
+    const title = name.value.trim();
+    if (!title) { name.reportValidity(); return false; }
+    const when = day.value ? (hour.value ? { due: `${day.value}T${hour.value}:00`, showWithoutTime: false, timeZone: LOCAL_TZ } : { due: `${day.value}T00:00:00`, showWithoutTime: true, timeZone: null }) : { due: null, showWithoutTime: false, timeZone: null };
+    const want = { title, description: notes.value, ...when, priority: PRIORITY[prio.value] || 0 };
+    try {
+      if (!x) {
+        await setTasks(run, accountId, { create: { n: { '@type': 'Task', ...want, ...(want.due ? {} : { due: undefined, timeZone: undefined, showWithoutTime: undefined }), ...(want.priority ? {} : { priority: undefined }), progress: done.checked ? 'completed' : 'needs-action', taskListIds: { [pick.value]: true } } } });
+      } else {
+        // Seulement ce qui a changé : le reste (le moment, s'il n'a pas bougé) garde sa forme d'origine.
+        const patch = {};
+        if (title !== (x.title || '')) patch.title = title;
+        if (notes.value !== (x.description || '')) patch.description = notes.value;
+        if ((day.value ? `${day.value}${hour.value ? 'T' + hour.value : ''}` : '') !== due) Object.assign(patch, when);
+        if ((PRIORITY[prio.value] || 0) !== (x.priority > 0 ? PRIORITY[priorityName(x.priority)] : 0)) patch.priority = want.priority;
+        if (done.checked !== isDone(x)) Object.assign(patch, done.checked ? { progress: 'completed', progressUpdated: new Date().toISOString() } : { progress: 'needs-action', progressUpdated: null });
+        if (pick.value !== home.id) patch.taskListIds = { [pick.value]: true };
+        if (Object.keys(patch).length) await setTasks(run, accountId, { update: { [x.id]: patch } });
+      }
+      changed = true;
+      return true;
+    } catch (e) { fail(e); return false; }
+  };
+  const several = (locked ? [home] : mine).length > 1;
+  await dialog({ title: x ? t('Tâche') : t('Nouvelle tâche'), ok: locked ? null : t('Enregistrer'), cancel: locked ? t('Fermer') : t('Annuler'), save: locked ? null : save, onOpen: (d) => { dlg = d; if (!locked) name.focus(); },
+    body: h('div.form-grid',
+      h('label.stack', h('span', t('Titre')), name),
+      h('label.stack', h('span', t('Échéance')), h('div.two', day, hour)),
+      repeats(x || {}) && h('p.muted.tk-repeat', icon('refresh', 14), h('span', upFirst(x.recurrenceRules.some((r) => r.unreadable) ? t('Se répète') : describeRule(x.recurrenceRules[0])) + ' — ' + t('la répétition se modifie dans votre application de tâches.'))),
+      several && h('label.stack', h('span', t('Liste')), pick),
+      h('label.stack', h('span', t('Priorité')), prio),
+      h('label.stack', h('span', t('Notes')), notes),
+      x && h('label.inline', done, h('span', t('Faite'))),
+      locked && h('p.muted', t('Cette liste est en lecture seule.')),
+      del) });
+  return changed;
+}
+
+// Le module « Tâches ». « ctx » : celui de l'agenda (voir app.js, moduleCtx).
+export async function mountTasks(host, ctx) {
+  const run = ctx.run || bind(), accountId = ctx.accountId();
+  const st = { lists: [], open: [], done: [], loaded: false, failed: false };
+  const listOf = (x) => st.lists.find((l) => x.taskListIds?.[l.id]);
+  const shown = (x) => !prefs.taskList || x.taskListIds?.[prefs.taskList];
+  const pick = h('select.field.tk-pick', { 'aria-label': t('Liste'), hidden: true, onchange: () => { prefs.taskList = pick.value; savePrefs(); paint(); } });
+  const input = h('input.field', { type: 'text', placeholder: t('Ajouter une tâche…'), 'aria-label': t('Ajouter une tâche'), maxlength: '1000', autocomplete: 'off', enterkeyhint: 'done' });
+  const body = h('div.tk-body', { 'aria-live': 'polite' }), where = h('p.muted.tk-where');
+  const add = h('form.tk-add', { onsubmit: (e) => { e.preventDefault(); quick(); } }, icon('plus', 18), input);
+  host.replaceChildren(h('div.mod.tk',
+    h('div.mod-bar', h('h1', t('Tâches')), pick,
+      ibtn('more', t('Options des tâches'), (e) => menu(e.currentTarget, [{ label: t('Montrer les tâches faites'), checked: prefs.tasksDone === 'on', fn: () => { prefs.tasksDone = prefs.tasksDone === 'on' ? 'off' : 'on'; savePrefs(); load(); } }, { label: t('Actualiser'), icon: 'refresh', fn: () => load() }])),
+      h('button.btn.primary', { type: 'button', onclick: () => open(null) }, icon('plus', 16), h('span', t('Nouvelle tâche')))),
+    h('div.tk-panel', add, body, where)));
+  document.title = `${t('Tâches')} — Harfang`;
+
+  async function load() {
+    try {
+      Object.assign(st, await readTasks(run, accountId, prefs.tasksDone === 'on'), { loaded: true, failed: false });
+    } catch (e) { st.failed = true; st.loaded = true; ctx.fail(e); }
+    if (host.isConnected) paint();
+  }
+  async function open(x) {
+    if (!st.loaded) return;
+    if (await editTask({ run, accountId, lists: st.lists, x, list: prefs.taskList, fail: ctx.fail })) load();
+  }
+  // Une ligne écrite, une tâche : dans la liste choisie, sans échéance.
+  async function quick() {
+    const title = input.value.trim();
+    if (!title || !st.loaded) return;
+    const list = st.lists.find((l) => l.id === prefs.taskList && writable(l)) || st.lists.find((l) => l.isDefault && writable(l)) || st.lists.find(writable);
+    if (!list) return void toast(t('Aucune liste de tâches où écrire'), { error: true });
+    input.value = '';
+    try { await setTasks(run, accountId, { create: { n: { '@type': 'Task', title, progress: 'needs-action', taskListIds: { [list.id]: true } } } }); await load(); input.focus(); } catch (e) { input.value = title; ctx.fail(e); }
+  }
+  async function check(x) {
+    const was = isDone(x);
+    try {
+      if (was) {
+        await setTasks(run, accountId, { update: { [x.id]: { progress: 'needs-action', progressUpdated: null } } });
+        toast(t('Tâche rouverte'));
+      } else {
+        const { said, back } = await finish(run, accountId, x);
+        toast(said, { action: { label: undoLabel(), fn: async () => { try { await setTasks(run, accountId, { update: { [x.id]: back } }); } catch (e) { ctx.fail(e); } load(); } } });
+      }
+    } catch (e) { ctx.fail(e); }
+    load();
+  }
+  const item = (x) => {
+    const done = isDone(x), due = dueHere(x, LOCAL_TZ), kind = done ? 'none' : dueGroup(due, here()), list = listOf(x), important = priorityName(x.priority) === 'high';
+    return h('li.tk-item', { class: done ? 'is-done' : '', 'data-id': x.id },
+      h('button.tk-check', { type: 'button', 'aria-pressed': String(done), title: done ? t('Rouvrir') : t('Marquer comme faite'), 'aria-label': done ? t('Rouvrir « {0} »', titleOf(x)) : t('Marquer « {0} » comme faite', titleOf(x)), onclick: (e) => { e.currentTarget.disabled = true; check(x); } }, icon(done ? 'check' : 'circle', 16)),
+      h('button.tk-main', { type: 'button', onclick: () => open(x) },
+        h('span.tk-title', important && h('b.tk-prio', { title: t('Priorité haute') }, '!'), titleOf(x)),
+        (due || repeats(x) || x.description || (!prefs.taskList && st.lists.length > 1)) && h('span.tk-meta',
+          due && h('span.cat.due', { class: 'is-' + kind }, dueLabel(due)),
+          repeats(x) && h('span.tk-icon', { title: t('Se répète') }, icon('refresh', 12)),
+          x.description && h('span.tk-icon', { title: t('Notes') }, icon('note', 12)),
+          !prefs.taskList && st.lists.length > 1 && list && h('span.tk-list', { style: `--c:${list.color || 'var(--muted)'}` }, list.name))));
+  };
+  function paint() {
+    const lists = st.lists, open = sortTasks(st.open.filter(shown), LOCAL_TZ), done = st.done.filter(shown);
+    pick.hidden = lists.length < 2;
+    if (lists.length > 1) pick.replaceChildren(h('option', { value: '', selected: !prefs.taskList }, t('Toutes les listes')), ...lists.map((l) => h('option', { value: l.id, selected: l.id === prefs.taskList }, l.name)));
+    add.hidden = !lists.some(writable);
+    const groups = GROUPS.map((g) => [g, open.filter((x) => dueGroup(dueHere(x, LOCAL_TZ), here()) === g)]).filter(([, l]) => l.length);
+    body.replaceChildren(...(!st.loaded ? [h('p.muted.pad', t('Chargement…'))]
+      : st.failed && !lists.length ? [h('div.empty', icon('tasks', 44), h('p', t('Les tâches n’ont pas pu être lues.')), h('button.btn', { type: 'button', onclick: () => { st.loaded = false; paint(); load(); } }, t('Réessayer')))]
+      : !lists.length ? [h('div.empty', icon('tasks', 44), h('p', t('Aucune liste de tâches sur votre serveur d’agenda.')))]
+      : [...groups.map(([g, l]) => h('section.tk-group', { class: 'is-' + g }, h('h3', groupName(g), h('span.tk-count', String(l.length))), h('ul.tk-items', l.map(item)))),
+        !groups.length && h('div.empty', icon('tasks', 44), h('p', t('Rien à faire pour l’instant.'))),
+        prefs.tasksDone === 'on' && done.length > 0 && h('section.tk-group.is-done', h('h3', t('Faites'), h('span.tk-count', String(done.length))), h('ul.tk-items', done.map(item)))].filter(Boolean)));
+    // Où elles sont gardées : ce que la personne doit savoir pour les retrouver ailleurs.
+    where.textContent = !lists.length ? '' : lists.every((l) => l.keptBy === 'harfang') ? t('Ces tâches sont gardées par Harfang : vous les retrouvez sur tous vos appareils où vous ouvrez Harfang, mais pas dans d’autres applications.') : t('Ces tâches sont celles de votre serveur : vos autres appareils et applications de tâches les voient aussi.');
+  }
+  paint();
+  await load();
+}
+
+// Ce que l'agenda montre : les tâches qui restent à faire, à leur échéance. Un clic ouvre leur fiche.
+export function taskSource(ctx) {
+  const run = ctx.run || bind(), accountId = ctx.accountId(), src = { key: 'tasks', title: t('Tâches'), icon: 'tasks', ctx: null, cals: [], lists: [] };
+  const all = async () => {
+    const r = await readTasks(run, accountId);
+    src.lists = r.lists;
+    const list = r.open.filter((x) => x.due);
+    src.cals = list.length ? [{ id: 'tasks', name: t('Tâches'), color: '#3d8a5a', myRights: { mayReadItems: true, mayWriteAll: false } }] : [];
+    return list.map((x) => ({ id: 'tache-' + x.id, calendarIds: { tasks: true }, title: x.title || t('(sans titre)'), start: x.showWithoutTime ? x.due.slice(0, 10) + 'T00:00:00' : x.due, timeZone: x.showWithoutTime ? null : x.timeZone || null, showWithoutTime: !!x.showWithoutTime, duration: x.showWithoutTime ? 'P1D' : 'PT30M', task: x }));
+  };
+  src.read = async (from, to) => (await all()).filter((e) => { const { start } = spanOf(e); return start < to && start >= addDays(from, -1); });
+  src.all = all;
+  // Rend vrai si la tâche a changé : l'agenda la relit.
+  src.open = (x) => editTask({ run, accountId, lists: src.lists, x: x.e.task, fail: ctx.fail });
+  return src;
+}

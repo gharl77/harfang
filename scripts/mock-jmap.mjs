@@ -195,6 +195,7 @@ const sieve = [];
 const vacation = { id: 'singleton', isEnabled: false, fromDate: null, toDate: null, subject: null, textBody: null, htmlBody: null };
 const cards = new Map();
 const events = new Map();
+const tasks = new Map(); // JMAP Tasks (« urn:ietf:params:jmap:tasks »)
 const durMs = (d) => { const m = /P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/.exec(d || 'PT1H'); return ((+m[1] || 0) * 1440 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 60e3; };
 (() => {
   const card = (full, email, phone, org) => { const id = nid('c'); cards.set(id, { id, uid: 'urn:uuid:mock-' + id, '@type': 'Card', version: '1.0', kind: 'individual', addressBookIds: { ab1: true },
@@ -206,6 +207,14 @@ const durMs = (d) => { const m = /P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/.exec
   const ev = (o) => { const id = nid('ev'); events.set(id, { id, '@type': 'Event', calendarIds: { cal1: true }, timeZone: 'America/Toronto', duration: 'PT1H', ...o }); };
   ev({ title: en ? 'Dentist' : 'Dentiste', start: at(1, 9, 30) }); ev({ title: en ? 'Dinner at Maude’s' : 'Souper chez Maude', start: at(2, 18), duration: 'PT3H', locations: { l1: { '@type': 'Location', name: en ? 'Maude’s place' : 'Chez Maude' } }, calendarIds: { cal2: true } });
   ev({ title: en ? 'Weekend at the cottage' : 'Fin de semaine au chalet', start: at(6, 0), duration: 'P2D', showWithoutTime: true, calendarIds: { cal2: true } }); ev({ title: en ? 'Committee meeting' : 'Réunion du comité', start: at(-3, 19), description: en ? 'Budget and clean-up day.' : 'Budget et corvée.' });
+  // Des tâches : une en retard, une pour aujourd'hui à une heure dite, une qui revient chaque semaine, une sans échéance, une faite.
+  const task = (o) => { const id = nid('tk'); tasks.set(id, { id, '@type': 'Task', uid: 'tache-' + id, taskListIds: { tl1: true }, progress: 'needs-action', showWithoutTime: true, timeZone: null, ...o }); };
+  task({ title: en ? 'Pay the electricity bill' : 'Payer la facture d’électricité', due: at(-1, 0) });
+  task({ title: en ? 'Call the plumber back' : 'Rappeler le plombier', due: at(0, 16), showWithoutTime: false, timeZone: 'America/Toronto', description: en ? 'About the water heater.' : 'Pour le chauffe-eau.' });
+  task({ title: en ? 'Take out the recycling' : 'Sortir le recyclage', due: at(2, 0), recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'weekly' }] });
+  task({ title: en ? 'Renew the passport' : 'Renouveler le passeport', due: at(9, 0), priority: 1 });
+  task({ title: en ? 'Buy milk' : 'Acheter du lait', taskListIds: { tl2: true } });
+  task({ title: en ? 'Book the cottage' : 'Réserver le chalet', progress: 'completed', progressUpdated: new Date(Date.now() - 2 * 864e5).toISOString(), percentComplete: 100, updated: new Date(Date.now() - 2 * 864e5).toISOString() });
 })();
 
 // ---------- méthodes JMAP ----------
@@ -387,6 +396,23 @@ const methods = {
     for (const [id, u] of Object.entries(a.update || {})) { patch(cards.get(id), u); updated[id] = null; }
     for (const id of a.destroy || []) { cards.delete(id); destroyed.push(id); }
     return { accountId: ACC, created, updated, destroyed };
+  },
+  // ----- tâches -----
+  'TaskList/get': (a) => ({ accountId: ACC, state: '1', notFound: [], list: [{ id: 'tl1', name: process.env.MOCK_LANG === 'en' ? 'Personal' : 'Personnel', color: '#2f5a9e', isDefault: true }, { id: 'tl2', name: process.env.MOCK_LANG === 'en' ? 'Groceries' : 'Courses', color: '#c0702a', isDefault: false }]
+    .filter((l) => !a?.ids || a.ids.includes(l.id)).map((l, i) => ({ ...l, sortOrder: i, isVisible: true, isSubscribed: true, myRights: { mayReadItems: true, mayWrite: true, mayUpdatePrivate: true, mayShare: false, mayDelete: !l.isDefault } })) }),
+  'Task/query': (a) => {
+    const f = a.filter || {}, want = Array.isArray(f.progress) ? f.progress : null, words = String(f.text || '').toLowerCase(), by = a.sort?.[0]?.property || 'due', up = a.sort?.[0]?.isAscending !== false;
+    const ids = [...tasks.values()].filter((t) => (!f.inTaskList || t.taskListIds?.[f.inTaskList]) && (!want || want.includes(t.progress || 'needs-action')) && (!words || `${t.title} ${t.description || ''}`.toLowerCase().includes(words)))
+      .sort((x, y) => { const p = x[by] || (up ? '9999' : ''), q = y[by] || (up ? '9999' : ''); return (p < q ? -1 : p > q ? 1 : 0) * (up ? 1 : -1); }).map((t) => t.id);
+    return { accountId: ACC, queryState: '1', canCalculateChanges: false, position: 0, ids: ids.slice(0, a.limit || 1000), total: ids.length };
+  },
+  'Task/get': (a) => ({ accountId: ACC, state: '1', list: (a.ids || [...tasks.keys()]).map((id) => tasks.get(id)).filter(Boolean), notFound: (a.ids || []).filter((id) => !tasks.has(id)) }),
+  'Task/set': (a) => {
+    const created = {}, updated = {}, destroyed = [], notUpdated = {};
+    for (const [k, o] of Object.entries(a.create || {})) { const id = nid('tk'); tasks.set(id, { uid: crypto.randomUUID(), progress: 'needs-action', ...o, '@type': 'Task', id, updated: new Date().toISOString() }); created[k] = { id }; }
+    for (const [id, u] of Object.entries(a.update || {})) { if (!tasks.has(id)) { notUpdated[id] = { type: 'notFound' }; continue; } patch(tasks.get(id), { ...u, updated: new Date().toISOString() }); updated[id] = null; }
+    for (const id of a.destroy || []) { tasks.delete(id); destroyed.push(id); }
+    return { accountId: ACC, oldState: '1', newState: '1', created, updated, destroyed, ...(Object.keys(notUpdated).length ? { notUpdated } : {}) };
   },
   // ----- agenda -----
   'Calendar/get': (a) => ({ accountId: ACC, state: '1', notFound: [], list: [{ id: 'cal1', name: process.env.MOCK_LANG === 'en' ? 'Personal' : 'Personnel', color: '#2f5a9e', isDefault: true }, { id: 'cal2', name: process.env.MOCK_LANG === 'en' ? 'Family' : 'Famille', color: '#2f9e5b' }]
@@ -627,7 +653,7 @@ const server = http.createServer(async (req, res) => {
       state: '1', primaryAccounts: { 'urn:ietf:params:jmap:mail': ACC, 'urn:ietf:params:jmap:submission': ACC, ...(sharing ? { 'urn:ietf:params:jmap:principals': ACC } : {}) },
       accounts: { [ACC]: { name: ME.email, isPersonal: true, isReadOnly: false, accountCapabilities: sharing ? { 'urn:ietf:params:jmap:principals': { currentUserPrincipalId: 'p0' }, 'urn:ietf:params:jmap:principals:owner': { accountIdForPrincipal: ACC, principalId: 'p0' } } : {} },
         ...(SH ? { [SH]: { name: 'info@exemple.test', isPersonal: false, isReadOnly: false, accountCapabilities: { 'urn:ietf:params:jmap:mail': {}, 'urn:ietf:params:jmap:submission': {} } } } : {}) },
-      capabilities: Object.fromEntries(['core', 'mail', 'submission', 'sieve', 'vacationresponse', 'quota', 'contacts', 'calendars', 'principals', 'mail:share'].filter((c) => !(process.env.MOCK_WITHOUT || '').split(',').includes(c)).map((c) => ['urn:ietf:params:jmap:' + c, c === 'core' ? { maxSizeUpload: 5e6 } : c === 'submission' ? { maxDelayedSend: 30 * 86400 } : {}])) });
+      capabilities: Object.fromEntries(['core', 'mail', 'submission', 'sieve', 'vacationresponse', 'quota', 'contacts', 'calendars', 'tasks', 'principals', 'mail:share'].filter((c) => !(process.env.MOCK_WITHOUT || '').split(',').includes(c)).map((c) => ['urn:ietf:params:jmap:' + c, c === 'core' ? { maxSizeUpload: 5e6 } : c === 'submission' ? { maxDelayedSend: 30 * 86400 } : {}])) });
   }
   if (url.pathname === '/jmap/' && req.method === 'POST') {
     const reqBody = JSON.parse((await body(req)).toString('utf8'));

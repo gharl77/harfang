@@ -36,6 +36,8 @@ database.
 - **Contacts**: the server's address book or, if it has none, one kept by Harfang; a person's card with one click
 - **Calendar**: month, week and day hour by hour, repetitions, guests, online meetings, reminders ¹; all your accounts'
   together, subscribed calendars (`.ics`), birthdays, drag to move, an event taken from a message
+- **Tasks**: things to do apart from email, by due date, in several lists, also shown in the calendar; those of your calendar
+  server, which your other devices see, or else a list kept by Harfang
 - **Live**: new mail appears without reloading; notifications even when the app is closed, showing as much of the
   message as you choose, when you choose, from whom you choose ¹
 - **Offline**: nothing you write is lost, and everything picks up by itself; if you choose, the device keeps your latest

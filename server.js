@@ -18,6 +18,8 @@ import { createBimi } from './lib/bimi.js';
 import { createTranslator } from './lib/traduction.js';
 import { createAssistant } from './lib/assistant.js';
 import { CONTACTS, createBook } from './lib/carnet.js';
+import { TASKS, createTasks } from './lib/taches.js';
+import { createDav } from './lib/dav.js';
 import { createHolds } from './lib/holds.js';
 import { exportBox } from './lib/passage.js';
 import { RULES, createRules } from './lib/regles.js';
@@ -270,6 +272,20 @@ async function jmapSession(authz, fresh = false, base = JMAP_URL) {
 }
 // Le carnet d'adresses de qui n'en a pas (voir lib/carnet.js).
 const book = createBook({ dataDir: DATA_DIR, log });
+// Les tâches de qui n'en a pas sur son serveur de courriel (voir lib/taches.js). Un serveur JMAP qui ne les offre pas peut avoir un
+// serveur d'agenda (CALDAV_URL, Stalwart par exemple) qui les garde : on s'y présente comme au serveur JMAP.
+const tasks = createTasks({ dataDir: DATA_DIR, log });
+const TASKS_DAV = (() => { const u = JMAP_URL ? (process.env.CALDAV_URL || '').trim() : ''; try { return u && /^https?:$/.test(new URL(u).protocol) ? u : ''; } catch { return ''; } })();
+const tasksDav = new Map(); // empreinte de l'autorisation → client CalDAV
+function davOfJmap(auth) {
+  if (!TASKS_DAV || !auth?.a) return null;
+  const a = auth.a, k = crypto.createHash('sha256').update(a).digest('base64url');
+  if (!tasksDav.has(k)) {
+    if (tasksDav.size >= 200) tasksDav.delete(tasksDav.keys().next().value);
+    tasksDav.set(k, createDav({ calUrl: TASKS_DAV, authorization: () => a }));
+  }
+  return tasksDav.get(k);
+}
 // Les règles de qui n'en a pas (voir lib/regles.js).
 const rules = createRules({ dataDir: DATA_DIR, log, mask, HttpError });
 // Les agendas auxquels une personne s'abonne (voir lib/agendas.js).
@@ -296,7 +312,7 @@ async function handleFeeds(req, res, url, p, person, allowed = null) {
 }
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
-  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), ...(relay.off ? {} : { relay: true }), ...(bimi.off ? {} : { bimi: true }), ...(translator.off ? {} : { translate: true }), ...(assistant.off ? {} : { assistant: { model: assistant.model, where: assistant.where, max: assistant.most } }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
+  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : []), ...(tasks.serves(s.caps) ? [TASKS] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), ...(relay.off ? {} : { relay: true }), ...(bimi.off ? {} : { bimi: true }), ...(translator.off ? {} : { translate: true }), ...(assistant.off ? {} : { assistant: { model: assistant.model, where: assistant.where, max: assistant.most } }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
   ...(s.shared?.length ? { shared: s.shared } : {}), ...(s.principals ? { principals: s.principals, me: s.me || '' } : {}), ...(versions.newer() ? { newer: versions.newer() } : {}),
 });
 
@@ -694,6 +710,7 @@ async function handleMail(req, res, url, p, ctx) {
       const b = await readJson(req, 20e6);
       if (LOG_LEVEL >= LEVELS.debug) try { req.detail = b.methodCalls.map((c) => c[0]).join(','); } catch {}
       if (book.serves(s.caps) && book.asked(b.methodCalls)) return json(res, 200, book.answer(person, b.methodCalls, s.accountId));
+      if (tasks.serves(s.caps) && tasks.asked(b.methodCalls)) return json(res, 200, await tasks.answer(person, b.methodCalls, s.accountId, imap.davOf(...creds)));
       return json(res, 200, await once(userKey, req.headers['x-harfang-fois'], () => imap.jmap(...creds, b)));
     }
     const body = await readBody(req, 20e6);
@@ -701,6 +718,11 @@ async function handleMail(req, res, url, p, ctx) {
       let b = null;
       try { b = JSON.parse(body.toString('utf8')); } catch { /* le serveur le dira */ }
       if (book.asked(b?.methodCalls)) return json(res, 200, book.answer(person, b.methodCalls, s.accountId));
+    }
+    if (tasks.serves(s.caps) && /"Task(?:List)?\//.test(body.subarray(0, 4000).toString('latin1'))) {
+      let b = null;
+      try { b = JSON.parse(body.toString('utf8')); } catch { /* le serveur le dira */ }
+      if (tasks.asked(b?.methodCalls)) return json(res, 200, await tasks.answer(person, b.methodCalls, s.accountId, davOfJmap(auth)));
     }
     // Les méthodes JMAP appelées (jamais leurs arguments) : notées en mode débogage. Une simple lecture n'a plus d'objet si la
     // page s'en va ; une écriture, elle, va jusqu'au bout.
@@ -880,7 +902,7 @@ function cannotStart(e) {
 const localModule = LOCAL ? await import('./lib/local.js') : null;
 const makeLocal = (deps) => { try { return localModule.createLocal(deps); } catch (e) { return cannotStart(e); } };
 const local = LOCAL ? makeLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, takeTry, device, samePerson, renewable, devices, deviceApi, versions,
-  handleMail, handleFeeds, book, feeds, relay, bimi, translator, assistant, rules, once, toolsOf, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
+  handleMail, handleFeeds, book, tasks, feeds, relay, bimi, translator, assistant, rules, once, toolsOf, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
 const store = local?.store ?? null;
 
 if (!LOCAL) (await import('./lib/backup.js')).createBackup({ dataDir: DATA_DIR, store: null, log });

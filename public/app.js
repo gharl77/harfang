@@ -38,6 +38,7 @@ import { scheduledDialog } from './scheduled.js';
 import { checkNudges, nudgeNote, nudgeSoon, nudgeable, nudgesDialog } from './nudge.js';
 import { TODO, dueKey, dueOf, isTodo } from './afaire.js';
 import { checkTodos, dueLabel, dueTag, groupName, todoIn, todoMenu, todoNote, todoSoon, todoSource, todoable, watchTodos } from './todo.js';
+import { mountTasks, taskSource, tasksHere } from './taches.js';
 import { nudgeAt, nudgeDue } from './relance.js';
 import { snoozeBox, snoozeMenu, snoozedUntil, unsnoozed, wakeSnoozed } from './snooze.js';
 import { IMPORTANCE, PRIORITY, RECEIPT } from './mdn.js';
@@ -1533,7 +1534,7 @@ export function moduleCtx() {
 const agendaHere = () => has(CAP.calendars) || !!S.session.feeds;
 function moduleButtons() {
   const btn = (view, ic, label) => h('button.module', { type: 'button', 'aria-pressed': String(S.view === view), title: label, 'aria-label': label, onclick: () => setView(view) }, icon(ic), h('span', label));
-  return [btn('mail', 'mail', t('Courriel')), has(CAP.contacts) && btn('contacts', 'users', t('Contacts')), agendaHere() && btn('calendar', 'calendar', t('Agenda'))];
+  return [btn('mail', 'mail', t('Courriel')), has(CAP.contacts) && btn('contacts', 'users', t('Contacts')), agendaHere() && btn('calendar', 'calendar', t('Agenda')), tasksHere() && btn('tasks', 'tasks', t('Tâches'))];
 }
 export async function setView(view, whole = false, more = {}) {
   if (view === S.view || !S.started) return;
@@ -1544,12 +1545,13 @@ export async function setView(view, whole = false, more = {}) {
   S.view = view;
   document.body.classList.remove('nav-open');
   applyLayout(); renderNav();
-  const ctx = { ...moduleCtx(), extra: todoable() ? [todoSource((compte, message) => openNotified({ compte, message }))] : [], ...more };
+  const base = moduleCtx(), ctx = { ...base, extra: [todoable() && todoSource((compte, message) => openNotified({ compte, message })), tasksHere() && taskSource(base)].filter(Boolean), ...more };
   L.allOn = view === 'all';
   if (L.on) repaintBars();
   if (view === 'all') mountUnified(els.alt, async (id) => { await setView('mail'); openById(id); }, parseSearch);
   else if (view === 'contacts') mountContacts(els.alt, ctx);
   else if (view === 'calendar') mountCalendar(els.alt, ctx);
+  else if (view === 'tasks') mountTasks(els.alt, ctx);
   else { els.alt.replaceChildren(); setTitle(); }
 }
 async function advancedSearch() {
@@ -2030,6 +2032,7 @@ function openCommands() {
     !mail && it(t('Courriel'), 'mail', () => setView('mail'), { group: G.go, top: true }),
     agendaHere() && S.view !== 'calendar' && it(t('Agenda'), 'calendar', () => setView('calendar'), { group: G.go, top: true, words: t('calendrier') }),
     has(CAP.contacts) && S.view !== 'contacts' && it(t('Contacts'), 'users', () => setView('contacts'), { group: G.go, top: true, words: t('carnet d’adresses') }),
+    tasksHere() && S.view !== 'tasks' && it(t('Tâches'), 'tasks', () => setView('tasks'), { group: G.go, top: true, words: t('liste à faire') }),
     todoable() && it(t('À faire'), 'todo', () => showTodos(), { group: G.go }),
     ...(L.on ? L.accounts.filter((a) => a.id !== L.active?.id).map((a) => it(t('Ouvrir « {0} »', a.title), 'inbox', () => switchAccount(a.id), { group: G.acc })) : []),
     it(t('Actualiser'), 'refresh', refreshNow, { group: G.app }),

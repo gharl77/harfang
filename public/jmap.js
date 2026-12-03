@@ -100,7 +100,7 @@ export const setAccount = (id) => { mailBase = id ? `/api/a/${encodeURIComponent
 export const mailPath = (sub) => mailBase + sub;
 export const BLOB_PATH = /^\/api\/(?:a\/[\w-]+\/)?blob\//;
 const P = 'urn:ietf:params:jmap:';
-export const CAP = { sieve: P + 'sieve', vacation: P + 'vacationresponse', quota: P + 'quota', contacts: P + 'contacts', calendars: P + 'calendars', share: P + 'mail:share', principals: P + 'principals', rules: 'harfang:rules', calParse: P + 'calendars:parse' };
+export const CAP = { sieve: P + 'sieve', vacation: P + 'vacationresponse', quota: P + 'quota', contacts: P + 'contacts', calendars: P + 'calendars', tasks: P + 'tasks', share: P + 'mail:share', principals: P + 'principals', rules: 'harfang:rules', calParse: P + 'calendars:parse' };
 let serverCaps = new Set();
 export const setCaps = (list) => { serverCaps = new Set(list || []); };
 export const has = (cap) => serverCaps.has(cap);

@@ -29,6 +29,8 @@ if (dav) {
   const mk = (p, type, name) => fetch(DAV + 'demo@exemple.test/' + p, { method: 'MKCOL', headers: { ...auth, 'Content-Type': 'application/xml' }, body: `<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="urn:ietf:params:xml:ns:carddav"><d:set><d:prop><d:resourcetype><d:collection/>${type}</d:resourcetype><d:displayname>${name}</d:displayname></d:prop></d:set></d:mkcol>` });
   await fetch(DAV, { method: 'PROPFIND', headers: { ...auth, Depth: '0' } });
   await mk('carnet/', '<a:addressbook/>', 'Carnet'); await mk('agenda/', '<c:calendar/>', 'Agenda'); await mk('autre/', '<c:calendar/>', 'Autre');
+  // Une liste qui ne garde que des tâches (comme les rappels d'Apple) : pas un calendrier.
+  await fetch(DAV + 'demo@exemple.test/rappels/', { method: 'MKCOL', headers: { ...auth, 'Content-Type': 'application/xml' }, body: '<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Rappels</d:displayname><c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set></d:prop></d:set></d:mkcol>' });
 }
 const start = (file, env) => { const k = spawn(process.execPath, [path.join(ROOT, file)], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); kids.push(k); k.stderr.on('data', (d) => process.stderr.write(d)); if (process.env.VERBOSE) k.stdout.on('data', (d) => process.stdout.write(d)); return k; };
 const stop = () => kids.forEach((k) => k.kill());
@@ -373,6 +375,47 @@ try {
     for (const f of ['outlook', 'vol', 'invitation-1']) await fetch(DAV + `demo@exemple.test/agenda/${f}.ics`, { method: 'DELETE', headers: davAuth });
     r = await jmap([['CalendarEvent/set', { destroy: [moved.id, off.id] }, 's'], ['CalendarEvent/query', { filter: win }, 'q']]);
     ok(r.s.destroyed.length === 2 && r.q.total === 3, 'événements supprimés');
+
+    // Tâches : celles du serveur d'agenda (VTODO), que vos autres appareils voient aussi.
+    r = await jmap([['TaskList/get', {}, 'l']]);
+    const lists = r.l.list || [], reminders = lists.find((x) => x.name === 'Rappels');
+    ok(session.caps.includes('urn:ietf:params:jmap:tasks') && reminders?.isDefault && lists[0] === reminders && !lists.some((x) => x.keptBy), 'listes de tâches du serveur d’agenda : celle des rappels d’abord', JSON.stringify(lists));
+    r = await jmap([['Task/set', { create: {
+      a: { title: 'Payer l’électricité', due: '2026-12-10T00:00:00', showWithoutTime: true, priority: 1, description: 'Avant le 10', taskListIds: { [reminders.id]: true } },
+      b: { title: 'Rappeler le plombier', due: '2026-12-11T16:00:00', timeZone: 'America/Toronto', showWithoutTime: false, recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'weekly' }] } } }, 's'],
+      ['Task/query', { filter: { progress: ['needs-action', 'in-process'] }, sort: [{ property: 'due', isAscending: true }] }, 'q'], ['Task/get', { '#ids': ref('q', 'Task/query', '/ids') }, 'g']]);
+    const [bill, plumber] = r.g.list || [], rawTask = async (id) => (await (await fetch(new URL(Buffer.from(String(id).split('~')[0], 'base64url').toString(), DAV), { headers: davAuth })).text()).replace(/\r?\n[ \t]/g, '');
+    const rawB = await rawTask(plumber?.id);
+    ok(bill?.title === 'Payer l’électricité' && bill.showWithoutTime && bill.due === '2026-12-10T00:00:00' && bill.priority === 1 && bill.description === 'Avant le 10' && plumber?.due === '2026-12-11T16:00:00' && plumber.timeZone === 'America/Toronto'
+      && plumber.recurrenceRules?.[0]?.frequency === 'weekly' && /DUE;TZID=America\/Toronto:20261211T160000/.test(rawB) && /BEGIN:VTIMEZONE/.test(rawB) && /RRULE:FREQ=WEEKLY/.test(rawB) && /\/rappels\//.test(Buffer.from(plumber.id.split('~')[0], 'base64url').toString()),
+      'tâches créées sur le serveur d’agenda : un jour, une heure dans son fuseau, une répétition ; sans liste dite, dans celle des rappels', JSON.stringify([r.s, r.g]));
+    r = await jmap([['Task/set', { update: { [bill.id]: { progress: 'completed' } } }, 's'], ['Task/query', { filter: { progress: ['needs-action', 'in-process'] } }, 'q'], ['Task/query', { filter: { progress: ['completed'] }, sort: [{ property: 'updated', isAscending: false }] }, 'd']]);
+    const rawA = await rawTask(bill.id);
+    ok(bill.id in (r.s.updated || {}) && r.q.ids.join() === plumber.id && r.d.ids.includes(bill.id) && /STATUS:COMPLETED/.test(rawA) && /\nCOMPLETED:\d{8}T\d{6}Z/.test(rawA) && /PERCENT-COMPLETE:100/.test(rawA), '… cochée : faite sur le serveur, et seulement parmi les faites', JSON.stringify([r, rawA]));
+    await put('rappels/ailleurs.ics', 'text/calendar', ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:essai', 'BEGIN:VTODO', 'UID:tache-ailleurs', 'DTSTAMP:20261101T000000Z', 'SUMMARY:Arroser les plantes', 'DUE;VALUE=DATE:20261212', 'CATEGORIES:Maison', 'X-APPLE-SORT-ORDER:3',
+      'RELATED-TO;RELTYPE=PARENT:tache-mere', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Rappel', 'TRIGGER;VALUE=DATE-TIME:20261212T130000Z', 'END:VALARM', 'END:VTODO', 'END:VCALENDAR']);
+    const todoBefore = await rawLines('rappels/ailleurs.ics');
+    r = await jmap([['Task/query', { filter: { uid: 'tache-ailleurs' } }, 'q'], ['Task/get', { '#ids': ref('q', 'Task/query', '/ids') }, 'g']]);
+    const plants = r.g.list?.[0];
+    r = await jmap([['Task/set', { update: { [plants?.id]: { title: 'Arroser les plantes du salon' } } }, 's']]);
+    const todoAfter = await rawLines('rappels/ailleurs.ics'), dropped = lost(todoBefore, todoAfter, /^SUMMARY|^DTSTAMP|^PRODID|^LAST-MOD/);
+    ok(plants?.title === 'Arroser les plantes' && plants.relatedTo?.['tache-mere'] && !dropped.length && todoAfter.includes('SUMMARY:Arroser les plantes du salon'), 'renommer une tâche venue d’ailleurs garde rappel, catégorie, parent et le reste', JSON.stringify([plants, dropped, r.s]));
+    r = await jmap([['Task/set', { destroy: [bill.id, plumber.id, plants.id] }, 's'], ['Task/query', {}, 'q']]);
+    ok(r.s.destroyed?.length === 3 && r.q.total === 0 && !fs.existsSync(path.join(data, 'taches')), 'tâches supprimées ; Harfang n’en a rien gardé pour lui', JSON.stringify(r));
+
+    // Un serveur JMAP sans tâches, avec un serveur d'agenda (CALDAV_URL) qui en a : Harfang s'y présente comme au serveur JMAP.
+    {
+      const MOCK = 18791, VIA = 18792, viaData = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-jmap-dav-')), H2 = { 'X-Harfang': '1', 'Content-Type': 'application/json' };
+      start('scripts/mock-jmap.mjs', { MOCK_PORT: String(MOCK), MOCK_WITHOUT: 'tasks' });
+      start('server.js', { PORT: String(VIA), DATA_DIR: viaData, JMAP_URL: `http://127.0.0.1:${MOCK}`, IMAP_HOST: '', CALDAV_URL: DAV, CARDDAV_URL: '', LOG_LEVEL: 'warn' });
+      for (let i = 0; i < 60 && !((await reachable(MOCK)) && (await reachable(VIA))); i++) await new Promise((res) => setTimeout(res, 100));
+      const entered = await fetch(`http://127.0.0.1:${VIA}/api/login`, { method: 'POST', headers: H2, body: JSON.stringify({ username: 'demo@exemple.test', password: 'demo' }) }), c2 = entered.headers.get('set-cookie')?.split(';')[0] || '';
+      const caps2 = (await (await fetch(`http://127.0.0.1:${VIA}/api/session`, { headers: { ...H2, Cookie: c2 } })).json()).caps || [];
+      const said = (await (await fetch(`http://127.0.0.1:${VIA}/api/jmap`, { method: 'POST', headers: { ...H2, Cookie: c2 }, body: JSON.stringify({ methodCalls: [['TaskList/get', {}, 'l'], ['Task/set', { create: { n: { title: 'Par le serveur JMAP' } } }, 's']] }) })).json()).methodResponses || [];
+      const made = said[1]?.[1]?.created?.n?.id, there = made && (await fetch(new URL(Buffer.from(made, 'base64url').toString(), DAV), { headers: davAuth })).status;
+      ok(entered.status === 200 && caps2.includes('urn:ietf:params:jmap:tasks') && said[0]?.[1]?.list?.[0]?.name === 'Rappels' && there === 200 && !fs.existsSync(path.join(viaData, 'taches')), 'serveur JMAP sans tâches : celles du serveur d’agenda (CALDAV_URL), avec le même accès', JSON.stringify([entered.status, caps2, said]));
+      if (made) await fetch(new URL(Buffer.from(made, 'base64url').toString(), DAV), { method: 'DELETE', headers: davAuth });
+    }
   } else console.log('  (Radicale absent : contacts et agenda non essayés)');
 
   // Flux en direct : un message qui arrive est signalé

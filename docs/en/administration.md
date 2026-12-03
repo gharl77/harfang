@@ -144,6 +144,7 @@ Everything is set through environment variables.
 | `UPDATE_CHECK` | `off`: do not ask GitHub, once a day, whether a new version of Harfang is out. Nothing is sent but the running version. The page says so once per version, then in “About”; with local accounts, to administrators only. | `on` in the Docker image |
 | `BACKUP` | `off` to make no backup at night (see [Data and backup](#data-and-backup)). | — |
 | `ADDRESS_BOOK` | `off` so that Harfang does not keep an address book itself when the mail server offers none. | — |
+| `TASKS` | `off` so that Harfang does not deal with [tasks](guide.md#tasks): the module then shows only if the JMAP server offers them itself. Otherwise, Harfang goes through the calendar server (CalDAV) if it keeps tasks, or keeps them itself. | — |
 | `RULES` | `off` so that Harfang does not apply rules, blocked and safe senders and the out-of-office reply itself when the mail server offers none. | — |
 | `FEEDS` | `off` to forbid subscribing to a calendar by its address (`.ics`). | — |
 | `FEEDS_PRIVATE` | `on` to allow subscribing to an address on the local network (a home server, for instance). By default, Harfang refuses to fetch a calendar on its own network, redirections included: a booby-trapped address must not let it knock there. | — |
@@ -169,6 +170,7 @@ sign in to Harfang and attach several mail accounts (see
 | Variable | Purpose | Default |
 |---|---|---|
 | `JMAP_URL` | Address of the server: `https://mail.example.com` (Harfang then looks for `/.well-known/jmap`), or the full address of its session resource when the provider gives one. | — |
+| `CALDAV_URL` | Optional: the calendar service (CalDAV) of the same server, for **tasks**, when the JMAP server does not offer them itself but its CalDAV calendar keeps some. Harfang signs in there with the same access as for JMAP; it looks for `/.well-known/caldav` at this address. Without it, Harfang keeps the tasks itself. | — |
 
 **IMAP and SMTP servers**
 
@@ -295,6 +297,7 @@ the page and, with its reason, in the log (`assistant.refus`).
 | Rules, blocked and safe senders | by the server, if it offers Sieve; otherwise by Harfang | by the server, if it offers ManageSieve (Dovecot, Cyrus, mailcow…); otherwise by Harfang (Gmail, iCloud…) |
 | Contacts | the server's, if it offers any; otherwise an address book kept by Harfang | those of a CardDAV address (iCloud, mailcow, Nextcloud, Radicale…); otherwise an address book kept by Harfang (Gmail…) |
 | Calendar | if the server offers one | if a CalDAV address is given (iCloud, mailcow, Nextcloud, Radicale… — not Gmail, whose calendar is followed as a subscribed calendar, through its iCal address) |
+| Tasks | the server's, if it offers them; otherwise those of its CalDAV calendar (`CALDAV_URL`), if it keeps some; otherwise, a list kept by Harfang | those of the CalDAV address, if it keeps some (Nextcloud, Radicale, mailcow…); otherwise, a list kept by Harfang (Gmail…) |
 | Out-of-office reply | by the server, if it offers one; otherwise by Harfang | by the server, if it offers ManageSieve; otherwise by Harfang |
 | Follow-ups (“if nobody replies”) | yes | if the server accepts keywords (Gmail, Dovecot… — not Outlook) |
 | Storage used | if the server reports it | if the server reports it |
@@ -353,7 +356,7 @@ provider sign-in (OAuth), available with local accounts: see
 ### What has been verified
 
 The automated checks run against Stalwart's protocol (JMAP) and against a real Dovecot server (IMAP), with
-and without the optional IMAP extensions. The other servers above follow the same standards and are expected
+and without the optional IMAP extensions; contacts, calendar and tasks over CalDAV against a real Radicale server. The other servers above follow the same standards and are expected
 to work, but have not each been tried: if one misbehaves, the container log (`LOG_LEVEL=debug`) shows which
 operation was refused.
 
@@ -586,6 +589,7 @@ The `/data` volume holds:
 | `prefs/` | One file per person: signatures and templates (images included), favorite folders, category names, reading preferences. |
 | `identities/` | IMAP accounts only. One file per person: display name and sending address. |
 | `carnets/` | One file per person: the address book Harfang keeps for accounts that have none, in plain text (the names, addresses and phone numbers they put in it). Readable by the container's user only. |
+| `taches/` | One file per person: the tasks Harfang keeps for accounts whose mail server and calendar server keep none, in plain text. Readable by the container's user only. |
 | `regles/` | One file per account whose rules Harfang applies: the rules, blocked and safe senders, the out-of-office reply and whom it was sent to. In plain text; readable by the container's user only. |
 | `agendas/` | One folder per person: the list of their subscribed calendars, and their latest content (public events, in clear). The nightly backup keeps the list, not the content, which is read again when needed. |
 | `envois.json` | IMAP accounts only, and only while filing a message that has just gone out: where its draft is. No content, no address. |
@@ -595,10 +599,10 @@ The `/data` volume holds:
 | `sauvegardes/` | The backups made every night (see below). |
 
 No email is written there, and no password in a readable form. With local accounts, removing a mail account or
-deleting a person also erases their files in `prefs/`, `identities/`, `carnets/` and `regles/`. To back up, copy the volume; to start over, delete it.
+deleting a person also erases their files in `prefs/`, `identities/`, `carnets/`, `taches/` and `regles/`. To back up, copy the volume; to start over, delete it.
 
 **Automatic backup.** Every night, after 3 am (container time), Harfang puts a consistent copy of the database and of everyone's
-settings, address books and rules in `/data/sauvegardes/harfang-YYYY-MM-DD`. The last seven days and four Sundays are kept. The `session.key` file is not
+settings, address books, tasks and rules in `/data/sauvegardes/harfang-YYYY-MM-DD`. The last seven days and four Sundays are kept. The `session.key` file is not
 in it: a lost copy opens no session and cannot be used to read the passwords kept for watching accounts. (To keep them after a
 failure, store `session.key` or `SESSION_SECRET` separately.) Copy that folder to another device: it would disappear with the disk.
 With local accounts, **Settings → Administration** lists them, makes one on demand, downloads them, and lets you go back to one.
@@ -656,7 +660,8 @@ Event names are in French. The main ones:
 | `export`, `export.interrompu` | A folder exported as `.mbox` (how many messages), or whose export was interrupted |
 | `regles.appliquees`, `regles.refus`, `regles.echec` | Rules applied by Harfang: to how many messages, what the server refused, or why they could not be applied |
 | `absence.reponse`, `absence.echec` | An out-of-office reply sent by Harfang, or that could not go out |
-| `carnet.illisible`, `carnet.ecriture`, `regles.illisibles`, `regles.ecriture` | A file of `carnets/` or `regles/` is damaged, or could not be written. A damaged file is never replaced: put it back from a backup |
+| `carnet.illisible`, `carnet.ecriture`, `taches.illisible`, `taches.ecriture`, `regles.illisibles`, `regles.ecriture` | A file of `carnets/`, `taches/` or `regles/` is damaged, or could not be written. A damaged file is never replaced: put it back from a backup |
+| `taches.agenda` | The calendar server did not give its task lists (refusal, outage): the page says so, and nothing is written elsewhere meanwhile |
 | `client.push-etat`, `client.sw-push` | Notification status of a device, and a notification it received |
 | `client.erreur-js` | An unexpected error reported by a browser |
 | `http` | One request (only at `debug` level, or for server errors) |

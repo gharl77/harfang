@@ -199,9 +199,11 @@ export async function mountCalendar(host, ctx) {
   };
   const gone = (x) => x.e.status === 'cancelled';
   const series = (x) => !!(x.e.recurrenceId || x.e.recurrenceRules?.length || x.e.recurrenceRule);
-  const mark = (x) => (x.src.icon ? icon(x.src.icon, 12) : null);
+  // La marque de la source (tâche, anniversaire) : devant le titre, jamais par-dessus l'heure.
+  const mark = (x) => { if (!x.src.icon) return null; const m = icon(x.src.icon, 12); m.classList.add('cal-mark'); return m; };
   let opening = false;
-  const open = async (x) => { if (opening) return; opening = true; try { await (x.src.open ? x.src.open(x) : openEvent(calFor(x.src), x)); } finally { opening = false; } };
+  // Ce qu'une autre source ouvre (une tâche, un courriel à faire) : si elle dit l'avoir changé, on la relit.
+  const open = async (x) => { if (opening) return; opening = true; try { if (!x.src.open) await openEvent(calFor(x.src), x); else if ((await x.src.open(x)) === true && root.isConnected) loadOne(x.src); } finally { opening = false; } };
   const owner = new WeakMap(); // élément → l'événement qu'il montre
   const chip = (x, day, fn = () => open(x), more = {}) => {
     const el = h('button.cal-ev', { type: 'button', style: `--c:${colorOf(x)}`, class: [x.allDay && 'is-allday', gone(x) && 'is-off', x.e.done && 'is-off', more.cls].filter(Boolean).join(' '), title: [gone(x) && t('Annulé'), x.e.title].filter(Boolean).join(' : '),

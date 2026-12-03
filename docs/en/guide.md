@@ -25,6 +25,7 @@ message on the right.
 - [Out-of-office reply](#out-of-office-reply)
 - [Contacts](#contacts)
 - [Calendar](#calendar)
+- [Tasks](#tasks)
 - [Shared mailboxes](#shared-mailboxes)
 - [Several mail accounts](#several-mail-accounts)
 - [On a phone](#on-a-phone)
@@ -457,6 +458,28 @@ If your mail server offers no address book (Gmail, Outlook…), **Harfang keeps 
 - **From a message**: a message's “⋯” menu → “Create an event”. The title, the date and time the text announces (“Tuesday,
   December 8 at 2 pm”, “tomorrow at noon”, “mardi 8 décembre à 14 h”), a meeting link and the message are carried over; nothing is
   saved before “Save”.
+- **Tasks** with a due date show on their day (see [Tasks](#tasks)); the options button hides them like a calendar.
+
+## Tasks
+
+Things to do that do not come from an email: pay a bill, call the plumber back, take out the recycling. The **Tasks** button, next
+to the calendar. (For a message to deal with, see [To do](#to-do).)
+
+![Tasks, sorted by due date](../images/en/taches.jpg)
+
+- **Adding**: type a line at the top of the list, then Enter. “New task” also gives a due date (a day, and a time if you like), a
+  priority and notes.
+- **Sorted by due date**: overdue, today, tomorrow, this week, later, no due date. A “!” marks a high priority. Clicking a task opens
+  its card.
+- **Checking** a task removes it from the list; “Undo” puts it back. A task that **repeats** moves to its next date instead. The
+  options button also shows **done tasks**, to reopen one.
+- **Several lists** (groceries, home…): the menu at the top shows one, or all; a task changes list in its card.
+- **In the calendar**, a task with a due date shows on its day; a click opens its card.
+- **Where they are kept**: on your calendar server, if it keeps tasks (a JMAP server that offers them, or CalDAV: Nextcloud,
+  Radicale…). Your other devices and the task apps connected to it see them too. Otherwise (Gmail, for instance), Harfang keeps them
+  for you: you find them wherever you open Harfang, but not elsewhere. The bottom of the list says which.
+- A repetition is set in your task app: Harfang follows it, and keeps as they are the reminders, subtasks and categories another app
+  put there. It does not yet notify you when a task is due.
 
 ## Shared mailboxes
 
