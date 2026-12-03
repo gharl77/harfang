@@ -115,23 +115,30 @@ try {
   ok(r?.kept?.[0]?.join() === 'De Léa,Léa,false' && r.found && r.pressed === 'true' && r.left === 0,
     'recherche enregistrée : gardée comme un dossier dans la colonne de gauche, relancée d’un clic, retirée d’un autre', r);
   r = await step('conversation ignorée', `
-    const first = await make({ subject: 'Fil bavard', messageId: ['bavard-1@exemple.test'] });
+    // (Pas de « Collègue » : la règle « Collègues », plus haut, rangerait le fil dans Projets à la prochaine actualisation.)
+    const voisin = [{ name: 'Voisin', email: 'voisin@x.test' }];
+    const first = await make({ subject: 'Fil bavard', messageId: ['bavard-1@exemple.test'], from: voisin });
     // (Un poste lent met parfois plus de 6 s à montrer le message : on rouvre le dossier, jusqu'à trois fois.)
     const show = async (box) => { for (let i = 0; i < 3; i++) { $$('.folder').find((f) => box.test(f.textContent)).click(); const r = await until(() => row('Fil bavard'), 6000); if (r) return r; } return null; };
-    (await show(/Boîte de réception/)).click(); await until(() => $('.msg-actions .ibtn'));
+    const lost = async (where) => ({ lost: where, folder: $('.folder.is-active')?.textContent.trim(), search: $('input[type=search][aria-label="Rechercher dans le courrier"]')?.value,
+      rows: $$('.row').slice(0, 6).map((x) => x.textContent.replace(/\s+/g, ' ').trim().slice(0, 40)), box: await boxOf(first), ignored: (await module('ui.js')).prefs.ignored?.map((x) => x.s) });
+    let seen = await show(/Boîte de réception/); if (!seen) return lost('au début');
+    seen.click(); await until(() => $('.msg-actions .ibtn'));
     $('.msg.is-open .msg-actions .ibtn[aria-label="Autres actions"]').click(); (await item('Ignorer la conversation')).click();
     await until(() => !row('Fil bavard'), 6000); const gone = await boxOf(first);
     // Une réponse arrive dans la conversation : elle la rejoint aux éléments supprimés.
-    const next = await make({ subject: 'Re: Fil bavard', inReplyTo: ['bavard-1@exemple.test'], references: ['bavard-1@exemple.test'] });
+    const next = await make({ subject: 'Re: Fil bavard', inReplyTo: ['bavard-1@exemple.test'], references: ['bavard-1@exemple.test'], from: voisin });
     await (await module('ignore.js')).sweepIgnored(true); await until(async () => (await boxOf(next)) === 'm-trash', 9000);
     const follow = await boxOf(next);
     // Depuis les éléments supprimés : ne plus l'ignorer la ramène.
-    (await show(/Éléments supprimés/)).click(); await until(() => $('.msg-actions .ibtn'));
+    seen = await show(/Éléments supprimés/); if (!seen) return lost('aux éléments supprimés');
+    seen.click(); await until(() => $('.msg-actions .ibtn'));
     $('.msg.is-open .msg-actions .ibtn[aria-label="Autres actions"]').click(); (await item('Ne plus ignorer la conversation')).click();
     await until(async () => (await boxOf(first)) === 'm-inbox', 6000);
     const ui = await module('ui.js'), back = await boxOf(first), left = ui.prefs.ignored.length;
     // Ignorée de nouveau : la liste suit la personne (gardée sur le serveur) et se revoit dans Réglages → Lecture, d'où on la retire.
-    await closeAll(); (await show(/Boîte de réception/)).click(); await until(() => $('.msg-actions .ibtn'));
+    await closeAll(); seen = await show(/Boîte de réception/); if (!seen) return lost('ramenée');
+    seen.click(); await until(() => $('.msg-actions .ibtn'));
     $('.msg.is-open .msg-actions .ibtn[aria-label="Autres actions"]').click(); (await item('Ignorer la conversation')).click();
     await until(() => !row('Fil bavard'), 6000);
     await ui.flushPrefs(); const kept = ((await (await fetch('/api/prefs', { headers: { 'X-Harfang': '1' } })).json()).prefs?.ignored || []).map((x) => x.s);
