@@ -158,7 +158,8 @@ export function signInAgain(resume) {
       removeEventListener('focus', back); document.removeEventListener('visibilitychange', back);
       document.body.classList.remove('locked'); dlg.remove(); asking = null;
       // Le curseur revient où il était. Safari peut encore tenir la page pour inerte jusqu'au prochain affichage (la fenêtre
-      // vient de se fermer), ou le perdre un instant après : tant que la personne n'a ni cliqué, ni tapé, on l'y remet.
+      // vient de se fermer), ou le perdre un peu après, sur un appareil lent : pendant dix secondes, tant que la personne n'a ni
+      // cliqué, ni tapé, on l'y remet.
       let acted = false;
       const mark = () => { acted = true; }, marks = ['pointerdown', 'keydown', 'input'];
       const refocus = (first) => {
@@ -172,7 +173,8 @@ export function signInAgain(resume) {
       typing?.addEventListener('blur', soon);
       refocus(true);
       requestAnimationFrame(soon);
-      setTimeout(() => { refocus(); for (const k of marks) removeEventListener(k, mark, true); typing?.removeEventListener('blur', soon); }, 1500);
+      setTimeout(refocus, 1500);
+      setTimeout(() => { refocus(); for (const k of marks) removeEventListener(k, mark, true); typing?.removeEventListener('blur', soon); }, 10000);
       trace.info('session rouverte sur place');
       resolve(true); resume();
       toast(t('Vous êtes de nouveau connecté.'), { timeout: 4000 });

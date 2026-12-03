@@ -161,9 +161,9 @@ try {
     await settings('Compte');
     const offered = !!byText('dialog[open] .btn', 'Faire de la place…'); byText('dialog[open] .btn', 'Faire de la place…').click();
     const d = await until(() => $$('dialog[open]').find((x) => x.querySelector('.room')), 6000);
-    const lines = () => [...d.querySelectorAll('.room-row')].map((x) => x.innerText.replace(/\\s+/g, ' '));
+    const lines = () => [...d.querySelectorAll('.room-row')].map((x) => x.innerText.replace(/\\s+/g, ' ').trim());
     await until(() => d.querySelectorAll('.room-row').length === 2 && /utilisés sur/.test(d.querySelector('.room-gauge').textContent), 9000);
-    const first = { rows: lines(), status: d.querySelector('.room-part [role=status]').textContent, bins: [...d.querySelectorAll('.room-bin')].map((x) => x.innerText.replace(/\\s+/g, ' ')), who: [...d.querySelectorAll('.room-sender')].map((x) => x.innerText.replace(/\\s+/g, ' ')) };
+    const first = { rows: lines(), status: d.querySelector('.room-part [role=status]').textContent, bins: [...d.querySelectorAll('.room-bin')].map((x) => x.innerText.replace(/\\s+/g, ' ').trim()), who: [...d.querySelectorAll('.room-sender')].map((x) => x.innerText.replace(/\\s+/g, ' ').trim()) };
     byText('.room-sizes .chipbtn', 'Plus de 10 Mo').click();
     await until(() => d.querySelectorAll('.room-row').length === 1, 6000);
     const ten = lines(), before = d.querySelector('.room-bin[data-role=trash]').innerText.replace(/\\s+/g, ' '), whoGone = d.querySelector('.room-who').closest('section').hidden;

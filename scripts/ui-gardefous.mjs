@@ -449,12 +449,16 @@ try {
 
   // ----- session expirée -----
   r = await step('session expirée, rédaction', `
+    const t0 = performance.now(), trail = [], who = (x) => x ? [x.tagName, x.className].join('.').slice(0, 40) : '-';
+    const note = (e) => trail.length < 30 && trail.push([Math.round(performance.now() - t0), e.type, who(e.target), who(e.relatedTarget)].join(' '));
+    document.addEventListener('focusin', note, true); document.addEventListener('focusout', note, true);
     await write('Garde session', 'Début du texte. '); await saved(); await api('/api/logout'); $('.comp-editor').focus(); document.execCommand('insertText', false, 'Dernières frappes. ');
     const d = await locked(); if (!d) return null;
     const look = () => { const s = getComputedStyle($('#app')); return s.visibility + s.opacity; }, out = { hidden: look(), name: d.querySelector('input[name=username]').value, title: document.title };
     await answer(d, 'mauvais'); out.refused = await until(() => d.querySelector('.form-error').textContent); d.dispatchEvent(new Event('cancel', { cancelable: true })); d.close(); await wait(200); out.stays = !!dlg()?.matches('.relogin');
     $('.comp-status').textContent = ''; await answer(d, 'demo'); await until(() => !dlg()); out.back = look(); out.resumed = !!(await saved()); out.drafts = (await idsIn('m-drafts', 'Dernières frappes')).length;
-    out.focus = document.activeElement === $('.comp-editor'); if (!out.focus) out.where = [document.activeElement?.tagName, document.activeElement?.className, !!document.activeElement?.closest('dialog')].join(' ');
+    out.focus = document.activeElement === $('.comp-editor'); if (!out.focus) { out.where = [document.activeElement?.tagName, document.activeElement?.className, !!document.activeElement?.closest('dialog')].join(' '); out.trail = trail.slice(-12); }
+    document.removeEventListener('focusin', note, true); document.removeEventListener('focusout', note, true);
     $('.comp-status').textContent = ''; document.execCommand('insertText', false, 'Et la suite.'); await saved(); out.more = (await idsIn('m-drafts', 'Et la suite')).length; out.text = $('.comp-editor').textContent.replace(/\u00a0/g, ' ');
     $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); return out;`);
   ok(r?.hidden === 'hidden0' && r.name === 'demo@exemple.test' && r.title === 'Harfang' && r.refused === 'Identifiants refusés' && r.stays, 'session expirée pendant une rédaction : mot de passe redemandé sur place, courrier caché', r);
