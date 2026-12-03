@@ -8,8 +8,18 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
   (on aurait pu l'envoyer deux fois). Vu par les essais dans Safari, sur un poste lent ; un essai le provoque maintenant à
   coup sûr.
 
+- **Sécurité** : `npm audit` signalait un défaut moyen dans @stablelib/ed25519 (signatures malléables,
+  GHSA-x3ff-w252-2g7j), qu'apportait standardwebhooks, une bibliothèque de celle d'Anthropic. Elle revient à sa version
+  1.3.0, qui s'en passe. Harfang n'utilisait pas la partie touchée (la vérification des webhooks) et l'assistant Claude
+  marche comme avant ; `npm audit` ne trouve plus rien.
+
 - **Quick reply**: a sent reply no longer comes back into its box when the conversation is redrawn while it is being sent
   (it could have been sent twice). Caught by the tests in Safari, on a slow machine; a test now makes it happen every time.
+
+- **Security**: `npm audit` reported a moderate flaw in @stablelib/ed25519 (signature malleability, GHSA-x3ff-w252-2g7j),
+  brought in by standardwebhooks, a library used by Anthropic's. It goes back to version 1.3.0, which does without it.
+  Harfang did not use the affected part (webhook verification) and the Claude assistant works as before; `npm audit` now
+  finds nothing.
 
 ## 2026.12.4 — 3 décembre 2026
 
