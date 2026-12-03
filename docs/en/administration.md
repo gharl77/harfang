@@ -94,7 +94,7 @@ Harfang now answers on `http://<server>:8780`.
 | Tag | Content |
 |---|---|
 | `latest` | The latest published version |
-| `2026.12.3` | A specific version (`year.month.number` format) |
+| `2026.12.4` | A specific version (`year.month.number` format) |
 | `test` | The development branch, to try things before a release |
 
 ### Building the image yourself
@@ -624,7 +624,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.3 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.4 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"

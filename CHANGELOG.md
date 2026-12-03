@@ -2,7 +2,11 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.4 — 3 décembre 2026
+
+Les images des gens que vous connaissez, sans question ; Google Agenda ; les clés d'accès (Face ID, Touch ID) ; les boîtes
+partagées ; des idées prises aux autres messageries — codes à usage unique, liens sans pisteurs, cartes de réservation,
+tâches, traduction… — et une fenêtre Paramètres refaite.
 
 **Les images des courriels**
 
@@ -132,6 +136,10 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Une CI plus courte** : les essais se font sur plusieurs postes à la fois — le serveur, et l'interface en quatre parts de durée égale — et l'image ne se construit que si tout réussit. Safari a son propre parcours, à côté, sur un Mac de GitHub : il ne retient pas l'image, car ces Mac sont parfois tous pris. Une poussée plus récente sur la même branche arrête la précédente (sauf sur main et pour une version).
 - **Safari dans les essais** : 14 des 16 suites de l'interface se jouent aussi dans WebKit, le moteur de Safari (iPhone, iPad, Mac), sur un Mac de GitHub ; ce que seul Chrome sait imiter (réseau coupé, clé d'accès, notifications accordées, toucher) y est sauté, en le disant. `npm run test:safari` fait de même sur un Mac. Ce qu'elles ont trouvé venait des essais, pas de Harfang : l'heure s'écrit « 11:56 » dans Safari, « 11 h 56 » dans Chrome ; une image collée n'y pèse pas le même poids.
 - **Essais** : 11 pour les appareils connectés (liste et noms, nom corrigé par la page, un appareil déconnecté, tous les autres même absents de la liste, après un redémarrage, fichier sans nom ni adresse ; avec les comptes locaux, l'appareil d'un autre refusé) et 4 pour l'avis de nouvelle version (version plus récente, ce qui est envoyé, préversion et même version tues, `UPDATE_CHECK=off`, administrateurs seulement avec les comptes locaux) ; 7 parcours d'interface (avis dit une fois, « À propos », la liste, un appareil puis tous les autres déconnectés, comptes locaux). Corrigé dans les essais eux-mêmes : une attente qui ne vérifiait qu'une fois une condition demandée au serveur, un nettoyage qui n'attendait pas l'arrêt de Harfang, et un changement de personne où la page, en se rechargeant d'elle-même comme prévu, coupait l'essai en route ; une suite qui s'arrête dit maintenant à quelle étape.
+
+Images from people you know, without asking; Google Calendar; passkeys (Face ID, Touch ID); shared mailboxes; ideas taken
+from other mail apps — one-time codes, links without trackers, booking cards, tasks, translation… — and a reworked Settings
+window.
 
 **Images in emails**
 

@@ -211,7 +211,14 @@ async function capture(lang, browser) {
     await browser.shot(file('reglages'));
     for (const k of ['list', 'read', 'notif']) await browser.run(TAB(k));
     await browser.run(TAB('write'));
-    await browser.run(`const e = document.querySelector('.sig-edit'); e.focus(); document.execCommand('insertHTML', false, '<b>Camille Tremblay</b><br><span style="color:#2f5a9e">418 555-0100</span>'); ${WAIT(300)} e.scrollIntoView({ block: 'center' }); ${WAIT(300)}`);
+    await browser.run(`const e = document.querySelector('.sig-edit'); e.focus(); document.execCommand('insertHTML', false, '<b>Camille Tremblay</b><br><span style="color:#2f5a9e">418 555-0100</span>'); ${WAIT(300)}
+      for (let i = 0; i < 50 && document.querySelector('.set-state')?.dataset.state !== 'saved'; i++) ${WAIT(100)}
+      const p = document.querySelector('.set-pane'), base = p.getBoundingClientRect().top - p.scrollTop, boxes = [], walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      for (let n; (n = walk.nextNode());) if (n.textContent.trim()) { const r = document.createRange(); r.selectNodeContents(n); for (const b of r.getClientRects()) boxes.push([b.top - base, b.bottom - base]); }
+      for (const c of p.querySelectorAll('input, select, textarea, button, [contenteditable]')) { const b = c.getBoundingClientRect(); boxes.push([b.top - base, b.bottom - base]); }
+      const view = p.clientHeight, end = p.scrollHeight - view, clear = (y) => boxes.every(([a, b]) => y <= a || y >= b), sig = e.closest('.setting').getBoundingClientRect();
+      let s = 0; while (s <= end && !(clear(s) && clear(s + view) && sig.top - base >= s && sig.bottom - base <= s + view)) s++;
+      p.scrollTop = s <= end ? s : sig.top - base - 1; ${WAIT(300)}`);
     await browser.shot(file('reglages-redaction'));
     await browser.run(TAB('junk'));
     await browser.run(TAB('rules'));
