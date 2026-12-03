@@ -8,6 +8,7 @@ export const onUnauthorized = (fn) => { hooks.unauthorized = fn; };
 // du même navigateur, le serveur refuse (412) plutôt que de mêler leurs brouillons et leurs réglages.
 let me = '';
 export const setWho = (id) => { me = encodeURIComponent(id || ''); };
+export const headersOf = () => ({ 'X-Harfang': '1', ...(me ? { 'X-Harfang-Qui': me } : {}) });
 export const onOther = (fn) => { hooks.other = fn; };
 
 // ---------- traces ----------
@@ -48,7 +49,7 @@ export const hurried = (ms) => (spare?.has() ? Math.min(ms, 5e3) : ms);
 export async function api(path, { again = false, read = null, send = fetch, patience = PATIENCE, ...opts } = {}) {
   const get = !opts.method && !!spare?.has();
   if (get && netDown()) { const kept = await spare.get(path); if (kept) return kept; }
-  const headers = { 'X-Harfang': '1', ...(me ? { 'X-Harfang-Qui': me } : {}), ...(typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...opts.headers };
+  const headers = { ...headersOf(), ...(typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : {}), ...opts.headers };
   const started = performance.now(), label = `${opts.method || 'GET'} ${path}`;
   const mine = { ac: new AbortController(), at: Date.now(), read: read ?? !opts.method };
   const late = send.own ? 0 : setTimeout(() => mine.ac.abort(), patience); // un dépôt a sa propre surveillance

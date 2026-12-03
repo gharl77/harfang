@@ -657,6 +657,7 @@ body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .rd-head .ibtn { width: 42px; height: 42px; }
   .rd-scroll { padding: 0; gap: 0; }
   .msg { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+  .rd-scroll > .assist { border-width: 0 0 1px; border-radius: 0; }
   .msg-head { padding: 14px 14px 10px; gap: 10px; }
   .msg-actions .ibtn { width: 40px; height: 40px; }
   .mailframe { width: calc(100% - 24px); margin: 0 12px 14px; }
@@ -800,6 +801,7 @@ body { font-family: var(--font); }
 .group { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; border-bottom: 2px solid var(--border); }
 
 .msg { border: 2.5px solid var(--ink); border-radius: 10px; }
+.assist { border: 2.5px solid var(--ink); border-radius: 10px; }
 .msg:not(.is-open) { background: var(--surface-2); }
 .msg-from strong { padding: 1px 9px; background: var(--pop); color: var(--pop-ink); border: 2px solid var(--ink); font-size: 14.5px; }
 .mailframe.on-paper { box-sizing: content-box; width: calc(100% - 32px); border: 2px solid var(--ink); border-radius: 6px; }
@@ -838,6 +840,7 @@ body { font-family: var(--font); }
   .menu, .dlg, .dlg.wide, .dlg.wide:has(.settings2) { border-width: 2.5px 0 0; box-shadow: 0 0 0 100vmax rgb(5 7 14 / .55); }
   .dlg { box-shadow: none; }
   .msg { border-width: 0 0 2.5px; border-radius: 0; }
+  .rd-scroll > .assist { border-width: 0 0 2.5px; border-radius: 0; }
   .mailframe.on-paper { width: calc(100% - 28px); }
   .set-tab { border: 2px solid var(--ink); }
 }
@@ -1131,6 +1134,20 @@ select.field { appearance: none; -webkit-appearance: none; padding-inline-end: 3
 .quick-all { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .quick-more { margin-inline-start: auto; }
 .quick.is-busy { opacity: .6; pointer-events: none; }
+/* L'assistant (voir assistant.js) : un résumé en tête de la conversation, un brouillon dans sa fenêtre. */
+.assist { display: grid; gap: 6px; min-width: 0; padding: 8px 14px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.assist-head { display: flex; align-items: center; gap: 8px; }
+.assist-head > .ico { color: var(--accent); }
+.assist-acts { display: flex; margin-inline-start: auto; }
+.assist-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; user-select: text; -webkit-user-select: text; }
+.assist-text:empty { display: none; }
+.assist-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 13px; }
+.assist-state.is-error { color: var(--text); }
+.assist-state.is-error > .ico { color: var(--danger); }
+.assist-foot, .assist-cut { margin: 0; color: var(--muted); font-size: 12px; }
+.assist.is-draft { margin-top: 12px; max-height: min(42vh, 380px); overflow-y: auto; background: var(--surface); }
+.assist.is-draft > .linkbtn { justify-self: start; }
+.assist-ask { resize: vertical; min-height: 62px; line-height: 1.45; font-weight: 400; }
 /* La rédaction dans sa propre fenêtre (voir « alone » dans app.js) : elle seule, sur toute la fenêtre. */
 body.alone :is(.top, .body > :not(.main), .main > :not(.panes), .panes > :not(.compose-host)) { display: none !important; }
 body.alone .body { grid-template-columns: minmax(0, 1fr); padding: 0; }

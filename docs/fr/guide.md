@@ -115,6 +115,14 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
   langue » s'en souvient ; le menu « ⋯ » du message traduit toujours, même sans proposition. Seul le texte du message part au
   traducteur de votre serveur, rien ailleurs. Réglages → Lecture → « Traduction » : proposer ou non, vers quelle langue, et les
   langues qu'on ne propose plus.
+- **Assistant** (si l'administrateur en a choisi un) : l'étincelle de l'en-tête d'une conversation, ou « Résumer la
+  conversation » dans le menu « ⋯ » d'un message, en écrit le résumé en tête de ses messages : quelques lignes, à copier ou à
+  refaire. **Proposer une réponse…** (même menu, ou l'étincelle de la réponse rapide) écrit un brouillon d'après ce que vous
+  voulez dire (« oui pour jeudi, demander l'heure ») ; **Répondre avec ce texte** le met dans la rédaction, au-dessus du message
+  cité — ou dans la réponse rapide —, où vous le relisez avant d'envoyer. L'assistant peut se tromper : ce qu'il écrit se lit à
+  part, jamais à la place d'un message. Seule la conversation que vous lisez part au modèle (sans l'historique cité ni les
+  destinataires), et seulement quand vous le demandez ; le résumé dit qui l'a écrit. Réglages → Lecture → « Assistant » : le
+  proposer ou non.
 - **Message signé ou chiffré** : une signature (S/MIME ou PGP) se mentionne sous le message ; Harfang ne la vérifie pas. Un message
   chiffré ne se lit pas ici : Harfang le dit, et son contenu reste en pièce jointe. Un message sans texte le dit aussi.
 - **Conversation très longue** : au-delà de ce que votre serveur rend d'un coup (500 messages d'ordinaire), ses
@@ -719,7 +727,7 @@ affichées.
 | Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
 | | Accessibilité | Taille du texte (jusqu'à 200 %), police plus lisible ou pour la dyslexie, mouvement réduit, contraste élevé, annonces du lecteur d'écran |
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol, étapes rapides |
-| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, liens ouverts (sans paramètres de suivi), traduction, logos des expéditeurs vérifiés, nouveaux expéditeurs à trier, expéditeurs sans avertissement, conversations ignorées |
+| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, liens ouverts (sans paramètres de suivi), traduction, assistant, logos des expéditeurs vérifiés, nouveaux expéditeurs à trier, expéditeurs sans avertissement, conversations ignorées |
 | Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles et leurs champs |
 | | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
 | | Hors ligne | Garder des messages, et leurs pièces jointes, sur cet appareil pour s'ouvrir sans réseau ; ce qui attend le réseau |

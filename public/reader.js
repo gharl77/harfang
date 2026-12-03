@@ -30,6 +30,7 @@ import { addCardFile, isCardFile, personCard } from './person.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
 import { quickReply } from './rapide.js';
 import { shownBody, translateBanner, translateItems } from './traduction.js';
+import { assistantOn, draftReply, summarize, summaryBox } from './assistant.js';
 import { canReact, pickReaction, reactsRow, shownOf } from './reagir.js';
 import { editRule } from './settings.js';
 import { confirmDialog, copyText, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, lang, locale, menu, prefs, putPhoto, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
@@ -207,9 +208,11 @@ export function renderThread() {
   const top = scroller?.dataset.row === row.id ? scroller.scrollTop : 0;
   // La réponse rapide suit le plus récent message : au bas de la conversation, ou sous le premier si le plus récent est en haut.
   // Une réaction ne se montre pas comme un message, mais sous celui auquel elle répond (voir reagir.js).
-  const shown = shownOf(emails), cards = shown.map(msgCard), quick = quickReply(newest(shown), row.id);
+  const shown = shownOf(emails), cards = shown.map(msgCard), last = newest(shown);
+  const quick = quickReply(last, row.id, assistantOn(S.session) ? (start, use) => replyDraft(last, { start, use }) : null);
   if (quick) cards.splice(prefs.convOrder === 'oldest' ? cards.length : 1, 0, quick);
-  const next = h('div.rd-scroll', { 'data-row': row.id }, cards);
+  // Un résumé demandé à l'assistant se lit en tête (voir assistant.js).
+  const next = h('div.rd-scroll', { 'data-row': row.id }, summaryBox(mailPath('/') + row.id), cards);
   keepFocus(els.reader, () => els.reader.replaceChildren(threadHead(), next));
   next.scrollTop = top;
 }
@@ -221,7 +224,26 @@ function threadHead() {
     h('h2', { title: top.subject || null }, top.subject || t('(sans objet)')),
     CATS.filter(([key]) => emails.some((m) => m.keywords[catKw(key)])).map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
     count > 1 && h('span.pill', { title: t('{0} messages dans la conversation', count) }, String(count)), todoHead(emails),
+    assistantOn(S.session) && ibtn('sparkle', count > 1 ? t('Résumer la conversation') : t('Résumer ce message'), summarizeThread, { class: 'not-mobile', 'data-f': 'rd-assist' }),
     ibtn('flag', flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), () => setKeyword(flagged ? emails : [emails[0]], '$flagged', !flagged), { class: flagged ? 'flagged' : '', 'data-f': 'rd-flag', 'aria-pressed': String(flagged) }));
+}
+// L'assistant (voir assistant.js) : la conversation ouverte, résumée en tête de ses messages.
+function summarizeThread() {
+  const row = S.thread?.row;
+  if (!row) return;
+  // Un résumé par conversation et par compte : deux comptes peuvent donner le même numéro à deux conversations.
+  summarize(mailPath('/') + row.id, { session: S.session, mine: mineOf, subject: newest(shownOf(S.thread.emails))?.subject || '',
+    emails: () => (S.thread?.row?.id === row.id ? shownOf(S.thread.emails) : []),
+    scroller: () => [...els.reader.querySelectorAll('.rd-scroll')].find((x) => x.dataset.row === row.id) });
+}
+// Un brouillon de réponse à ce message, d'après la conversation jusqu'à lui. Il s'ouvre dans la rédaction ; « use » le met
+// ailleurs (la réponse rapide). « start » : ce que la personne veut répondre, déjà écrit.
+async function replyDraft(e, { start = '', use = null } = {}) {
+  const upTo = shownOf(S.thread?.emails || [e]).filter((m) => m.id === e.id || new Date(m.receivedAt) <= new Date(e.receivedAt));
+  const text = await draftReply({ emails: upTo, session: S.session, mine: mineOf, me: S.identities?.[0]?.name || '', subject: e.subject || '', start });
+  if (!text) return;
+  if (use) use(text);
+  else composer.open({ mode: prefs.replyAll === 'on' ? 'replyAll' : 'reply', email: e, quick: { text, send: false } });
 }
 // Un indicateur ou une catégorie ne change que l'en-tête : les messages, eux, ne sont pas rechargés, et la
 // position de lecture ne bouge pas.
@@ -457,6 +479,10 @@ function msgMenu(e, anchor, card, redraw) {
     e.blobId && { label: t('Transférer en pièce jointe'), icon: 'forward', fn: () => composer.open({ mode: 'forward', email: e, attach: true }) },
     mineOf(e) && { label: t('Renvoyer ce message'), icon: 'send', fn: () => composer.open({ mode: 'again', email: e }) },
     ...(redraw && !shapeOf(e).sealed ? translateItems(e, () => bodyOf(e), { session: S.session, redraw }) : []),
+    ...(redraw && S.thread && assistantOn(S.session) && !shapeOf(e).sealed ? [
+      { label: shownOf(S.thread.emails).length > 1 ? t('Résumer la conversation') : t('Résumer ce message'), icon: 'sparkle', fn: summarizeThread },
+      S.session.canSubmit && !e.keywords.$draft && { label: t('Proposer une réponse…'), icon: 'sparkle', fn: () => replyDraft(e) },
+    ] : []),
     { label: t('Imprimer'), icon: 'print', fn: () => printMessage(e, card) },
     e.blobId && { label: t('Télécharger le message (.eml)'), icon: 'download', fn: () => { h('a', { href: blobUrl(e.blobId, (tidyName(e.subject) || 'message').slice(0, 80) + '.eml', 'message/rfc822', true), download: '' }).click(); } },
   ]);

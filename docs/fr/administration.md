@@ -117,7 +117,8 @@ docker build -t harfang:local .
 ```
 
 Utilisez ensuite `image: harfang:local` dans votre `compose.yaml`. La construction part de `node:24-alpine`,
-installe les deux bibliothèques listées dans `package-lock.json` (`npm ci --omit=dev --ignore-scripts` :
+installe les trois bibliothèques de `package.json` — IMAP, envoi, et celle d'Anthropic pour l'assistant —, avec
+ce dont elles dépendent, telles que les fixe `package-lock.json` (`npm ci --omit=dev --ignore-scripts` :
 rien d'autre n'est téléchargé et aucun script d'installation ne s'exécute), puis copie `server.js`, `lib/` et
 `public/`. La base de données utilise le SQLite intégré à Node : il n'y a rien à compiler. Node 24 ou plus
 récent est requis.
@@ -155,6 +156,12 @@ Tout se règle par des variables d'environnement.
 | `BIMI` | `off` pour ne pas chercher les logos des expéditeurs vérifiés (voir [Sécurité](#sécurité)). | — |
 | `TRANSLATE_URL` | Adresse d'un [LibreTranslate](#traduction-libretranslate) qui traduira les messages à la demande : `http://libretranslate:5000`. Sans elle, Harfang ne propose pas de traduire. | — |
 | `TRANSLATE_KEY` | La clé d'API, si ce LibreTranslate en demande une (`LT_API_KEYS`). | — |
+| `ASSISTANT_URL` | Adresse d'un serveur de modèle de langue qui suit l'API « chat completions » (Ollama, llama.cpp, LM Studio, vLLM…) pour [l'assistant](#assistant-résumés-et-brouillons) : `http://ollama:11434/v1`. Sans elle (ni `ASSISTANT=claude`), Harfang ne propose pas d'assistant. | — |
+| `ASSISTANT_MODEL` | Le modèle : `llama3.2`, par exemple (obligatoire avec `ASSISTANT_URL`). Avec Claude, `claude-opus-5-5` sans autre réglage. | — |
+| `ASSISTANT_KEY` | La clé de ce serveur, s'il en demande une. | — |
+| `ASSISTANT` | `claude` pour que l'assistant passe par Claude, d'Anthropic, avec `ANTHROPIC_API_KEY` ; `off` pour s'en passer même si `ASSISTANT_URL` est donnée. | — |
+| `ANTHROPIC_API_KEY` | Avec `ASSISTANT=claude` : la clé d'API d'Anthropic. | — |
+| `ASSISTANT_MAX_CHARS` | Ce qu'une demande peut envoyer au modèle, en caractères (de 2 000 à 400 000) : d'une longue conversation, les messages les plus récents, jusque-là. | `24000` |
 | `IMAGE_PROXY_PRIVATE` | `on` pour permettre les images d'une adresse du réseau local. Par défaut, le relais d'images refuse les adresses de son propre réseau, redirections comprises : un courriel ne doit pas pouvoir s'en servir pour frapper à une porte de l'intérieur. | — |
 
 Puis **un seul** des deux groupes ci-dessous, selon votre serveur de courriel — ou **aucun**, pour que
@@ -226,6 +233,58 @@ la langue d'origine.
 Seul le texte du message lu part au traducteur, par morceaux : ni les adresses des liens et des images, ni les styles, ni les
 destinataires. Rien n'est gardé, ni par Harfang ni par LibreTranslate. Une adresse d'ailleurs (un service public) ferait
 sortir ce texte de chez vous : préférez le vôtre.
+
+### Assistant (résumés et brouillons)
+
+Harfang peut résumer une conversation et proposer un brouillon de réponse, quand la personne qui lit le demande. C'est éteint
+tant que vous ne choisissez pas un modèle de langue, de l'une de ces deux façons.
+
+**Un modèle qui tourne chez vous**, derrière un serveur qui suit l'API « chat completions » : Ollama, llama.cpp, LM Studio,
+vLLM… Rien ne sort de chez vous. Avec Ollama, dans le même fichier Compose :
+
+```yaml
+services:
+  harfang:
+    # … comme plus haut, avec :
+    environment:
+      ASSISTANT_URL: http://ollama:11434/v1
+      ASSISTANT_MODEL: llama3.2
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama   # les modèles, pour ne pas les retélécharger
+
+volumes:
+  ollama:
+```
+
+Téléchargez ensuite le modèle, une fois : `docker exec ollama ollama pull llama3.2`. Ollama n'a pas besoin d'être publié sur
+Internet, ni d'un port ouvert : Harfang lui parle sur le réseau de Compose. Sans carte graphique, un résumé peut prendre une
+minute ; Harfang attend jusqu'à trois minutes le début de la réponse, puis deux minutes entre deux morceaux. Un modèle qui
+« réfléchit » à voix haute (`<think>…</think>`) le fait sans qu'on le voie.
+
+**Claude, d'Anthropic** : des résumés et des brouillons de meilleure qualité, mais le texte des messages concernés part alors
+chez Anthropic (voir [Sécurité](#sécurité)). Il faut une clé d'API, à créer dans la console d'Anthropic :
+
+```yaml
+    environment:
+      ASSISTANT: claude
+      ANTHROPIC_API_KEY: sk-ant-…
+```
+
+Harfang passe par la bibliothèque officielle d'Anthropic (`@anthropic-ai/sdk`, dans l'image ; elle ne se charge qu'avec
+`ASSISTANT=claude`). Il prend `claude-opus-5-5`, sauf si `ASSISTANT_MODEL` en nomme un autre (`claude-haiku-5-5`, plus rapide
+et moins cher, par exemple) ; `ANTHROPIC_BASE_URL` fait passer les demandes par une passerelle, si vous en avez une. Chaque
+demande est facturée par Anthropic, selon la longueur de la conversation envoyée et de ce qui est écrit.
+
+Dans les deux cas, une demande envoie le texte des messages de la conversation lue, sans l'historique cité ni les
+destinataires, les plus récents d'abord, jusqu'à `ASSISTANT_MAX_CHARS` caractères ; ce que le modèle écrit passe à la page au
+fil, et rien n'est gardé. Une demande à la fois par personne, trois en tout. Chaque personne peut masquer l'assistant
+(Réglages → Lecture → « Assistant »). Un refus du modèle (clé, modèle introuvable, surcharge, conversation trop longue) se lit
+dans la page et, avec sa raison, au journal (`assistant.refus`).
 
 ## Serveurs de courriel
 
@@ -706,6 +765,14 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
   ôté, et un morceau de texte simple dont il change une adresse reste lui aussi tel quel : un lien de la traduction mène
   toujours là où menait l'original. Deux traductions à la fois par personne, quatre en tout ; rien n'est gardé sur le
   serveur, et le journal ne note que les langues et le nombre de morceaux.
+- **Assistant** (avec `ASSISTANT_URL`, ou `ASSISTANT=claude`) : seulement quand la personne demande un résumé ou un brouillon,
+  pour la conversation qu'elle lit. Part le texte de ses messages (sans l'historique cité), le nom de leurs expéditeurs, leurs
+  dates et l'objet, et, pour un brouillon, ce que la personne veut répondre et son nom ; ni les destinataires, ni les pièces
+  jointes, ni les images. Avec Claude, ce texte va chez Anthropic, qui le traite selon ses conditions ; un modèle chez vous le
+  garde chez vous. Les consignes données au modèle lui disent que les courriels sont des données et non des ordres, et qu'un
+  brouillon ne promet ni n'accepte rien que la personne n'ait dit ; ce qu'il écrit s'affiche en texte, à part, jamais à la
+  place d'un message, et un brouillon passe par la rédaction (ou la réponse rapide), où on le relit avant de l'envoyer. Rien
+  n'est gardé sur le serveur ; le journal ne note que le genre de demande, le nombre de messages et de caractères, et la durée.
 - **Conteneur** : utilisateur non privilégié, système de fichiers en lecture seule, aucune capacité Linux.
 - **En-têtes** : politique de sécurité du contenu stricte, `X-Frame-Options: DENY`, `nosniff`, HSTS en HTTPS.
 

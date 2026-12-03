@@ -1,6 +1,7 @@
 // Réponse rapide, au bas de la conversation (comme Gmail ou Outlook) : quelques mots, « Envoyer », sans quitter ce qu'on lit.
 // Elle passe par la rédaction (voir « quick » dans compose.js) : même signature, même message cité, même « Annuler l'envoi ».
 // Ce qui l'empêche de partir (une confirmation, une adresse à corriger, un échec) l'ouvre en grand, le texte déjà écrit.
+// « help » (l'assistant, voir assistant.js) : (ce qui est écrit, où mettre le brouillon) → propose une réponse.
 import { S, composer } from './app.js';
 import { avatar, h, ibtn, icon, prefs, t, who } from './ui.js';
 import { px } from './acces.js';
@@ -10,7 +11,7 @@ const kept = new Map();
 const low = (a) => String(a?.email || '').trim().toLowerCase();
 
 // La réponse va au plus récent message de la conversation, comme « Répondre ». Rien pour un brouillon, ni sans envoi possible.
-export function quickReply(e, key) {
+export function quickReply(e, key, help = null) {
   if (!e || e.keywords?.$draft || !S.session?.canSubmit || !composer) return null;
   const me = new Set(S.identities.map(low)), fromMe = (e.from || []).some((a) => me.has(low(a)));
   const to = fromMe ? e.to?.[0] : e.replyTo?.[0] || e.from?.[0];
@@ -29,9 +30,19 @@ export function quickReply(e, key) {
   const grow = () => { area.style.height = 'auto'; if (area.value) area.style.height = Math.min(area.scrollHeight + 4, px(320)) + 'px'; };
   const all = others.size > 1 && h('label.quick-all', h('input', { type: 'checkbox', checked: state.all, onchange: (ev) => { state.all = ev.target.checked; keep(); } }), h('span', t('Répondre à tous')));
   const sendBtn = h('button.btn.primary', { type: 'button', onclick: () => go(true) }, icon('send', 16), h('span', t('Envoyer')));
+  // Le brouillon de l'assistant prend la place de ce qui était écrit (qui lui a servi de consigne) ; si le volet s'est redessiné
+  // entre-temps, il va dans la réponse rapide qui l'a remplacée.
+  const put = (text) => {
+    const live = area.isConnected ? area : [...document.querySelectorAll('.rd-scroll')].find((x) => x.dataset.row === key)?.querySelector('textarea.quick-text');
+    if (!live) return kept.set(key, { ...state, text, start: text.length, end: text.length });
+    live.value = text;
+    live.dispatchEvent(new Event('input'));
+    live.focus(); live.setSelectionRange(text.length, text.length);
+  };
+  const helpBtn = help && ibtn('sparkle', t('Proposer une réponse…'), () => help(area.value, put), { 'data-f': 'quick-help' });
   const box = h('div.quick', { class: state.text ? 'is-open' : '' },
     avatar(S.identities[0] || { email: S.session.username }),
-    h('div.quick-box', area, h('div.quick-acts', sendBtn, all, ibtn('expand', t('Continuer dans la rédaction'), () => go(false), { class: 'quick-more' }))));
+    h('div.quick-box', area, h('div.quick-acts', sendBtn, all, helpBtn, ibtn('expand', t('Continuer dans la rédaction'), () => go(false), { class: 'quick-more' }))));
   if (state.text) requestAnimationFrame(() => { grow(); if (document.activeElement === area) area.setSelectionRange(state.start, state.end); });
   async function go(send) {
     const text = area.value.replace(/\s+$/, '');

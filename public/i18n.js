@@ -153,6 +153,7 @@ Object.assign(EN, { 'Une nouvelle version de Harfang est prête.': 'A new versio
 export const EN_PREFIX = [
   ['Sauvegarde impossible : ', 'Backup failed: '],
   ['Le traducteur a répondu ', 'The translator answered '],
+  ['L’assistant a répondu ', 'The assistant answered '],
   ['Le serveur d’envoi a refusé ces adresses. Les autres destinataires ont reçu le message. ', 'The sending server refused these addresses. The other recipients received the message. '],
   ['Serveur de contacts et d’agenda injoignable : ', 'Contacts and calendar server unreachable: '],
   ['Réponse inattendue du serveur de contacts et d’agenda (', 'Unexpected answer from the contacts and calendar server ('],
@@ -1191,6 +1192,36 @@ Object.assign(EN, {
   'Un lien perd ce qui dit d’où vous venez (utm_source, fbclid…), et le détour d’un service qui note le clic (Google, Facebook…). Le message n’est pas modifié.':
     'A link loses what says where you come from (utm_source, fbclid…), and the detour through a service that records the click (Google, Facebook…). The message is not changed.',
   'Code à usage unique :': 'One-time code:', 'Copier le code': 'Copy code', 'Code copié : {0}': 'Code copied: {0}', 'Code : {0}': 'Code: {0}',
+});
+
+// L'assistant (voir assistant.js et lib/assistant.js).
+Object.assign(EN, {
+  'Écrit par Claude (Anthropic).': 'Written by Claude (Anthropic).', 'Écrit par « {0} », le modèle choisi par votre administrateur.': 'Written by “{0}”, the model your administrator chose.',
+  'L’assistant lit la conversation…': 'The assistant is reading the conversation…', 'L’assistant écrit…': 'The assistant is writing…',
+  'Copier le résumé': 'Copy summary', 'Résumé copié': 'Summary copied', 'Refaire le résumé': 'Summarize again', 'Fermer le résumé': 'Close summary',
+  'Il peut se tromper : vérifiez dans les messages.': 'It can be wrong: check the messages.', 'Résumé de la conversation': 'Conversation summary', 'Résumé': 'Summary',
+  'Ces messages n’ont pas de texte que l’assistant puisse lire.': 'These messages have no text the assistant can read.', 'L’assistant n’a rien écrit.': 'The assistant wrote nothing.',
+  '(coupé : trop long)': '(cut: too long)', 'Résumé prêt.': 'Summary ready.', 'Brouillon prêt.': 'Draft ready.',
+  'Résumer la conversation': 'Summarize the conversation', 'Résumer ce message': 'Summarize this message',
+  'Proposer une réponse': 'Suggest a reply', 'Proposer une réponse…': 'Suggest a reply…', 'Proposer': 'Suggest', 'Proposer une autre version': 'Suggest another version',
+  'Répondre avec ce texte': 'Reply with this text', 'Brouillon proposé': 'Suggested draft',
+  'Ce que vous voulez répondre (facultatif)': 'What you want to answer (optional)', 'Par exemple : oui pour jeudi, demander à quelle heure': 'For example: yes for Thursday, ask what time',
+  'Le texte de cette conversation lui est envoyé. Relisez le brouillon : il peut se tromper.': 'The text of this conversation is sent to it. Read the draft over: it can be wrong.',
+  'Assistant': 'Assistant', 'Proposer de résumer une conversation et de rédiger une réponse': 'Offer to summarize a conversation and draft a reply',
+  'Par Claude, d’Anthropic. Le texte d’une conversation ne lui est envoyé que lorsque vous demandez un résumé ou un brouillon.':
+    'By Claude, from Anthropic. The text of a conversation is sent to it only when you ask for a summary or a draft.',
+  'Par « {0} », le modèle choisi par votre administrateur. Le texte d’une conversation ne lui est envoyé que lorsque vous demandez un résumé ou un brouillon.':
+    'By “{0}”, the model your administrator chose. The text of a conversation is sent to it only when you ask for a summary or a draft.',
+  'Aucun assistant n’est configuré': 'No assistant is set up', 'Cette conversation est trop longue pour l’assistant': 'This conversation is too long for the assistant',
+  'L’assistant écrit déjà pour vous': 'The assistant is already writing for you', 'L’assistant est occupé : réessayez dans un moment': 'The assistant is busy: try again in a moment',
+  'L’assistant ne répond pas': 'The assistant does not answer', 'L’assistant ne répond plus': 'The assistant stopped answering', 'L’assistant est injoignable': 'The assistant cannot be reached',
+  'L’assistant s’est arrêté en chemin': 'The assistant stopped partway', 'L’assistant a refusé cette demande': 'The assistant refused this request',
+  'L’assistant a refusé de répondre à cette demande': 'The assistant declined to answer this request', 'L’assistant n’est pas installé sur ce serveur': 'The assistant is not installed on this server',
+  'L’assistant refuse la clé de Harfang (ASSISTANT_KEY)': 'The assistant refuses Harfang’s key (ASSISTANT_KEY)',
+  'L’assistant refuse la clé de Harfang (ANTHROPIC_API_KEY)': 'The assistant refuses Harfang’s key (ANTHROPIC_API_KEY)',
+  'L’assistant refuse la clé de Harfang (ANTHROPIC_AUTH_TOKEN)': 'The assistant refuses Harfang’s key (ANTHROPIC_AUTH_TOKEN)',
+  'L’assistant ne trouve pas ce modèle (ASSISTANT_MODEL)': 'The assistant cannot find this model (ASSISTANT_MODEL)',
+  'L’assistant ne trouve pas ce modèle (ASSISTANT_MODEL) ou cette adresse (ASSISTANT_URL)': 'The assistant cannot find this model (ASSISTANT_MODEL) or this address (ASSISTANT_URL)',
 });
 
 // Une nouvelle version publiée.

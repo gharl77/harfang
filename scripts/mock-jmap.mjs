@@ -570,6 +570,36 @@ async function fakeTranslator(req, res, url) {
   const found = list.map((s) => ({ confidence: 90, language: ltDetect(s) }));
   return j({ translatedText: Array.isArray(b.q) ? out : out[0], ...(b.source === 'auto' ? { detectedLanguage: Array.isArray(b.q) ? found : found[0] } : {}) });
 }
+// Un faux modèle de langue (« /ia/v1/chat/completions », l'API que suivent Ollama, llama.cpp, vLLM…) pour éprouver l'assistant.
+// Il ne comprend rien : il redit ce qu'on lui a donné (l'objet, combien de messages, de qui ; la consigne d'une réponse), au fil,
+// par petits morceaux, après une « réflexion » (<think>) qui ne doit pas se montrer. MOCK_IA_KEY : la clé qu'il exige.
+// « /essai?ia » rend ce qu'il a reçu ; « /essai?ia-occupe » : la prochaine demande trouve le modèle occupé.
+const iaLog = [];
+let iaBusy = false;
+async function fakeModel(req, res, url) {
+  const j = (o, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  if (req.method !== 'POST' || url.pathname !== '/ia/v1/chat/completions') return j({ error: { message: 'not found' } }, 404);
+  if (process.env.MOCK_IA_KEY && req.headers.authorization !== `Bearer ${process.env.MOCK_IA_KEY}`) return j({ error: { message: 'invalid api key' } }, 401);
+  let b;
+  try { b = JSON.parse((await body(req)).toString('utf8') || '{}'); } catch { return j({ error: { message: 'bad json' } }, 400); }
+  const system = String(b.messages?.find((m) => m.role === 'system')?.content || ''), user = String(b.messages?.find((m) => m.role === 'user')?.content || '');
+  iaLog.push({ model: b.model, stream: b.stream, system, user });
+  if (iaLog.length > 50) iaLog.shift();
+  if (iaBusy) { iaBusy = false; return j({ error: { message: 'server busy' } }, 503); }
+  const subject = /^Subject: (.*)$/m.exec(user)?.[1] || '', froms = [...user.matchAll(/^From: (.*)$/gm)].map((m) => m[1]);
+  const asked = /The person's instructions for this reply: (.*)$/m.exec(system)?.[1];
+  const out = /^You summarize/.test(system) ? `- Sujet : **${subject}**.\n- ${froms.length} message(s), le dernier de ${froms.at(-1)}.`
+    : `Bonjour,\n\n${asked ? `Entendu : ${asked}.` : 'Bien reçu, merci.'}\n\nBonne journée`;
+  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  const send = (s) => res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: s } }] })}\n\n`);
+  send('<think>Voyons…</think>\n\n');
+  for (const piece of out.match(/[\s\S]{1,10}/g) || []) {
+    await new Promise((ok) => setTimeout(ok, 30));
+    if (res.destroyed) return undefined;
+    send(piece);
+  }
+  return res.end('data: [DONE]\n\n');
+}
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (process.env.MOCK_TESTS && url.pathname === '/muet.png') return; // ne répond jamais
@@ -578,10 +608,13 @@ const server = http.createServer(async (req, res) => {
     if (url.searchParams.has('oublie')) blobs.delete(url.searchParams.get('oublie'));
     if (url.searchParams.has('envois')) return res.end(JSON.stringify(sentLog));
     if (url.searchParams.has('traductions')) return res.end(JSON.stringify(ltLog));
+    if (url.searchParams.has('ia')) return res.end(JSON.stringify(iaLog));
+    if (url.searchParams.has('ia-occupe')) { iaBusy = true; return res.end('ok'); }
     full = url.searchParams.has('plein');
     return res.end('ok');
   }
   if (url.pathname.startsWith('/lt/')) return fakeTranslator(req, res, url);
+  if (url.pathname.startsWith('/ia/')) return fakeModel(req, res, url);
   // « Bearer jeton-demo » : pour éprouver la connexion par jeton d'accès (Fastmail et consorts).
   if (req.headers.authorization !== AUTH && req.headers.authorization !== 'Bearer jeton-demo') { res.writeHead(401, { 'WWW-Authenticate': 'Basic' }); return res.end(); }
   const j = (o, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };

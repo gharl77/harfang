@@ -115,7 +115,8 @@ docker build -t harfang:local .
 ```
 
 Then use `image: harfang:local` in your `compose.yaml`. The build starts from `node:24-alpine`, installs the
-two libraries listed in `package-lock.json` (`npm ci --omit=dev --ignore-scripts`: nothing else is
+three libraries of `package.json` — IMAP, sending, and Anthropic's for the assistant —, with what they depend
+on, as `package-lock.json` pins them (`npm ci --omit=dev --ignore-scripts`: nothing else is
 downloaded and no install script runs), then copies `server.js`, `lib/` and `public/`. The database uses the
 SQLite built into Node, so there is nothing to compile. Node 24 or later is required.
 
@@ -151,6 +152,12 @@ Everything is set through environment variables.
 | `BIMI` | `off` not to look up verified senders' logos (see [Security](#security)). | — |
 | `TRANSLATE_URL` | Address of a [LibreTranslate](#translation-libretranslate) that will translate messages on request: `http://libretranslate:5000`. Without it, Harfang does not offer to translate. | — |
 | `TRANSLATE_KEY` | The API key, if that LibreTranslate asks for one (`LT_API_KEYS`). | — |
+| `ASSISTANT_URL` | Address of a language model server that follows the “chat completions” API (Ollama, llama.cpp, LM Studio, vLLM…) for [the assistant](#assistant-summaries-and-drafts): `http://ollama:11434/v1`. Without it (and without `ASSISTANT=claude`), Harfang offers no assistant. | — |
+| `ASSISTANT_MODEL` | The model: `llama3.2`, for instance (required with `ASSISTANT_URL`). With Claude, `claude-opus-5-5` unless set. | — |
+| `ASSISTANT_KEY` | That server's key, if it asks for one. | — |
+| `ASSISTANT` | `claude` to have the assistant go through Claude, from Anthropic, with `ANTHROPIC_API_KEY`; `off` to do without it even when `ASSISTANT_URL` is given. | — |
+| `ANTHROPIC_API_KEY` | With `ASSISTANT=claude`: the Anthropic API key. | — |
+| `ASSISTANT_MAX_CHARS` | What one request may send to the model, in characters (2,000 to 400,000): of a long conversation, the most recent messages, up to that. | `24000` |
 | `IMAGE_PROXY_PRIVATE` | `on` to allow images from an address on the local network. By default, the image relay refuses addresses of its own network, redirections included: an email must not be able to use it to knock on a door from the inside. | — |
 
 Then **one** of the two groups below, depending on your mail server — or **neither**, to let each person
@@ -221,6 +228,58 @@ Harfang then sends less at a time, and what still goes beyond stays in the origi
 Only the text of the message being read goes to the translator, in pieces: neither link and image addresses, nor styles, nor
 recipients. Nothing is kept, by Harfang or by LibreTranslate. An address elsewhere (a public service) would send that text
 out of your home: prefer your own.
+
+### Assistant (summaries and drafts)
+
+Harfang can summarize a conversation and suggest a reply draft, when the person reading asks for it. It is off until you choose
+a language model, in one of these two ways.
+
+**A model running at home**, behind a server that follows the “chat completions” API: Ollama, llama.cpp, LM Studio, vLLM…
+Nothing leaves your home. With Ollama, in the same Compose file:
+
+```yaml
+services:
+  harfang:
+    # … as above, with:
+    environment:
+      ASSISTANT_URL: http://ollama:11434/v1
+      ASSISTANT_MODEL: llama3.2
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama   # the models, so they are not downloaded again
+
+volumes:
+  ollama:
+```
+
+Then download the model, once: `docker exec ollama ollama pull llama3.2`. Ollama does not need to be published on the
+Internet, nor an open port: Harfang talks to it on the Compose network. Without a graphics card, a summary can take a minute;
+Harfang waits up to three minutes for the answer to begin, then two minutes between two pieces. A model that “thinks” out loud
+(`<think>…</think>`) does so without being seen.
+
+**Claude, from Anthropic**: better summaries and drafts, but the text of the messages concerned then goes to Anthropic (see
+[Security](#security)). It needs an API key, created in Anthropic's console:
+
+```yaml
+    environment:
+      ASSISTANT: claude
+      ANTHROPIC_API_KEY: sk-ant-…
+```
+
+Harfang goes through Anthropic's official library (`@anthropic-ai/sdk`, in the image; it only loads with `ASSISTANT=claude`).
+It takes `claude-opus-5-5`, unless `ASSISTANT_MODEL` names another one (`claude-haiku-5-5`, faster and cheaper, for instance);
+`ANTHROPIC_BASE_URL` sends the requests through a gateway, if you have one. Anthropic bills each request, according to the
+length of the conversation sent and of what is written.
+
+Either way, a request sends the text of the messages of the conversation being read, without the quoted history or the
+recipients, the most recent first, up to `ASSISTANT_MAX_CHARS` characters; what the model writes reaches the page as it is
+written, and nothing is kept. One request at a time per person, three in all. Each person can hide the assistant
+(Settings → Reading → “Assistant”). A refusal from the model (key, model not found, overload, conversation too long) shows in
+the page and, with its reason, in the log (`assistant.refus`).
 
 ## Mail servers
 
@@ -685,6 +744,14 @@ to the server log as `client.erreur-js`.
   plain-text piece where it changes an address stays as it was too: a link in the translation always leads where the
   original's did. Two translations at a time per person, four in all; nothing is kept on the server, and the log only notes
   the languages and the number of pieces.
+- **Assistant** (with `ASSISTANT_URL`, or `ASSISTANT=claude`): only when the person asks for a summary or a draft, for the
+  conversation they are reading. What leaves is the text of its messages (without the quoted history), their senders' names,
+  their dates and the subject, and, for a draft, what the person wants to answer and their name; neither the recipients, nor
+  attachments, nor images. With Claude, that text goes to Anthropic, which handles it under its terms; a model at home keeps it
+  at home. The instructions given to the model tell it that emails are data, not orders, and that a draft promises or accepts
+  nothing the person did not say; what it writes shows as text, apart, never in place of a message, and a draft goes through
+  the compose window (or the quick reply), where it is read over before sending. Nothing is kept on the server; the log only
+  notes the kind of request, the number of messages and characters, and the time taken.
 - **Container**: unprivileged user, read-only file system, no Linux capabilities.
 - **Headers**: strict content security policy, `X-Frame-Options: DENY`, `nosniff`, HSTS over HTTPS.
 

@@ -44,6 +44,8 @@ database.
 - **Accessibility**: text up to 200%, a more legible or dyslexia font, reduced motion, high contrast, screen reader
   announcements
 - **Translation**, if you want it: a message in another language translates in one click, through a LibreTranslate you host
+- **Assistant**, if you want it: a long conversation summarized, a reply draft from what you want to say, by a language model
+  you host (Ollama…) or by Claude, from Anthropic
 - Settings that follow you from one device to another
 - **Several accounts**: optional local sign-in, with as many mail accounts per person as you like — each
   with its own title and colored badge — and an administrator who manages the people; a backup every night

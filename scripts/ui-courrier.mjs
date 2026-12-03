@@ -1,6 +1,6 @@
 // Le courrier de tous les jours : codes à usage unique, liens nettoyés, champs à remplir, pièces « winmail.dat », sous-adresses,
 // réservations, expéditeurs vérifiés, faire de la place, pièces jointes, nouveaux expéditeurs, réponse rapide, réactions,
-// partage, traduction.
+// partage, traduction, assistant.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
 import { pilot, HELP, PREFS } from './dev/pilote.mjs';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
@@ -25,9 +25,9 @@ const MORE = HELP + `
 const step = (label, body) => raw(label, body, MORE);
 
 try {
-  start('scripts/mock-jmap.mjs', { MOCK_PORT: '18971', MOCK_LANG: 'fr', MOCK_CONTROL: '1', MOCK_LT_KEY: 'cle-essai', MOCK_LT_BATCH: '3' });
+  start('scripts/mock-jmap.mjs', { MOCK_PORT: '18971', MOCK_LANG: 'fr', MOCK_CONTROL: '1', MOCK_LT_KEY: 'cle-essai', MOCK_LT_BATCH: '3', MOCK_IA_KEY: 'cle-ia' });
   start('server.js', { PORT: '18970', JMAP_URL: 'http://127.0.0.1:18971', IMAP_HOST: '', DATA_DIR: tmp('harfang-courrier-'), LOG_LEVEL: 'off',
-    TRANSLATE_URL: 'http://127.0.0.1:18971/lt', TRANSLATE_KEY: 'cle-essai' });
+    TRANSLATE_URL: 'http://127.0.0.1:18971/lt', TRANSLATE_KEY: 'cle-essai', ASSISTANT_URL: 'http://127.0.0.1:18971/ia/v1', ASSISTANT_MODEL: 'essai-ia', ASSISTANT_KEY: 'cle-ia' });
   await up(18971); await up(18970);
   const A = 'http://127.0.0.1:18970';
   await browser.viewport(1360, 860); await browser.open(A + '/', 900);
@@ -494,6 +494,108 @@ try {
     '… envoyé en texte, par lots ; l’original revient par le même menu', { sent: sent.map((x) => (x.detect ? 'detect' : `${x.n} ${x.format}`)), back: r?.back });
   ok(r?.listed?.join() === 'anglais' && r.targets.join() === ',en,es' && !r.after.length && r.hidden,
     'Réglages → Lecture : une langue qu’on ne propose plus s’y retire, et l’on y choisit vers quelle langue traduire', r && { listed: r.listed, targets: r.targets, after: r.after, hidden: r.hidden });
+
+  // ----- l'assistant : le faux modèle de mock-jmap.mjs -----
+  const model = async () => (await fetch('http://127.0.0.1:18971/essai?ia')).json();
+  let asked = (await model()).length;
+  await fetch('http://127.0.0.1:18971/essai?ia-occupe'); // la première demande le trouve occupé
+  r = await step('résumer une conversation', `
+    const lea = [{ name: 'Léa Fortin', email: 'lea@exemple.test' }], me = [{ name: 'Camille Tremblay', email: 'demo@exemple.test' }], at = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+    await make({ subject: 'Souper de jeudi', ...text('Salut ! On se fait un souper jeudi ? Je peux réserver chez Toqué.'), from: lea, to: me, messageId: ['souper-1@exemple.test'], receivedAt: at(5) }, 'm-inbox', { $seen: true });
+    await make({ subject: 'RE: Souper de jeudi', ...text('Bonne idée. 19 h ?\\n\\nLe jeu. 3 déc., Léa Fortin a écrit :\\n> Salut ! On se fait un souper jeudi ? Je peux réserver chez Toqué.'), from: me, to: lea, inReplyTo: ['souper-1@exemple.test'], messageId: ['souper-2@exemple.test'], receivedAt: at(4) }, 'm-sent', { $seen: true });
+    await make({ subject: 'RE: Souper de jeudi', ...html('<p>Parfait, je réserve pour 19 h.</p><blockquote type="cite"><p>Bonne idée. 19 h ?</p></blockquote>'), from: lea, to: me, inReplyTo: ['souper-2@exemple.test'], messageId: ['souper-3@exemple.test'], receivedAt: at(3) });
+    refresh(); await show('Souper de jeudi');
+    const box = () => $('.rd-scroll > .assist');
+    const head = $('[data-f="rd-assist"]'), label = head?.getAttribute('aria-label');
+    head.click();
+    const first = (await until(() => box(), 3000))?.getAttribute('aria-busy');
+    await until(() => box()?.querySelector('.assist-state.is-error'), 9000);
+    const busy = box()?.querySelector('.assist-state > span:not(.ico)')?.textContent;
+    [...box().querySelectorAll('.assist-state button')].find((b) => b.textContent === 'Réessayer').click();
+    await until(() => box() && !box().hasAttribute('aria-busy') && box().querySelector('.assist-text')?.textContent, 9000);
+    const said = box()?.querySelector('.assist-text')?.textContent, foot = box()?.querySelector('.assist-foot')?.textContent;
+    // Le volet se redessine : le résumé reste en tête.
+    refresh(); await wait(900);
+    const kept = $('.rd-scroll')?.firstElementChild === box() && box()?.querySelector('.assist-text')?.textContent === said;
+    clip(); box().querySelector('[aria-label="Copier le résumé"]').click(); await wait(200);
+    const copied = window.copied;
+    box().querySelector('[aria-label="Fermer le résumé"]').click(); await wait(100);
+    const closed = !box();
+    // Réglages → Lecture : l'assistant se masque.
+    await settings('Lecture');
+    const wrap = [...dlg().querySelectorAll('.setting')].find((x) => x.querySelector('.setting-label')?.firstChild?.textContent === 'Assistant');
+    const hint = wrap?.querySelector('small')?.textContent, pick = wrap?.querySelector('select');
+    pick.value = 'off'; pick.dispatchEvent(new Event('change'));
+    await closeAll(); await wait(300);
+    const gone = !$('[data-f="rd-assist"]');
+    $$('.msg-actions .ibtn').filter((b) => b.getAttribute('aria-label') === 'Autres actions').pop().click();
+    await item('Imprimer');
+    const inMenu = $$('.menu .menu-item').some((b) => /Résumer|Proposer une réponse/.test(b.textContent));
+    await closeAll();
+    await settings('Lecture');
+    const pick2 = [...dlg().querySelectorAll('.setting')].find((x) => x.querySelector('.setting-label')?.firstChild?.textContent === 'Assistant')?.querySelector('select');
+    pick2.value = 'on'; pick2.dispatchEvent(new Event('change'));
+    await closeAll(); await wait(300);
+    return { label, first, busy, said, foot, kept, copied, closed, hint, gone, inMenu, back: !!$('[data-f="rd-assist"]') };`);
+  let heard = (await model()).slice(asked);
+  ok(r?.label === 'Résumer la conversation' && r.first === 'true' && r.busy === 'L’assistant est occupé : réessayez dans un moment',
+    'l’assistant : « Résumer la conversation » en tête ; un modèle occupé se dit, avec de quoi réessayer', r && { label: r.label, first: r.first, busy: r.busy });
+  ok(r?.said === '• Sujet : RE: Souper de jeudi.\n• 3 message(s), le dernier de Léa Fortin.' && /^Écrit par « essai-ia », le modèle choisi par votre administrateur\. Il peut se tromper/.test(r.foot)
+    && r.kept && r.copied === r.said && r.closed,
+    '… le résumé s’écrit au fil, sans la réflexion du modèle ni son gras ; il dit qui l’a écrit, reste quand le volet se redessine, se copie, se ferme', r && { said: r.said, foot: r.foot, kept: r.kept, copied: r.copied, closed: r.closed });
+  const u = heard.at(-1)?.user || '';
+  ok(heard.length === 2 && heard.every((x) => x.model === 'essai-ia' && x.stream === true) && /Write in French\./.test(heard[1].system)
+    && /^Now: .+\nSubject: RE: Souper de jeudi\n\n--- Email 1 of 3 ---\nFrom: Léa Fortin\n/.test(u) && /--- Email 2 of 3 ---\nFrom: Camille Tremblay \(me\)\n/.test(u)
+    && u.split('Bonne idée. 19 h ?').length === 2 && u.split('Salut ! On se fait').length === 2 && !/a écrit|@exemple\.test|^>/m.test(u) && /Parfait, je réserve pour 19 h\.$/.test(u),
+    '… au modèle, la conversation dans l’ordre, chacun son texte sans l’historique cité, ce qu’on a écrit marqué « (me) », sans les adresses', heard.map((x) => x.user));
+  ok(/^Par « essai-ia », le modèle choisi par votre administrateur\./.test(r?.hint || '') && r.gone && !r.inMenu && r.back,
+    'Réglages → Lecture → Assistant : masqué, il quitte l’en-tête et le menu « ⋯ »', r && { hint: r.hint, gone: r.gone, inMenu: r.inMenu, back: r.back });
+  asked = (await model()).length;
+  r = await step('proposer une réponse', `
+    const app = await module('app.js'), list = app.S.thread.emails, last = [...list].sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1))[0];
+    $('.msg[data-id="' + last.id + '"] .msg-actions [aria-label="Autres actions"]').click();
+    (await item('Proposer une réponse…')).click();
+    const d = await until(() => dlg());
+    const title = d.querySelector('h2')?.textContent, okBtn = () => d.querySelector('.dlg-actions .btn.primary');
+    type(d.querySelector('textarea.assist-ask'), 'oui pour 19 h, je serai là');
+    okBtn().click();
+    await until(() => okBtn().textContent === 'Répondre avec ce texte', 9000);
+    const draft = d.querySelector('.assist-text')?.textContent, other = !d.querySelector('.assist.is-draft > .linkbtn')?.hidden;
+    okBtn().click();
+    await until(() => $('.comp-editor'), 6000); await wait(300);
+    const composed = [editorText().startsWith('Bonjour,'), /Entendu : oui pour 19 h, je serai là\./.test(editorText()), $('.comp-subject')?.value, /Parfait, je réserve pour 19 h/.test(editorText())];
+    await shut();
+    // Depuis la réponse rapide : ce qui y est écrit sert de consigne, le brouillon prend sa place.
+    const area = await until(() => $('.quick-text'), 6000);
+    type(area, 'merci, à jeudi'); area.focus(); await wait(100);
+    $('[data-f="quick-help"]').click();
+    const d2 = await until(() => dlg()), ok2 = () => d2.querySelector('.dlg-actions .btn.primary');
+    const start = d2.querySelector('textarea.assist-ask').value;
+    ok2().click();
+    // Annuler pendant l'écriture : la demande s'arrête, rien ne change.
+    await until(() => d2.querySelector('.assist-text')?.textContent, 6000);
+    [...d2.querySelectorAll('.dlg-actions .btn')].find((b) => b.textContent === 'Annuler').click();
+    await until(() => !dlg(), 3000); await wait(200);
+    const untouched = $('.quick-text').value;
+    $('[data-f="quick-help"]').click();
+    const d3 = await until(() => dlg()), ok3 = () => d3.querySelector('.dlg-actions .btn.primary');
+    ok3().click();
+    await until(() => ok3().textContent === 'Répondre avec ce texte', 9000);
+    ok3().click();
+    await until(() => !dlg(), 3000); await wait(200);
+    const quick = $('.quick-text').value, focused = document.activeElement === $('.quick-text');
+    type($('.quick-text'), '');
+    return { title, draft, other, composed, start, untouched, quick, focused };`);
+  heard = (await model()).slice(asked);
+  ok(r?.title === 'Proposer une réponse' && r.draft === 'Bonjour,\n\nEntendu : oui pour 19 h, je serai là.\n\nBonne journée' && r.other
+    && r.composed?.join() === 'true,true,RE: Souper de jeudi,true',
+    'l’assistant : « Proposer une réponse… » (menu « ⋯ ») écrit un brouillon d’après ce qu’on veut dire ; il s’ouvre dans la rédaction, au-dessus du message cité', r && { draft: r.draft, composed: r.composed });
+  ok(r?.start === 'merci, à jeudi' && r.untouched === 'merci, à jeudi' && r.quick === 'Bonjour,\n\nEntendu : merci, à jeudi.\n\nBonne journée' && r.focused,
+    '… depuis la réponse rapide : ce qui y est écrit sert de consigne, et le brouillon y revient ; « Annuler » en chemin n’y change rien', r && { start: r.start, untouched: r.untouched, quick: r.quick, focused: r.focused });
+  ok(heard.length === 3 && heard.every((x) => /^You draft a reply to the last email/.test(x.system) && /on behalf of Camille Tremblay\./.test(x.system))
+    && /instructions for this reply: oui pour 19 h, je serai là$/m.test(heard[0].system) && /instructions for this reply: merci, à jeudi$/m.test(heard[2].system)
+    && /--- Email 3 of 3 ---/.test(heard[0].user),
+    '… au modèle : la conversation jusqu’au message auquel on répond, et la consigne', heard.map((x) => /instructions for this reply: (.*)$/m.exec(x.system)?.[1]));
 
   // ----- la rédaction dans sa propre fenêtre (en dernier : la page en change) -----
   r = await step('fenêtre de rédaction', `

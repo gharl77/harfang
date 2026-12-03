@@ -48,6 +48,8 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
   annonces pour le lecteur d'écran
 - **Traduction**, si on le veut : un message dans une autre langue se traduit d'un clic, par un LibreTranslate installé chez
   vous
+- **Assistant**, si on le veut : le résumé d'une longue conversation, un brouillon de réponse d'après ce qu'on veut dire, par un
+  modèle de langue qui tourne chez vous (Ollama…) ou par Claude, d'Anthropic
 - Des réglages qui vous suivent d'un appareil à l'autre
 - **Plusieurs comptes** : connexion locale facultative, avec autant de comptes de courriel par personne
   qu'on veut — chacun avec son titre et sa pastille de couleur — et un administrateur qui gère les personnes ;

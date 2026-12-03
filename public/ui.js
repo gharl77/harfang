@@ -20,6 +20,7 @@ const DEFAULTS = {
   // Traduire un message (voir traduction.js) : le proposer ou non, vers quelle langue (« » : celle de Harfang), les langues
   // pour lesquelles on ne le propose plus.
   translateOffer: 'on', translateTo: '', translateNever: [],
+  assistant: 'on', // l'assistant (voir assistant.js), si l'administrateur en a installé un : le proposer (« on ») ou non (« off »)
   // Nouveaux expéditeurs à trier (voir trier.js) : « on » ou « off », depuis quand, le dossier, les adresses acceptées et refusées.
   screen: 'off', screenSince: '', screenBox: '', screenOk: [], screenNo: [],
   searches: [], // recherches enregistrées, montrées comme des dossiers : { id, name, q, all, box }
@@ -72,7 +73,7 @@ export function forgetPerson() {
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
-const SYNCED = ['cleanLinks', 'bimi', 'translateOffer', 'translateTo', 'translateNever', 'uiFont', 'motion', 'contrast', 'announce', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
+const SYNCED = ['cleanLinks', 'bimi', 'translateOffer', 'translateTo', 'translateNever', 'assistant', 'uiFont', 'motion', 'contrast', 'announce', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
 // Avec plusieurs comptes de courriel, ceux-ci sont propres à chaque compte ; le reste suit la personne.
 const PER_ACCOUNT = ['screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'favs', 'snoozeBox', 'hiddenCals', 'todoOn', 'searches', 'ignored', 'steps'];
 // Un lieu où des réglages sont gardés : son adresse, lesquels, ce que le serveur en a (« base »), et les retouches
@@ -287,6 +288,7 @@ const ICONS = {
   userPlus: '<circle cx="9" cy="8" r="4"/>' + P('M2 20c.6-3.600 3.400-6 7-6s6.400 2.400 7 6') + P('M19 8v6M16 11h6'),
   users: '<circle cx="9" cy="8" r="3.500"/>' + P('M2.500 20c.500-4 3-6 6.500-6s6 2 6.500 6') + P('M16 4.700a3.500 3.500 0 0 1 0 6.600M18.500 14.500c1.800.900 2.800 2.700 3 5.500'),
   translate: P('M3 6h10M8 3.5V6M11 6c-.9 3.6-3.4 6.6-7 8.5M6.2 9.5c1.3 2 3 3.5 5 4.5') + P('M12.5 21l4-9.5 4 9.5M13.9 17.8h5.2'),
+  sparkle: P('M11 3c.6 4.3 2.7 6.4 7 7-4.3.6-6.4 2.7-7 7-.6-4.3-2.7-6.4-7-7 4.3-.6 6.4-2.7 7-7z') + P('M19 15c.2 1.6.9 2.3 2.5 2.5-1.6.2-2.3.9-2.5 2.5-.2-1.6-.9-2.3-2.5-2.5 1.6-.2 2.3-.9 2.5-2.5z'),
   access: '<circle cx="12" cy="12" r="9.500"/><circle cx="12" cy="7.200" r="1.400"/>' + P('M7.500 10.300 12 11l4.500-.700M12 11v3.300l-2.400 4.200M12 14.300l2.400 4.200'),
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/>' + P('M3 10h18M8 3v4M16 3v4'),
   cake: P('M4 21v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7M3 21h18') + P('M4 16.500c2 1.500 3.300 1.500 5.300 0s3.400-1.500 5.400 0 3.300 1.500 5.300 0') + P('M12 12V8M12 5.500c-.900-.800-.900-1.700 0-2.800.900 1.100.900 2 0 2.800z'),

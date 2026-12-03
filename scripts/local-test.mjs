@@ -49,7 +49,16 @@ http.createServer((q, s) => { const chunks = []; q.on('data', (c) => chunks.push
   if (/calendar-home-set/.test(body)) return xml(one('/dav/moi/', '<c:calendar-home-set><d:href>/dav/moi/cal/</d:href></c:calendar-home-set>'));
   xml(one('/dav/moi/cal/', '<d:resourcetype><d:collection/></d:resourcetype>') + one('/dav/moi/cal/perso/', '<d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Perso</d:displayname>'));
 }); }).listen(DAVP, '127.0.0.1');
+// Faux modèle de langue pour l'assistant (l'API « chat completions ») : il redit l'objet qu'on lui donne.
+const IAP = 18789, iaHeard = [];
+http.createServer((q, s) => { const chunks = []; q.on('data', (c) => chunks.push(c)); q.on('end', () => {
+  const b = JSON.parse(Buffer.concat(chunks).toString() || '{}'), said = b.messages?.[1]?.content || '';
+  iaHeard.push({ url: q.url, model: b.model });
+  s.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  s.end(`data: ${JSON.stringify({ choices: [{ delta: { content: '- ' + (/^Subject: (.*)$/m.exec(said)?.[1] || '?') } }] })}\n\ndata: [DONE]\n\n`);
+}); }).listen(IAP, '127.0.0.1');
 start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error', PUSH_TEST_ENDPOINT: `http://127.0.0.1:${PUSH}/`,
+  ASSISTANT_URL: `http://127.0.0.1:${IAP}/v1`, ASSISTANT_MODEL: 'essai-local',
   PUBLIC_URL: BASE, OAUTH_TEST_AUTH: `http://127.0.0.1:${OAUTH}/authorize`, OAUTH_TEST_TOKEN: `http://127.0.0.1:${OAUTH}/token`, OAUTH_TEST_IMAP_PORT: String(IMAP), OAUTH_TEST_SMTP_PORT: '11025', OAUTH_TEST_DAV: DAVURL });
 for (let i = 0; i < 60 && !(await reachable(PORT) && await reachable(MOCK)); i++) await new Promise((r) => setTimeout(r, 100));
 const withImap = await reachable(IMAP);
@@ -97,6 +106,14 @@ try {
   ok(st === 201 && jm.title === 'Maison' && jm.color === 'gold' && !('config' in jm) && !JSON.stringify(r).includes('demo"') , 'compte JMAP ajouté, avec titre et pastille', JSON.stringify(r));
   [st, r] = await admin('GET', `/api/a/${jm.id}/session`);
   ok(st === 200 && r.accountId === 'a1', 'session du compte JMAP', JSON.stringify(r));
+  {
+    const asked = await fetch(BASE + '/api/assistant', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json', Cookie: admin.cookie() },
+      body: JSON.stringify({ kind: 'summary', lang: 'fr', subject: 'Souper', items: [{ from: 'Léa', date: 'jeudi', text: 'On se voit jeudi ?' }] }) });
+    const out = await asked.text(), nobodyAsks = (await fetch(BASE + '/api/assistant', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: '{}' })).status;
+    ok(r?.assistant?.model === 'essai-local' && r.assistant.where === 'local' && r.assistant.max === 24000 && asked.status === 200 && out === '{"t":"- Souper"}\n{"done":true}\n'
+      && iaHeard.length === 1 && iaHeard[0].url === '/v1/chat/completions' && nobodyAsks === 401,
+      'comptes locaux : l’assistant, dit dans la session du compte, répond à la personne connectée, à elle seule', { session: r?.assistant, status: asked.status, out, iaHeard, nobodyAsks });
+  }
   [st, r] = await admin('POST', `/api/a/${jm.id}/jmap`, { using: [], methodCalls: [['Mailbox/get', { accountId: 'a1' }, 'm']] });
   ok(st === 200 && r.methodResponses[0][1].list.length > 3, 'courriel lu par le compte JMAP');
   // Hors ligne, d'un compte à l'autre, agendas abonnés, demandes numérotées.

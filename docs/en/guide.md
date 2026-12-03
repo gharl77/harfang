@@ -109,6 +109,13 @@ the others expand with a click on their header.
   and **Show original** goes back; the message itself is not changed. “Don't offer it again for this language” remembers;
   the message's “⋯” menu always translates, even without an offer. Only the message's text goes to your server's translator,
   nowhere else. Settings → Reading → “Translation”: offer it or not, into which language, and the languages no longer offered.
+- **Assistant** (if the administrator chose one): the sparkle in a conversation's header, or “Summarize the conversation” in a
+  message's “⋯” menu, writes its summary above its messages: a few lines, to copy or redo. **Suggest a reply…** (same menu, or
+  the sparkle in the quick reply) writes a draft from what you want to say (“yes for Thursday, ask what time”); **Reply with
+  this text** puts it in the compose window, above the quoted message — or in the quick reply —, where you read it over before
+  sending. The assistant can be wrong: what it writes is read apart, never in place of a message. Only the conversation you are
+  reading goes to the model (without the quoted history or the recipients), and only when you ask; the summary says who wrote
+  it. Settings → Reading → “Assistant”: offer it or not.
 - **Signed or encrypted message**: a signature (S/MIME or PGP) is mentioned below the message; Harfang does not verify it. An
   encrypted message cannot be read here: Harfang says so, and its content stays as an attachment. A message without text says so too.
 - **Very long conversation**: beyond what your server returns at once (500 messages as a rule), its hundred most
@@ -677,7 +684,7 @@ The sections are grouped by subject. Those your mail server cannot serve are not
 | Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts, debug mode |
 | | Accessibility | Text size (up to 200%), more legible or dyslexia font, reduced motion, high contrast, screen reader announcements |
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover, quick steps |
-| | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, requested read receipts, quoted text, opened links (without tracking parameters), translation, verified senders’ logos, new senders to screen, senders without warnings, ignored conversations |
+| | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, requested read receipts, quoted text, opened links (without tracking parameters), translation, assistant, verified senders’ logos, new senders to screen, senders without warnings, ignored conversations |
 | Mail | Composing | Font, undo send, forgotten attachment, default reply, addresses on other sites, signature, templates and their fields |
 | | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
 | | Offline | Keep messages, and their attachments, on this device to open without a network; what is waiting for the network |

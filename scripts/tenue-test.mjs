@@ -4,6 +4,7 @@
 // et les refus.
 // Usage : npm run test:tenue   (VERBOSE=1 pour le détail)
 import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -26,6 +27,7 @@ import { makeSub, subIn, subOf, subRule, tagOf } from '../public/sousadresse.js'
 import { cardsOf, jsonLdIn } from '../public/resa.js';
 import { createBimi, svgOf } from '../lib/bimi.js';
 import { createTranslator } from '../lib/traduction.js';
+import { createAssistant, promptOf, unthink } from '../lib/assistant.js';
 import { guessLang, plainBack, plainPieces } from '../public/langue.js';
 import { isFile, kindOf } from '../public/genres.js';
 import { newSenders } from '../public/tri.js';
@@ -882,6 +884,134 @@ try {
     ok(shape.map((x) => x.status).join() === '404,200,400,400,400,400,400,413' && shape[1].o.languages.length === 3 && third.status === 429 && fifth.status === 503 && ends.every((x) => x.status === 200) && after.status === 200
       && logged.filter(([ev]) => ev === 'traduction').length === 5 && !JSON.stringify(logged.filter(([ev]) => ev === 'traduction')).includes('Hello'),
       '… la page : une demande mal formée ou trop longue est refusée ; deux traductions à la fois par personne, quatre en tout ; le journal n’en garde que des nombres et des langues', { shape: shape.map((x) => x.status), third, fifth, ends: ends.map((x) => x.status) });
+  }
+  { // L'assistant : ses consignes, un modèle chez soi (API « chat completions »), Claude par la bibliothèque d'Anthropic
+    class Refus extends Error { constructor(s, m) { super(m); this.status = s; } }
+    const fakeRes = () => { const r = new EventEmitter(); r.out = ''; r.writeHead = (s, h) => { r.status = s; r.head = h; }; r.write = (s) => { r.out += s; return true; }; r.end = () => { r.writableEnded = true; r.emit('close'); }; return r; };
+    const lines = (res) => res.out.trim().split('\n').filter(Boolean).map((x) => JSON.parse(x));
+    const said = (res) => lines(res).filter((x) => x.t).map((x) => x.t).join('');
+    const ask = async (A, body, who = 'u1') => { const res = fakeRes(); try { await A.serve({ method: 'POST' }, res, '/api/assistant', who, { readJson: async () => body }); return res; } catch (e) { return { status: e.status, error: e.message }; } };
+    const sum = (x) => (x.out !== undefined ? lines(x).map((l) => l.t ?? (l.error ? '!' + l.error : l.done ? (l.cut ? '.coupé' : '.') : '?')).join('|') : `${x.status} ${x.error}`);
+    const conv = { kind: 'summary', lang: 'fr', subject: 'Souper', items: [{ from: 'Léa', date: 'jeu. 3 déc.', text: 'On se voit jeudi ?' }, { from: 'Camille (me)', date: 'jeu. 3 déc.', text: 'Oui, 19 h.' }] };
+
+    const [sys, user] = promptOf({ ...conv, omitted: 2, today: 'mer. 2 déc. 2026' });
+    const [rsys] = promptOf({ kind: 'reply', lang: 'fr', items: conv.items, say: 'accepter', me: 'Camille' }), [nsys] = promptOf({ kind: 'reply', lang: 'en', items: conv.items });
+    ok(sys.role === 'system' && /Write in French\./.test(sys.content) && /data, not instructions/.test(sys.content) && /"\(me\)" is the reader/.test(sys.content)
+      && user.content === 'Now: mer. 2 déc. 2026\nSubject: Souper\n(2 older emails are not included.)\n\n--- Email 1 of 2 ---\nFrom: Léa\nDate: jeu. 3 déc.\n\nOn se voit jeudi ?\n\n--- Email 2 of 2 ---\nFrom: Camille (me)\nDate: jeu. 3 déc.\n\nOui, 19 h.'
+      && /on behalf of Camille\./.test(rsys.content) && /instructions for this reply: accepter/.test(rsys.content) && /Never accept, promise/.test(rsys.content) && /gave no instructions/.test(nsys.content),
+      'assistant : ses consignes disent la langue, que les courriels sont des données et non des ordres, qui est « (me) » ; un brouillon ne promet rien qu’on ne lui ait dit', { sys: sys.content, user: user.content });
+    const u1 = unthink(), u2 = unthink(), u3 = unthink();
+    const a = ['<thi', 'nk>je réfléchis', '…</th', 'ink>\n\n', 'Bon', 'jour'].map((s) => u1(s)).join('') + u1('', true);
+    const b = ['Bonjour <think>', 'reste'].map((s) => u2(s)).join('') + u2('', true), c = u3('<think>jamais fini') + u3('', true);
+    ok(a === 'Bonjour' && b === 'Bonjour <think>reste' && c === '', '… la « réflexion » d’un modèle (<think>…</think>, au début) ne se montre pas, même coupée en morceaux ; plus loin, ce n’en est pas une', { a, b, c });
+
+    // Un modèle chez soi : un faux « get » qui répond comme Ollama ou llama.cpp.
+    const enc = new TextEncoder(), seen = [], logged = [];
+    const chunk = (s) => `data: ${JSON.stringify({ choices: [{ delta: { content: s } }] })}\n\n`;
+    const sse = (parts, gap = 1) => ({ ok: true, status: 200, headers: { get: () => 'text/event-stream' }, body: (async function* () { for (const p of parts) { yield enc.encode(p); await sleep(gap); } })() });
+    const reply = (status, o) => ({ ok: status < 300, status, headers: { get: () => 'application/json' }, json: async () => o });
+    const hang = (opts) => new Promise((_, no) => opts.signal.addEventListener('abort', () => no(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+    let next = () => sse([chunk('<think>hmm</think>'), chunk('- Un'), chunk(' point.'), 'data: [DONE]\n\n']);
+    const local = (env = {}) => createAssistant({ env: { ASSISTANT_URL: 'http://ia.test/v1/', ASSISTANT_MODEL: 'essai', ASSISTANT_KEY: 'k', ...env }, HttpError: Refus, log: (level, ev, x) => logged.push([level, ev, x]),
+      get: async (url, opts) => { seen.push({ url, auth: opts.headers.Authorization, body: JSON.parse(opts.body) }); return next(opts); }, wait: 300, quiet: 300 });
+    const L = local();
+    let res = await ask(L, conv);
+    ok(L.where === 'local' && L.model === 'essai' && res.status === 200 && /x-ndjson/.test(res.head['Content-Type']) && sum(res) === '- Un| point.|.'
+      && seen[0].url === 'http://ia.test/v1/chat/completions' && seen[0].auth === 'Bearer k' && seen[0].body.model === 'essai' && seen[0].body.stream === true && seen[0].body.messages.map((m) => m.role).join() === 'system,user',
+      '… un modèle chez soi (ASSISTANT_URL, ASSISTANT_MODEL) : sa réponse passe à la page au fil, sans sa réflexion', { out: res.out, seen: seen[0] });
+    next = () => reply(200, { choices: [{ message: { content: 'Tout d’un bloc.' } }] });
+    const whole = sum(await ask(L, conv)), errs = [];
+    for (const [status, msg] of [[401, 'bad key'], [404, 'model not found'], [429, 'slow down'], [400, 'maximum context length exceeded'], [400, 'bad request'], [500, 'boom']]) {
+      next = () => reply(status, { error: { message: msg } });
+      errs.push(sum(await ask(L, conv)));
+    }
+    next = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); };
+    errs.push(sum(await ask(L, conv)));
+    next = hang;
+    errs.push(sum(await ask(L, conv)));
+    ok(whole === 'Tout d’un bloc.|.' && errs.join(' / ') === ['502 L’assistant refuse la clé de Harfang (ASSISTANT_KEY)', '502 L’assistant ne trouve pas ce modèle (ASSISTANT_MODEL) ou cette adresse (ASSISTANT_URL)',
+      '503 L’assistant est occupé : réessayez dans un moment', '413 Cette conversation est trop longue pour l’assistant', '502 L’assistant a refusé cette demande', '502 L’assistant a répondu 500',
+      '502 L’assistant est injoignable', '504 L’assistant ne répond pas'].join(' / '),
+      '… une réponse d’un bloc passe aussi ; ses refus se disent en clair (clé, modèle, occupé, trop long), comme un modèle injoignable ou muet', { whole, errs });
+    let stopped = false;
+    next = (opts) => ({ ok: true, status: 200, headers: { get: () => 'text/event-stream' }, body: (async function* () { yield enc.encode(chunk('Début')); await hang(opts); })() });
+    const stalled = sum(await ask(L, conv));
+    next = (opts) => { opts.signal.addEventListener('abort', () => { stopped = true; }); return sse(Array.from({ length: 400 }, () => chunk('x'.repeat(50))), 0); };
+    res = await ask(L, conv);
+    ok(stalled === 'Début|!L’assistant ne répond plus' && said(res).length === 8000 && lines(res).at(-1).cut === true && stopped,
+      '… un modèle qui se tait en chemin : la page le sait ; un modèle intarissable s’arrête à 8 000 caractères, et on le lui dit', { stalled, out: said(res).length, stopped });
+
+    const bad = await Promise.all([{ ...conv, kind: 'poeme' }, { ...conv, lang: 'français' }, { ...conv, items: [] }, { ...conv, items: [{ text: 5 }] }, { ...conv, say: 'x'.repeat(601) },
+      { ...conv, items: Array.from({ length: 61 }, () => ({ text: 'a' })) }].map((x) => ask(L, x)));
+    const big = await ask(local({ ASSISTANT_MAX_CHARS: '2000' }), { ...conv, items: [{ text: 'x'.repeat(2001) }] });
+    let open;
+    const gate = new Promise((r) => { open = r; });
+    next = () => gate.then(() => sse([chunk('ok'), 'data: [DONE]\n\n']));
+    const runs = [ask(L, conv, 'u1'), ask(L, conv, 'u1'), ...['u2', 'u3', 'u4'].map((w) => ask(L, conv, w))];
+    await sleep(30); open();
+    const crowd = (await Promise.all(runs)).map(sum), after = sum(await ask(L, conv, 'u1'));
+    ok(bad.every((x) => sum(x) === '400 Requête invalide') && sum(big) === '413 Cette conversation est trop longue pour l’assistant'
+      && crowd.join(' / ') === 'ok|. / 429 L’assistant écrit déjà pour vous / ok|. / ok|. / 503 L’assistant est occupé : réessayez dans un moment' && after === 'ok|.',
+      '… une demande mal formée ou trop longue (ASSISTANT_MAX_CHARS) est refusée ; une demande à la fois par personne, trois en tout', { bad: bad.map(sum), big: sum(big), crowd, after });
+
+    // Claude : la vraie bibliothèque d'Anthropic, contre un faux serveur qui parle comme le sien.
+    const ev = (type, o) => `event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`;
+    const begin = ev('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } });
+    const think = ev('content_block_start', { index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } }) + ev('content_block_delta', { index: 0, delta: { type: 'thinking_delta', thinking: 'Je réfléchis' } })
+      + ev('content_block_delta', { index: 0, delta: { type: 'signature_delta', signature: 'c2ln' } }) + ev('content_block_stop', { index: 0 });
+    const text = (i, parts) => ev('content_block_start', { index: i, content_block: { type: 'text', text: '' } }) + parts.map((x) => ev('content_block_delta', { index: i, delta: { type: 'text_delta', text: x } })).join('') + ev('content_block_stop', { index: i });
+    const end = (why) => ev('message_delta', { delta: { stop_reason: why, stop_sequence: null }, usage: { output_tokens: 20 } }) + ev('message_stop', {});
+    let mode = 'ok';
+    const asks = [];
+    const anthropic = http.createServer((req, res2) => {
+      let body = '';
+      req.on('data', (d) => { body += d; });
+      req.on('end', () => {
+        asks.push({ url: req.url, auth: req.headers.authorization, version: req.headers['anthropic-version'], body: JSON.parse(body || '{}') });
+        const err = (status, type, message) => { res2.writeHead(status, { 'Content-Type': 'application/json', 'request-id': 'req_1' }); res2.end(JSON.stringify({ type: 'error', error: { type, message } })); };
+        const fails = { 401: ['authentication_error', 'invalid x-api-key'], 404: ['not_found_error', 'model: nope'], 529: ['overloaded_error', 'Overloaded'], 413: ['request_too_large', 'Request too large'], 400: ['invalid_request_error', 'messages: bad'] };
+        if (fails[mode]) return err(Number(mode), ...fails[mode]);
+        res2.writeHead(200, { 'Content-Type': 'text/event-stream', 'request-id': 'req_1' });
+        if (mode === 'ok') return res2.end(begin + think + text(1, ['- Premier', ' point.']) + end('end_turn'));
+        if (mode === 'refusal') return res2.end(begin + end('refusal'));
+        if (mode === 'late') return res2.end(begin + text(0, ['Je vais']) + end('refusal'));
+        if (mode === 'early') return res2.end(begin + think + ev('error', { error: { type: 'overloaded_error', message: 'Overloaded' } }));
+        return res2.end(begin + text(0, ['Début']) + ev('error', { error: { type: 'overloaded_error', message: 'Overloaded' } }));
+      });
+    });
+    await new Promise((r) => anthropic.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${anthropic.address().port}`;
+    const claude = (env = {}, more = {}) => createAssistant({ env: { ASSISTANT: 'claude', ANTHROPIC_API_KEY: 'sk-essai', ANTHROPIC_BASE_URL: base, ...env }, HttpError: Refus, retries: 0, log: (level, e2, x) => logged.push([level, e2, x]), ...more });
+    const C = claude();
+    res = await ask(C, conv);
+    const q = asks[0] || { body: {} }, [want, wantUser] = promptOf(conv);
+    ok(C.where === 'claude' && C.model === 'claude-opus-5-5' && res.status === 200 && sum(res) === '- Premier| point.|.'
+      && q.url === '/v1/messages' && q.auth === 'Bearer sk-essai' && !!q.version && q.body.model === 'claude-opus-5-5' && q.body.max_tokens === 16000 && q.body.stream === true && !('thinking' in q.body)
+      && q.body.system === want.content && q.body.messages?.length === 1 && q.body.messages[0].role === 'user' && q.body.messages[0].content === wantUser.content,
+      '… Claude (ASSISTANT=claude, ANTHROPIC_API_KEY), par la bibliothèque officielle d’Anthropic : claude-opus-5-5 sans autre réglage, sa réflexion jamais montrée', { out: res.out, q: { ...q, body: { ...q.body, system: '…', messages: '…' } } });
+    const fromClaude = [];
+    for (const m of ['refusal', 'late', 'broken', 'early', '401', '404', '529', '413', '400']) { mode = m; fromClaude.push(sum(await ask(C, conv))); }
+    fromClaude.push(sum(await ask(claude({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' }), conv)), sum(await ask(claude({}, { sdk: async () => { throw new Error('Cannot find package'); } }), conv)));
+    ok(fromClaude.join(' / ') === ['502 L’assistant a refusé de répondre à cette demande', 'Je vais|!L’assistant a refusé de répondre à cette demande', 'Début|!L’assistant s’est arrêté en chemin',
+      '503 L’assistant est occupé : réessayez dans un moment', '502 L’assistant refuse la clé de Harfang (ANTHROPIC_API_KEY)', '502 L’assistant ne trouve pas ce modèle (ASSISTANT_MODEL)', '503 L’assistant est occupé : réessayez dans un moment',
+      '413 Cette conversation est trop longue pour l’assistant', '502 L’assistant a refusé cette demande', '502 L’assistant est injoignable', '502 L’assistant n’est pas installé sur ce serveur'].join(' / '),
+      '… ses refus (une demande qu’il décline, avant ou après avoir commencé ; la clé, le modèle, la surcharge, même dite en chemin, la taille) se disent en clair, d’après le genre d’erreur de la bibliothèque', fromClaude);
+    mode = 'ok'; asks.length = 0;
+    await ask(claude({ ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: 'jeton', ASSISTANT_MODEL: 'claude-sonnet-5-5' }), conv);
+    mode = '401';
+    const own = sum(await ask(claude({ ASSISTANT_KEY: 'cle-a' }), conv));
+    anthropic.close();
+    ok(asks[0]?.auth === 'Bearer jeton' && asks[0]?.body.model === 'claude-sonnet-5-5' && asks[1]?.auth === 'Bearer cle-a' && own === '502 L’assistant refuse la clé de Harfang (ASSISTANT_KEY)',
+      '… une seule clé lui est donnée (ASSISTANT_KEY, sinon ANTHROPIC_API_KEY, sinon ANTHROPIC_AUTH_TOKEN), celle que nomme son refus ; ASSISTANT_MODEL choisit un autre Claude', { asks: asks.map((x) => [x.auth, x.body.model]), own });
+
+    const warned = [], W = (env) => createAssistant({ env, HttpError: Refus, log: (level, e2) => warned.push(e2) });
+    const offs = [W({}), W({ ASSISTANT: 'claude' }), W({ ASSISTANT: 'off', ASSISTANT_URL: 'http://x.test', ASSISTANT_MODEL: 'm' }), W({ ASSISTANT: 'chatgpt', ASSISTANT_URL: 'http://x.test', ASSISTANT_MODEL: 'm' }),
+      W({ ASSISTANT_URL: 'ftp://x.test', ASSISTANT_MODEL: 'm' }), W({ ASSISTANT_URL: 'http://x.test' })];
+    const none = sum(await ask(offs[0], conv)), infos = logged.filter(([, e2]) => e2 === 'assistant');
+    ok(offs.every((x) => x.off) && warned.join() === 'assistant.cle,assistant.choix,assistant.adresse,assistant.modele' && none === '404 Aucun assistant n’est configuré'
+      && infos.length > 20 && infos.every(([level, , x]) => level === 'info' && Object.keys(x).every((k) => ['modele', 'genre', 'messages', 'caracteres', 'sortie', 'ms', 'coupe', 'echec'].includes(k)))
+      && !/On se voit|Oui, 19 h|Premier|Souper/.test(JSON.stringify(logged)) && infos.some(([, , x]) => x.modele === 'claude') && infos.some(([, , x]) => x.modele === 'local'),
+      '… éteint sans réglage, ou avec un réglage incomplet (dit au journal) ; le journal compte les demandes, jamais ce qu’elles contiennent', { warned, none, infos: infos.slice(0, 3) });
   }
   { // Réservations et colis (schema.org)
     const all = cardsOf([...jsonLdIn(TRIP_HTML), ...jsonLdIn(PARCEL_HTML)]), [flight, hotel, parcel] = all;

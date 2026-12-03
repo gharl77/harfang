@@ -164,6 +164,9 @@ export function openSettings(ctx) {
         ctx.session.translate && field(t('Traduire vers'), select('translateTo', [['', t('La langue de Harfang ({0})', langName(lang()))],
           ...languagesNow().filter((l) => baseLang(l.code) !== baseLang(lang())).map((l) => [l.code, langName(l.code)]).sort((x, y) => x[1].localeCompare(y[1], lang()))])),
         ctx.session.translate && neverList(),
+        ctx.session.assistant && field(t('Assistant'), select('assistant', [['on', t('Proposer de résumer une conversation et de rédiger une réponse')], ['off', t('Ne pas le proposer')]]),
+          ctx.session.assistant.where === 'claude' ? t('Par Claude, d’Anthropic. Le texte d’une conversation ne lui est envoyé que lorsque vous demandez un résumé ou un brouillon.')
+            : t('Par « {0} », le modèle choisi par votre administrateur. Le texte d’une conversation ne lui est envoyé que lorsque vous demandez un résumé ou un brouillon.', ctx.session.assistant.model)),
         ctx.session.bimi && field(t('Logos des expéditeurs vérifiés'), select('bimi', [['on', t('Les montrer')], ['off', t('Garder les initiales')]]),
           t('Une marque qui protège son nom peut publier son logo (BIMI) : il remplace les initiales, pour un message qu’elle a bien signé. Le serveur Harfang le cherche, une fois par jour.')),
         !ctx.session.viewing && ctx.setScreening && field(t('Nouveaux expéditeurs'), select('screen', [['off', t('Dans la boîte de réception')], ['on', t('À trier d’abord')]], async () => {
