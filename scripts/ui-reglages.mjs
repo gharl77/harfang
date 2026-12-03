@@ -2,7 +2,7 @@
 // dit, recherche dans toutes les sections (sans rien demander au serveur), clavier, rien d'écrit qui se perde sans qu'on le dise,
 // langue sans rechargement imposé, et au téléphone la liste des sections puis la section choisie.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
-import { pilot, HELP, PREFS, ENGINE } from './dev/pilote.mjs';
+import { pilot, HELP, PREFS } from './dev/pilote.mjs';
 
 const { browser, start, up, tmp, ok, step: raw, crash, finish } = await pilot(9355);
 const MORE = HELP + `
@@ -30,12 +30,12 @@ try {
     const a = document.activeElement, nav = $('.set-nav', d), pane = $('.set-pane', d), sel = $('.set-tab[aria-selected="true"]', d);
     // Chaque commande d'un réglage a une étiquette, et son aide en description.
     const loose = $$('.setting > .field, .setting > .switch', d).filter((c) => !(c.labels?.length || c.getAttribute('aria-describedby')) || (c.getAttribute('aria-describedby') || '').split(' ').some((id) => !document.getElementById(id)));
-    return { head: $('.dlg-head h2', d)?.textContent, x: $('.dlg-x', d)?.getAttribute('aria-label'), foot: !!$('.dlg-actions', d), focus: a.className,
+    return { head: $('.dlg-head h2', d)?.textContent, x: $('.dlg-x', d)?.getAttribute('aria-label'), foot: !!$('.dlg-actions', d), focus: a.className, coarse: matchMedia('(pointer: coarse)').matches,
       nav: nav.getAttribute('role') + '/' + nav.getAttribute('aria-orientation'), sel: sel?.id, controls: sel?.getAttribute('aria-controls'), pane: pane.getAttribute('role') + '/' + pane.getAttribute('aria-labelledby'),
       groups: $$('.set-group', d).every((g) => g.getAttribute('aria-hidden') === 'true'), loose: loose.length,
       style: !!setting('Style')?.querySelector('.here'), styleSaid: (setting('Style')?.querySelector('select').getAttribute('aria-describedby') || '').split(' ').map((id) => document.getElementById(id)?.textContent).join(' | ') };`);
   ok(r?.head === 'Paramètres' && r.x === 'Fermer' && !r.foot, 'paramètres : un titre et ×, en haut ; plus de bouton « Fermer » en bas', r);
-  ok(r && (ENGINE === 'webkit' ? /set-search|set-tab/ : /set-search/).test(r.focus), '… au clavier sur un grand écran, le curseur est dans « Rechercher un réglage »', r?.focus);
+  ok(r && !r.coarse && /set-search/.test(r.focus), '… sur un grand écran sans toucher, le curseur est dans « Rechercher un réglage »', r && [r.focus, r.coarse]);
   ok(r?.nav === 'tablist/vertical' && r.sel === 'set-tab-look' && r.controls === 'set-pane' && r.pane === 'tabpanel/set-tab-look' && r.groups,
     '… des onglets verticaux qui commandent le panneau, et le panneau porte le nom de l’onglet ; les titres de groupe ne gênent pas le lecteur d’écran', r);
   ok(r?.loose === 0 && r.style && r.styleSaid === 'Cet appareil seulement', '… chaque réglage a une étiquette et son aide en description ; « Cet appareil seulement » se voit et se dit', r && { loose: r.loose, style: r.style, said: r.styleSaid });

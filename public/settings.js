@@ -705,9 +705,9 @@ export function openSettings(ctx) {
       return leaveOk();
     },
     onOpen: () => {
-      // Au clavier sur un grand écran : on peut chercher tout de suite. Ailleurs, sans ouvrir le clavier de l'écran.
+      // Sur un grand écran : on peut chercher tout de suite. Au toucher, sans ouvrir le clavier de l'écran.
       const to = !tabbed() ? (step === 'list' ? nav.querySelector('.set-tab') : body.querySelector('h3'))
-        : !ctx.section && matchMedia('(pointer: fine)').matches ? search : nav.querySelector('[aria-selected="true"]');
+        : !ctx.section && !matchMedia('(pointer: coarse)').matches ? search : nav.querySelector('[aria-selected="true"]');
       to?.focus({ preventScroll: true });
       requestAnimationFrame(() => nav.querySelector(`[data-key="${current}"]`)?.scrollIntoView({ block: 'nearest' }));
     } });
