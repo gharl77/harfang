@@ -483,9 +483,11 @@ try {
     await write('Garde arrière-plan', 'Tapé juste avant de changer d’application.'); Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); await wait(900);
     const n = (await idsIn('m-drafts', 'juste avant')).length; delete document.hidden; $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); return n;`);
   ok(r === 1, 'passer à une autre application enregistre le brouillon aussitôt', String(r));
-  await rawReload('session expirée, lecture', `await api('/api/logout'); $('.top-actions .ibtn[aria-label="Actualiser"]').click();`, 2500, MORE);
-  r = await step('session expirée, lecture', `return !!$('.login-card input[type=password]') && !dlg();`);
-  ok(r, 'session expirée sans rien en cours : retour à l’écran de connexion');
+  await rawReload('session expirée, lecture', `await api('/api/logout'); $('.top-actions .ibtn[aria-label="Actualiser"]').click();`, 1000, MORE);
+  // (La page se recharge : on regarde de loin, le temps qu'il faut.)
+  for (let i = 0; i < 40 && !(await browser.run(MORE + `return !!$('.login-card input[type=password]');`).catch(() => false)); i++) await sleep(300);
+  r = await step('session expirée, lecture', `return { login: !!$('.login-card input[type=password]'), dialog: dlg()?.getAttribute('aria-label') || '', composer: !!$('.composer'), started: !!$('.top-actions') };`);
+  ok(r?.login && !r.dialog, 'session expirée sans rien en cours : retour à l’écran de connexion', r);
   await login(A);
 
   // ----- anglais, déconnexion pendant le délai d'annulation, panne -----
