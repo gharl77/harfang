@@ -29,6 +29,7 @@ import { cardsOf, jsonLdIn, microdataIn } from './resa.js';
 import { addCardFile, isCardFile, personCard } from './person.js';
 import { addSender, isBlocked, isSafe, newId, rulesAvailable } from './rules.js';
 import { quickReply } from './rapide.js';
+import { shownBody, translateBanner, translateItems } from './traduction.js';
 import { canReact, pickReaction, reactsRow, shownOf } from './reagir.js';
 import { editRule } from './settings.js';
 import { confirmDialog, copyText, dialog, fmtSize, fullDate, h, ibtn, icon, keepFocus, lang, locale, menu, prefs, putPhoto, savePrefs, shortDate, t, toast, undoLabel, who } from './ui.js';
@@ -275,7 +276,7 @@ function msgCard(e) {
         ibtn('replyAll', t('Répondre à tous'), () => compose('replyAll', e)),
         ibtn('forward', t('Transférer'), () => compose('forward', e)),
         canReact(e) && ibtn('smile', t('Réagir'), (ev) => pickReaction(e, ev.currentTarget, redraw), { class: 'msg-react' }),
-        ibtn('more', t('Autres actions'), (ev) => msgMenu(e, ev.currentTarget, card)))));
+        ibtn('more', t('Autres actions'), (ev) => msgMenu(e, ev.currentTarget, card, redraw)))));
   const card = h('article.msg', { class: open ? 'is-open' : '', 'data-id': e.id }, head);
   if (!open) return card;
   const alone = aloneOf(e), waiting = alone && !readAlone(e, alone, redraw);
@@ -304,16 +305,20 @@ function msgCard(e) {
   for (const c of !odd.length && !isJunk(e) && !shape.sealed ? resaOf(e) : []) card.append(resaCard(c, e));
   const ics = (e.attachments || []).find((a) => a.type === 'text/calendar' || /\.ics$/i.test(a.name || ''));
   if (ics) card.append(inviteCard(ics, e));
-  const atts = filesOf(e, body), note = (...kids) => card.append(h('p.msg-note', kids));
+  const atts = filesOf(e, body), note = (...kids) => card.append(h('p.msg-note', kids)), blank = !shape.sealed && !waiting && !ics && isBlank(body);
   if (shape.sealed) {
     card.append(h('div.banner', icon('shield', 16), h('span', shape.sealed === 'PGP' ? tight(t('Ce message est chiffré (PGP) : Harfang ne peut pas le lire.')) : t('Ce message est chiffré ou signé d’une façon que Harfang ne sait pas lire (S/MIME).'),
       shape.part && ' ' + tight(t('Son contenu se trouve dans « {0} ».', attName(shape.part))))));
   } else if (waiting) note(h('span.spin'), t('Chargement…'));
-  else if (!ics && isBlank(body)) {
+  else if (blank) {
     const odd = !e.htmlBody?.length && !e.textBody?.length && atts.length === 1 && atts[0].disposition !== 'attachment' && !atts[0].name;
     note(odd ? tight(t('Le texte de ce message est d’un genre que Harfang n’affiche pas ({0}) : il se trouve dans la pièce jointe.', atts[0].type)) : t('Ce message n’a pas de texte.'));
   }
-  card.append(mailFrame(body, { showImages, dark: isDark(), foldQuotes: prefs.quotes === 'fold', terms: searchTerms(), cleanLinks: prefs.cleanLinks !== 'off', height: S.frames.get(e.id), onHeight: (px) => { if (S.frames.size > 400) S.frames.clear(); S.frames.set(e.id, px); },
+  // Un message dans une autre langue : de quoi le traduire, et sa traduction à la place de son texte (voir traduction.js).
+  const told = !shape.sealed && !waiting && !blank && translateBanner(e, body, { session: S.session, mine: !!mineOf(e), redraw });
+  if (told) card.append(told);
+  const seen = shownBody(e, body), spot = seen === body ? e.id : e.id + '\ttraduit';
+  card.append(mailFrame(seen, { showImages, dark: isDark(), foldQuotes: prefs.quotes === 'fold', terms: searchTerms(), cleanLinks: prefs.cleanLinks !== 'off', height: S.frames.get(spot), onHeight: (px) => { if (S.frames.size > 400) S.frames.clear(); S.frames.set(spot, px); },
     onMailto: (href) => composer.open({ mode: 'new', ...parseMailto(href) }) }));
   if (shape.signed) note(icon('shield', 14), t('Message signé ({0}). Harfang ne vérifie pas cette signature.', shape.signed));
   if (Object.values(e.bodyValues || {}).some((v) => v?.isTruncated)) note(t('Ce message est très long : seul le début est affiché.'));
@@ -426,7 +431,7 @@ function alertsOf(e, body) {
 }
 // Un message qu'on a soi-même envoyé : rangé dans les éléments envoyés, ou parti d'une de nos adresses.
 const mineOf = (e) => !!(role('sent') && e.mailboxIds?.[role('sent').id]) || (e.from || []).some((a) => (S.identities || []).some((i) => i.email?.toLowerCase() === a.email?.toLowerCase()));
-function msgMenu(e, anchor, card) {
+function msgMenu(e, anchor, card, redraw) {
   const unread = !e.keywords.$seen, flagged = !!e.keywords.$flagged;
   const sender = e.from?.[0]?.email;
   menu(anchor, [
@@ -451,6 +456,7 @@ function msgMenu(e, anchor, card) {
     '-',
     e.blobId && { label: t('Transférer en pièce jointe'), icon: 'forward', fn: () => composer.open({ mode: 'forward', email: e, attach: true }) },
     mineOf(e) && { label: t('Renvoyer ce message'), icon: 'send', fn: () => composer.open({ mode: 'again', email: e }) },
+    ...(redraw && !shapeOf(e).sealed ? translateItems(e, () => bodyOf(e), { session: S.session, redraw }) : []),
     { label: t('Imprimer'), icon: 'print', fn: () => printMessage(e, card) },
     e.blobId && { label: t('Télécharger le message (.eml)'), icon: 'download', fn: () => { h('a', { href: blobUrl(e.blobId, (tidyName(e.subject) || 'message').slice(0, 80) + '.eml', 'message/rfc822', true), download: '' }).click(); } },
   ]);

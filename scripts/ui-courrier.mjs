@@ -1,5 +1,6 @@
 // Le courrier de tous les jours : codes à usage unique, liens nettoyés, champs à remplir, pièces « winmail.dat », sous-adresses,
-// réservations, expéditeurs vérifiés, faire de la place, pièces jointes, nouveaux expéditeurs, réponse rapide, réactions.
+// réservations, expéditeurs vérifiés, faire de la place, pièces jointes, nouveaux expéditeurs, réponse rapide, réactions,
+// partage, traduction.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
 import { pilot, HELP, PREFS } from './dev/pilote.mjs';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
@@ -24,8 +25,9 @@ const MORE = HELP + `
 const step = (label, body) => raw(label, body, MORE);
 
 try {
-  start('scripts/mock-jmap.mjs', { MOCK_PORT: '18971', MOCK_LANG: 'fr', MOCK_CONTROL: '1' });
-  start('server.js', { PORT: '18970', JMAP_URL: 'http://127.0.0.1:18971', IMAP_HOST: '', DATA_DIR: tmp('harfang-courrier-'), LOG_LEVEL: 'off' });
+  start('scripts/mock-jmap.mjs', { MOCK_PORT: '18971', MOCK_LANG: 'fr', MOCK_CONTROL: '1', MOCK_LT_KEY: 'cle-essai', MOCK_LT_BATCH: '3' });
+  start('server.js', { PORT: '18970', JMAP_URL: 'http://127.0.0.1:18971', IMAP_HOST: '', DATA_DIR: tmp('harfang-courrier-'), LOG_LEVEL: 'off',
+    TRANSLATE_URL: 'http://127.0.0.1:18971/lt', TRANSLATE_KEY: 'cle-essai' });
   await up(18971); await up(18970);
   const A = 'http://127.0.0.1:18970';
   await browser.viewport(1360, 860); await browser.open(A + '/', 900);
@@ -422,6 +424,76 @@ try {
   ok(r?.fields.includes('Vol AC 870 : YUL → CDG') && r.fields.includes('Montréal-Trudeau'), '… « Ajouter à l’agenda » ouvre un événement déjà rempli', r?.fields);
   ok(/Colis : Le Petit Prince/.test(r?.track?.[0]) && /N° de suivi : 1Z999AA10123456784 \(UPS\)/.test(r.track[0]) && /Livraison prévue/.test(r.track[0]) && r.track[1] === 'https://suivi.exemple.test/1Z999AA10123456784' && !r.track[2]
     && /Chez Léo · 4 personnes/.test(r.food) && /Réservation : T-55/.test(r.food) && /4 rue Saint-Paul, Québec/.test(r.food), '… un colis à suivre, et une table décrite en microdonnées', r && { track: r.track, food: r.food });
+
+  // ----- traduire un message (le faux LibreTranslate de mock-jmap.mjs, qui ne prend que 3 morceaux à la fois) -----
+  const translator = async () => (await fetch('http://127.0.0.1:18971/essai?traductions')).json();
+  let seen = (await translator()).length;
+  r = await step('traduire un message', `
+    const tr = await module('traduction.js'), ui = await module('ui.js'), said = () => $('.banner.is-translate > span:not(.ico):not(.spin)');
+    await until(() => tr.languagesNow().length, 9000);
+    const shown = () => ($('.reader iframe.mailframe')?.contentDocument?.body?.textContent || '').replace(/\\s+/g, ' ').trim();
+    await receive('Your order has shipped', html('<p>Hello Camille,</p><p>Your order has been shipped. <a id="suivi" href="https://boutique.test/suivi?n=42" title="Track it">Click here to track it</a>.</p><p>The code is <code>see the box</code> and <span class="notranslate">Thank you</span>.</p><table><tr><td>Thank you for your order</td></tr></table><p>Best regards,<br>The team</p>'));
+    const offer = [said()?.textContent, $('.banner.is-translate .tr-go')?.textContent];
+    $('.banner.is-translate .tr-go').click();
+    await until(() => $('.banner.is-translate .tr-flip') && /Bonjour Camille/.test(shown()), 9000);
+    const d = $('.reader iframe.mailframe').contentDocument, a = d.getElementById('suivi');
+    const done = { banner: said().textContent, text: shown(), link: a && [a.getAttribute('href'), a.getAttribute('title'), a.textContent], code: d.querySelector('code')?.textContent, quiet: d.querySelector('.notranslate')?.textContent };
+    $('.banner.is-translate .tr-flip').click();
+    await until(() => /Hello Camille/.test(shown()), 6000);
+    const back = { banner: said()?.textContent, text: shown(), flip: $('.banner.is-translate .tr-flip')?.textContent };
+    $('.banner.is-translate .tr-flip').click();
+    await until(() => /Bonjour Camille/.test(shown()), 6000);
+    await receive('Meeting tomorrow', html('<p>Hello, the meeting is tomorrow. Please read the message and see you at the meeting with the team.</p>'));
+    const second = !!$('.banner.is-translate .tr-go');
+    $('.banner.is-translate .tr-never').click(); await wait(300);
+    const never = [...(ui.prefs.translateNever || [])], gone = !$('.banner.is-translate');
+    await receive('Team news', html('<p>Hello all, the team will see you at the meeting tomorrow. Thank you for all your help with this.</p>'));
+    const third = !!$('.banner.is-translate');
+    await show('Your order has shipped');
+    const kept = [said()?.textContent, /Bonjour Camille/.test(shown())];
+    return { offer, done, back, second, never, gone, third, kept };`);
+  let sent = (await translator()).slice(seen);
+  ok(r?.offer?.[0] === 'Ce message semble écrit en anglais.' && r.offer[1] === 'Traduire en français', 'un message dans une autre langue : Harfang propose de le traduire', r?.offer);
+  ok(r?.done?.banner === 'Traduction : anglais → français' && /Bonjour Camille,\s*Votre commande a été expédiée\. Cliquez ici pour suivre la\./.test(r.done.text) && /Merci vous pour votre commande/.test(r.done.text),
+    '… traduit, il s’affiche en français à la place de l’original', r?.done);
+  ok(r?.done?.link?.join('|') === 'https://boutique.test/suivi?n=42|Track it|Cliquez ici pour suivre la' && r.done.code === 'see the box' && r.done.quiet === 'Thank you',
+    '… ses liens mènent où ils menaient ; le code, et ce que l’expéditeur marque « notranslate », restent tels quels', r?.done);
+  ok(sent.filter((x) => x.detect).length === 1 && sent.filter((x) => !x.detect).map((x) => x.n).join() === '5,2,2,1' && sent.every((x) => x.detect || (x.format === 'html' && x.source === 'en' && x.target === 'fr'))
+    && !/boutique\.test|see the box|Track it/.test(JSON.stringify(sent)),
+    '… seul son texte part au traducteur, par lots qu’il accepte : ni l’adresse d’un lien, ni le code ; deviner la langue n’envoie rien', sent.map((x) => (x.detect ? 'detect' : `${x.n} ${x.format} ${x.source}→${x.target}`)));
+  ok(r?.back?.banner === 'Vous lisez le message original.' && /Hello Camille/.test(r.back.text) && r.back.flip === 'Afficher la traduction', '« Afficher l’original » : le message tel qu’il est arrivé, la traduction à un clic', r?.back);
+  ok(r?.second && r.never?.join() === 'en' && r.gone && !r.third && r.kept?.[0] === 'Traduction : anglais → français' && r.kept[1], '« Ne plus le proposer pour cette langue » : retenu pour l’anglais ; un message déjà traduit le reste', r);
+  seen = (await translator()).length;
+  r = await step('traduire un texte simple', `
+    const ui = await module('ui.js'), said = () => $('.banner.is-translate > span:not(.ico):not(.spin)');
+    const plain = () => $('.reader iframe.mailframe')?.contentDocument?.querySelector('.plain')?.textContent || '';
+    const more = async (label) => { $$('.msg-actions .ibtn').find((b) => b.getAttribute('aria-label') === 'Autres actions').click(); (await item(label)).click(); };
+    await receive('Room for the meeting', text('Hello,\\n\\nThe meeting is tomorrow at 10. See https://salle.test/plan for the room and please read the\\nmessage from the team before the meeting, thank you for all your help with this.\\n\\n> Hello, will the team see the new order?\\n\\nBest regards'));
+    const offered = !!$('.banner.is-translate');
+    await more('Traduire en français');
+    await until(() => $('.banner.is-translate .tr-flip') && /^Bonjour,/.test(plain()), 9000);
+    const d = $('.reader iframe.mailframe').contentDocument;
+    const out = { banner: said().textContent, text: plain(), links: [...d.querySelectorAll('a')].map((a) => a.getAttribute('href')) };
+    await more('Afficher l’original');
+    await until(() => /^Hello,/.test(plain()), 6000);
+    const back = said()?.textContent;
+    await settings('Lecture');
+    const wrap = [...dlg().querySelectorAll('.setting-label')].find((x) => /Traduction jamais proposée/.test(x.textContent))?.closest('.setting');
+    const listed = wrap ? [...wrap.querySelectorAll('.item-name')].map((x) => x.textContent) : [];
+    const to = [...dlg().querySelectorAll('select.field')].find((s) => [...s.options].some((o) => o.textContent === 'La langue de Harfang (français)'));
+    const targets = to ? [...to.options].map((o) => o.value) : [];
+    wrap?.querySelector('.ibtn')?.click(); await wait(200);
+    const after = [...(ui.prefs.translateNever || [])], hidden = !!wrap?.hidden;
+    await closeAll();
+    return { offered, out, back, listed, targets, after, hidden };`);
+  sent = (await translator()).slice(seen);
+  ok(r && !r.offered && r.out?.banner === 'Traduction : anglais → français' && r.out.links.join() === 'https://salle.test/plan'
+    && /^Bonjour,\n\nLe réunion est demain à 10\. Voir https:\/\/salle\.test\/plan pour le salle et veuillez lire le message de le équipe avant le réunion, merci vous pour toute votre aide avec ceci\.\n\n> Bonjour, va le équipe voir le nouvelle commande\?\n\nMeilleures salutations$/.test(r.out.text),
+    'un texte simple, traduit par le menu « ⋯ » même quand on ne le propose plus : ses paragraphes, sa citation et son lien gardés', r?.out);
+  ok(sent.filter((x) => x.detect).length === 1 && sent.filter((x) => !x.detect).map((x) => `${x.n} ${x.format}`).join() === '4 text,2 text,2 text' && r?.back === 'Vous lisez le message original.',
+    '… envoyé en texte, par lots ; l’original revient par le même menu', { sent: sent.map((x) => (x.detect ? 'detect' : `${x.n} ${x.format}`)), back: r?.back });
+  ok(r?.listed?.join() === 'anglais' && r.targets.join() === ',en,es' && !r.after.length && r.hidden,
+    'Réglages → Lecture : une langue qu’on ne propose plus s’y retire, et l’on y choisit vers quelle langue traduire', r && { listed: r.listed, targets: r.targets, after: r.after, hidden: r.hidden });
 
   // ----- la rédaction dans sa propre fenêtre (en dernier : la page en change) -----
   r = await step('fenêtre de rédaction', `

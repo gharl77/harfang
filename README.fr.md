@@ -46,6 +46,8 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
 - **Sur téléphone** : affichage plein écran, gestes, installation sur l'écran d'accueil
 - **Accessibilité** : texte jusqu'à 200 %, police plus lisible ou pour la dyslexie, mouvement réduit, contraste élevé,
   annonces pour le lecteur d'écran
+- **Traduction**, si on le veut : un message dans une autre langue se traduit d'un clic, par un LibreTranslate installé chez
+  vous
 - Des réglages qui vous suivent d'un appareil à l'autre
 - **Plusieurs comptes** : connexion locale facultative, avec autant de comptes de courriel par personne
   qu'on veut — chacun avec son titre et sa pastille de couleur — et un administrateur qui gère les personnes ;

@@ -24,6 +24,7 @@ import { plainCopy } from './paste.js';
 import { bootLocal, renderLogin, renderProblem, signInAgain, signOut, signedOut } from './login.js';
 import { closeReader, imagesAllowed, newest, openRow, refreshOpenThread, renderReader, renderThreadHead } from './reader.js';
 import { setRelay } from './mailview.js';
+import { loadLanguages } from './traduction.js';
 import { newslettersDialog } from './newsletters.js';
 import { makeRoom, roomWarning } from './place.js';
 import { filesDialog } from './fichiers.js';
@@ -1722,6 +1723,7 @@ export async function start(gen = S.gen) {
   if (!L.on) setLasting(S.session.lasting);
   setCaps(S.session.caps);
   setRelay(S.session.relay);
+  loadLanguages(S.session);
   initRules({ accountId: () => S.acc, boxes: () => S.boxes, catKeyword: catKw });
   // Réglages et adresses apprises de cette personne. Si une autre était connectée avant, sur ce navigateur, rien ne lui
   // en reste, notifications comprises.

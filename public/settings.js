@@ -20,6 +20,8 @@ import { devicesSetting } from './appareils.js';
 import { newerLine } from './nouvelle.js';
 import { makeSub, subRule, tagOf } from './sousadresse.js';
 import { SIZES, px } from './acces.js';
+import { langName, languagesNow } from './traduction.js';
+import { baseLang } from './langue.js';
 
 // Les sections des paramètres, pour la palette de commandes (Ctrl+K) : les mêmes que dans la fenêtre, et à la même condition.
 export function settingsTabs(ctx) {
@@ -157,6 +159,11 @@ export function openSettings(ctx) {
           t('L’historique repris sous une réponse. Rien n’est retiré du message.')),
         field(t('Liens ouverts'), select('cleanLinks', [['on', t('Sans leurs paramètres de suivi')], ['off', t('Tels quels')]]),
           t('Un lien perd ce qui dit d’où vous venez (utm_source, fbclid…), et le détour d’un service qui note le clic (Google, Facebook…). Le message n’est pas modifié.')),
+        ctx.session.translate && field(t('Traduction'), select('translateOffer', [['on', t('Proposer de traduire un message écrit dans une autre langue')], ['off', t('Ne pas le proposer')]]),
+          t('Par le traducteur de votre serveur. Le menu « ⋯ » d’un message traduit toujours ; le message n’est pas modifié.')),
+        ctx.session.translate && field(t('Traduire vers'), select('translateTo', [['', t('La langue de Harfang ({0})', langName(lang()))],
+          ...languagesNow().filter((l) => baseLang(l.code) !== baseLang(lang())).map((l) => [l.code, langName(l.code)]).sort((x, y) => x[1].localeCompare(y[1], lang()))])),
+        ctx.session.translate && neverList(),
         ctx.session.bimi && field(t('Logos des expéditeurs vérifiés'), select('bimi', [['on', t('Les montrer')], ['off', t('Garder les initiales')]]),
           t('Une marque qui protège son nom peut publier son logo (BIMI) : il remplace les initiales, pour un message qu’elle a bien signé. Le serveur Harfang le cherche, une fois par jour.')),
         !ctx.session.viewing && ctx.setScreening && field(t('Nouveaux expéditeurs'), select('screen', [['off', t('Dans la boîte de réception')], ['on', t('À trier d’abord')]], async () => {
@@ -277,6 +284,19 @@ export function openSettings(ctx) {
       wrap.hidden = !list.length;
       box.replaceChildren(...list.map((x) => h('div.item', icon('trash', 16), h('span.item-name', { title: x.at ? t('Ignorée le {0}', fullDate(x.at)) : '' }, x.s || t('(sans objet)')),
         ibtn('x', t('Ne plus ignorer « {0} »', x.s || t('(sans objet)')), () => { forgetIgnored(x); paint(); toast(t('Cette conversation n’est plus ignorée.')); }))));
+    };
+    paint();
+    return wrap;
+  }
+
+  // ----- langues dont on ne propose plus la traduction -----
+  function neverList() {
+    const box = h('div.items'), wrap = h('div.setting.col', h('span.setting-label', t('Traduction jamais proposée'), h('small', t('Retirée d’ici, une langue est de nouveau proposée.'))), box);
+    const paint = () => {
+      const list = prefs.translateNever || [];
+      wrap.hidden = !list.length;
+      box.replaceChildren(...list.map((c) => h('div.item', icon('translate', 16), h('span.item-name', langName(c)),
+        ibtn('x', t('Proposer de nouveau pour : {0}', langName(c)), () => { prefs.translateNever = list.filter((x) => x !== c); savePrefs(); paint(); }))));
     };
     paint();
     return wrap;

@@ -24,6 +24,7 @@ services:
       # MAIL_TLS_INSECURE: "1"      # seulement si le serveur de courriel a un certificat auto-signé
       # PUBLIC_URL: https://harfang.example.com   # requis pour la connexion par Microsoft ou Google
       # BACKUP: "off"               # pour ne pas faire de sauvegarde chaque nuit dans /data/sauvegardes
+      # TRANSLATE_URL: http://libretranslate:5000   # traduire les messages (voir le guide d'administration, « Traduction »)
     volumes:
       - harfang-data:/data
     read_only: true

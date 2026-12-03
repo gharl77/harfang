@@ -25,6 +25,8 @@ import { rtfOf, unpackTnef } from '../public/tnef.js';
 import { makeSub, subIn, subOf, subRule, tagOf } from '../public/sousadresse.js';
 import { cardsOf, jsonLdIn } from '../public/resa.js';
 import { createBimi, svgOf } from '../lib/bimi.js';
+import { createTranslator } from '../lib/traduction.js';
+import { guessLang, plainBack, plainPieces } from '../public/langue.js';
 import { isFile, kindOf } from '../public/genres.js';
 import { newSenders } from '../public/tri.js';
 import { REACTION, audience, gather, oneEmoji, parseReaction, reactable, reactionPart, reactsTo } from '../public/reaction.js';
@@ -774,6 +776,112 @@ try {
     await bimi.logoOf('exemple.test'); await bimi.logoOf('inconnu.test');
     ok(asked === before && createBimi({ fetchBytes, resolver, env: { BIMI: 'off' } }).off && !svgOf(Buffer.from('<svg><a href="https://x.test">x</a></svg>')) && !!svgOf(Buffer.from('<svg><use href="#a"/></svg>'))
       && !svgOf(Buffer.from('<html><svg></svg></html>')) && !svgOf(Buffer.from('<svg onload="x()"></svg>')), '… gardé en mémoire (sans redemander aux DNS) ; BIMI=off s’en passe ; un SVG qui pointe ailleurs ou qui agit n’est pas un logo', { asked, before });
+  }
+  { // Traduction : la langue d'un texte, un texte simple en morceaux, le traducteur (un faux LibreTranslate)
+    const SAMPLES = {
+      en: 'Hi Marie, thanks for your message. The meeting has been moved to Thursday at 10, please let me know if that works for you and your team.',
+      fr: 'Bonjour Paul, merci pour votre message. La réunion est déplacée à jeudi à 10 h ; dites-moi si cela vous convient, à vous et à votre équipe.',
+      es: 'Hola Marta, gracias por tu mensaje. La reunión se ha movido al jueves a las 10, por favor dime si te viene bien a ti y a tu equipo.',
+      pt: 'Olá Marta, obrigado pela sua mensagem. A reunião foi transferida para quinta-feira às 10, por favor diga-me se isso funciona para você e para a sua equipe.',
+      it: 'Ciao Marta, grazie per il tuo messaggio. La riunione è stata spostata a giovedì alle 10, fammi sapere se va bene per te e per il tuo team.',
+      de: 'Hallo Marta, vielen Dank für deine Nachricht. Das Treffen wurde auf Donnerstag um 10 Uhr verschoben, bitte sag mir, ob das für dich und dein Team passt.',
+      nl: 'Hallo Marta, bedankt voor je bericht. De vergadering is verplaatst naar donderdag om 10 uur, laat me weten of dat voor jou en je team goed is.',
+      sv: 'Hej Marta, tack för ditt meddelande. Mötet har flyttats till torsdag klockan 10, säg till om det passar dig och ditt team.',
+      pl: 'Dzień dobry Marto, dziękuję za wiadomość. Spotkanie zostało przeniesione na czwartek na 10, daj mi znać, czy to pasuje tobie i twojemu zespołowi.',
+      ru: 'Здравствуйте, Мария! Спасибо за ваше сообщение. Встреча перенесена на четверг на 10 часов, пожалуйста, сообщите, подходит ли это вам.',
+      uk: 'Привіт, Маріє! Дякую за ваше повідомлення. Зустріч перенесено на четвер о 10, будь ласка, повідомте, чи це підходить вам і вашій команді.',
+      ja: 'マリーさん、メッセージありがとうございます。会議は木曜日の10時に変更になりました。ご都合をお知らせください。',
+      zh: '玛丽你好，谢谢你的消息。会议已改到星期四上午十点，请告诉我这个时间对你和你的团队是否合适。',
+      ko: '마리 씨, 메시지 감사합니다. 회의가 목요일 10시로 변경되었습니다. 괜찮으신지 알려주세요.',
+      ar: 'مرحبا ماري، شكرا على رسالتك. تم نقل الاجتماع إلى يوم الخميس الساعة العاشرة، يرجى إخباري إذا كان ذلك مناسبا لك.',
+      el: 'Γεια σου Μαρία, ευχαριστώ για το μήνυμά σου. Η συνάντηση μεταφέρθηκε την Πέμπτη στις 10, πες μου αν σε βολεύει.',
+      tr: 'Merhaba Marta, mesajın için teşekkürler. Toplantı perşembe saat 10a alındı, lütfen bunun senin ve ekibin için uygun olup olmadığını bana bildir.',
+      ro: 'Bună ziua Marta, mulțumesc pentru mesaj. Întâlnirea a fost mutată joi la ora 10, te rog să-mi spui dacă este în regulă pentru tine și echipa ta.',
+      id: 'Halo Marta, terima kasih atas pesan anda. Rapat dipindahkan ke hari Kamis jam 10, tolong beri tahu saya apakah itu cocok untuk anda dan tim anda.',
+      vi: 'Chào Marta, cảm ơn bạn đã gửi tin nhắn. Cuộc họp đã được chuyển sang thứ năm lúc 10 giờ, vui lòng cho tôi biết điều đó có phù hợp với bạn và nhóm của bạn không.',
+      '': 'OK, thanks!', ' ': 'https://example.com/a/b/c?x=1 https://example.com/d/e/f?y=2',
+    };
+    const guessed = Object.entries(SAMPLES).filter(([k, v]) => guessLang(v) !== k.trim()).map(([k, v]) => [k, guessLang(v)]);
+    ok(!guessed.length, 'traduction : la langue de 20 textes reconnue sur place, sans rien envoyer ; deux mots, ou des liens seuls, ne disent rien', guessed);
+
+    const text = 'Hello,\n\nThe meeting is tomorrow at 10. See https://salle.test/plan for the room and please read the\nmessage from the team before the meeting.\n\n> Hello, will the team see it?\n> https://salle.test/plan\n\n-- \nhttps://exemple.test';
+    const cut = plainPieces(text), said = cut.say.map((i) => cut.parts[i]);
+    const back = plainBack(cut, said.map((s) => s.replace(/\bthe\b/g, 'le'))), moved = plainBack(cut, said.map((s) => s.replace('salle.test/plan', 'ailleurs.test/plan'))), lost = plainBack(cut, [said[0]]);
+    ok(said.length === 3 && said[0] === 'Hello,' && said[1] === 'The meeting is tomorrow at 10. See https://salle.test/plan for the room and please read the message from the team before the meeting.' && said[2] === 'Hello, will the team see it?'
+      && back.missed === 0 && back.text === 'Hello,\n\nThe meeting is tomorrow at 10. See https://salle.test/plan for le room and please read le message from le team before le meeting.\n\n> Hello, will le team see it?\n> https://salle.test/plan\n\n-- \nhttps://exemple.test'
+      && moved.missed === 1 && moved.text.includes('See https://salle.test/plan for the room') && lost.missed === 2,
+      '… un texte simple part par paragraphes (ses lignes coupées rejointes), sans ses « > » ni ses adresses seules, qui reprennent leur place ; un morceau dont le traducteur change une adresse reste tel quel', { said, back, moved: moved.missed, lost: lost.missed });
+
+    class Refus extends Error { constructor(s, m) { super(m); this.status = s; } }
+    const calls = [], logged = [], LANGS = [{ code: 'en', name: 'English', targets: ['fr', 'es'] }, { code: 'fr', name: 'French', targets: ['en', 'es'] }, { code: 'es', name: 'Spanish', targets: ['en', 'fr'] }];
+    // Le faux traducteur : « batch » morceaux à la fois, 500 caractères par morceau ; « key » : la clé qu'il exige.
+    const fake = ({ batch = 99, key = '', down = false, status = 0, slow = false, blind = false, gate = null } = {}) => async (url, opts) => {
+      const where = new URL(url).pathname.replace(/^\/lt/, ''), b = opts.body ? JSON.parse(opts.body) : null;
+      calls.push({ where, b });
+      const r = (s, o) => ({ ok: s < 300, status: s, json: async () => o });
+      if (down) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+      if (key && b && b.api_key !== key) return r(403, { error: 'Invalid API key' });
+      if (where === '/languages') return r(200, LANGS);
+      if (where === '/detect') return blind ? r(500, { error: 'boom' }) : r(200, [{ language: /\bthe\b/i.test(b.q) ? 'en' : /\bel\b/i.test(b.q) ? 'es' : 'fr', confidence: 90 }]);
+      if (slow) return new Promise((res, no) => opts.signal.addEventListener('abort', () => no(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+      if (gate) await gate;
+      if (status) return r(status, { error: status === 400 ? 'Invalid request: source language not supported here' : 'Too many requests' });
+      if (b.q.length > batch) return r(400, { error: `Invalid request: request (${b.q.length}) exceeds text limit (${batch})` });
+      if (b.q.some((s) => s.length > 500)) return r(400, { error: 'Invalid request: request (600) exceeds text limit (500)' });
+      return r(200, { translatedText: b.q.map((s) => `[${b.source}>${b.target}] ${s}`), ...(b.source === 'auto' ? { detectedLanguage: b.q.map((s) => ({ language: s.length > 20 ? 'es' : 'en', confidence: 80 })) } : {}) });
+    };
+    const trans = (env, o) => createTranslator({ env: { TRANSLATE_URL: 'http://lt.test/lt/', ...env }, HttpError: Refus, get: fake(o), wait: 80, log: (level, ev, x) => logged.push([ev, x]) });
+    const sent = () => calls.filter((c) => c.where === '/translate').map((c) => c.b.q.length).join();
+    const warned = [], offs = [createTranslator({ env: {}, HttpError: Refus }), ...['ftp://lt.test', 'pas une adresse'].map((u) => createTranslator({ env: { TRANSLATE_URL: u }, HttpError: Refus, log: (...a) => warned.push(a) }))];
+    let got = await trans({ TRANSLATE_KEY: 'k1' }, { key: 'k1' }).translate({ q: ['Hello the world', 'Second'], target: 'fr', format: 'text' });
+    const keyed = calls.every((c) => !c.b || c.b.api_key === 'k1') && calls.length === 3;
+    const wrong = await trans({ TRANSLATE_KEY: 'mauvaise' }, { key: 'k1' }).translate({ q: ['Hello the world'], target: 'fr', format: 'text' }).catch((e) => `${e.status} ${e.message}`);
+    ok(offs.every((x) => x.off) && warned.length === 2 && keyed && got.from === 'en' && got.text.join('|') === '[en>fr] Hello the world|[en>fr] Second' && wrong === '502 Le traducteur refuse la clé de Harfang (TRANSLATE_KEY)',
+      '… le traducteur : fermé sans TRANSLATE_URL, ou avec une adresse qui n’est pas http(s) ; sa clé accompagne chaque demande, et une clé refusée se dit', { warned: warned.length, keyed, got, wrong });
+
+    const fails = (o) => trans({}, o).translate({ q: ['Hello the world'], target: 'fr', format: 'text' }).then(() => 'traduit', (e) => `${e.status} ${e.message}`);
+    const refus = [await fails({ down: true }), await fails({ slow: true }), await fails({ status: 429 }), await fails({ status: 400 })];
+    ok(refus.join('|') === '502 Le traducteur est injoignable|504 Le traducteur ne répond pas|503 Le traducteur est occupé : réessayez dans un moment|502 Le traducteur a refusé ce texte'
+      && logged.some(([ev, x]) => ev === 'traduction.refus' && /source language not supported/.test(x.raison)), '… injoignable, trop lent, débordé, ou qui refuse le texte : une phrase claire (sa raison à lui va au journal)', refus);
+
+    calls.length = 0;
+    const T = trans({}, { batch: 3 });
+    got = await T.translate({ q: ['Hello the world', 'Second', 'Third', 'Fourth', 'Fifth'], target: 'fr', format: 'text' });
+    const halves = sent();
+    const long = await T.translate({ q: ['Hello the world', 'x'.repeat(600), 'Third'], target: 'fr', format: 'text' });
+    ok(halves === '5,2,2,1' && got.text.every((x) => x.startsWith('[en>fr] ')) && !got.partial && long.partial && long.text[0] === '[en>fr] Hello the world' && long.text[1] === null && long.text[2] === '[en>fr] Third',
+      '… un lot trop gros pour lui se refait par moitiés ; un morceau trop long à lui seul reste tel quel, et la traduction se dit partielle', { halves, long });
+
+    calls.length = 0;
+    const same = await T.translate({ q: ['Bonjour le monde, la vie est belle'], target: 'fr', format: 'text' }), unknown = await T.translate({ q: ['Hello the world'], target: 'de', format: 'text' });
+    const none = sent();
+    const html = await T.translate({ q: ['<p data-h="0">Hello <b data-h="1">the</b> world</p>'], target: 'es', format: 'html' }), sample = calls.filter((c) => c.where === '/detect').pop()?.b.q;
+    const auto = await trans({}, { blind: true }).translate({ q: ['Hola, el mundo es muy grande hoy', 'Hi'], target: 'fr', format: 'text' });
+    ok(same.same && same.from === 'fr' && unknown.unknown && unknown.from === 'en' && none === '' && html.from === 'en' && html.text[0].startsWith('[en>es] <p data-h="0">') && !/[<>]/.test(sample) && auto.from === 'es' && auto.text[0] === '[auto>fr] Hola, el mundo es muy grande hoy',
+      '… déjà dans la bonne langue, ou une traduction qu’il ne fait pas : on le dit sans rien traduire ; sa langue se reconnaît sur le texte seul (sans balises), ou, s’il ne sait pas, d’après la plus grande part du texte', { same, unknown, none, html, sample, auto });
+
+    // Les adresses de la page : ce qu'elle peut demander, et combien à la fois.
+    let open;
+    const gate = new Promise((res) => { open = res; }), G = trans({}, { gate });
+    const answer = (X, p, body, who = 'u1') => {
+      let out = null;
+      return X.serve({ method: body ? 'POST' : 'GET', body }, {}, p, who, { readJson: async (req) => req.body, json: (res, status, o) => { out = { status, o }; } }).then(() => out, (e) => ({ status: e.status, error: e.message }));
+    };
+    const ask = { q: ['Hello the world'], target: 'fr', format: 'text' };
+    const shape = await Promise.all([answer(offs[0], '/api/traduire/langues'), answer(G, '/api/traduire/langues'), answer(G, '/api/traduire', { ...ask, q: 'Hello' }), answer(G, '/api/traduire', { ...ask, q: [1] }),
+      answer(G, '/api/traduire', { ...ask, target: 'français' }), answer(G, '/api/traduire', { ...ask, format: 'pdf' }), answer(G, '/api/traduire', { ...ask, q: Array(601).fill('a') }), answer(G, '/api/traduire', { ...ask, q: ['a'.repeat(60001)] })]);
+    const tick = () => new Promise((res) => setImmediate(res));
+    const running = [answer(G, '/api/traduire', ask), answer(G, '/api/traduire', ask)];
+    await tick();
+    const third = await answer(G, '/api/traduire', ask);
+    running.push(answer(G, '/api/traduire', ask, 'u2'), answer(G, '/api/traduire', ask, 'u2'));
+    await tick();
+    const fifth = await answer(G, '/api/traduire', ask, 'u3');
+    open();
+    const ends = await Promise.all(running), after = await answer(G, '/api/traduire', ask);
+    ok(shape.map((x) => x.status).join() === '404,200,400,400,400,400,400,413' && shape[1].o.languages.length === 3 && third.status === 429 && fifth.status === 503 && ends.every((x) => x.status === 200) && after.status === 200
+      && logged.filter(([ev]) => ev === 'traduction').length === 5 && !JSON.stringify(logged.filter(([ev]) => ev === 'traduction')).includes('Hello'),
+      '… la page : une demande mal formée ou trop longue est refusée ; deux traductions à la fois par personne, quatre en tout ; le journal n’en garde que des nombres et des langues', { shape: shape.map((x) => x.status), third, fifth, ends: ends.map((x) => x.status) });
   }
   { // Réservations et colis (schema.org)
     const all = cardsOf([...jsonLdIn(TRIP_HTML), ...jsonLdIn(PARCEL_HTML)]), [flight, hotel, parcel] = all;

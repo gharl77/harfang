@@ -109,7 +109,7 @@ const inert = (html) => {
 // Le HTML d'un document lu par DOMParser, tel qu'il était : les attributs de <html> et de <body> sont repris (le cadre les donne
 // à son propre corps, comme le message le faisait), et le premier retour à la ligne d'un texte préformaté, que la relecture
 // mangerait, est doublé.
-function serialize(doc) {
+export function serialize(doc) {
   for (const n of doc.querySelectorAll('pre, textarea, listing')) if (n.firstChild?.nodeValue?.startsWith('\n')) n.prepend('\n');
   const tag = (name, el) => (el?.attributes.length ? `<${name}${[...el.attributes].map((a) => ` ${a.name}="${a.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`).join('')}>` : '');
   return tag('html', doc.documentElement) + tag('body', doc.body) + doc.body.innerHTML;

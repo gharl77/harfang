@@ -153,6 +153,8 @@ Tout se règle par des variables d'environnement.
 | `OFFLINE` | `off` pour ne pas offrir le [mode hors ligne](guide.md#hors-ligne) : aucun appareil ne garde alors de messages, et ce qu'un appareil gardait s'efface à sa prochaine ouverture. | — |
 | `IMAGE_PROXY` | `off` pour que chaque appareil aille chercher lui-même les images des courriels, au lieu de les faire passer par le serveur Harfang (voir [Sécurité](#sécurité)). L'expéditeur voit alors l'adresse et le navigateur de l'appareil. | — |
 | `BIMI` | `off` pour ne pas chercher les logos des expéditeurs vérifiés (voir [Sécurité](#sécurité)). | — |
+| `TRANSLATE_URL` | Adresse d'un [LibreTranslate](#traduction-libretranslate) qui traduira les messages à la demande : `http://libretranslate:5000`. Sans elle, Harfang ne propose pas de traduire. | — |
+| `TRANSLATE_KEY` | La clé d'API, si ce LibreTranslate en demande une (`LT_API_KEYS`). | — |
 | `IMAGE_PROXY_PRIVATE` | `on` pour permettre les images d'une adresse du réseau local. Par défaut, le relais d'images refuse les adresses de son propre réseau, redirections comprises : un courriel ne doit pas pouvoir s'en servir pour frapper à une porte de l'intérieur. | — |
 
 Puis **un seul** des deux groupes ci-dessous, selon votre serveur de courriel — ou **aucun**, pour que
@@ -186,6 +188,44 @@ fonctionne avec des comptes locaux. `none` fait circuler les mots
 de passe en clair : à réserver à un serveur situé sur la même machine.
 
 Les réglages personnels (thème, signature, règles, etc.) se font dans l'application, par chaque personne.
+
+### Traduction (LibreTranslate)
+
+Harfang peut traduire un message à la demande, par un [LibreTranslate](https://docs.libretranslate.com/) installé à côté de
+lui : un traducteur libre qui tourne chez vous, sans rien envoyer ailleurs. Ajoutez-le au même fichier Compose, puis donnez son
+adresse à Harfang :
+
+```yaml
+services:
+  harfang:
+    # … comme plus haut, avec :
+    environment:
+      TRANSLATE_URL: http://libretranslate:5000
+
+  libretranslate:
+    image: libretranslate/libretranslate:latest
+    container_name: libretranslate
+    restart: unless-stopped
+    environment:
+      LT_LOAD_ONLY: en,fr,es,de       # les langues voulues : moins de mémoire, démarrage plus rapide
+      LT_UPDATE_MODELS: "true"
+    volumes:
+      - libretranslate-models:/home/libretranslate/.local   # les modèles, pour ne pas les retélécharger
+
+volumes:
+  libretranslate-models:
+```
+
+Au premier démarrage, LibreTranslate télécharge ses modèles de langue (quelques centaines de Mo par langue) : la traduction
+s'offre quand il répond. Il n'a pas besoin d'être publié sur Internet, ni d'un port ouvert : Harfang lui parle sur le réseau
+de Compose. Sans carte graphique, un long message peut prendre une minute ; Harfang attend jusqu'à deux minutes par envoi.
+Si LibreTranslate demande des clés (`LT_API_KEYS`), donnez-en une à Harfang par `TRANSLATE_KEY`. Des limites
+(`LT_CHAR_LIMIT`, `LT_BATCH_LIMIT`) ne gênent pas : Harfang envoie alors moins à la fois, et ce qui dépasse encore reste dans
+la langue d'origine.
+
+Seul le texte du message lu part au traducteur, par morceaux : ni les adresses des liens et des images, ni les styles, ni les
+destinataires. Rien n'est gardé, ni par Harfang ni par LibreTranslate. Une adresse d'ailleurs (un service public) ferait
+sortir ce texte de chez vous : préférez le vôtre.
 
 ## Serveurs de courriel
 
@@ -659,6 +699,13 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
   de 32 Ko au plus, sans script, sans rien qui pointe ailleurs ; il est servi avec une politique qui empêche tout de s'y
   exécuter. Une fois par jour et par domaine, gardé en mémoire seulement : l'expéditeur peut savoir que son domaine intéresse ce
   serveur, pas qui a ouvert quoi. Les certificats de marque (VMC) ne sont pas vérifiés. `BIMI=off` s'en passe.
+- **Traduction** (avec `TRANSLATE_URL`) : seulement quand la personne la demande, pour le message qu'elle lit. Seul son texte
+  part, par morceaux ; les attributs (adresses des liens et des images, styles) restent dans la page et reprennent leur place
+  après. Ce qui revient du traducteur est affiché comme le message lui-même : dans le cadre isolé, sans script. Un morceau
+  qui perd une balise en route, ou en gagne une, reste dans sa langue d'origine ; un attribut ajouté par le traducteur est
+  ôté, et un morceau de texte simple dont il change une adresse reste lui aussi tel quel : un lien de la traduction mène
+  toujours là où menait l'original. Deux traductions à la fois par personne, quatre en tout ; rien n'est gardé sur le
+  serveur, et le journal ne note que les langues et le nombre de morceaux.
 - **Conteneur** : utilisateur non privilégié, système de fichiers en lecture seule, aucune capacité Linux.
 - **En-têtes** : politique de sécurité du contenu stricte, `X-Frame-Options: DENY`, `nosniff`, HSTS en HTTPS.
 

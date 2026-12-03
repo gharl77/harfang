@@ -149,6 +149,8 @@ Everything is set through environment variables.
 | `OFFLINE` | `off` not to offer the [offline mode](guide.md#offline): no device keeps messages then, and what a device kept is erased the next time it opens. | — |
 | `IMAGE_PROXY` | `off` to let each device fetch email images itself, instead of having them go through the Harfang server (see [Security](#security)). The sender then sees the device's address and browser. | — |
 | `BIMI` | `off` not to look up verified senders' logos (see [Security](#security)). | — |
+| `TRANSLATE_URL` | Address of a [LibreTranslate](#translation-libretranslate) that will translate messages on request: `http://libretranslate:5000`. Without it, Harfang does not offer to translate. | — |
+| `TRANSLATE_KEY` | The API key, if that LibreTranslate asks for one (`LT_API_KEYS`). | — |
 | `IMAGE_PROXY_PRIVATE` | `on` to allow images from an address on the local network. By default, the image relay refuses addresses of its own network, redirections included: an email must not be able to use it to knock on a door from the inside. | — |
 
 Then **one** of the two groups below, depending on your mail server — or **neither**, to let each person
@@ -182,6 +184,43 @@ accounts. `none` sends passwords in clear text: keep it for
 a server on the same machine.
 
 Personal settings (theme, signature, rules, etc.) are made in the application, by each person.
+
+### Translation (LibreTranslate)
+
+Harfang can translate a message on request, through a [LibreTranslate](https://docs.libretranslate.com/) installed next to it:
+a free translator that runs at home, without sending anything elsewhere. Add it to the same Compose file, then give Harfang
+its address:
+
+```yaml
+services:
+  harfang:
+    # … as above, with:
+    environment:
+      TRANSLATE_URL: http://libretranslate:5000
+
+  libretranslate:
+    image: libretranslate/libretranslate:latest
+    container_name: libretranslate
+    restart: unless-stopped
+    environment:
+      LT_LOAD_ONLY: en,fr,es,de       # the languages you want: less memory, faster start
+      LT_UPDATE_MODELS: "true"
+    volumes:
+      - libretranslate-models:/home/libretranslate/.local   # the models, so they are not downloaded again
+
+volumes:
+  libretranslate-models:
+```
+
+On its first start, LibreTranslate downloads its language models (a few hundred MB per language): translation is offered once
+it answers. It does not need to be published on the Internet, nor an open port: Harfang talks to it on the Compose network.
+Without a graphics card, a long message can take a minute; Harfang waits up to two minutes per request. If LibreTranslate asks
+for keys (`LT_API_KEYS`), give Harfang one with `TRANSLATE_KEY`. Limits (`LT_CHAR_LIMIT`, `LT_BATCH_LIMIT`) are no trouble:
+Harfang then sends less at a time, and what still goes beyond stays in the original language.
+
+Only the text of the message being read goes to the translator, in pieces: neither link and image addresses, nor styles, nor
+recipients. Nothing is kept, by Harfang or by LibreTranslate. An address elsewhere (a public service) would send that text
+out of your home: prefer your own.
 
 ## Mail servers
 
@@ -639,6 +678,13 @@ to the server log as `client.erreur-js`.
   scripts, without anything pointing elsewhere; it is served with a policy that stops anything from running in it. Once a day
   per domain, kept in memory only: the sender may learn that their domain interests this server, not who opened what. Brand
   certificates (VMC) are not checked. `BIMI=off` turns it off.
+- **Translation** (with `TRANSLATE_URL`): only when the person asks for it, for the message they are reading. Only its text
+  leaves, in pieces; attributes (link and image addresses, styles) stay in the page and take their place again afterwards.
+  What comes back from the translator is shown like the message itself: in the isolated frame, without scripts. A piece that
+  loses a tag on the way, or gains one, stays in its original language; an attribute the translator adds is removed, and a
+  plain-text piece where it changes an address stays as it was too: a link in the translation always leads where the
+  original's did. Two translations at a time per person, four in all; nothing is kept on the server, and the log only notes
+  the languages and the number of pieces.
 - **Container**: unprivileged user, read-only file system, no Linux capabilities.
 - **Headers**: strict content security policy, `X-Frame-Options: DENY`, `nosniff`, HSTS over HTTPS.
 

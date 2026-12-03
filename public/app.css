@@ -1249,6 +1249,10 @@ body.alone .composer { display: flex !important; }
 /* Un code à usage unique : lisible d'un coup d'œil, chiffre par chiffre. */
 .banner.is-code { color: var(--text); }
 .banner.is-code > .ico { color: var(--accent); }
+/* Traduction d'un message (voir traduction.js). */
+.banner.is-translate { color: var(--text); }
+.banner.is-translate > .ico { color: var(--accent); }
+.banner > .spin { flex: none; }
 .otp { font: 700 15px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .12em; user-select: all; }
 .chip.is-refused { background: color-mix(in oklab, var(--danger) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--danger) 60%, transparent); }
 

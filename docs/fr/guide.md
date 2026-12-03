@@ -109,6 +109,12 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
   YouTube quand l'adresse visée y est écrite : le site ne sait pas de quelle infolettre vous venez. Le message, lui, garde ses liens,
   et les détours de sécurité voulus par une organisation (Safe Links d'Outlook) restent. Réglages → Lecture → « Liens ouverts » :
   « Tels quels » s'en passe.
+- **Traduire** (si l'administrateur a installé un traducteur) : un message écrit dans une autre langue que celle de Harfang le
+  dit au-dessus de son texte, avec **Traduire en français**. La traduction prend la place du texte, mise en forme, liens et
+  images compris, et **Afficher l'original** y revient ; le message, lui, n'est pas modifié. « Ne plus le proposer pour cette
+  langue » s'en souvient ; le menu « ⋯ » du message traduit toujours, même sans proposition. Seul le texte du message part au
+  traducteur de votre serveur, rien ailleurs. Réglages → Lecture → « Traduction » : proposer ou non, vers quelle langue, et les
+  langues qu'on ne propose plus.
 - **Message signé ou chiffré** : une signature (S/MIME ou PGP) se mentionne sous le message ; Harfang ne la vérifie pas. Un message
   chiffré ne se lit pas ici : Harfang le dit, et son contenu reste en pièce jointe. Un message sans texte le dit aussi.
 - **Conversation très longue** : au-delà de ce que votre serveur rend d'un coup (500 messages d'ordinaire), ses
@@ -713,7 +719,7 @@ affichées.
 | Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis, mode débogage |
 | | Accessibilité | Taille du texte (jusqu'à 200 %), police plus lisible ou pour la dyslexie, mouvement réduit, contraste élevé, annonces du lecteur d'écran |
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol, étapes rapides |
-| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, liens ouverts (sans paramètres de suivi), logos des expéditeurs vérifiés, nouveaux expéditeurs à trier, expéditeurs sans avertissement, conversations ignorées |
+| | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture demandés, texte cité, liens ouverts (sans paramètres de suivi), traduction, logos des expéditeurs vérifiés, nouveaux expéditeurs à trier, expéditeurs sans avertissement, conversations ignorées |
 | Courriel | Rédaction | Police, annulation de l'envoi, pièce jointe oubliée, réponse par défaut, adresses des autres sites, signature, modèles et leurs champs |
 | | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
 | | Hors ligne | Garder des messages, et leurs pièces jointes, sur cet appareil pour s'ouvrir sans réseau ; ce qui attend le réseau |

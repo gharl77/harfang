@@ -530,6 +530,46 @@ if (SH) {
 function body(req) {
   return new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });
 }
+
+// Un faux LibreTranslate (« /lt/… ») pour éprouver la traduction. Il met quelques mots d'anglais en français et laisse le
+// reste, balises et attributs compris, comme le vrai en « format: html ». MOCK_LT_KEY : la clé qu'il exige ; MOCK_LT_BATCH :
+// combien de morceaux il prend à la fois (au-delà, son refus « exceeds text limit »). « /essai?traductions » rend ce qu'il a reçu.
+const LT_WORDS = { hello: 'bonjour', the: 'le', your: 'votre', order: 'commande', has: 'a', been: 'été', shipped: 'expédiée', thank: 'merci',
+  you: 'vous', for: 'pour', click: 'cliquez', here: 'ici', to: 'pour', track: 'suivre', it: 'la', meeting: 'réunion', is: 'est',
+  tomorrow: 'demain', and: 'et', see: 'voir', will: 'va', at: 'à', with: 'avec', all: 'toute', team: 'équipe', please: 'veuillez',
+  read: 'lire', message: 'message', from: 'de', before: 'avant', help: 'aide', this: 'ceci', best: 'meilleures', regards: 'salutations',
+  new: 'nouvelle', room: 'salle' };
+const LT_FR = new Set('le la les et est des une un pour vous nous que qui dans du au sur pas avec ce cette votre'.split(' '));
+const ltLog = [];
+const ltDetect = (s) => {
+  const words = String(s).toLowerCase().match(/\p{L}+/gu) || [];
+  return words.filter((w) => Object.hasOwn(LT_WORDS, w)).length >= words.filter((w) => LT_FR.has(w)).length ? 'en' : 'fr';
+};
+const ltWord = (w) => {
+  const v = Object.hasOwn(LT_WORDS, w.toLowerCase()) ? LT_WORDS[w.toLowerCase()] : null;
+  return !v ? w : /^[A-Z]/.test(w) ? v[0].toUpperCase() + v.slice(1) : v;
+};
+const ltText = (s) => s.replace(/\b[A-Za-z]+\b/g, ltWord);
+const ltHtml = (s) => s.split(/(<[^>]*>)/).map((x, i) => (i % 2 ? x : ltText(x))).join('');
+async function fakeTranslator(req, res, url) {
+  const j = (o, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  const p = url.pathname.slice(3);
+  if (p === '/languages' && req.method === 'GET') {
+    return j([{ code: 'en', name: 'English', targets: ['en', 'es', 'fr'] }, { code: 'es', name: 'Spanish', targets: ['en', 'es'] }, { code: 'fr', name: 'French', targets: ['en', 'es', 'fr'] }]);
+  }
+  if (req.method !== 'POST' || !['/detect', '/translate'].includes(p)) return j({ error: 'Not Found' }, 404);
+  let b;
+  try { b = JSON.parse((await body(req)).toString('utf8') || '{}'); } catch { return j({ error: 'Invalid request: unable to parse JSON' }, 400); }
+  if (process.env.MOCK_LT_KEY && b.api_key !== process.env.MOCK_LT_KEY) return j({ error: 'Invalid API key' }, 403);
+  if (p === '/detect') { ltLog.push({ detect: true, q: String(b.q ?? '').slice(0, 300) }); return j([{ language: ltDetect(b.q), confidence: 90 }]); }
+  const list = (Array.isArray(b.q) ? b.q : [b.q]).map((s) => String(s ?? '')), most = Number(process.env.MOCK_LT_BATCH) || 0;
+  ltLog.push({ n: list.length, source: b.source, target: b.target, format: b.format, q: list });
+  if (ltLog.length > 200) ltLog.shift();
+  if (most && list.length > most) return j({ error: `Invalid request: request (${list.length}) exceeds text limit (${most})` }, 400);
+  const out = list.map((s) => (b.target !== 'fr' ? s : b.format === 'html' ? ltHtml(s) : ltText(s)));
+  const found = list.map((s) => ({ confidence: 90, language: ltDetect(s) }));
+  return j({ translatedText: Array.isArray(b.q) ? out : out[0], ...(b.source === 'auto' ? { detectedLanguage: Array.isArray(b.q) ? found : found[0] } : {}) });
+}
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (process.env.MOCK_TESTS && url.pathname === '/muet.png') return; // ne répond jamais
@@ -537,9 +577,11 @@ const server = http.createServer(async (req, res) => {
     if (url.searchParams.has('expire')) for (const id of uploads) blobs.delete(id);
     if (url.searchParams.has('oublie')) blobs.delete(url.searchParams.get('oublie'));
     if (url.searchParams.has('envois')) return res.end(JSON.stringify(sentLog));
+    if (url.searchParams.has('traductions')) return res.end(JSON.stringify(ltLog));
     full = url.searchParams.has('plein');
     return res.end('ok');
   }
+  if (url.pathname.startsWith('/lt/')) return fakeTranslator(req, res, url);
   // « Bearer jeton-demo » : pour éprouver la connexion par jeton d'accès (Fastmail et consorts).
   if (req.headers.authorization !== AUTH && req.headers.authorization !== 'Bearer jeton-demo') { res.writeHead(401, { 'WWW-Authenticate': 'Basic' }); return res.end(); }
   const j = (o, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };

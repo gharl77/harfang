@@ -43,6 +43,7 @@ database.
 - **On a phone**: full-screen layout, gestures, installable on the Home Screen
 - **Accessibility**: text up to 200%, a more legible or dyslexia font, reduced motion, high contrast, screen reader
   announcements
+- **Translation**, if you want it: a message in another language translates in one click, through a LibreTranslate you host
 - Settings that follow you from one device to another
 - **Several accounts**: optional local sign-in, with as many mail accounts per person as you like — each
   with its own title and colored badge — and an administrator who manages the people; a backup every night
