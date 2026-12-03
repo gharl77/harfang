@@ -73,7 +73,7 @@ try {
   ok(r?.g === 'En retard|Aujourd’hui|Sans échéance' && r.n === 3 && r.rouge, 'la liste réunit tous les dossiers, le plus pressé d’abord', r);
   r = await step('terminé', `row('Hydro').click(); await until(() => $('.rd-due')); $('.rd-due .ibtn').click(); await until(() => rows() === 2, 5000); await wait(400); const sans = await words(/facture/i); $$('.toast').at(-1).querySelector('.linkbtn').click(); await until(() => rows() === 3, 5000); await wait(400); return { sans, avec: await words(/facture/i) };`);
   ok(r?.sans === '' && /^harfang-afaire/.test(r.avec), '… terminé : il s’en va ; annulé, il revient avec son échéance', r);
-  r = await step('agenda', `await agenda(); await until(() => seen(/facture/i).length, 6000); const n = seen(/facture/i).length; seen(/facture/i)[0].click(); await until(() => /facture/i.test($('.rd-head h2')?.textContent || ''), 6000); return { n, t: $('.rd-head h2')?.textContent };`);
+  r = await step('agenda', `await agenda(); await until(() => seen(/facture de novembre/i).length, 6000); const n = seen(/facture de novembre/i).length; seen(/facture de novembre/i)[0].click(); await until(() => /facture/i.test($('.rd-head h2')?.textContent || ''), 6000); return { n, t: $('.rd-head h2')?.textContent };`);
   ok(r?.n >= 1 && /facture/i.test(r.t || ''), '… l’agenda montre les échéances, un clic ouvre le message', r);
 
   // ----- d'un compte à l'autre -----
