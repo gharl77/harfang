@@ -287,13 +287,22 @@ try {
     refresh(); await wait(900);
     const kept = $('.quick-text')?.value;
     clearToasts();
+    // Le volet se redessine pendant l'envoi (une actualisation, la réponse qui arrive) : le texte envoyé n'y revient pas.
+    const reader = await module('reader.js'), f0 = window.fetch; let redrawn = false;
+    window.fetch = function (u, o) {
+      const p = f0.apply(this, arguments);
+      if (redrawn || !String(o?.body || '').includes('EmailSubmission/set')) return p;
+      // La réponse du serveur tarde ; le volet se redessine entre-temps.
+      redrawn = true; setTimeout(() => reader.renderReader(), 300);
+      return p.then((res) => new Promise((ok) => setTimeout(() => ok(res), 900)));
+    };
     $('.quick-text').focus(); key('Enter', { ctrlKey: true });
     const sentWhere = async (subject) => (await jm([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-sent', subject } }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['to', 'subject', 'inReplyTo', 'preview', 'bodyValues', 'textBody', 'htmlBody'], fetchAllBodyValues: true }, 'e']]))[1][1].list;
     let seen = false;
     const went = await until(async () => { seen ||= !!$('.comp-editor'); const l = await sentWhere('RE: Samedi au lac'); return l.length && l; }, 9000);
-    await until(() => /Message envoyé/.test(toasts()), 4000);
+    await until(() => /Message envoyé/.test(toasts()), 4000); window.fetch = f0; await wait(300);
     const m = went?.[0], body = m && Object.values(m.bodyValues || {}).map((v) => v.value).join(' ');
-    const sent = m && [m.to.map((a) => a.email).join(), m.subject, !!m.inReplyTo?.length, /Oui, j’y serai\./.test(body), /Tu viens samedi \?/.test(body), /Message envoyé/.test(toasts()), !!$('.comp-editor'), seen, $('.quick-text')?.value];
+    const sent = m && [m.to.map((a) => a.email).join(), m.subject, !!m.inReplyTo?.length, /Oui, j’y serai\./.test(body), /Tu viens samedi \?/.test(body), /Message envoyé/.test(toasts()), !!$('.comp-editor'), seen, $('.quick-text')?.value, redrawn];
     // Ce qui l'empêche de partir (ici, une pièce jointe annoncée mais absente) : la rédaction s'ouvre, le texte déjà écrit.
     type($('.quick-text'), 'Ci-joint le plan.');
     $('.quick-text').focus(); key('Enter', { ctrlKey: true });
@@ -312,8 +321,8 @@ try {
     await shut();
     return { shown, kept, sent, shownUp, more };`);
   ok(/Répondre à Maude Gagnon/.test(r?.shown?.[0]) && r.shown[1] === 'none' && r.kept === 'Oui, j’y serai.', 'réponse rapide : sous le message, « Répondre à Maude Gagnon… » ; le texte tapé reste quand le volet se redessine', r && { shown: r.shown, kept: r.kept });
-  ok(r?.sent && r.sent[0] === 'maude@exemple.test' && r.sent[1] === 'RE: Samedi au lac' && r.sent[2] && r.sent[3] && r.sent[4] && r.sent[5] && !r.sent[6] && !r.sent[7] && r.sent[8] === '',
-    '… Ctrl+Entrée l’envoie sans ouvrir la rédaction : à l’expéditeur, en réponse, le message cité dessous ; « Message envoyé »', r?.sent);
+  ok(r?.sent && r.sent[0] === 'maude@exemple.test' && r.sent[1] === 'RE: Samedi au lac' && r.sent[2] && r.sent[3] && r.sent[4] && r.sent[5] && !r.sent[6] && !r.sent[7] && r.sent[8] === '' && r.sent[9],
+    '… Ctrl+Entrée l’envoie sans ouvrir la rédaction : à l’expéditeur, en réponse, le message cité dessous ; « Message envoyé » ; la case reste vide même si le volet se redessine pendant l’envoi', r?.sent);
   ok(r?.shownUp?.[0] && r.shownUp[1] === 'RE: Samedi au lac' && r.shownUp[2] && r.more?.[0] === 'Je regarde ça demain.',
     '… ce qui l’empêche de partir l’ouvre dans la rédaction, texte compris ; « Continuer dans la rédaction » aussi, le curseur à sa suite', r && { shownUp: r.shownUp, more: r.more });
 

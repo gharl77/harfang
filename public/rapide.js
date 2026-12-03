@@ -47,12 +47,19 @@ export function quickReply(e, key, help = null) {
   async function go(send) {
     const text = area.value.replace(/\s+$/, '');
     if (send && !text.trim()) return area.focus();
+    // Pendant l'envoi, le texte n'est plus gardé : un volet redessiné entre-temps (une actualisation, l'arrivée de la réponse
+    // elle-même) montre une case vide, pas le texte qui part — on ne l'enverra pas deux fois.
+    const was = kept.get(key);
+    kept.delete(key);
     box.classList.add('is-busy'); area.disabled = sendBtn.disabled = true;
     const mode = all && state.all ? 'replyAll' : 'reply';
     let ok = false;
     try { ok = await composer.open({ mode, email: e, quick: { text, send } }); } finally {
-      // Parti, ou dans la rédaction : il n'est plus ici. Sinon (le brouillon ouvert n'a pas pu être enregistré), il reste.
-      if (ok !== false) { kept.delete(key); area.value = ''; box.classList.remove('is-open'); grow(); }
+      // Parti, ou dans la rédaction : il n'est plus ici. Sinon (le brouillon ouvert n'a pas pu être enregistré), il reste,
+      // dans la case redessinée s'il y en a une.
+      if (ok !== false) { area.value = ''; box.classList.remove('is-open'); grow(); }
+      else if (area.isConnected) { if (was) kept.set(key, was); else keep(); }
+      else put(text);
       box.classList.remove('is-busy'); area.disabled = sendBtn.disabled = false;
     }
   }

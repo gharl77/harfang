@@ -2,6 +2,15 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+- **Réponse rapide** : une réponse envoyée ne revient plus dans sa case quand la conversation se redessine pendant l'envoi
+  (on aurait pu l'envoyer deux fois). Vu par les essais dans Safari, sur un poste lent ; un essai le provoque maintenant à
+  coup sûr.
+
+- **Quick reply**: a sent reply no longer comes back into its box when the conversation is redrawn while it is being sent
+  (it could have been sent twice). Caught by the tests in Safari, on a slow machine; a test now makes it happen every time.
+
 ## 2026.12.4 — 3 décembre 2026
 
 Les images des gens que vous connaissez, sans question ; Google Agenda ; les clés d'accès (Face ID, Touch ID) ; les boîtes
