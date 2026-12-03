@@ -269,7 +269,7 @@ try {
 
   r = await step('toutes les boîtes', `
     $('.rail .acct').click();
-    await until(() => $$('.all-row').length > 6, 9000);
+    await until(() => $$('.all-row').length > 6 && new Set($$('.all-row .all-top small').map((s) => s.textContent)).size > 1, 9000);
     const titles = new Set($$('.all-row .all-top small').map((s) => s.textContent));
     const before = $$('.all-row').length; clearToasts();
     const first = $('.all-row'); const subject = first.querySelector('.all-subject').textContent;
