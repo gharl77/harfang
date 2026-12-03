@@ -157,11 +157,22 @@ export function signInAgain(resume) {
       if (!signed) return dlg.showModal(); // certains navigateurs ferment malgré tout au second Échap
       removeEventListener('focus', back); document.removeEventListener('visibilitychange', back);
       document.body.classList.remove('locked'); dlg.remove(); asking = null;
-      // Le curseur revient où il était. Safari peut encore tenir la page pour inerte jusqu'au prochain affichage (la fenêtre
-      // vient de se fermer), ou le perdre un peu après, sur un appareil lent : pendant dix secondes, tant que la personne n'a ni
-      // cliqué, ni tapé, on l'y remet.
+      // Le curseur revient où il était. Safari peut encore tenir la page pour inerte un moment après la fermeture de la
+      // fenêtre, plus longtemps sur un appareil lent, ou le perdre un peu après : pendant dix secondes, tant que la personne
+      // n'a ni cliqué ni tapé ailleurs, on l'y remet, à intervalles. Si elle se remet à écrire alors qu'il n'est nulle part,
+      // sa première touche le ramène, et va dans le texte (pas à un raccourci).
       let acted = false;
-      const mark = () => { acted = true; }, marks = ['pointerdown', 'keydown', 'input'];
+      const nowhere = () => !document.activeElement || document.activeElement === document.body;
+      const mark = (e) => {
+        if (e.type === 'keydown') {
+          if (/^(Shift|Control|Alt|Meta|CapsLock|Fn)$/.test(e.key)) return;
+          if (!acted && nowhere() && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key.length === 1 || /^(Enter|Backspace|Delete)$/.test(e.key))) {
+            refocus(true);
+            if (document.activeElement === typing) return e.stopPropagation();
+          }
+        }
+        acted = true;
+      }, marks = ['pointerdown', 'keydown', 'input'];
       const refocus = (first) => {
         if (acted || !typing?.isConnected || document.querySelector('dialog[open]')) return;
         const sel = getSelection(), lost = document.activeElement !== typing;
@@ -173,7 +184,7 @@ export function signInAgain(resume) {
       typing?.addEventListener('blur', soon);
       refocus(true);
       requestAnimationFrame(soon);
-      setTimeout(refocus, 1500);
+      for (const ms of [50, 150, 300, 600, 1000, 1500, 2500, 4000, 6500]) setTimeout(refocus, ms);
       setTimeout(() => { refocus(); for (const k of marks) removeEventListener(k, mark, true); typing?.removeEventListener('blur', soon); }, 10000);
       trace.info('session rouverte sur place');
       resolve(true); resume();

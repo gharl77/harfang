@@ -450,19 +450,29 @@ try {
   // ----- session expirée -----
   r = await step('session expirée, rédaction', `
     const t0 = performance.now(), trail = [], who = (x) => x ? [x.tagName, x.className].join('.').slice(0, 40) : '-';
-    const note = (e) => trail.length < 30 && trail.push([Math.round(performance.now() - t0), e.type, who(e.target), who(e.relatedTarget)].join(' '));
+    const note = (e) => { trail.push([Math.round(performance.now() - t0), e.type, who(e.target), who(e.relatedTarget)].join(' ')); if (trail.length > 16) trail.shift(); };
     document.addEventListener('focusin', note, true); document.addEventListener('focusout', note, true);
-    await write('Garde session', 'Début du texte. '); await saved(); await api('/api/logout'); $('.comp-editor').focus(); document.execCommand('insertText', false, 'Dernières frappes. ');
+    await write('Garde session', 'Début du texte. '); const ed = $('.comp-editor'); await saved(); await api('/api/logout'); $('.comp-editor').focus(); document.execCommand('insertText', false, 'Dernières frappes. ');
     const d = await locked(); if (!d) return null;
     const look = () => { const s = getComputedStyle($('#app')); return s.visibility + s.opacity; }, out = { hidden: look(), name: d.querySelector('input[name=username]').value, title: document.title };
     await answer(d, 'mauvais'); out.refused = await until(() => d.querySelector('.form-error').textContent); d.dispatchEvent(new Event('cancel', { cancelable: true })); d.close(); await wait(200); out.stays = !!dlg()?.matches('.relogin');
     $('.comp-status').textContent = ''; await answer(d, 'demo'); await until(() => !dlg()); out.back = look(); out.resumed = !!(await saved()); out.drafts = (await idsIn('m-drafts', 'Dernières frappes')).length;
-    out.focus = document.activeElement === $('.comp-editor'); if (!out.focus) { out.where = [document.activeElement?.tagName, document.activeElement?.className, !!document.activeElement?.closest('dialog')].join(' '); out.trail = trail.slice(-12); }
+    out.focus = document.activeElement === $('.comp-editor');
+    if (!out.focus) {
+      out.where = [document.activeElement?.tagName, document.activeElement?.className, !!document.activeElement?.closest('dialog')].join(' ');
+      out.same = ed === $('.comp-editor'); out.page = [document.hasFocus(), document.visibilityState, /de nouveau connecté/.test(toasts())].join(' ');
+      const t1 = performance.now(); out.late = (await until(() => document.activeElement === $('.comp-editor'), 3000)) ? Math.round(performance.now() - t1) : -1; out.trail = trail.slice();
+    }
     document.removeEventListener('focusin', note, true); document.removeEventListener('focusout', note, true);
+    // Le curseur s'est perdu et la personne se remet à écrire : sa première touche (« / », un raccourci ailleurs) le ramène,
+    // sans ouvrir la recherche, et son texte va à sa place.
+    document.activeElement?.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
     $('.comp-status').textContent = ''; document.execCommand('insertText', false, 'Et la suite.'); await saved(); out.more = (await idsIn('m-drafts', 'Et la suite')).length; out.text = $('.comp-editor').textContent.replace(/\u00a0/g, ' ');
     $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); return out;`);
   ok(r?.hidden === 'hidden0' && r.name === 'demo@exemple.test' && r.title === 'Harfang' && r.refused === 'Identifiants refusés' && r.stays, 'session expirée pendant une rédaction : mot de passe redemandé sur place, courrier caché', r);
-  ok(r?.back === 'visible1' && r.resumed && r.drafts === 1 && r.focus && r.more === 1 && /Début du texte\. Dernières frappes\. Et la suite\./.test(r.text), '… puis la rédaction reprend, dernières frappes comprises', r);
+  ok(r?.back === 'visible1' && r.resumed && r.drafts === 1 && r.more === 1 && /Début du texte\. Dernières frappes\. Et la suite\./.test(r.text), '… puis la rédaction reprend, dernières frappes comprises, et la suite va à sa place', r);
+  ok(r && (r.focus || r.late >= 0), '… le curseur revient de lui-même dans le texte', r && { focus: r.focus, late: r.late, where: r.where, same: r.same, page: r.page, trail: r.trail });
+  if (r && !r.focus) console.log(`   (curseur revenu ${r.late >= 0 ? `${r.late} ms après la vérification` : 'jamais en 3 s'} ; ${r.page})`);
   r = await step('session expirée, envoi', `
     const ui = await module('ui.js'); ui.prefs.undoSend = '5'; await write('Garde envoi', 'À envoyer.'); const i = $('.comp-fields .recips input'); i.focus(); i.value = 'ami@exemple.test;'; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(150);
     $('.comp-bar .btn.primary').click(); await until(() => /5 secondes/.test(toasts())); await api('/api/logout');

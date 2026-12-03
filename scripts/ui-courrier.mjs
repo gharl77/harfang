@@ -621,7 +621,7 @@ try {
     r = await step('fenêtre de rédaction, seule', `
       await until(() => $('.comp-editor') && document.title.startsWith('Fenêtre à part'), 9000);
       const look = [document.body.classList.contains('alone'), getComputedStyle($('.top')).display, getComputedStyle($('.list')).display, !!$('.comp-pop'), $('.comp-subject').value, /Écrit à côté/.test($('.comp-editor').textContent), document.title];
-      window.close = () => { window.askedClose = true; };
+      window.close = () => { window.askedClose = true; Object.defineProperty(window, 'closed', { configurable: true, get: () => true }); };
       clearToasts();
       $('.comp-bar .btn.primary').click();
       await until(() => window.askedClose, 12000);

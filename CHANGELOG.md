@@ -109,7 +109,7 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **Une fuite corrigée en mode IMAP** : une demande qui dépendait d'une autre déjà en échec (l'agenda d'un compte qui n'en a pas, par exemple) laissait derrière elle une minuterie qui ne s'arrêtait jamais ; il s'en ajoutait une toutes les dix minutes par compte, chacune avec une erreur au journal.
 - Les rappels d'agenda ne redemandent plus à un serveur qui a déjà dit non, et suivent les changements faits aux réglages d'un compte sans attendre un redémarrage.
 - Un message montré pendant qu'une fenêtre de compte est ouverte ne disparaît plus avec elle.
-- **Après une reconnexion en pleine rédaction**, le curseur revient dans le texte même quand Safari tient la page pour inerte un instant de plus (vu sur un Mac chargé) : la suite de ce qu'on tape ne se perd plus.
+- **Après une reconnexion en pleine rédaction**, le curseur revient dans le texte même quand Safari tient la page pour inerte un moment de plus (vu sur un Mac chargé) : Harfang l'y remet à intervalles, et la première touche tapée l'y ramène. La suite de ce qu'on tape ne se perd plus, et ne déclenche pas un raccourci.
 - **Essais** : 7 de plus pour les agendas (gros, trop gros, Google qui ne change pas, adresses d'agendas publiés) et la fuite, 2 pour le passage d'une adresse vers les agendas abonnés, et 2 parcours d'interface (l'adresse d'un agenda Google mise dans le champ CalDAV d'un compte, les messages d'une fenêtre de compte).
 
 **Entretien**
@@ -225,7 +225,7 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 - **A leak fixed in IMAP mode**: a request that depended on another one that had already failed (the calendar of an account that has none, for instance) left behind a timer that never stopped; one more was added every ten minutes per account, each with an error in the log.
 - Calendar reminders no longer ask again a server that already said no, and follow changes made to an account's settings without waiting for a restart.
 - A message shown while an account window is open no longer disappears with it.
-- **After signing in again while writing**, the cursor goes back into the text even when Safari keeps the page inert a moment longer (seen on a busy Mac): what you type next is no longer lost.
+- **After signing in again while writing**, the cursor goes back into the text even when Safari keeps the page inert a while longer (seen on a busy Mac): Harfang keeps putting it back, and the first key you type brings it back. What you type next is no longer lost, nor taken as a shortcut.
 - **Tests**: 7 more for calendars (large, too large, Google not changing, published calendar addresses) and the leak, 2 for moving an address to subscribed calendars, and 2 interface flows (a Google calendar address put in an account's CalDAV field, the messages of an account window).
 
 **Maintenance**
