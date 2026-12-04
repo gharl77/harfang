@@ -3,8 +3,9 @@ LABEL org.opencontainers.image.title="Harfang" \
       org.opencontainers.image.description="Self-hosted webmail for JMAP and IMAP mail servers" \
       org.opencontainers.image.source="https://github.com/gharl77/harfang" \
       org.opencontainers.image.licenses="MIT"
+# Les correctifs d'Alpine publiés depuis l'image de Node.js (la veille des failles le surveille : voir scripts/veille.mjs).
 # /data appartient à l'utilisateur du conteneur : un volume nommé fonctionne sans réglage.
-RUN apk add --no-cache tzdata && mkdir -p /data && chown node:node /data
+RUN apk upgrade --no-cache && apk add --no-cache tzdata && mkdir -p /data && chown node:node /data
 WORKDIR /app
 # Les bibliothèques ne servent qu'au mode IMAP/SMTP ; les scripts d'installation ne sont pas exécutés.
 COPY package.json package-lock.json ./

@@ -26,7 +26,9 @@ import { RULES, createRules } from './lib/regles.js';
 import { createOnce, numbered } from './lib/une-fois.js';
 import { createKeys, keyFile, keyRoutes } from './lib/cles.js';
 import { deviceRoutes, devicesFile } from './lib/appareils.js';
+import { langOf, putInInbox, room, seenIp, signInWords } from './lib/connexions.js';
 import { createVersions } from './lib/versions.js';
+import { createFileLinks } from './lib/liens.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -295,6 +297,8 @@ const relay = createRelay({ log, HttpError });
 const bimi = createBimi({ fetchBytes: relay.fetchBytes, log });
 // Traduire un message par un LibreTranslate (TRANSLATE_URL), à la demande de la personne (voir lib/traduction.js).
 const translator = createTranslator({ log, HttpError });
+// Les gros fichiers envoyés en lien (FILE_LINKS, voir lib/liens.js).
+const fileLinks = createFileLinks({ dataDir: DATA_DIR, log, HttpError });
 // L'assistant (facultatif) : résumer une conversation, proposer une réponse, par le modèle que l'administrateur choisit
 // (ASSISTANT_URL, ASSISTANT_MODEL ; voir lib/assistant.js).
 const assistant = createAssistant({ log, HttpError });
@@ -312,7 +316,7 @@ async function handleFeeds(req, res, url, p, person, allowed = null) {
 }
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
-  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : []), ...(tasks.serves(s.caps) ? [TASKS] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), ...(relay.off ? {} : { relay: true }), ...(bimi.off ? {} : { bimi: true }), ...(translator.off ? {} : { translate: true }), ...(assistant.off ? {} : { assistant: { model: assistant.model, where: assistant.where, max: assistant.most } }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
+  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : []), ...(tasks.serves(s.caps) ? [TASKS] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), ...(relay.off ? {} : { relay: true }), ...(bimi.off ? {} : { bimi: true }), ...(translator.off ? {} : { translate: true }), ...(fileLinks.off ? {} : { fileLinks: fileLinks.info() }), ...(assistant.off ? {} : { assistant: { model: assistant.model, where: assistant.where, max: assistant.most } }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
   ...(s.shared?.length ? { shared: s.shared } : {}), ...(s.principals ? { principals: s.principals, me: s.me || '' } : {}), ...(versions.newer() ? { newer: versions.newer() } : {}),
 });
 
@@ -484,9 +488,28 @@ function pipeBody(r, res) {
 // Une session ouverte : son témoin, et celui de l'appareil (« typed » : le nom saisi, auquel il se rattache).
 function opened(req, res, { s, name, authz, remember, typed, by = '' }) {
   log('info', 'connexion.ok', { utilisateur: mask(name), ip: clientIp(req), duree: remember ? '30j' : 'session', ...(by ? { par: by } : authz.startsWith('Bearer') ? { par: 'jeton' } : {}) });
+  if (!device.known(req, typed)) signInAlert(req, { who: keyNo(name), name, prefs: prefsOfKey(name), tools: () => toolsOf({ s, auth: { a: authz, u: name }, creds: imap ? credsOf(authz) : null, imap }), address: String(s.username || name) });
   const days = remember ? 30 : 1;
   const token = seal({ u: name, a: authz, r: remember ? 1 : 0, t: devices.stamp(keyNo(name)), sid: crypto.randomBytes(9).toString('base64url'), exp: Date.now() + days * DAY });
   return json(res, 200, { ...publicSession(s, name), ...(remember ? { lasting: true } : {}) }, { 'Set-Cookie': [cookieHeader(req, token, remember ? days * 86400 : null), device.header(req, typed)] });
+}
+// Les réglages qu'une personne a enregistrés sur le serveur (voir /api/prefs).
+const prefsOfKey = (key) => { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'prefs', crypto.createHash('sha256').update(String(key).trim().toLowerCase()).digest('hex') + '.json'), 'utf8')) || {}; } catch { return {}; } };
+// Avis de nouvelle connexion (voir lib/connexions.js) : un appareil, ou un navigateur, où la personne n'était jamais entrée.
+// L'entrée n'attend pas l'avis ; un avis qui échoue se note, sans plus. « tools » : de quoi déposer le message dans la boîte de
+// réception ; « push(mots) » : les notifications des comptes locaux, qui rendent combien sont parties.
+function signInAlert(req, { who, name, prefs, tools, address, push = null, local = false }) {
+  const ua = req.headers['user-agent'] || '', ip = seenIp(req), first = !devices.knows(who), label = signInWords({ ua }).label;
+  log('info', 'connexion.nouvel-appareil', { utilisateur: mask(name), appareil: label, ...(first ? { premiere: 'oui' } : {}) });
+  if (first || prefs.signinAlert === 'off' || !room(who)) return;
+  const lang = devices.langOf(who) || langOf(req.headers['accept-language']), link = String(process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+  const say = (l) => signInWords({ lang: l, ua, ip, zone: prefs.zone || '', local, link: link && /^https?:\/\//.test(link) ? link + '/?reglages=appareils' : '' });
+  (async () => {
+    const sent = push ? await push(say).catch((e) => { log('warn', 'connexion.avis', { raison: e.message }); return 0; }) : 0;
+    const t = tools && await tools();
+    if (t) { const w = say(lang); await putInInbox(t, { address, subject: w.subject, text: w.text, seen: sent > 0 }); }
+    log('info', 'connexion.avis', { utilisateur: mask(name), notifications: sent, message: t ? 'oui' : 'non' });
+  })().catch((e) => log('warn', 'connexion.avis', { utilisateur: mask(name), raison: e.message }));
 }
 // Les clés d'accès (Face ID, Touch ID…) du mode à serveur fixe. Chacune ouvre l'adresse et le mot de passe (ou le jeton) de la
 // personne, gardés chiffrés par le secret de son appareil ; le serveur de courriel les revérifie à chaque connexion. « keyNo » : le
@@ -563,7 +586,7 @@ async function handleApi(req, res, url) {
   req.user = mask(auth.u);
   if (p === '/api/cles' || p.startsWith('/api/cles/')) return fixedKeys.signed(req, res, p, { who: keyNo(auth.u), name: auth.u, display: auth.u, secret: () => Buffer.from(JSON.stringify({ u: auth.u, a: auth.a })) });
   const who = keyNo(auth.u);
-  devices.seen(auth.sid, who, { ua: req.headers['user-agent'], exp: auth.exp, t: auth.t });
+  devices.seen(auth.sid, who, { ua: req.headers['user-agent'], exp: auth.exp, t: auth.t, lang: langOf(req.headers['accept-language']) });
   if (p === '/api/appareils' || p.startsWith('/api/appareils/')) {
     return deviceApi(req, res, p, url, { who, sid: auth.sid, alive: (x) => !devices.cutOff(who, x), othersOut: () => {
       // Une session d'avant les numéros de session en reçoit un : elle reste ouverte, les autres non.
@@ -576,6 +599,7 @@ async function handleApi(req, res, url) {
   }
   if (p.startsWith('/api/feeds')) return handleFeeds(req, res, url, p, auth.u);
   if (p === '/api/img') return relay.serve(req, res, url, auth.u);
+  if (p === '/api/liens' || p.startsWith('/api/liens/')) return fileLinks.serve(req, res, url, p, auth.u, { readJson, json });
   if (p === '/api/bimi') return bimi.serve(req, res, url);
   if (p === '/api/traduire' || p.startsWith('/api/traduire/')) return translator.serve(req, res, p, auth.u, { readJson, json });
   if (p === '/api/assistant') return assistant.serve(req, res, p, auth.u, { readJson });
@@ -902,7 +926,7 @@ function cannotStart(e) {
 const localModule = LOCAL ? await import('./lib/local.js') : null;
 const makeLocal = (deps) => { try { return localModule.createLocal(deps); } catch (e) { return cannotStart(e); } };
 const local = LOCAL ? makeLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, takeTry, device, samePerson, renewable, devices, deviceApi, versions,
-  handleMail, handleFeeds, book, tasks, feeds, relay, bimi, translator, assistant, rules, once, toolsOf, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
+  handleMail, handleFeeds, book, tasks, feeds, relay, bimi, translator, assistant, fileLinks, rules, once, toolsOf, signInAlert, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
 const store = local?.store ?? null;
 
 if (!LOCAL) (await import('./lib/backup.js')).createBackup({ dataDir: DATA_DIR, store: null, log });
@@ -954,6 +978,8 @@ function serveStatic(req, res, url) {
 // Le travailleur de service, précédé des deux modules dont il se sert : bien des navigateurs ne savent pas lui en faire charger.
 const bare = (file) => fs.readFileSync(path.join(PUBLIC, file), 'utf8').replace(/^import .*$/gm, '').replace(/^export (?=const |let |function |async )/gm, '');
 const worker = () => `// ${BUILD}\n` + ['parts.js', 'notice.js', 'sw.js'].map(bare).join('\n'); // chaque version refait sa copie de la page hors ligne
+// Le chemin tel que le journal le montre : sans le jeton d'un lien de fichier, ni le numéro d'une pièce.
+const shownPath = (p) => String(p ?? '').replace(/^\/api\/blob\/.*/, '/api/blob/…').replace(/^\/(f|api\/liens)\/[A-Za-z0-9_-]{32}/, '/$1/…');
 const asked = new Set(); // demandes en cours
 const live = new Set();  // … dont les flux en direct, qui ne finissent jamais d'eux-mêmes
 const server = http.createServer(async (req, res) => {
@@ -971,15 +997,17 @@ const server = http.createServer(async (req, res) => {
   if (isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   res.on('finish', () => {
     if (!url || url.pathname === '/healthz') return;
-    const api = url.pathname.startsWith('/api/');
+    const api = url.pathname.startsWith('/api/'), chemin = shownPath(url.pathname);
     // Chaque appel d'API en mode débogage ; les erreurs du serveur à tous les niveaux.
-    if (res.statusCode >= 500) log('error', 'http', { methode: req.method, chemin: url.pathname, statut: res.statusCode, ms: Date.now() - started, utilisateur: req.user });
-    else if (api || res.statusCode >= 400) log('debug', 'http', { methode: req.method, chemin: url.pathname.replace(/^\/api\/blob\/.*/, '/api/blob/…'), statut: res.statusCode, ms: Date.now() - started, utilisateur: req.user, jmap: req.detail });
+    if (res.statusCode >= 500) log('error', 'http', { methode: req.method, chemin, statut: res.statusCode, ms: Date.now() - started, utilisateur: req.user });
+    else if (api || res.statusCode >= 400) log('debug', 'http', { methode: req.method, chemin, statut: res.statusCode, ms: Date.now() - started, utilisateur: req.user, jmap: req.detail });
   });
   try {
     url = new URL(req.url, 'http://x');
     if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+    // La page d'un fichier envoyé en lien, ouverte par qui l'a reçu : publique.
+    if (url.pathname.startsWith('/f/')) return fileLinks.servePublic(req, res, url);
     // Le travailleur de service est servi sans extension : certains proxys gardent les « .js » en cache
     // pendant des heures, ce qui empêcherait ses mises à jour d'arriver.
     if (url.pathname === '/sw') {
@@ -994,10 +1022,10 @@ const server = http.createServer(async (req, res) => {
     if (res.headersSent) return res.destroy();
     // Une panne de la base ou du disque se dit clairement : la personne peut alors prévenir qui s'en occupe.
     const trouble = e instanceof HttpError ? '' : storeTrouble(e);
-    if (trouble) { log('error', 'base', { chemin: url?.pathname, raison: e.message }); return json(res, 507, { error: trouble }); }
+    if (trouble) { log('error', 'base', { chemin: shownPath(url?.pathname), raison: e.message }); return json(res, 507, { error: trouble }); }
     const status = e.status || 500;
-    if (!(e instanceof HttpError)) log('error', 'erreur-interne', { chemin: url?.pathname, raison: e.stack || e.message });
-    else if (status >= 500) log('warn', 'amont', { chemin: url?.pathname, statut: status, raison: e.message });
+    if (!(e instanceof HttpError)) log('error', 'erreur-interne', { chemin: shownPath(url?.pathname), raison: e.stack || e.message });
+    else if (status >= 500) log('warn', 'amont', { chemin: shownPath(url?.pathname), statut: status, raison: e.message });
     const headers = status === 401 ? { 'Set-Cookie': cookieHeader(req, '', 0) } : {};
     json(res, status, { error: e instanceof HttpError ? e.message : 'Erreur interne' }, headers);
   }

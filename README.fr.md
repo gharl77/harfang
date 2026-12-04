@@ -30,22 +30,25 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
 - **Rédaction** : répondre, répondre à tous, transférer, mise en forme, images dans le texte, pièces
   jointes, brouillons automatiques, signatures, modèles à champs (`{prénom}`, `{objet}`…), « @ » pour mentionner et
   ajouter quelqu'un, annulation de l'envoi ; lire un message pendant qu'on écrit ; réponse rapide sous la conversation ;
-  rédaction dans sa propre fenêtre ; réactions d'un emoji, au format de Gmail
+  rédaction dans sa propre fenêtre ; réactions d'un emoji, au format de Gmail ; « Envoyer et archiver » ; les gros fichiers
+  envoyés en lien ; ses disponibilités, tirées de l'agenda
 - **Règles** : classement automatique à plusieurs conditions et actions, aussi sur ce qui est déjà reçu ; expéditeurs bloqués et
   approuvés ; sous-adresses (vous+boutique@) à donner aux sites ; réponse d'absence — par le serveur ou, s'il n'en offre pas,
   par Harfang
 - **Suivi** : rappel si personne ne répond, report d'un message, page des infolettres pour s'en défaire
-- **Recherche** : dossier courant ou partout, avec opérateurs (`de:` `à:` `objet:` `avant:` `après:`)
+- **Recherche** : dossier courant ou partout, avec opérateurs (`de:` `à:` `objet:` `avant:` `après:`) ; ou dite en mots de tous
+  les jours, avec l'assistant
 - **Contacts** : le carnet d'adresses du serveur ou, s'il n'en a pas, celui que Harfang tient ; la fiche d'une personne d'un clic
 - **Agenda** : mois, semaine et journée heure par heure, répétitions, invités, réunions en ligne, rappels ¹ ; ceux de tous vos
   comptes ensemble, agendas abonnés (`.ics`), anniversaires, glisser pour déplacer, un événement tiré d'un message
-- **Tâches** : des choses à faire en dehors des courriels, par échéance, en plusieurs listes, montrées aussi dans l'agenda ; celles
-  de votre serveur d'agenda, que vos autres appareils voient, ou sinon une liste tenue par Harfang
+- **Tâches** : des choses à faire en dehors des courriels, par échéance, en plusieurs listes, montrées aussi dans l'agenda ; qui se
+  répètent et préviennent à l'échéance ; tirées d'un message d'un clic ; celles de votre serveur d'agenda, que vos autres
+  appareils voient, ou sinon une liste tenue par Harfang
 - **En direct** : les nouveaux courriels arrivent sans recharger ; notifications même application fermée, qui
   montrent ce que vous voulez du message, quand vous voulez, de qui vous voulez ¹
 - **Hors ligne** : rien de ce que vous écrivez n'est perdu, et tout reprend de soi-même ; au choix, l'appareil garde vos derniers
   messages : Harfang s'ouvre sans réseau, et ce que vous envoyez part au retour, une seule fois
-- **Sur téléphone** : affichage plein écran, gestes, installation sur l'écran d'accueil
+- **Sur téléphone** : affichage plein écran, gestes (ce que fait un balayage, au choix), installation sur l'écran d'accueil
 - **Accessibilité** : texte jusqu'à 200 %, police plus lisible ou pour la dyslexie, mouvement réduit, contraste élevé,
   annonces pour le lecteur d'écran
 - **Traduction**, si on le veut : un message dans une autre langue se traduit d'un clic, par un LibreTranslate installé chez
@@ -115,7 +118,9 @@ dépannage sont décrits dans le
 - Entrer avec Face ID, Touch ID ou Windows Hello (clés d'accès), sur les appareils où on l'active : ni visage ni
   empreinte ne quittent l'appareil, et ce que la clé ouvre reste chiffré par un secret que seul l'appareil sait refaire.
 - Les appareils connectés se voient dans les réglages (le genre d'appareil et de navigateur, sans adresse IP) : un
-  téléphone perdu se déconnecte d'ailleurs.
+  téléphone perdu se déconnecte d'ailleurs. Un avis prévient quand le compte s'ouvre sur un nouvel appareil.
+- Un gros fichier envoyé en lien s'ouvre par un lien de 192 bits tirés au hasard, qui expire (1, 7 ou 30 jours) ;
+  `FILE_LINKS=off` s'en passe.
 - Le contenu des courriels est affiché dans un cadre isolé, sans script ; tout chargement externe est
   bloqué tant que les images ne sont pas acceptées, et celles-ci passent alors par le serveur, qui ne laisse
   passer que de vraies images.

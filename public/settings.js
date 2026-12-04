@@ -22,6 +22,7 @@ import { makeSub, subRule, tagOf } from './sousadresse.js';
 import { SIZES, px } from './acces.js';
 import { langName, languagesNow } from './traduction.js';
 import { baseLang } from './langue.js';
+import { dropLink, linkUrl, readLinks } from './gros.js';
 
 // Les sections des paramètres, pour la palette de commandes (Ctrl+K) : les mêmes que dans la fenêtre, et à la même condition.
 export function settingsTabs(ctx) {
@@ -86,6 +87,9 @@ export function openSettings(ctx) {
     ]],
     list: [t('Liste des messages'), 'list', () => {
       const QUICK = [['archive', t('Archiver')], ['trash', t('Supprimer')], ['read', t('Lu / non lu')], ['flag', t('Indicateur')], ['todo', t('À faire')], ['pin', t('Épingler')], ['junk', t('Indésirable')]];
+      // Ce que fait une ligne qu'on balaie, dans chaque sens (voir swipeFor dans app.js).
+      const SWIPES = [['archive', t('Archiver')], ['trash', t('Supprimer')], ['read', t('Marquer comme lu ou non lu')], ['flag', t('Ajouter ou retirer l’indicateur')], ['move', t('Déplacer vers…')],
+        !ctx.noKeywords && ['snooze', t('Reporter…')], !ctx.noKeywords && ['todo', t('À faire…')], !ctx.noKeywords && ['pin', t('Épingler ou désépingler')], ['junk', t('Indésirable')], ['none', t('Aucune action')]].filter(Boolean);
       return [
         field(t('Aperçu du texte'), select('preview', [['0', t('Aucun')], ['1', t('1 ligne')], ['2', t('2 lignes')]])),
         field(t('Photo ou initiales de l’expéditeur'), toggle('avatars')),
@@ -94,6 +98,8 @@ export function openSettings(ctx) {
         h('div.setting.col', h('span.setting-label', t('Actions rapides au survol'), h('small', t('Les boutons qui apparaissent sur une ligne de la liste.'))),
           h('div.checks', QUICK.map(([key, label]) => h('label.inline', h('input.check', { type: 'checkbox', checked: prefs.quick.includes(key),
             onchange: (e) => { prefs.quick = QUICK.map((q) => q[0]).filter((k) => (k === key ? e.target.checked : prefs.quick.includes(k))); savePrefs(); ctx.refresh(); } }), h('span', label))))),
+        field(t('Balayer vers la droite'), select('swipeRight', SWIPES)),
+        field(t('Balayer vers la gauche'), select('swipeLeft', SWIPES), t('Sur un écran tactile, en faisant glisser une ligne de la liste. Chaque action reste aussi dans le menu d’une ligne (appui long).')),
         stepsSetting(ctx),
       ];
     }],
@@ -220,17 +226,23 @@ export function openSettings(ctx) {
       const paintTpl = () => tplList.replaceChildren(...(prefs.templates.length ? prefs.templates.map((tp) => h('div.item', icon('template', 16), h('span.item-name', tp.name),
         ibtn('trash', t('Supprimer « {0} »', tp.name), () => { prefs.templates = prefs.templates.filter((x) => x.name !== tp.name); savePrefs(); paintTpl(); }))) : [h('p.muted', t('Aucun modèle. Rédigez un message, puis choisissez « Modèles → Enregistrer comme modèle ».'))]));
       paintTpl();
+      // Les fichiers envoyés en lien (gros.js) : ce qu'il en reste sur le serveur, à copier ou à retirer.
+      const links = ctx.session?.fileLinks ? h('div.items.link-list', h('p.muted', t('Chargement…'))) : null;
+      if (links) whenShown(links, () => paintLinks(links));
       return [
         field(t('Police'), select('font', [['system', t('Système')], ['arial', 'Arial'], ['georgia', 'Georgia'], ['verdana', 'Verdana'], ['times', 'Times New Roman'], ['courier', 'Courier New']])),
         field(t('Taille du texte'), select('fontSize', [['10', '10 pt'], ['11', '11 pt'], ['12', '12 pt'], ['14', '14 pt']])),
         field(t('Annuler l’envoi'), select('undoSend', [['0', t('Désactivé')], ['5', t('5 secondes')], ['10', t('10 secondes')], ['20', t('20 secondes')], ['30', t('30 secondes')]]),
           t('Délai pendant lequel vous pouvez rattraper un message. Il part ensuite même si vous fermez Harfang.')),
         field(t('Vérifier les pièces jointes oubliées'), toggle('attachCheck'), t('Harfang demande avant d’envoyer un message qui parle d’une pièce jointe et n’en a pas.')),
+        field(t('Bouton « Envoyer et archiver »'), toggle('sendArchive'), t('Dans une réponse ou un transfert : le message part, et sa conversation quitte la boîte de réception pour les archives. Raccourci : Ctrl + Maj + Entrée.')),
         field(t('Répondre à tous par défaut'), toggle('replyAll'), t('S’applique à la touche R.')),
         // Les liens « mailto: » des autres sites : le navigateur demande lui-même son accord.
         isSecureContext && navigator.registerProtocolHandler && field(t('Adresses des autres sites'), h('button.btn', { type: 'button', onclick: () => { try { navigator.registerProtocolHandler('mailto', location.origin + '/?mailto=%s'); toast(t('Votre navigateur vous demande maintenant son accord. S’il ne demande rien, c’est déjà fait, ou refusé dans ses réglages.'), { timeout: 9000 }); } catch (e) { fail(e); } } }, t('Les ouvrir avec Harfang')), t('Cliquer une adresse de courriel, ailleurs sur le Web, ouvrira un nouveau message ici.')),
         ...sigs,
         h('div.setting.col', h('span.setting-label', t('Modèles de réponses'), h('small', t('Écrits dans un modèle, {prénom}, {nom}, {objet}, {date}, {heure} et {moi} se remplissent quand on l’insère.'))), tplList),
+        links && h('div.setting.col', { id: 'liens' }, h('span.setting-label', t('Fichiers envoyés en lien'),
+          h('small', t('Harfang les garde jusqu’à la date dite. Retirer un fichier rend son lien inutile.'))), links),
       ];
     }],
     offline: [t('Hors ligne'), 'cloudOff', () => away()],
@@ -245,6 +257,24 @@ export function openSettings(ctx) {
     account: [ctx.extraSections ? t('Ce compte de courriel') : t('Compte'), 'users', () => account()],
     about: [t('À propos'), 'info', () => about()],
   };
+
+  async function paintLinks(box) {
+    let r;
+    try { r = await readLinks(); } catch (e) { box.replaceChildren(h('p.muted', t(e.message))); return; }
+    const day = (iso) => new Intl.DateTimeFormat(lang() === 'fr' ? 'fr-CA' : 'en-CA', { dateStyle: 'medium' }).format(new Date(iso));
+    const got = (n) => (n === 0 ? t('jamais téléchargé') : n === 1 ? t('téléchargé une fois') : t('téléchargé {0} fois', n));
+    box.replaceChildren(...(r.links.length ? [
+      ...r.links.map((x) => h('div.item', icon('link', 16), h('span.item-name', { title: x.name }, x.name),
+        h('span.muted.item-meta', t('{0} · jusqu’au {1} · {2}', fmtSize(x.size), day(x.until), got(x.downloads))),
+        ibtn('copy', t('Copier le lien de « {0} »', x.name), () => copyText(linkUrl(ctx.session.fileLinks, x.token), t('Lien copié'))),
+        ibtn('trash', t('Retirer « {0} »', x.name), async () => {
+          if (!(await confirmDialog(t('Retirer « {0} » ?', x.name), t('Le fichier quitte le serveur : son lien ne mènera plus à rien.'), t('Retirer')))) return;
+          try { await dropLink(x.token); toast(t('Fichier retiré')); } catch (e) { toast(t(e.message), { error: true }); }
+          paintLinks(box);
+        }))),
+      h('p.muted', t('{0} utilisés sur {1} permis.', fmtSize(r.used), fmtSize(r.quota))),
+    ] : [h('p.muted', t('Aucun fichier en lien pour l’instant.'))]));
+  }
 
   // ----- ce que cet appareil garde pour s'ouvrir sans réseau -----
   function away() {

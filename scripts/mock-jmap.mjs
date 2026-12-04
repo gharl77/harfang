@@ -85,7 +85,7 @@ function addEmail(o) {
   const e = {
     id, blobId: addBlob('message/rfc822', rawOf({ ...o, id }, text)), threadId: o.threadId || nid('t'),
     mailboxIds: o.mailboxIds || { 'm-inbox': true }, keywords: o.keywords || {},
-    from: o.from || [ME], to: o.to || [ME], cc: o.cc || null, bcc: o.bcc || null, replyTo: o.replyTo || null,
+    from: o.from || [ME], sender: o.sender || null, to: o.to || [ME], cc: o.cc || null, bcc: o.bcc || null, replyTo: o.replyTo || null,
     subject: o.subject || '', receivedAt: o.receivedAt || new Date().toISOString(), sentAt: o.receivedAt || new Date().toISOString(),
     messageId: o.messageId || [id + '@exemple.test'], inReplyTo: o.inReplyTo || null, references: o.references || null,
     html: o.html || null, text, flowed: o.flowed || '', attachments: o.attachments || [],
@@ -161,7 +161,8 @@ function seed() {
   addEmail({ from: P('Olivier Roy', 'olivier@exemple.test'), subject: L('Plan de la terrasse — version 3', 'Deck plan — version 3'), receivedAt: ago(95),
     text: L('Bonjour,\n\nVoici la version 3 du plan. Les changements :\n  - poutres de 2x10 au lieu de 2x8\n  - escalier déplacé côté jardin\n\nDétails : https://exemple.test/plans/terrasse-v3\n\nOlivier',
       'Hello,\n\nHere is version 3 of the plan. What changed:\n  - 2x10 beams instead of 2x8\n  - stairs moved to the garden side\n\nDetails: https://exemple.test/plans/deck-v3\n\nOlivier') });
-  addEmail({ from: P(L('Bibliothèque municipale', 'Public Library'), 'avis@biblio.exemple.test'), subject: L('Rappel : 2 documents à rendre vendredi', 'Reminder: 2 items due Friday'), receivedAt: ago(60 * 5), keywords: { $seen: true },
+  addEmail({ from: P(L('Bibliothèque municipale', 'Public Library'), 'avis@biblio.exemple.test'), sender: P(L('Service des avis', 'Notice service'), 'envois@courrielleur.exemple.test'),
+    subject: L('Rappel : 2 documents à rendre vendredi', 'Reminder: 2 items due Friday'), receivedAt: ago(60 * 5), keywords: { $seen: true },
     html: L('<p>Bonjour,</p><p>Les documents suivants sont à rendre <b>vendredi</b> :</p><ul><li>Le guide du jardinier nordique</li><li>Menuiserie pour tous</li></ul>',
       '<p>Hello,</p><p>The following items are due <b>Friday</b>:</p><ul><li>The Northern Gardener’s Guide</li><li>Woodworking for Everyone</li></ul>') });
   addEmail({ from: P('Léa Fortin', 'lea@exemple.test'), subject: L('Compte rendu de la réunion du comité', 'Minutes of the committee meeting'), receivedAt: ago(60 * 30), keywords: { $seen: true, $answered: true },
@@ -305,7 +306,7 @@ function createEmail(o) {
     heads[k] = v;
     heads[`header:${m[1]}:asText`] = m[2]?.toLowerCase() === 'asaddresses' ? (v || []).map((a) => (a.name ? `"${a.name}" <${a.email}>` : `<${a.email}>`)).join(', ') : v;
   }
-  return addEmail({ heads, mailboxIds: o.mailboxIds, keywords: o.keywords, from: o.from, to: o.to || [], cc: o.cc, bcc: o.bcc, replyTo: o.replyTo, subject: o.subject, receivedAt: o.receivedAt,
+  return addEmail({ heads, mailboxIds: o.mailboxIds, keywords: o.keywords, from: o.from, sender: o.sender, to: o.to || [], cc: o.cc, bcc: o.bcc, replyTo: o.replyTo, subject: o.subject, receivedAt: o.receivedAt,
     messageId: o.messageId, newsletter: !!o['header:List-Unsubscribe:asURLs'] || !!o.newsletter, listId: o['header:List-Id:asText'], auth: o['header:Authentication-Results'], inReplyTo: o.inReplyTo, references: o.references, html: val(o.htmlBody) || null, text: val(o.textBody) || undefined, flowed: o.flowed,
     threadId: o.inReplyTo ? [...emails.values()].find((e) => o.inReplyTo.includes(e.messageId[0]))?.threadId : undefined,
     attachments: (o.attachments || []).map((a) => { const b = blobs.get(a.blobId); return { cid: null, disposition: 'attachment', size: b.data.length, ...a, blobId: addBlob(b.type, b.data) }; }) });
@@ -598,7 +599,9 @@ async function fakeTranslator(req, res, url) {
 }
 // Un faux modèle de langue (« /ia/v1/chat/completions », l'API que suivent Ollama, llama.cpp, vLLM…) pour éprouver l'assistant.
 // Il ne comprend rien : il redit ce qu'on lui a donné (l'objet, combien de messages, de qui ; la consigne d'une réponse), au fil,
-// par petits morceaux, après une « réflexion » (<think>) qui ne doit pas se montrer. MOCK_IA_KEY : la clé qu'il exige.
+// par petits morceaux, après une « réflexion » (<think>) qui ne doit pas se montrer. D'une recherche dite, il reconnaît quelques
+// mots (« factures », « de Paul », « depuis septembre », « pièces jointes ») ; à « charabia », il répond à côté. MOCK_IA_KEY : la
+// clé qu'il exige.
 // « /essai?ia » rend ce qu'il a reçu ; « /essai?ia-occupe » : la prochaine demande trouve le modèle occupé.
 const iaLog = [];
 let iaBusy = false;
@@ -614,8 +617,12 @@ async function fakeModel(req, res, url) {
   if (iaBusy) { iaBusy = false; return j({ error: { message: 'server busy' } }, 503); }
   const subject = /^Subject: (.*)$/m.exec(user)?.[1] || '', froms = [...user.matchAll(/^From: (.*)$/gm)].map((m) => m[1]);
   const asked = /The person's instructions for this reply: (.*)$/m.exec(system)?.[1];
-  const out = /^You summarize/.test(system) ? `- Sujet : **${subject}**.\n- ${froms.length} message(s), le dernier de ${froms.at(-1)}.`
-    : `Bonjour,\n\n${asked ? `Entendu : ${asked}.` : 'Bien reçu, merci.'}\n\nBonne journée`;
+  const year = /Today is (\d{4})-/.exec(system)?.[1] || String(new Date().getFullYear());
+  const search = /^You turn a request for emails/.test(system) && (/charabia/i.test(user) ? 'Je ne sais pas quoi chercher.'
+    : JSON.stringify({ text: /factures?/i.test(user) ? 'facture' : '', from: /\bde ([A-ZÀ-Ý][\p{L}-]+)/u.exec(user)?.[1] || '', to: '', subject: '',
+      after: /depuis septembre/i.test(user) ? `${year}-09-01` : '', before: '', attachment: /pièces? jointes?/i.test(user) }));
+  const out = search || (/^You summarize/.test(system) ? `- Sujet : **${subject}**.\n- ${froms.length} message(s), le dernier de ${froms.at(-1)}.`
+    : `Bonjour,\n\n${asked ? `Entendu : ${asked}.` : 'Bien reçu, merci.'}\n\nBonne journée`);
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
   const send = (s) => res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: s } }] })}\n\n`);
   send('<think>Voyons…</think>\n\n');

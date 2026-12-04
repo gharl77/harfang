@@ -102,6 +102,21 @@ export async function stream(body, { signal, onText }) {
 const tidy = (s) => s.replace(/\*\*(?=\S)([^*\n]+?)\*\*/g, '$1').replace(/__(?=\S)([^_\n]+?)__/g, '$1').replace(/^#{1,6}\s+/gm, '');
 const bullets = (s) => tidy(s).replace(/^[ \t]*[-*•][ \t]+/gm, '• ');
 
+// ---------- chercher en le disant ----------
+// La phrase seule part (avec la date du jour, pour « la semaine dernière ») ; ce qui revient remplit la recherche avancée, qu'on
+// relit avant de la lancer. Rend { text, from, to, subject, after, before, attach }, ou lève une erreur qu'on peut montrer.
+export async function askSearch(phrase, { signal } = {}) {
+  const now = new Date(), two = (n) => String(n).padStart(2, '0'), day = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  let text = '';
+  await stream({ kind: 'search', lang: lang(), say: String(phrase).trim().slice(0, MOST_SAY), today: `${day} (${fullDate(now)})` }, { signal, onText: (s) => { text += s; } });
+  let o = null;
+  const a = text.indexOf('{'), b = text.lastIndexOf('}');
+  try { o = a >= 0 && b > a ? JSON.parse(text.slice(a, b + 1)) : null; } catch { /* plus bas */ }
+  if (!o || typeof o !== 'object') throw new Error('L’assistant n’a pas compris cette demande');
+  const str = (v) => (typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, 200) : ''), date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : '');
+  return { text: str(o.text), from: str(o.from), to: str(o.to), subject: str(o.subject), after: date(o.after), before: date(o.before), attach: o.attachment === true };
+}
+
 // ---------- le résumé ----------
 // Un par conversation, en tête de ses messages ; il reste quand le volet se redessine (voir summaryBox).
 const boxes = new Map(); // conversation → { el, text, busy, ac }

@@ -96,6 +96,9 @@ the others expand with a click on their header.
 - **Verified sender**: when the sender's domain signed the message (DMARC), that domain shows next to their name (“✓ bank.com”):
   that is what to look at, not the display name, which can be anything. A brand that protects its name can also publish its
   logo (BIMI): it then replaces the initials. Settings → Reading → “Verified senders’ logos” turns them off.
+- **Sent by**: when a message goes out on someone's behalf without coming from them (an assistant, a mailing service, a mailing
+  list: the “Sender” header), the header of the open message says so, next to the sender: “sent by”, and the address of whoever
+  really sent it. Hovering gives the details. The message itself is not changed.
 - **Reservations and parcels**: when a message describes a flight, a hotel, a restaurant table, a show, a rental car, a train or a
   parcel the way Gmail reads it (schema.org), a card sums it up above the message: times are local to the place (a flight's
   arrival, in arrival time), the reservation number can be copied, **Add to calendar** opens an event already filled in, and
@@ -222,6 +225,12 @@ You can narrow it with operators, or use the advanced search button:
 
 The words searched for are highlighted in the list, and over the open message; nothing in it is changed.
 
+**Search by describing** (with the [assistant](#reading), when it is offered): at the top of the advanced search, describe what
+you are looking for in everyday words — “invoices from Paul since September” —, then `Enter` or **Fill in**. The assistant fills
+in the fields (from, to, subject, words, dates, attachment): check them, correct them if needed, then **Search**. Only your
+sentence goes to the model, with today's date (to understand “last week”); no message does. The command palette leads there
+too: “Search by describing…”.
+
 **Saved searches**: a search you run often can be kept like a folder. After searching, “Save the search”, above the results,
 gives it a name; it then appears in the left column, under “Searches”, and runs again in one click, in the same folder or in all
 folders, as it did at first. Right-click (or “⋯”) to rename or remove it. They follow the person from one device to another,
@@ -276,9 +285,16 @@ the message you send keeps their original address.
 - **Attachments**: the “Attach” button, or drag files into the window. An image pasted or dropped into the
   text, or chosen with the “Insert an image” button, stays there, at the cursor. An attachment being uploaded shows its progress and can be
   cancelled; if it is cut off, it starts again when the network is back. If you announce an attachment and there is none, Harfang
-  asks before sending (Settings → Composing turns this off). An attachment stays valid for as long as you write. If the server loses it
+  asks before sending (Settings → Writing turns this off). An attachment stays valid for as long as you write. If the server loses it
   anyway, it is struck through and marked “missing”: your text is still saved, but the message does not leave
   until you have removed it or attached it again.
+- **Large files, as a link** (if the administrator allows it): a file too large for your mail server is not refused; Harfang
+  offers to **send it as a link**. The file is uploaded to the Harfang server, and the message carries a link to download it
+  (“File: plan.pdf (1.2 GB), download by …”), valid for 1, 7 or 30 days. For a smaller file, “Attach a file as a link…” is in
+  the message options (“⋯”). Anyone with the link can get the file until it expires: only send it to whoever should have it.
+  Removing the attachment from the editor also removes the file from the server; cut off on the way, the upload picks up where
+  it was. **Settings → Writing → Files sent as links** lists what you sent, until when, and how many times each was downloaded:
+  copy a link, or remove the file (its link then leads nowhere).
 - **Draft**: saved on its own while you write. Closing the editor keeps it in Drafts. Without a network, the
   editor stays open with your text, and Harfang tries again; if the device closes Harfang meanwhile, your text is offered to you the
   next time it opens. The bin button asks for confirmation, then puts
@@ -300,6 +316,14 @@ the message you send keeps their original address.
 - **Mention someone**: in the text, type “@” then the first letters of a name, and pick from the list (arrows, Enter).
   The person is written (“@Léa Fortin”, a link to their address) and added to the recipients if they were not there.
   Escape leaves the “@” as it is.
+- **Offering times** (with a calendar): the editor's **Availability** button looks in your calendar for free times on weekdays.
+  Choose the length (30 minutes to 2 hours), the period (the next 3 or 7 days, the next 2 weeks) and the hours (9 am to 5 pm, at
+  first); tick those to offer, then **Insert**: the list is written into the message, with the time zone. An event marked
+  “free”, cancelled or declined does not count; an all-day event, only if it says it is busy. It is text, which you check
+  before sending: your calendar is shown to nobody, and nothing is booked in it.
+
+  ![Free times from the calendar, to offer in a reply](../images/en/disponibilites.jpg)
+
 - **Message options** (the composer's “⋯” button): **high** or **low importance**, which Outlook and most mail apps show;
   and **request a read receipt**. What you chose is recalled under the recipients, removed with one click, and kept with the
   draft. A receipt is never guaranteed: the recipient chooses whether to send it.
@@ -313,6 +337,9 @@ the message you send keeps their original address.
 
 Ctrl + Enter sends the message.
 
+- **Send and archive**: when replying or forwarding, this button, next to “Send”, sends the message and files the conversation
+  in the archive: the inbox keeps only what is left to do (`Ctrl` + `Shift` + `Enter`). A notice says so, with **Unarchive**.
+  The button can be removed in Settings → Writing.
 - **Send later**: when your mail server can hold a message, a clock button next to “Send” offers “In one
   hour”, “Tomorrow morning” or a date and time of your choice. The server sends it at that time, whether
   Harfang is open or not. Until then, **Scheduled sends**, in the top-right menu, lists what is waiting and
@@ -479,8 +506,20 @@ to the calendar. (For a message to deal with, see [To do](#to-do).)
 - **Where they are kept**: on your calendar server, if it keeps tasks (a JMAP server that offers them, or CalDAV: Nextcloud,
   Radicale…). Your other devices and the task apps connected to it see them too. Otherwise (Gmail, for instance), Harfang keeps them
   for you: you find them wherever you open Harfang, but not elsewhere. The bottom of the list says which.
-- A repetition is set in your task app: Harfang follows it, and keeps as they are the reminders, subtasks and categories another app
-  put there. It does not yet notify you when a task is due.
+- **Repeating**: in the card of a task that has a due date, “Repeat”: every day, every week (on some days), every two weeks,
+  every month or every year, forever, until a date or a number of times.
+- **Getting a reminder**: “Reminder”, in the same card: when due, 15 minutes, 1 hour or 1 day before; for a task without a
+  time, that day at 9 am or the day before at 6 pm. A bell marks it in the list. The reminder shows like the calendar's, with a
+  **Tasks** button; with Harfang closed, as a notification, for accounts being watched (see [Notifications](#notifications)).
+
+  ![A task's card: repeating, getting a reminder](../images/en/tache-fiche.jpg)
+
+- **From an email**: **Create a task…**, in a message's “⋯” menu (or a list row's menu), opens a task already filled in: the
+  message's subject as title, the date it gives as due date (“by January 15, 2 pm”), and, in the notes, who sent it, when, and
+  a link that reopens it. Nothing is saved before “Save”. An envelope marks it in the list; its card has an **Open the
+  message** button.
+- A repetition or a reminder made elsewhere that Harfang cannot read stays as it is (“Custom (unchanged)”), as do the subtasks
+  and categories another app put there.
 
 ## Shared mailboxes
 
@@ -570,9 +609,16 @@ action bar at the bottom.
 | Tap a message | Opens it |
 | Tap the avatar | Selects it |
 | Long press | Opens the message menu |
-| Swipe right | Archives |
-| Swipe left | Deletes |
+| Swipe right | Archives (your choice) |
+| Swipe left | Deletes (your choice) |
 | Pull the list down | Refreshes |
+
+**What a swipe does** is chosen for each direction, in **Settings → Message list**: archive, delete, mark as read or unread,
+flag, move, snooze, to do, pin, junk, or nothing. Under the sliding row the action shows, in its color; past the threshold,
+its icon grows, and letting go does it. Each action is also in the row's menu (long press). In “All inboxes”, a swipe
+archives, deletes or marks as read or unread; the other choices do nothing there.
+
+<img src="../images/en/balayage.jpg" alt="A swipe to the right: under the row, the chosen action, in its color" width="300">
 
 The phone's **Back button**, or the gesture, closes what is open, most recent first: a reply (kept in the drafts), the
 message, a search, a folder, the menu. Once everything is closed, it leaves Harfang.
@@ -619,7 +665,13 @@ one you are holding is marked **this device**.
   open it; with local accounts, it no longer gets notifications.
 - **Sign out my other devices** closes them all, except this one, even those missing from the list (opened before it
   existed, for example).
-- Harfang keeps neither the IP address nor the place of any of them: the kind of device and browser, and two dates.
+- **Tell me when my account is opened on a new device** (at the top of the list, on from the start): when Harfang opens in your
+  name on a device or in a browser where you had never signed in, a message arrives in your inbox (the device, the time, and the
+  IP address the sign-in came from), which your new email notifications announce; with local accounts, your other devices also
+  get a notification. If it wasn't you: sign that device out, then change your password. Nothing is sent the very first time
+  you sign in.
+- Harfang keeps neither the IP address nor the place of any of them: the kind of device and browser, and two dates. (The notice
+  of a new sign-in gives the IP address, but Harfang does not keep it.)
 
 ## Offline
 
@@ -690,8 +742,10 @@ What you choose can be read on the lock screen. With local accounts, what must n
   `@example.com`).
 - **Folders announced**: usually the inbox; you can add others, or remove it. (With an IMAP server and Harfang closed, the other
   folders are checked every three minutes.)
-- **Calendar reminders**: those the event asks for (up to a month ahead), or a delay you choose for the others. They show while
-  Harfang is open; with Harfang closed, for accounts being watched (local accounts). A reminder you close does not come back.
+- **Calendar reminders**: those the event asks for (up to a month ahead), or a delay you choose for the others; those of
+  [tasks](#tasks), from their card. They show while Harfang is open; with Harfang closed, for accounts being watched (local
+  accounts). A reminder you close does not come back. Three notices show at a time: if more come, the others wait until one
+  is closed. “Never” turns off those of tasks too.
 - **On iPhone and iPad**, the system adds “from” and the icon's name below the title by itself. No site can remove it;
   that name is chosen when adding Harfang to the Home Screen (“Mail”, for example).
 
@@ -722,17 +776,17 @@ arrow keys move from one section to the next.
 |---|---|---|
 | Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts |
 | | Accessibility | Text size (up to 200%), more legible or dyslexia font, reduced motion, high contrast, screen reader announcements |
-| | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover, quick steps |
+| | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover, what a swipe right or left does, quick steps |
 | | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, read receipts, folded quoted text, links opened without tracking parameters, translation offer, assistant, verified senders’ logos, new senders screened first, senders without warnings, ignored conversations |
-| Mail | Composing | Font, undo send, forgotten attachments, reply all by default, addresses on other sites, signature, templates and their fields |
-| | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar reminders, and where the subscription stands |
+| Mail | Writing | Font, undo send, “Send and archive” button, forgotten attachments, reply all by default, addresses on other sites, signature, templates and their fields, files sent as links |
+| | Notifications | New email notifications on this device, what they show, quiet hours, people and folders, unread count on the icon, calendar and task reminders, and where the subscription stands |
 | | Offline | Keep messages, and their attachments, on this device to open without a network; what is waiting for the network |
 | | Categories | Name of each color (not with Outlook.com or Exchange, which keep neither tags, pins nor snoozes) |
 | | Junk | Blocked and safe senders |
 | | Rules | Automatic filing, also of what is already there |
-| | Account | Storage used and “Make room”, automatic out-of-office reply; with an IMAP server, your display name and sending address; passkeys (Face ID, Touch ID); connected devices |
+| | Account | Storage used and “Make room”, automatic out-of-office reply; with an IMAP server, your display name and sending address; passkeys (Face ID, Touch ID); connected devices and the new sign-in notice |
 | Harfang | Mail accounts | With local accounts: your mail accounts, their title, color and order |
-| | Profile and security | Your name, your Harfang password, two-step verification, passkeys (Face ID, Touch ID), connected devices and signing them out |
+| | Profile and security | Your name, your Harfang password, two-step verification, passkeys (Face ID, Touch ID), connected devices, signing them out and the new sign-in notice |
 | | Administration | Administrators only: people, invitations, allowed servers, backups, sign-in log |
 | | About | The Harfang version (and the notice when a new one is out), how it is running, the open account and what it offers, links to help, debug mode |
 
@@ -748,7 +802,7 @@ attach to a problem report: version, mode, account type and browser — never an
 
 ![The About section](../images/en/a-propos.jpg)
 
-**Addresses on other sites** (Settings → Composing, where the browser allows it): clicking an email address elsewhere on the Web then
+**Addresses on other sites** (Settings → Writing, where the browser allows it): clicking an email address elsewhere on the Web then
 opens a new message in Harfang.
 
 Your signatures, templates, favorites, categories, reading preferences, quick steps, saved searches and ignored conversations
@@ -801,6 +855,7 @@ can be done from the keyboard (see [Keyboard shortcuts](#keyboard-shortcuts)).
 | `Ctrl` + `K` (`⌘` + `K` on a Mac) | Command palette |
 | `Ctrl` + `Shift` + `1` to `9` | Quick steps |
 | `Ctrl` + `Enter` | Send |
+| `Ctrl` + `Shift` + `Enter` | Send and archive (when replying) |
 | `Esc` | Close or cancel |
 | `?` | Show this list |
 

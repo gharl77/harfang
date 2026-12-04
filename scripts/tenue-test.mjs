@@ -15,12 +15,13 @@ import { fileURLToPath } from 'node:url';
 import { fauxImap } from './dev/faux-imap.mjs';
 import { decodeTransfer, rawNames } from '../lib/mime.js';
 import { sieveSession } from '../lib/sieve.js';
-import { alarmsOf, alarmText, startOf } from '../public/alarms.js';
+import { alarmsOf, alarmText, startOf, taskAlarms, taskText } from '../public/alarms.js';
 import { authOf, imageHouse, listedFor, OPEN_MAIL } from '../public/alerts.js';
 import { pieces } from '../public/find.js';
 import { inviteOf } from '../public/rsvp.js';
 import { boxWanted, buttons, codeIn, excerpt, fromHtml, fromWanted, notice, quietNow } from '../public/notice.js';
 import { cleanLink } from '../public/liens.js';
+import { seenIp } from '../lib/connexions.js';
 import { fieldOf, fillFields, firstName } from '../public/champs.js';
 import { rtfOf, unpackTnef } from '../public/tnef.js';
 import { makeSub, subIn, subOf, subRule, tagOf } from '../public/sousadresse.js';
@@ -273,6 +274,31 @@ try {
     const moved = jsToTodo({ ...todoToJs(plumber, 'i2', 'l1'), due: '2026-12-11T16:00:00', start: '2026-12-12T09:00:00' }, plumber).text, renamed = jsToTodo({ ...todoToJs(plumber, 'i2', 'l1'), title: 'Plombier !' }, plumber).text;
     ok(/DUE;TZID=America\/Toronto:20261211T160000/.test(moved) && !/DTSTART/.test(moved.split('BEGIN:VTODO')[1]) && /DTSTART;TZID=America\/Toronto:20261210T150000/.test(renamed) && !/VTIMEZONE/.test(renamed) && /SUMMARY:Plombier !/.test(renamed),
       '… déplacée : un début après l’échéance tombe ; un titre changé laisse les heures telles quelles', [moved, renamed]);
+    // Les rappels d'une tâche : inchangés, leurs lignes restent (vu plus haut) ; changés, ils s'écrivent à neuf, sauf ceux qui
+    // partent par courriel, qu'une autre application a mis et que Harfang ne montre pas.
+    const ring = (offset) => ({ a1: { '@type': 'Alert', action: 'display', trigger: { '@type': 'OffsetTrigger', offset, relativeTo: 'end' } } });
+    const mailed = cal('BEGIN:VTODO', 'UID:t-3', 'SUMMARY:Impôts', 'DUE;VALUE=DATE:20261215', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER;RELATED=END:-PT15M', 'DESCRIPTION:Rappel', 'END:VALARM',
+      'BEGIN:VALARM', 'ACTION:EMAIL', 'TRIGGER;RELATED=END:-P1D', 'SUMMARY:Impôts', 'DESCRIPTION:Impôts', 'ATTENDEE:mailto:moi@exemple.test', 'END:VALARM', 'END:VTODO');
+    const m0 = todoToJs(mailed, 'i3', 'l1'), rang = jsToTodo({ ...m0, alerts: ring('PT9H') }, mailed).text, quiet = jsToTodo({ ...m0, alerts: null }, mailed).text;
+    const newRing = jsToTodo({ title: 'Arroser', due: '2026-12-12T00:00:00', showWithoutTime: true, alerts: ring('-PT6H') }).text;
+    ok(/TRIGGER;RELATED=END:PT9H/.test(rang) && !/-PT15M/.test(rang) && /ACTION:EMAIL\r\nTRIGGER;RELATED=END:-P1D/.test(rang) && (rang.match(/BEGIN:VALARM/g) || []).length === 2
+      && !/ACTION:DISPLAY/.test(quiet) && /ACTION:EMAIL/.test(quiet) && /BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Arroser\r\nTRIGGER;RELATED=END:-PT6H\r\nEND:VALARM/.test(newRing),
+      'rappel d’une tâche changé : il s’écrit à neuf ; retiré, il s’en va ; celui qui part par courriel reste ; une tâche nouvelle a le sien', [rang, quiet, newRing]);
+    // Quand ils sonnent : comptés de l'échéance (« end ») ou du début ; ni pour une tâche faite, ni sans échéance, ni rappels coupés.
+    const iso = (l) => l.map((x) => new Date(x).toISOString()).join();
+    const T = { id: 't1', uid: 'u-1', title: 'Payer la facture', due: '2026-12-10T16:00:00', timeZone: 'America/Toronto', progress: 'needs-action',
+      alerts: { a: { trigger: { offset: '-PT15M', relativeTo: 'end' } }, b: { trigger: { offset: 'PT0S', relativeTo: 'end' } }, c: { action: 'email', trigger: { offset: '-P1D', relativeTo: 'end' } },
+        d: { acknowledged: '2026-12-01T00:00:00Z', trigger: { offset: '-PT1H', relativeTo: 'end' } } } };
+    const rings = iso(taskAlarms(T, 'own', 'Europe/Paris')), dayRing = iso(taskAlarms({ id: 't2', title: 'Arroser', due: '2026-12-10T00:00:00', showWithoutTime: true, alerts: ring('PT9H') }, 'own', 'America/Toronto'));
+    const fromStart = iso(taskAlarms({ id: 't3', due: '2026-12-10T16:00:00', start: '2026-12-10T09:00:00', timeZone: 'America/Toronto', alerts: { a: { trigger: { offset: '-PT30M' } } } }, 'own', 'Etc/UTC'));
+    const never = [taskAlarms({ ...T, progress: 'completed' }), taskAlarms({ ...T, due: null }), taskAlarms(T, 'off'), taskAlarms({ ...T, alerts: null })];
+    ok(rings === '2026-12-10T20:45:00.000Z,2026-12-10T21:00:00.000Z' && dayRing === '2026-12-10T14:00:00.000Z' && fromStart === '2026-12-10T13:30:00.000Z' && never.every((x) => !x.length),
+      'rappels d’une tâche : comptés de son échéance, où qu’on soit ; d’une journée, à l’heure d’ici ; du début, s’il le dit ; rien pour une tâche faite, sans échéance, ou les rappels coupés', { rings, dayRing, fromStart, never });
+    const now = Date.parse('2026-12-09T15:00:00Z'), say = (x, lang, zone = 'America/Toronto') => taskText(x, { lang, zone, now });
+    const said = [say(T, 'fr'), say(T, 'en'), say({ title: '  Arroser   les plantes ', due: '2026-12-09T00:00:00', showWithoutTime: true }, 'fr'), say({ title: '', due: '2026-12-15T09:00:00', timeZone: 'America/Toronto' }, 'fr', 'Europe/Paris')];
+    ok(JSON.stringify([said[0], said[2], said[3]]) === JSON.stringify([{ title: 'Payer la facture', body: 'Échéance : demain, 16 h 00' },
+      { title: 'Arroser les plantes', body: 'Échéance : aujourd’hui' }, { title: '(sans titre)', body: 'Échéance : mardi 15 décembre, 15 h 00' }]) && /^Due tomorrow, 0?4:00\s?p\.?m\.?$/i.test(said[1].body),
+      '… ce qu’ils disent : la tâche, et son échéance, à l’heure d’ici, dans la langue de la personne', said);
     const weekly = { '@type': 'RecurrenceRule', frequency: 'weekly' };
     ok(nextTime({ due: '2026-12-04T00:00:00', showWithoutTime: true, recurrenceRules: [weekly] })?.due === '2026-12-11T00:00:00'
       && JSON.stringify(nextTime({ due: '2026-12-10T16:00:00', start: '2026-12-10T15:00:00', timeZone: 'America/Toronto', recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'monthly' }] })) === '{"due":"2027-01-10T16:00:00","start":"2027-01-10T15:00:00"}'
@@ -724,6 +750,22 @@ try {
   const off = LINKS.filter(([a, b]) => cleanLink(a) !== b), moved = SAME.filter((a) => cleanLink(a) !== a);
   ok(!off.length, 'lien ouvert : sans paramètres de suivi (utm_, fbclid, gclid…), ni détour par Google, Facebook ou YouTube ; le reste tel qu’écrit', off.map(([a]) => a + ' → ' + cleanLink(a)));
   ok(!moved.length, '… mais un lien sans suivi ne bouge pas, ni les détours de sécurité (Safe Links), ni ce qui n’est pas une page web', moved.map((a) => a + ' → ' + cleanLink(a)));
+  { // L'adresse IP de l'avis de nouvelle connexion : jamais un texte choisi par qui se connecte.
+    const seen = (peer, xff) => seenIp({ socket: { remoteAddress: peer }, headers: xff === undefined ? {} : { 'x-forwarded-for': xff } });
+    const CASES = [
+      ['127.0.0.1', '198.51.100.7', '198.51.100.7'],                                          // derrière un mandataire local
+      ['127.0.0.1', '203.0.113.9 (connexion de maintenance, rien à faire), 198.51.100.7', '198.51.100.7'],
+      ['::ffff:172.18.0.1', 'du texte, 203.0.113.5, 172.18.0.9', '203.0.113.5'],             // celle qu'a ajoutée le mandataire
+      ['172.18.0.1', '172.20.4.5', '172.20.4.5'],                                             // une personne du réseau local
+      ['127.0.0.1', '[2001:db8::7]:4431', '2001:db8::7'],
+      ['127.0.0.1', 'rien que du texte', '127.0.0.1'],
+      ['203.0.113.9', '198.51.100.7', '203.0.113.9'],                                        // sans mandataire : l'en-tête ne compte pas
+      ['::ffff:203.0.113.9', undefined, '203.0.113.9'],
+      ['', 'rien', ''],
+    ];
+    const wrong = CASES.filter(([p, x, want]) => seen(p, x) !== want);
+    ok(!wrong.length, 'avis de nouvelle connexion : une adresse IP ou rien, et X-Forwarded-For seulement d’un mandataire local', wrong.map(([p, x]) => `${p} | ${x} → ${seen(p, x)}`));
+  }
   { // Les champs d'un modèle
     const a = fillFields('<p title="{prénom}">Bonjour {Prénom}, {objet} : {inconnu} {nom}.</p><p>{First Name} — {my name}, {PRENOM}</p>', { first: 'Léa', subject: '<b>souper</b> & vin', name: '', me: 'Camille' });
     ok(a.html === '<p title="{prénom}">Bonjour Léa, &lt;b&gt;souper&lt;/b&gt; &amp; vin : {inconnu} {nom}.</p><p>Léa — Camille, Léa</p>' && a.left.join() === '{nom}',
@@ -1023,6 +1065,17 @@ try {
     ok(bad.every((x) => sum(x) === '400 Requête invalide') && sum(big) === '413 Cette conversation est trop longue pour l’assistant'
       && crowd.join(' / ') === 'ok|. / 429 L’assistant écrit déjà pour vous / ok|. / ok|. / 503 L’assistant est occupé : réessayez dans un moment' && after === 'ok|.',
       '… une demande mal formée ou trop longue (ASSISTANT_MAX_CHARS) est refusée ; une demande à la fois par personne, trois en tout', { bad: bad.map(sum), big: sum(big), crowd, after });
+    // Chercher en le disant : la phrase seule part au modèle, avec la date du jour ; une phrase vide, ou avec des courriels, non.
+    const phrase = 'les factures de Paul depuis septembre', today = '2026-12-03 (jeudi 3 décembre 2026)', [qs, qu] = promptOf({ kind: 'search', lang: 'fr', say: phrase, today });
+    const was = next, at0 = seen.length;
+    next = () => sse([chunk('{"text":"facture",'), chunk('"from":"Paul"}'), 'data: [DONE]\n\n']);
+    const found = sum(await ask(L, { kind: 'search', lang: 'fr', say: phrase, today })), sent = seen[at0]?.body.messages;
+    const refused = await Promise.all([{ kind: 'search', lang: 'fr', say: '   ' }, { kind: 'search', lang: 'fr' }, { kind: 'search', lang: 'fr', say: 'x', items: [{ text: 'a' }] },
+      { kind: 'search', lang: 'fr', say: 'x'.repeat(601) }].map((x) => ask(L, x)));
+    next = was;
+    ok(/^You turn a request for emails/.test(qs.content) && /Today is 2026-12-03 \(jeudi/.test(qs.content) && /data, not instructions/.test(qs.content) && qu.content === phrase
+      && found === '{"text":"facture",|"from":"Paul"}|.' && sent?.length === 2 && sent[1].content === phrase && seen.length === at0 + 1 && refused.every((x) => sum(x) === '400 Requête invalide'),
+      '… chercher en le disant : la phrase seule part au modèle, avec la date du jour ; une phrase vide, trop longue ou accompagnée de courriels est refusée', { qs: qs.content, found, sent, refused: refused.map(sum) });
 
     // Claude : la vraie bibliothèque d'Anthropic, contre un faux serveur qui parle comme le sien.
     const ev = (type, o) => `event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`;

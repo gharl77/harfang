@@ -410,7 +410,7 @@ function shifted(e, props) {
   return Object.keys(out).length ? out : null;
 }
 // Répéter : les choix courants ; une règle plus savante est gardée telle quelle.
-function repeatField(rule, d1) {
+export function repeatField(rule, d1) {
   const day = () => (d1.value ? new Date(d1.value + 'T00:00:00') : new Date()), had = known(rule, day()), local = () => `${d1.value || ymd(new Date())}T00:00:00`;
   const choice = h('select.field', { 'aria-label': t('Répéter') }), order = Array.from({ length: 7 }, (_, i) => DOW[(weekStart() + i) % 7]);
   const picked = new Set(rule?.byDay?.length && ['weekly', 'biweekly'].includes(had) ? rule.byDay.map((x) => x.day) : [DOW[day().getDay()]]);

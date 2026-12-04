@@ -100,6 +100,9 @@ est déplié, les autres se déplient d'un clic sur leur en-tête.
   (« ✓ banque.com ») : c'est lui qu'il faut regarder, pas le nom affiché, qui peut être n'importe quoi. Une marque qui protège
   son nom peut aussi publier son logo (BIMI) : il remplace alors ses initiales. Paramètres → Lecture → « Logos des expéditeurs
   vérifiés » s'en passe.
+- **Envoyé par** : quand un message part au nom de quelqu'un sans venir de lui (une adjointe, un service d'envoi, une liste de
+  diffusion : l'en-tête « Sender »), l'en-tête du message ouvert le dit, à côté de l'expéditeur : « envoyé par », et l'adresse de
+  qui l'a vraiment envoyé. Le survol donne le détail. Le message lui-même n'est pas modifié.
 - **Réservations et colis** : quand un message décrit un vol, un hôtel, une table au restaurant, un spectacle, une voiture de
   location, un train ou un colis à la façon que lit Gmail (schema.org), une carte le résume au-dessus du message : les heures
   sont celles du lieu (l'arrivée d'un vol, à l'heure d'arrivée), le numéro de réservation se copie, **Ajouter à l'agenda** ouvre
@@ -235,6 +238,12 @@ Vous pouvez préciser avec des opérateurs, ou passer par le bouton de recherche
 
 Les mots cherchés sont surlignés dans la liste, et par-dessus le message ouvert ; rien n'y est changé.
 
+**Chercher en le disant** (avec l'[assistant](#lire), s'il est offert) : en haut de la recherche avancée, décrivez ce que vous
+cherchez en mots de tous les jours — « les factures reçues de Paul depuis septembre » —, puis `Entrée` ou **Remplir**.
+L'assistant remplit les champs (de, à, objet, mots, dates, pièce jointe) : relisez-les, corrigez au besoin, puis
+**Rechercher**. Seule votre phrase part au modèle, avec la date du jour (pour comprendre « la semaine dernière ») ; aucun
+message. La palette de commandes y mène aussi : « Chercher en le disant… ».
+
 **Recherches enregistrées** : une recherche que vous refaites souvent se garde comme un dossier. Après avoir cherché,
 « Enregistrer la recherche », au-dessus des résultats, lui donne un nom ; elle paraît alors dans la colonne de gauche, sous
 « Recherches », et se relance d'un clic, dans le même dossier ou dans tous les dossiers, comme au départ. Clic droit (ou « ⋯ »)
@@ -297,6 +306,14 @@ passent par le serveur Harfang dans la rédaction aussi ; le message envoyé gar
   pièce reste valable aussi longtemps que vous
   écrivez. Si le serveur la perd malgré tout, elle est barrée et marquée « introuvable » : votre texte est
   quand même enregistré, mais le message ne part pas sans que vous l'ayez retirée ou jointe de nouveau.
+- **Gros fichiers, en lien** (si l'administrateur le permet) : un fichier trop gros pour votre serveur de courriel n'est pas
+  refusé ; Harfang propose de l'**envoyer en lien**. Le fichier monte sur le serveur Harfang, et le message porte un lien pour
+  le télécharger (« Fichier : plan.pdf (1,2 Go), à télécharger d'ici le … »), valable 1, 7 ou 30 jours. Pour un fichier plus
+  petit, « Joindre un fichier en lien… » est dans les options du message (« ⋯ »). Qui a le lien a le fichier jusqu'à ce qu'il
+  expire : ne l'envoyez qu'à qui doit l'avoir. Retirer la pièce de la rédaction retire aussi le fichier du serveur ; coupé en
+  route, l'envoi reprend où il en était. **Paramètres → Rédaction → Fichiers envoyés en lien** liste ce que vous avez envoyé,
+  jusqu'à quand, et combien de fois chacun a été téléchargé : copiez un lien, ou retirez le fichier (son lien ne mène alors
+  plus à rien).
 - **Brouillon** : enregistré tout seul pendant que vous écrivez. Fermer la rédaction le garde dans
   Brouillons. Si le réseau manque, la rédaction reste ouverte avec votre texte, et Harfang réessaie ; si l'appareil ferme Harfang
   entre-temps, votre texte vous est proposé à l'ouverture suivante. Le bouton
@@ -320,6 +337,15 @@ passent par le serveur Harfang dans la rédaction aussi ; le message envoyé gar
 - **Mentionner quelqu'un** : dans le texte, tapez « @ » puis les premières lettres d'un nom, et choisissez dans la liste
   (flèches, Entrée). La personne est écrite (« @Léa Fortin », un lien vers son adresse) et ajoutée aux destinataires si
   elle n'y était pas. Échap laisse le « @ » tel quel.
+- **Proposer des moments** (avec un agenda) : le bouton **Disponibilités** de la rédaction cherche dans votre agenda les moments
+  libres des jours de semaine. Choisissez la durée (de 30 minutes à 2 heures), la période (les 3 ou 7 prochains jours, les 2
+  prochaines semaines) et les heures (de 9 h à 17 h, au départ) ; cochez ceux à proposer, puis **Insérer** : la liste s'écrit
+  dans le message, avec le fuseau horaire. Un événement marqué « libre », annulé ou refusé ne compte pas ; une journée entière,
+  seulement si elle se dit occupée. C'est du texte, que vous relisez avant d'envoyer : votre agenda n'est montré à personne, et
+  rien n'y est réservé.
+
+  ![Les moments libres de l'agenda, à proposer dans une réponse](../images/fr/disponibilites.jpg)
+
 - **Options du message** (le bouton « ⋯ » de la rédaction) : **importance haute** ou **basse**, que Outlook et la plupart des
   logiciels montrent ; et **demander un accusé de lecture**. Ce qui est choisi se rappelle sous les destinataires, se retire
   d'un clic, et reste avec le brouillon. Un accusé n'est jamais garanti : le destinataire choisit de l'envoyer ou non.
@@ -333,6 +359,9 @@ passent par le serveur Harfang dans la rédaction aussi ; le message envoyé gar
 
 Ctrl + Entrée envoie le message.
 
+- **Envoyer et archiver** : dans une réponse ou un transfert, ce bouton, à côté d'« Envoyer », envoie le message et range la
+  conversation dans les archives : la boîte de réception ne garde que ce qui reste à faire (`Ctrl` + `Maj` + `Entrée`). Un
+  avis le dit, avec **Désarchiver**. Le bouton se retire dans Paramètres → Rédaction.
 - **Envoyer plus tard** : quand votre serveur de courriel sait retenir un message, un bouton en forme
   d'horloge, à côté de « Envoyer », propose « Dans une heure », « Demain matin » ou une date et une heure de
   votre choix. Le serveur l'envoie à ce moment-là, que Harfang soit ouvert ou non. D'ici là, **Envois
@@ -512,8 +541,20 @@ Des choses à faire qui ne viennent pas d'un courriel : payer une facture, rappe
   Nextcloud, Radicale…). Vos autres appareils et vos applications de tâches qui s'y branchent les voient aussi. Sinon (Gmail, par
   exemple), Harfang les garde pour vous : vous les retrouvez partout où vous ouvrez Harfang, mais pas ailleurs. Le bas de la liste
   dit lequel des deux.
-- Une répétition se règle dans votre application de tâches : Harfang la suit, et garde tels quels les rappels, sous-tâches et
-  catégories qu'une autre application y a mis. Il ne prévient pas encore à l'échéance d'une tâche.
+- **Se répéter** : dans la fiche d'une tâche qui a une échéance, « Répéter » : chaque jour, chaque semaine (certains jours), toutes
+  les deux semaines, chaque mois ou chaque année, sans fin, jusqu'à une date ou un nombre de fois.
+- **Être prévenu** : « Rappel », dans la même fiche : à l'échéance, 15 minutes, 1 heure ou 1 jour avant ; pour une tâche sans
+  heure, le jour même à 9 h ou la veille à 18 h. Une cloche le marque dans la liste. Le rappel paraît comme ceux de l'agenda,
+  avec un bouton **Tâches** ; Harfang fermé, en notification, pour les comptes à l'écoute (voir [Notifications](#notifications)).
+
+  ![La fiche d'une tâche : se répéter, être prévenu](../images/fr/tache-fiche.jpg)
+
+- **D'après un message** : **Créer une tâche…**, dans le menu « ⋯ » d'un message (ou le menu d'une ligne de la liste), ouvre une
+  tâche déjà remplie : l'objet du message pour titre, la date qu'il donne pour échéance (« d'ici le 15 janvier, 14 h »), et, dans
+  les notes, qui l'a envoyé, quand, et un lien qui le rouvre. Rien n'est gardé avant « Enregistrer ». Une enveloppe la marque
+  dans la liste ; sa fiche a un bouton **Ouvrir le message**.
+- Une répétition ou un rappel faits ailleurs, que Harfang ne sait pas lire, restent tels quels (« Personnalisé (inchangé) »), de
+  même que les sous-tâches et les catégories qu'une autre application y a mis.
 
 ## Boîtes partagées
 
@@ -609,9 +650,17 @@ barre d'actions en bas.
 | Toucher un message | L'ouvre |
 | Toucher l'avatar | Le sélectionne |
 | Appui long | Ouvre le menu du message |
-| Balayer vers la droite | Archive |
-| Balayer vers la gauche | Supprime |
+| Balayer vers la droite | Archive (à choisir) |
+| Balayer vers la gauche | Supprime (à choisir) |
 | Tirer la liste vers le bas | Actualise |
+
+**Ce que fait un balayage** se choisit pour chaque sens, dans **Paramètres → Liste des messages** : archiver, supprimer, marquer
+comme lu ou non lu, l'indicateur, déplacer, reporter, à faire, épingler, indésirable, ou rien. Sous la ligne qui glisse paraît
+l'action, à sa couleur ; passé le seuil, son icône grossit, et lâcher la fait. Chaque action reste aussi dans le menu de la
+ligne (appui long). Dans « Toutes les boîtes », un balayage archive, supprime ou marque lu ou non lu ; les autres choix n'y
+font rien.
+
+<img src="../images/fr/balayage.jpg" alt="Un balayage vers la droite : sous la ligne, l'action choisie, à sa couleur" width="300">
 
 Le **bouton Retour** du téléphone, ou le geste, referme ce qui est ouvert, du plus récent au plus ancien : une réponse (elle
 est gardée dans les brouillons), le message, une recherche, un dossier, le menu. Une fois tout refermé, il quitte Harfang.
@@ -658,7 +707,13 @@ connecté et sa dernière activité. Celui que vous tenez est marqué **cet appa
   pour l'ouvrir de nouveau ; avec les comptes locaux, il ne reçoit plus de notifications.
 - **Déconnecter mes autres appareils** les ferme tous, sauf celui-ci, même ceux qui ne sont pas dans la liste (ouverts avant
   qu'elle existe, par exemple).
-- Harfang ne garde de chacun ni l'adresse IP ni l'endroit : le genre d'appareil et de navigateur, et deux dates.
+- **M'avertir quand mon compte s'ouvre sur un nouvel appareil** (en tête de la liste, activé d'office) : quand Harfang s'ouvre à
+  votre nom sur un appareil ou dans un navigateur où vous n'étiez jamais entré, un message arrive dans votre boîte de réception
+  (l'appareil, l'heure, et l'adresse IP d'où venait la connexion), que vos notifications de nouveaux courriels annoncent ; avec
+  les comptes locaux, vos autres appareils reçoivent aussi une notification. Si ce n'était pas vous : déconnectez cet appareil,
+  puis changez votre mot de passe. Rien n'est envoyé la toute première fois que vous entrez.
+- Harfang ne garde de chacun ni l'adresse IP ni l'endroit : le genre d'appareil et de navigateur, et deux dates. (L'avis d'une
+  nouvelle connexion donne l'adresse IP, mais Harfang ne la garde pas.)
 
 ## Hors ligne
 
@@ -732,9 +787,10 @@ n'est pas envoyé à l'appareil.
   domaine : `@exemple.com`).
 - **Dossiers annoncés** : d'ordinaire la boîte de réception ; vous pouvez en ajouter, ou la retirer. (Avec un serveur IMAP, Harfang
   fermé, les autres dossiers sont regardés toutes les trois minutes.)
-- **Rappels d'agenda** : ceux que l'événement demande (jusqu'à un mois d'avance), ou un délai que vous choisissez pour les autres. Ils
-  paraissent pendant que Harfang est ouvert ; Harfang fermé, pour les comptes à l'écoute (comptes locaux). Un rappel que vous fermez
-  ne revient pas.
+- **Rappels d'agenda** : ceux que l'événement demande (jusqu'à un mois d'avance), ou un délai que vous choisissez pour les autres ;
+  ceux des [tâches](#tâches), d'après leur fiche. Ils paraissent pendant que Harfang est ouvert ; Harfang fermé, pour les comptes à
+  l'écoute (comptes locaux). Un rappel que vous fermez ne revient pas. Trois avis se voient à la fois : s'il en vient plus, les
+  autres attendent qu'on en ferme un. « Jamais » coupe aussi ceux des tâches.
 - **Sur iPhone et iPad**, le système ajoute de lui-même « from » et le nom de l'icône sous le titre. Aucun site ne peut
   l'enlever ; ce nom se choisit en ajoutant Harfang à l'écran d'accueil (« Courriel », par exemple).
 
@@ -765,17 +821,17 @@ affichées. Au clavier, les flèches passent d'une section à l'autre.
 |---|---|---|
 | Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis |
 | | Accessibilité | Taille du texte (jusqu'à 200 %), police plus lisible ou pour la dyslexie, mouvement réduit, contraste élevé, annonces du lecteur d'écran |
-| | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol, étapes rapides |
+| | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol, ce que fait un balayage vers la droite ou vers la gauche, étapes rapides |
 | | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture, texte cité replié, liens ouverts sans paramètres de suivi, traduction proposée, assistant, logos des expéditeurs vérifiés, nouveaux expéditeurs triés d'abord, expéditeurs sans avertissement, conversations ignorées |
-| Courriel | Rédaction | Police, annulation de l'envoi, pièces jointes oubliées, répondre à tous par défaut, adresses des autres sites, signature, modèles et leurs champs |
-| | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda, et état de l'abonnement |
+| Courriel | Rédaction | Police, annulation de l'envoi, bouton « Envoyer et archiver », pièces jointes oubliées, répondre à tous par défaut, adresses des autres sites, signature, modèles et leurs champs, fichiers envoyés en lien |
+| | Notifications | Notifications de nouveaux courriels sur cet appareil, ce qu'elles montrent, heures calmes, personnes et dossiers, nombre de non lus sur l'icône, rappels d'agenda et de tâches, et état de l'abonnement |
 | | Hors ligne | Garder des messages, et leurs pièces jointes, sur cet appareil pour s'ouvrir sans réseau ; ce qui attend le réseau |
 | | Catégories | Nom de chaque couleur (pas chez Outlook.com ni Exchange, qui ne gardent ni étiquettes, ni épingles, ni reports) |
 | | Indésirables | Expéditeurs bloqués et approuvés |
 | | Règles | Classement automatique, aussi sur ce qui est déjà reçu |
-| | Compte | Espace utilisé et « Faire de la place », réponse automatique d'absence ; avec un serveur IMAP, votre nom affiché et votre adresse d'envoi ; les clés d'accès (Face ID, Touch ID) ; les appareils connectés |
+| | Compte | Espace utilisé et « Faire de la place », réponse automatique d'absence ; avec un serveur IMAP, votre nom affiché et votre adresse d'envoi ; les clés d'accès (Face ID, Touch ID) ; les appareils connectés et l'avis de nouvelle connexion |
 | Harfang | Comptes de courriel | Avec les comptes locaux : vos comptes de courriel, leur titre, leur couleur et leur ordre |
-| | Profil et sécurité | Votre nom, votre mot de passe Harfang, la validation en deux étapes, les clés d'accès (Face ID, Touch ID), les appareils connectés et leur déconnexion |
+| | Profil et sécurité | Votre nom, votre mot de passe Harfang, la validation en deux étapes, les clés d'accès (Face ID, Touch ID), les appareils connectés, leur déconnexion et l'avis de nouvelle connexion |
 | | Administration | Administrateurs seulement : personnes, invitations, serveurs permis, sauvegardes, journal des connexions |
 | | À propos | La version de Harfang (et l'avis quand une nouvelle est publiée), le mode de fonctionnement, le compte ouvert et ce qu'il offre, les liens vers l'aide, le mode débogage |
 
@@ -845,6 +901,7 @@ clavier (voir [Raccourcis clavier](#raccourcis-clavier)).
 | `Ctrl` + `K` (`⌘` + `K` sur Mac) | Palette de commandes |
 | `Ctrl` + `Maj` + `1` à `9` | Étapes rapides |
 | `Ctrl` + `Entrée` | Envoyer |
+| `Ctrl` + `Maj` + `Entrée` | Envoyer et archiver (en réponse) |
 | `Échap` | Fermer ou annuler |
 | `?` | Afficher cette liste |
 

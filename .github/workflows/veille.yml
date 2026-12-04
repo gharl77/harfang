@@ -1,0 +1,38 @@
+name: Veille des failles
+
+# Chaque lundi : une faille connue dans les bibliothèques de Harfang, ou un correctif de sécurité publié pour le système de
+# l'image (Alpine) ou pour Node.js depuis qu'elle a été construite ? Le rapport va dans le résumé de l'exécution et dans un
+# ticket « veille », un seul : ouvert quand il y a à faire, tenu à jour, fermé quand il n'y a plus rien (voir scripts/veille.mjs).
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+  # Une retouche de la veille s'essaie sur la branche de développement, sans toucher aux tickets.
+  push:
+    branches: [dev]
+    paths: ['.github/workflows/veille.yml', 'scripts/veille.mjs']
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  veille:
+    name: Bibliothèques, image et Node.js
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Chercher ce qui demande d'agir
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/${{ github.repository }}:latest
+          TICKET: ${{ github.event_name == 'push' && '0' || '1' }}
+        run: node scripts/veille.mjs

@@ -21,7 +21,7 @@ const keyOf = (l) => icsLine(l)?.key;
 const alike = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
 // Ce que Harfang écrit lui-même ; le reste (catégories, rappels par courriel…) est repris tel quel.
 const MINE = ['UID', 'DTSTAMP', 'DTSTART', 'DTEND', 'DURATION', 'SUMMARY', 'DESCRIPTION', 'LOCATION', 'SEQUENCE', 'LAST-MODIFIED', 'RRULE', 'EXDATE', 'RDATE', 'RECURRENCE-ID', 'ATTENDEE', 'ORGANIZER'];
-const alarmLines = (alerts, title) => Object.values(alerts || {}).flatMap((a) => { const tr = a?.trigger || {}; return tr.offset || tr.when ? ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + escIcs(title || 'Harfang'), tr.when ? 'TRIGGER;VALUE=DATE-TIME:' + stampIcs(Date.parse(tr.when)) : `TRIGGER${tr.relativeTo === 'end' ? ';RELATED=END' : ''}:${tr.offset}`, 'END:VALARM'] : []; });
+export const alarmLines = (alerts, title) => Object.values(alerts || {}).flatMap((a) => { const tr = a?.trigger || {}; return tr.offset || tr.when ? ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + escIcs(title || 'Harfang'), tr.when ? 'TRIGGER;VALUE=DATE-TIME:' + stampIcs(Date.parse(tr.when)) : `TRIGGER${tr.relativeTo === 'end' ? ';RELATED=END' : ''}:${tr.offset}`, 'END:VALARM'] : []; });
 // Qui invite, et les invités. « quiet » : le serveur d'agenda n'a pas à leur écrire, Harfang s'en charge.
 export function peopleLines(list, quiet = true) {
   const all = Object.values(list || {}).filter((p) => /^[^\s@<>",;:]+@[^\s@<>",;:]+$/.test(p?.email || '')), org = all.find((p) => p.roles?.owner), agent = quiet ? ';SCHEDULE-AGENT=CLIENT' : '';
@@ -37,7 +37,7 @@ function dateLike(key, stamps, start) {
   if (s.utc) return `${key}:${stamps.map((x) => text(x) + 'Z').join(',')}`;
   return `${key}${tz ? `;TZID=${/[:;,]/.test(tz) ? `"${tz}"` : tz}` : ''}:${stamps.map(text).join(',')}`;
 }
-const otherAlarms = (list) => {
+export const otherAlarms = (list) => {
   const out = [];
   let bloc = null;
   for (const l of list) {

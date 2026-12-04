@@ -1,6 +1,6 @@
 // La fenêtre Paramètres : onglets et noms pour le lecteur d'écran, interrupteurs qui s'appliquent aussitôt, enregistrement qui se
 // dit, recherche dans toutes les sections (sans rien demander au serveur), clavier, rien d'écrit qui se perde sans qu'on le dise,
-// langue sans rechargement imposé, et au téléphone la liste des sections puis la section choisie.
+// langue sans rechargement imposé, au téléphone la liste des sections puis la section choisie, et ce que fait une ligne qu'on balaie.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
 import { pilot, HELP, PREFS } from './dev/pilote.mjs';
 
@@ -123,5 +123,43 @@ try {
   ok(r?.step2 === 'detail' && r.back2 && r.h3 === 'H3 Lecture' && r.region === 'region/set-title' && r.beside, '… la section choisie en pleine page, « ‹ Paramètres » pour revenir ; l’interrupteur reste à côté de son nom', r);
   ok(r?.step3 === 'list' && r.open3 && r.focus3 === 'Lecture' && r.closed, '… Échap (comme le bouton Retour) revient d’abord à la liste, puis ferme', r);
   ok(r?.navHidden && r.inSide && r.found === 'SELECT Langue' && r.backTo === 'list', '… la recherche y remplace la liste, et mène au réglage', r);
+
+  // ----- balayer une ligne : l'action de chaque sens se choisit -----
+  r = await step('balayage', `const ui = await module('ui.js'); await open(); tab('list').click(); await wait(300);
+    const right = setting('Balayer vers la droite')?.querySelector('select'), left = setting('Balayer vers la gauche')?.querySelector('select');
+    const out = { was: [right?.value, left?.value].join(), choices: [...(right?.options || [])].map((o) => o.value).join(), here: !!setting('Balayer vers la droite')?.querySelector('.here') };
+    right.value = 'read'; right.dispatchEvent(new Event('change', { bubbles: true }));
+    left.value = 'none'; left.dispatchEvent(new Event('change', { bubbles: true }));
+    await until(() => $('.set-state').textContent === 'Enregistré', 6000);
+    const p = (await api('/api/prefs', null, 'GET')).prefs || {}; out.server = [p.swipeRight, p.swipeLeft].join();
+    await closeAll(); if ($('.set-back')) { key('Escape'); await wait(300); }
+    // Le doigt, imité : WebKit sur ordinateur ne connaît pas les événements tactiles.
+    if (typeof TouchEvent === 'undefined' || typeof Touch === 'undefined') { ui.prefs.swipeRight = 'archive'; ui.prefs.swipeLeft = 'trash'; ui.savePrefs(); out.skip = true; return out; }
+    const swipe = async (row, dx, peek, last = 'touchend') => { const b = row.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+      const ev = (type, cx) => { const t = new Touch({ identifier: 1, target: row, clientX: cx, clientY: y }); row.dispatchEvent(new TouchEvent(type, { touches: type === 'touchmove' || type === 'touchstart' ? [t] : [], changedTouches: [t], bubbles: true, cancelable: true })); };
+      ev('touchstart', x); for (let i = 1; i <= 8; i++) { ev('touchmove', x + dx * i / 8); await wait(16); }
+      const seen = peek?.(); ev(last, x + dx); return seen; };
+    const at = (id) => $('.rows .row[data-id="' + id + '"]');
+    const first = await until(() => $$('.rows .row.is-unread')[0]), id = first.dataset.id;
+    out.seen = await swipe(first, 160, () => { const b = first.querySelector('.swipe-bg'); return b && [b.dataset.k, b.textContent, b.classList.contains('is-armed'), getComputedStyle(b).backgroundColor, first.style.transform].join('|'); });
+    await wait(700); out.read = !at(id)?.classList.contains('is-unread'); out.after = !$('.swipe-bg') && !at(id)?.style.transform;
+    const second = at(id); out.none = await swipe(second, -160, () => [!!second.querySelector('.swipe-bg'), second.style.transform].join('|')); await wait(400); out.stays = !!at(id);
+    // De retour aux choix d'usine : vers la gauche, on supprime.
+    ui.prefs.swipeRight = 'archive'; ui.prefs.swipeLeft = 'trash'; ui.savePrefs(); clearToasts();
+    const third = at(id); out.trash = await swipe(third, -160, () => third.querySelector('.swipe-bg')?.textContent); await wait(900); out.gone = !at(id); out.toast = toasts();
+    const short = $$('.rows .row')[0], sid = short.dataset.id; out.short = await swipe(short, 40, () => short.querySelector('.swipe-bg')?.classList.contains('is-armed')); await wait(500); out.shortStays = !!at(sid);
+    out.cancel = await swipe(at(sid), 160, () => at(sid).querySelector('.swipe-bg')?.classList.contains('is-armed'), 'touchcancel'); await wait(500); out.cancelStays = !!at(sid) && !$('.swipe-bg');
+    return out;`);
+  ok(r?.was === 'archive,trash' && r.choices === 'archive,trash,read,flag,move,snooze,todo,pin,junk,none' && !r.here && r.server === 'read,none',
+    'balayage : un choix pour chaque sens, archiver et supprimer d’usine, qui suit la personne d’un appareil à l’autre', r);
+  if (r?.skip) ok(true, '… (le geste lui-même ne s’imite pas dans ce navigateur)');
+  else {
+    ok(r?.seen === 'read|Marquer comme lu|true|rgb(43, 95, 180)|translateX(160px)' && r.read && r.after,
+      '… vers la droite, « Marquer comme lu » paraît sous la ligne, à sa couleur, et lâcher le fait', r);
+    ok(r?.none === 'false|' && r.stays, '… « Aucune action » : la ligne ne bouge pas', r);
+    ok(r?.trash === 'Supprimer' && r.gone && /Déplacé vers « Éléments supprimés »/.test(r.toast) && r.short === false && r.shortStays,
+      '… vers la gauche, d’usine, on supprime (et « Annuler » le défait) ; un geste trop court ne fait rien', r);
+    ok(r?.cancel === true && r.cancelStays, '… et un geste que le système interrompt ne fait rien non plus', r && [r.cancel, r.cancelStays]);
+  }
 } catch (e) { crash(e); }
 await finish();

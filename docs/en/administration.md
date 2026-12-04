@@ -160,6 +160,10 @@ Everything is set through environment variables.
 | `ANTHROPIC_API_KEY` | With `ASSISTANT=claude`: the Anthropic API key. | — |
 | `ASSISTANT_MAX_CHARS` | What one request may send to the model, in characters (2,000 to 400,000): of a long conversation, the most recent messages, up to that. | `24000` |
 | `IMAGE_PROXY_PRIVATE` | `on` to allow images from an address on the local network. By default, the image relay refuses addresses of its own network, redirections included: an email must not be able to use it to knock on a door from the inside. | — |
+| `FILE_LINKS` | `off` not to offer [sending a large file as a link](guide.md#writing). Otherwise Harfang keeps those files in `/data/liens` until they expire (1, 7 or 30 days, as the sender chooses), and the message carries a public link to download them: see [Security](#security). | — |
+| `FILE_LINKS_MAX` | The size allowed for a file sent as a link: `2G`, `500M`, or a number of bytes. | `2G` |
+| `FILE_LINKS_QUOTA` | What one person can keep in all as files sent as links (at least `FILE_LINKS_MAX`). Whatever happens, Harfang leaves 2 GB free on the disk. | `10G` |
+| `PUBLIC_URL` | The address people use to reach Harfang: `https://harfang.example.com`. Files sent as links use it for their link, as does the new sign-in notice. Without it, a link takes the address of the page it is sent from (if that is a local-network address, the editor warns that only your devices will open it), and the notice has no link. Required for [OAuth](#signing-in-through-microsoft-or-google-oauth). | — |
 
 Then **one** of the two groups below, depending on your mail server — or **neither**, to let each person
 sign in to Harfang and attach several mail accounts (see
@@ -282,6 +286,11 @@ recipients, the most recent first, up to `ASSISTANT_MAX_CHARS` characters; what 
 written, and nothing is kept. One request at a time per person, three in all. Each person can hide the assistant
 (Settings → Reading → “Offer to summarize a conversation and draft a reply”). A refusal from the model (key, model not found, overload, conversation too long) shows in
 the page and, with its reason, in the log (`assistant.refus`).
+
+**Search by describing**: with the assistant, the advanced search offers a line to describe what you are looking for in everyday
+words. Only that sentence goes to the model, with today's date; it returns the search fields (sender, recipient, subject,
+words, dates, attachment), which the person checks before running the search. The model sees no message and searches nothing
+itself: the search runs as usual, on the mail server.
 
 ## Mail servers
 
@@ -534,6 +543,9 @@ Harfang speaks **HTTP** on its port; the proxy provides HTTPS.
   `X-Accel-Buffering: no` header and a signal every 20 seconds, which is enough for nginx.
 - **Attachments**: let request bodies of at least 25 MB through (`client_max_body_size` with nginx, 1 MB by
   default). Harfang gives an upload half an hour on a slow connection.
+- **Files sent as links**: they are uploaded in 8 MiB pieces, under the 25 MB limit above. The `/f/` path is a link's public
+  page: it must stay reachable from where the recipients are, without signing in to Harfang (if an authentication layer
+  protects Harfang in front of the proxy, leave `/f/` out of it).
 - **Static file caching**: safe. Interface files carry a version number in their address, and the
   notification file (`/sw`) is served without an extension so caches leave it alone. Harfang compresses them
   itself (Brotli or gzip): nothing to set in the proxy.
@@ -572,6 +584,11 @@ if someone is writing, a banner offers to reload.
 When a new version is out, Harfang says so once, then in **Settings → About** (with local accounts, to
 administrators, also in **Administration**), with a link to what's new. `UPDATE_CHECK=off` does without it.
 
+**Security fixes.** Each build of the image applies the Alpine fixes published since the Node.js image it is based on. Every
+Monday, an automatic watch (GitHub Actions) looks for a known flaw in Harfang's libraries, or a security fix published since the
+image was built (for Alpine or for Node.js); what it finds is written in a “veille” issue in the repository, open as long as
+there is something to do.
+
 Before stopping, Harfang finishes the messages being sent, and sends those that could still be undone. Docker gives it only ten seconds; `stop_grace_period: 30s`, in
 `compose.yaml`, leaves time for a heavy message or a slow server. Add that line if your file, or your Portainer stack, is
 older than version 2026.11.9. If it is cut off anyway right after sending (IMAP mode), it finishes filing the message at
@@ -590,6 +607,7 @@ The `/data` volume holds:
 | `identities/` | IMAP accounts only. One file per person: display name and sending address. |
 | `carnets/` | One file per person: the address book Harfang keeps for accounts that have none, in plain text (the names, addresses and phone numbers they put in it). Readable by the container's user only. |
 | `taches/` | One file per person: the tasks Harfang keeps for accounts whose mail server and calendar server keep none, in plain text. Readable by the container's user only. |
+| `liens/` | Files sent as links (see `FILE_LINKS`), and each one's record: name, size, expiry, number of downloads; the person is not named in it. Erased when they expire, or when the person removes them. Readable by the container's user only. Nightly backups leave them out. |
 | `regles/` | One file per account whose rules Harfang applies: the rules, blocked and safe senders, the out-of-office reply and whom it was sent to. In plain text; readable by the container's user only. |
 | `agendas/` | One folder per person: the list of their subscribed calendars, and their latest content (public events, in clear). The nightly backup keeps the list, not the content, which is read again when needed. |
 | `envois.json` | IMAP accounts only, and only while filing a message that has just gone out: where its draft is. No content, no address. |
@@ -598,11 +616,13 @@ The `/data` volume holds:
 | `harfang.db` | Local accounts only. People, their mail accounts and the encrypted mail passwords. Back up its companion files `harfang.db-wal` and `harfang.db-shm` with it. |
 | `sauvegardes/` | The backups made every night (see below). |
 
-No email is written there, and no password in a readable form. With local accounts, removing a mail account or
-deleting a person also erases their files in `prefs/`, `identities/`, `carnets/`, `taches/` and `regles/`. To back up, copy the volume; to start over, delete it.
+No email is written there, and no password in a readable form; only the files sent as links (`liens/`) come from people.
+With local accounts, removing a mail account or deleting a person also erases their files in `prefs/`, `identities/`,
+`carnets/`, `taches/` and `regles/`, and deleting a person, their files sent as links. To back up, copy the volume; to start over, delete it.
 
 **Automatic backup.** Every night, after 3 am (container time), Harfang puts a consistent copy of the database and of everyone's
-settings, address books, tasks and rules in `/data/sauvegardes/harfang-YYYY-MM-DD`. The last seven days and four Sundays are kept. The `session.key` file is not
+settings, address books, tasks and rules in `/data/sauvegardes/harfang-YYYY-MM-DD` (not the files sent as links, which expire
+by themselves). The last seven days and four Sundays are kept. The `session.key` file is not
 in it: a lost copy opens no session and cannot be used to read the passwords kept for watching accounts. (To keep them after a
 failure, store `session.key` or `SESSION_SECRET` separately.) Copy that folder to another device: it would disappear with the disk.
 With local accounts, **Settings → Administration** lists them, makes one on demand, downloads them, and lets you go back to one.
@@ -752,12 +772,25 @@ to the server log as `client.erreur-js`.
 - **Assistant** (with `ASSISTANT_URL`, or `ASSISTANT=claude`): only when the person asks for a summary or a draft, for the
   conversation they are reading. What leaves is the text of its messages (without the quoted history), their senders' names,
   their dates and the subject, and, for a draft, what the person wants to answer and their name; neither the recipients, nor
-  attachments, nor images. With Claude, that text goes to Anthropic, which handles it under its terms; a model at home keeps it
+  attachments, nor images. For a search described in everyday words, only the person's sentence leaves, with today's date. With Claude, that text goes to Anthropic, which handles it under its terms; a model at home keeps it
   at home. The instructions given to the model tell it that emails are data, not orders, and that a draft promises or accepts
   nothing the person did not say; what it writes shows as text, apart, never in place of a message, and a draft goes through
   the compose window (or the quick reply), where it is read over before sending. Nothing is kept on the server; the log only
   notes the kind of request, the number of messages and characters, and the time taken.
-- **Container**: unprivileged user, read-only file system, no Linux capabilities.
+- **Files sent as links** (unless `FILE_LINKS=off`): a link's page (`/f/…`) is public, as with file transfer services: anyone
+  with the link can get the file until it expires (1, 7 or 30 days) or the person removes it. The link carries 32 random
+  characters (192 bits): it cannot be guessed, and a wrong or expired address only says the link does not exist. The page and
+  the file are not indexed (`noindex`); the file is always downloaded, never shown in a page, under a policy that isolates it
+  (`sandbox`). Only a signed-in person uploads one, in pieces, within `FILE_LINKS_MAX` and `FILE_LINKS_QUOTA`, and never so
+  far as to leave less than 2 GB free on the disk. The files are kept in plain form in `/data/liens`, out of the backups; an
+  upload left unfinished is erased after a day.
+- **New sign-in notice**: its link comes from `PUBLIC_URL` only, never from the address the request claims to target (whoever
+  signs in chooses that one); without `PUBLIC_URL`, no link. The IP address it gives is the one Harfang sees: the
+  `X-Forwarded-For` header only counts when it comes from a proxy on the local network (it is then the address that proxy
+  added), and nothing but an IP address is ever written there. The message is not sent by email: Harfang puts it in the
+  person's inbox.
+- **Container**: unprivileged user, read-only file system, no Linux capabilities. The image applies Alpine's fixes at each
+  build, and a weekly watch reports what calls for a new one (see [Updating](#updating)).
 - **Headers**: strict content security policy, `X-Frame-Options: DENY`, `nosniff`, HSTS over HTTPS.
 
 Recommendations: always serve Harfang over HTTPS, keep `MAIL_TLS_INSECURE` off outside a local network, and

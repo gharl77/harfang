@@ -481,7 +481,7 @@ try {
   ok(r?.says && r.sent === 1 && r.drafts === 0, 'session expirée pendant le délai d’annulation : le message part après la reconnexion', r);
   r = await step('page à l’arrière-plan', `
     await write('Garde arrière-plan', 'Tapé juste avant de changer d’application.'); Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); await wait(900);
-    const n = (await idsIn('m-drafts', 'juste avant')).length; delete document.hidden; $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); return n;`);
+    const n = (await idsIn('m-drafts', 'juste avant')).length; delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); return n;`);
   ok(r === 1, 'passer à une autre application enregistre le brouillon aussitôt', String(r));
   const asked = await step('session expirée, lecture', `await api('/api/logout'); const b = $('.top-actions .ibtn[aria-label="Actualiser"]'); clearToasts();
     window.__avant = performance.getEntriesByType('resource').length; setTimeout(() => b?.click(), 50); return { clicked: !!b };`);

@@ -1,6 +1,6 @@
 // Le courrier de tous les jours : codes à usage unique, liens nettoyés, champs à remplir, pièces « winmail.dat », sous-adresses,
-// réservations, expéditeurs vérifiés, faire de la place, pièces jointes, nouveaux expéditeurs, réponse rapide, réactions,
-// partage, traduction, assistant.
+// réservations, expéditeurs vérifiés, « envoyé par », envoyer et archiver, gros fichiers en lien, disponibilités, faire de la
+// place, pièces jointes, nouveaux expéditeurs, réponse rapide, réactions, partage, traduction, assistant, chercher en le disant.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
 import { pilot, HELP, PREFS } from './dev/pilote.mjs';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
@@ -150,6 +150,97 @@ try {
     return { said, asked, none, off, status: logo.status, bimi: info.bimi };`);
   ok(r?.said[0] === 'banque.exemple' && /vient bien de banque\.exemple/.test(r.said[1]) && r.asked && r.none, 'un message signé par le domaine de l’expéditeur (DMARC) le dit à côté du nom, et son logo (BIMI) est demandé ; pas un autre', r);
   ok(r?.off[0] === 'banque.exemple' && !r.off[1] && r.status === 404, '… « Garder les initiales » ne demande pas de logo ; une demande mal faite n’a rien', r);
+
+  // ----- de la part de -----
+  r = await step('envoyé par', `
+    await receive('Avis de passage', { ...text('Votre colis attend.'), from: [{ name: 'Postes', email: 'avis@postes.exemple' }], sender: [{ name: 'Envois en nombre', email: 'retours@envois.exemple' }] });
+    const by = $('.msg-by'), said = [by?.textContent, by?.title];
+    await receive('Même adresse', { ...text('Bonjour.'), from: [{ name: 'Lise', email: 'lise@exemple.test' }], sender: [{ name: 'Lise', email: 'LISE@exemple.test' }] });
+    const same = !!$('.msg-by');
+    await receive('Sans en-tête', { ...text('Bonjour.'), from: [{ name: 'Lise', email: 'lise@exemple.test' }] });
+    return { said, same, none: !$('.msg-by') };`);
+  ok(r?.said[0] === 'envoyé par retours@envois.exemple' && /^Envois en nombre <retours@envois\.exemple> a envoyé ce message au nom de avis@postes\.exemple/.test(r.said[1]) && !r.same && r.none,
+    'un message envoyé au nom de quelqu’un d’autre (en-tête Sender) le dit à côté du nom ; pas quand c’est la même adresse, ni sans cet en-tête', r);
+
+  // ----- envoyer et archiver -----
+  r = await step('envoyer et archiver', `
+    const ui = await module('ui.js'), out = {};
+    const where = async (subject) => { const x = await jm([['Email/query', { accountId: 'a1', filter: { text: subject } }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['mailboxIds', 'subject'] }, 'g']]);
+      return x[1][1].list.filter((e) => e.subject === subject).map((e) => Object.keys(e.mailboxIds).join(',')).join(' '); };
+    const lands = (subject, box) => until(async () => (await where(subject)) === box && box, 6000);
+    const reply = async (subject, words) => { await receive(subject, { ...text('Une question ?'), from: [{ name: 'Lise', email: 'lise@exemple.test' }] }); $('.msg-actions .ibtn[aria-label="Répondre"]').click();
+      await until(() => $('.comp-editor .harfang-cite')); $('.comp-editor').focus(); document.execCommand('insertText', false, words); await wait(200); };
+    await reply('Garde archiver', 'Oui. '); out.button = $('.comp-sendarch')?.textContent; clearToasts();
+    const bar = $('.comp-bar'), edge = bar.getBoundingClientRect().right + 1;
+    out.fits = $$('button', bar).filter((b) => b.offsetParent).every((b) => b.getBoundingClientRect().right <= edge) && !!$('.comp-bar [data-close].not-mobile')?.offsetParent;
+    $('.comp-sendarch').click(); out.said = await until(() => /Message envoyé/.test(toasts()) && toasts(), 9000); out.moved = await lands('Garde archiver', 'm-archive');
+    out.gone = !!(await until(() => !row('Garde archiver'), 3000));
+    byText('.toast button', 'Désarchiver')?.click(); out.back = await lands('Garde archiver', 'm-inbox');
+    // Avec un délai d'annulation : « Annuler » remet aussi la conversation, et rouvre la réponse.
+    ui.prefs.undoSend = '5'; await reply('Garde délai', 'Peut-être. '); clearToasts(); $('.comp-sendarch').click();
+    out.wait = await until(() => /Envoi dans 5 secondes… La conversation est archivée\./.test(toasts()) && toasts(), 9000); out.held = await lands('Garde délai', 'm-archive');
+    byText('.toast button', 'Annuler')?.click(); out.undone = await lands('Garde délai', 'm-inbox'); out.reopened = !!(await until(() => $('.comp-editor'), 6000));
+    ui.prefs.undoSend = '0'; await shut();
+    // Ctrl + Maj + Entrée, dans le texte.
+    await reply('Garde raccourci', 'Entendu. '); clearToasts();
+    $('.comp-editor').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    out.keys = await lands('Garde raccourci', 'm-archive'); out.keysSaid = await until(() => /Message envoyé, et la conversation archivée/.test(toasts()), 6000);
+    // Réglage éteint, ou nouveau message : pas de bouton.
+    ui.prefs.sendArchive = 'off'; await reply('Garde sans', 'Non. '); out.off = !$('.comp-sendarch'); await shut(); ui.prefs.sendArchive = 'on';
+    $('.compose-btn').click(); await until(() => $('.comp-editor')); out.fresh = !$('.comp-sendarch'); await shut();
+    return out;`);
+  ok(r?.button === 'Envoyer et archiver' && r.fits && /Message envoyé, et la conversation archivée/.test(r.said) && r.moved === 'm-archive' && r.gone && r.back === 'm-inbox',
+    '« Envoyer et archiver » : la réponse part, la conversation quitte la boîte de réception pour les archives ; « Désarchiver » la remet', r);
+  ok(r?.wait && r.held === 'm-archive' && r.undone === 'm-inbox' && r.reopened, '… avec un délai d’annulation, « Annuler » remet aussi la conversation et rouvre la réponse', r);
+  ok(r?.keys === 'm-archive' && r.keysSaid && r.off && r.fresh, '… Ctrl + Maj + Entrée fait de même ; pas de bouton quand le réglage est éteint, ni pour un nouveau message', r);
+
+  // ----- gros fichiers en lien -----
+  r = await step('fichier en lien', `
+    const app = await module('app.js'), most = app.S.session.maxSizeUpload, out = {};
+    const attach = async (name, size, type) => { const i = $('.comp-attach + input[type=file]'), dt = new DataTransfer(); dt.items.add(new File([new Uint8Array(size).map((_, k) => k % 251)], name, { type })); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true }));
+      return until(() => dlg()?.querySelector('.link-ask') && dlg(), 5000); };
+    app.S.session.maxSizeUpload = 2000; clearToasts();
+    $('.compose-btn').click(); await until(() => $('.comp-editor')); $('.comp-editor').focus(); document.execCommand('insertText', false, 'Voici le plan.');
+    let d = await attach('Plan du chalet.pdf', 5000, 'application/pdf');
+    const days = d.querySelector('select'); out.ask = d.querySelector('.link-ask').textContent; out.warn = !!d.querySelector('.warn'); out.days = [...days.options].map((o) => o.value).join() + '/' + days.value;
+    days.value = '1'; byText('button', 'Envoyer en lien', d).click();
+    const a = await until(() => $('.comp-editor a[href*="/f/"]'), 8000); out.href = a.getAttribute('href'); out.text = a.closest('p')?.textContent; out.chip = $('.att')?.textContent;
+    out.order = $('.comp-editor').textContent.indexOf('Voici le plan.') < $('.comp-editor').textContent.indexOf('Fichier :');
+    const pg = await fetch(out.href), file = await fetch(out.href + '/fichier');
+    out.page = [pg.status, (await pg.text()).includes('Plan du chalet.pdf')]; out.file = [file.status, (await file.arrayBuffer()).byteLength];
+    // Retirer la pièce : son lien quitte le texte, et le fichier, le serveur.
+    $('.att .ibtn').click(); await until(() => !$('.comp-editor a[href*="/f/"]'), 4000); out.left = editorText();
+    out.gone = !!(await until(async () => (await fetch(out.href)).status === 404, 6000)); await shut();
+    // Un autre, gardé : Paramètres → Rédaction le montre, et le retire.
+    $('.compose-btn').click(); await until(() => $('.comp-editor'));
+    d = await attach('Photos de groupe.zip', 3000, 'application/zip'); byText('button', 'Envoyer en lien', d).click();
+    const href = (await until(() => $('.comp-editor a[href*="/f/"]'), 8000)).getAttribute('href'); await shut();
+    await settings('Rédaction'); await until(() => $('#liens .link-list .item'), 6000);
+    out.listed = $$('#liens .item-name').map((x) => x.textContent).join(); out.meta = $('#liens .item-meta')?.textContent;
+    $('#liens .ibtn[aria-label^="Retirer"]').click(); const c = await until(() => dlg()?.textContent.includes('Retirer « Photos de groupe.zip » ?') && dlg(), 4000); byText('button', 'Retirer', c).click();
+    await until(() => /Aucun fichier en lien/.test($('#liens')?.textContent || ''), 6000); out.after = (await fetch(href)).status; await closeAll();
+    app.S.session.maxSizeUpload = most;
+    return out;`);
+  ok(r && /dépasse la taille que permet votre serveur de courriel/.test(r.ask) && r.warn && r.days === '1,7,30/7' && /\/f\/[A-Za-z0-9_-]{32}$/.test(r.href)
+    && /^Fichier : Plan du chalet\.pdf \(.+\), à télécharger d’ici le .+\.$/.test(r.text || '') && /en lien/.test(r.chip) && r.order && r.page.join() === '200,true' && r.file.join() === '200,5000',
+    'un fichier trop gros pour le courriel part en lien : on choisit sa durée, le lien s’écrit sous la ligne où l’on était, et la page le donne', r);
+  ok(r && /Voici le plan\./.test(r.left) && !/Fichier :/.test(r.left) && r.gone && r.listed === 'Photos de groupe.zip' && /jamais téléchargé/.test(r.meta) && r.after === 404,
+    '… retiré de la rédaction ou des paramètres, le fichier quitte le serveur, et son lien ne mène plus à rien', r);
+
+  // ----- partager mes disponibilités -----
+  r = await step('disponibilités', `
+    const ui = await module('ui.js'), p = (n) => String(n).padStart(2, '0'), ymd = (d) => d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    const next = new Date(); next.setHours(12, 0, 0, 0); do next.setDate(next.getDate() + 1); while ([0, 6].includes(next.getDay()));
+    await jm([['CalendarEvent/set', { accountId: 'a1', create: { n: { '@type': 'Event', title: 'Formation toute la journée', calendarIds: { cal1: true }, start: ymd(next) + 'T09:00:00', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, duration: 'PT8H' } } }, 's']]);
+    const busyDay = new Intl.DateTimeFormat(ui.locale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(next);
+    $('.compose-btn').click(); await until(() => $('.comp-editor')); $('.comp-editor').focus(); document.execCommand('insertText', false, 'Bonjour, ');
+    const button = $('.comp-avail')?.textContent; $('.comp-avail').click(); const d = await until(() => dlg()?.querySelector('.avail-slot') && dlg(), 8000);
+    const slots = $$('.avail-slot', d).map((x) => x.textContent), checked = $$('.avail-slot input:checked', d).length;
+    byText('button', 'Insérer', d).click(); await until(() => /Voici des moments où je suis libre/.test(editorText()), 5000);
+    const out = { button, slots, checked, busyDay, text: editorText(), items: $$('.comp-editor li').length };
+    await shut(); return out;`);
+  ok(r && /Disponibilités/.test(r.button || '') && r.slots.length > 0 && r.checked > 0 && r.checked <= 6 && !r.slots.some((s) => s.startsWith(r.busyDay)) && r.items === r.checked && /\(Heures : .+\.\)/.test(r.text),
+    '« Partager mes disponibilités » : les moments libres de l’agenda, sans la journée qu’un événement occupe ; ceux qu’on coche s’écrivent dans le message', r);
 
   // ----- faire de la place -----
   r = await step('faire de la place', `
@@ -606,6 +697,30 @@ try {
     && /instructions for this reply: oui pour 19 h, je serai là$/m.test(heard[0].system) && /instructions for this reply: merci, à jeudi$/m.test(heard[2].system)
     && /--- Email 3 of 3 ---/.test(heard[0].user),
     '… au modèle : la conversation jusqu’au message auquel on répond, et la consigne', heard.map((x) => /instructions for this reply: (.*)$/m.exec(x.system)?.[1]));
+
+  // ----- chercher en le disant (l'assistant) -----
+  asked = (await model()).length;
+  r = await step('chercher en le disant', `
+    clearToasts(); await closeAll(); const out = {};
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true }));
+    const p = await until(() => $('dialog.palette[open]'), 3000), i = p.querySelector('input'); i.value = 'en le disant'; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(80);
+    out.offered = p.querySelector('.palette-label')?.textContent; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    const d = await until(() => dlg()?.querySelector('.ai-search') && dlg(), 4000), ph = d.querySelector('.ai-search input'), note = () => d.querySelector('.ai-search-note').textContent;
+    await wait(100); out.focused = document.activeElement === ph; out.note = note();
+    type(ph, 'du charabia'); byText('button', 'Remplir', d).click(); await until(() => /n’a pas compris/.test(note()), 8000); out.lost = note();
+    type(ph, 'les factures de Paul depuis septembre avec pièces jointes'); ph.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await until(() => /Relisez la recherche/.test(note()), 8000); out.said = note();
+    const field = (label) => [...d.querySelectorAll('label.stack')].find((l) => l.firstChild?.textContent === label)?.querySelector('input')?.value;
+    out.fields = [field('De'), field('À'), field('Objet'), field('Contient les mots'), field('Reçu après le'), field('Reçu avant le'), [...d.querySelectorAll('label.inline')].find((l) => /Avec pièce jointe/.test(l.textContent)).querySelector('input').checked].join('|');
+    byText('button', 'Rechercher', d).click(); await until(() => !dlg(), 4000); await wait(300); out.box = $('.search input').value;
+    $$('.folder').find((f) => /Boîte de réception/.test(f.textContent)).click(); await until(() => !$('.search input').value && rows() > 3, 6000);
+    return out;`);
+  heard = (await model()).slice(asked);
+  ok(r?.offered === 'Chercher en le disant…' && r.focused && /Seule cette phrase est envoyée à l’assistant/.test(r.note) && /L’assistant n’a pas compris cette demande/.test(r.lost)
+    && /^Paul\|\|\|facture\|\d{4}-09-01\|\|true$/.test(r.fields) && /Relisez la recherche ci-dessous, puis lancez-la\./.test(r.said) && /^facture de:Paul après:\d{4}-09-01 pj$/.test(r.box),
+    'chercher en le disant : la phrase remplit la recherche avancée, qu’on relit avant de la lancer ; une demande incomprise se dit', r);
+  ok(heard.length === 2 && heard.every((x) => /^You turn a request for emails/.test(x.system) && /Today is \d{4}-\d{2}-\d{2}/.test(x.system)) && heard[1].user === 'les factures de Paul depuis septembre avec pièces jointes',
+    '… au modèle : la phrase seule, et la date du jour', heard.map((x) => x.user));
 
   // ----- la rédaction dans sa propre fenêtre (en dernier : la page en change) -----
   r = await step('fenêtre de rédaction', `

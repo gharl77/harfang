@@ -164,6 +164,10 @@ Tout se règle par des variables d'environnement.
 | `ANTHROPIC_API_KEY` | Avec `ASSISTANT=claude` : la clé d'API d'Anthropic. | — |
 | `ASSISTANT_MAX_CHARS` | Ce qu'une demande peut envoyer au modèle, en caractères (de 2 000 à 400 000) : d'une longue conversation, les messages les plus récents, jusque-là. | `24000` |
 | `IMAGE_PROXY_PRIVATE` | `on` pour permettre les images d'une adresse du réseau local. Par défaut, le relais d'images refuse les adresses de son propre réseau, redirections comprises : un courriel ne doit pas pouvoir s'en servir pour frapper à une porte de l'intérieur. | — |
+| `FILE_LINKS` | `off` pour ne pas offrir d'[envoyer un gros fichier en lien](guide.md#écrire). Sinon, Harfang garde ces fichiers dans `/data/liens` jusqu'à leur expiration (1, 7 ou 30 jours, au choix de qui l'envoie), et le message porte un lien public pour les télécharger : voir [Sécurité](#sécurité). | — |
+| `FILE_LINKS_MAX` | La taille permise d'un fichier envoyé en lien : `2G`, `500M`, ou un nombre d'octets. | `2G` |
+| `FILE_LINKS_QUOTA` | Ce qu'une personne peut garder en tout en fichiers envoyés en lien (au moins `FILE_LINKS_MAX`). Quoi qu'il arrive, Harfang laisse 2 Go de libre sur le disque. | `10G` |
+| `PUBLIC_URL` | L'adresse par laquelle on joint Harfang : `https://harfang.example.com`. Les fichiers envoyés en lien la prennent pour leur lien, comme l'avis de nouvelle connexion. Sans elle, un lien prend l'adresse de la page d'où on l'envoie (si c'est une adresse du réseau local, la rédaction prévient que seuls vos appareils l'ouvriront), et l'avis n'a pas de lien. Obligatoire pour [OAuth](#se-connecter-par-microsoft-ou-google-oauth). | — |
 
 Puis **un seul** des deux groupes ci-dessous, selon votre serveur de courriel — ou **aucun**, pour que
 chaque personne se connecte à Harfang et y rattache plusieurs comptes de courriel (voir
@@ -287,6 +291,11 @@ destinataires, les plus récents d'abord, jusqu'à `ASSISTANT_MAX_CHARS` caract�
 fil, et rien n'est gardé. Une demande à la fois par personne, trois en tout. Chaque personne peut masquer l'assistant
 (Paramètres → Lecture → « Proposer de résumer une conversation et de rédiger une réponse »). Un refus du modèle (clé, modèle introuvable, surcharge, conversation trop longue) se lit
 dans la page et, avec sa raison, au journal (`assistant.refus`).
+
+**Chercher en le disant** : avec l'assistant, la recherche avancée offre une ligne où décrire ce qu'on cherche en mots de tous
+les jours. Seule cette phrase part au modèle, avec la date du jour ; il rend les champs de la recherche (expéditeur,
+destinataire, objet, mots, dates, pièce jointe), que la personne relit avant de la lancer. Le modèle ne voit aucun message et
+ne cherche rien lui-même : la recherche se fait comme d'habitude, sur le serveur de courriel.
 
 ## Serveurs de courriel
 
@@ -548,6 +557,9 @@ Harfang parle **HTTP** sur son port ; c'est le proxy qui apporte HTTPS.
   à nginx.
 - **Pièces jointes** : laissez passer des demandes d'au moins 25 Mo (`client_max_body_size` chez nginx, 1 Mo par
   défaut). Harfang laisse une demi-heure à un envoi sur une connexion lente.
+- **Fichiers envoyés en lien** : ils montent par morceaux de 8 Mio, sous la limite de 25 Mo ci-dessus. Le chemin `/f/` est la
+  page publique d'un lien : il doit rester joignable de là où sont les destinataires, sans connexion à Harfang (si une
+  authentification protège Harfang devant le proxy, laissez `/f/` en dehors).
 - **Cache des fichiers statiques** : sans risque. Les fichiers de l'interface portent un numéro de version
   dans leur adresse, et le fichier des notifications (`/sw`) est servi sans extension pour échapper aux
   caches. Harfang les compresse lui-même (Brotli ou gzip) : rien à régler dans le proxy.
@@ -587,6 +599,11 @@ Quand une nouvelle version est publiée, Harfang le dit une fois, puis dans **Pa
 comptes locaux, aux administrateurs, aussi dans **Administration**), avec un lien vers ses nouveautés.
 `UPDATE_CHECK=off` s'en passe.
 
+**Correctifs de sécurité.** Chaque construction de l'image applique les correctifs d'Alpine publiés depuis l'image de Node.js
+sur laquelle elle repose. Chaque lundi, une veille automatique (GitHub Actions) cherche une faille connue dans les
+bibliothèques de Harfang, ou un correctif de sécurité publié depuis la construction de l'image (pour Alpine ou pour Node.js) ;
+ce qu'elle trouve s'écrit dans un ticket « veille » du dépôt, ouvert tant qu'il y a quelque chose à faire.
+
 Avant de s'arrêter, Harfang finit les envois en cours, et fait partir ceux qu'on pouvait encore annuler. Docker ne lui laisse que dix secondes ; `stop_grace_period: 30s`,
 dans `compose.yaml`, lui donne le temps d'un message lourd ou d'un serveur lent. Ajoutez cette ligne si votre fichier, ou
 votre stack Portainer, date d'avant la version 2026.11.9. S'il est coupé malgré tout juste après un envoi (mode IMAP), il
@@ -605,6 +622,7 @@ Le volume `/data` contient :
 | `identities/` | Comptes IMAP seulement. Un fichier par personne : nom affiché et adresse d'envoi. |
 | `carnets/` | Un fichier par personne : le carnet d'adresses que Harfang tient pour les comptes qui n'en ont pas, en clair (les noms, adresses et téléphones qu'elle y a mis). Lisible du seul utilisateur du conteneur. |
 | `taches/` | Un fichier par personne : les tâches que Harfang garde pour les comptes dont ni le serveur de courriel ni le serveur d'agenda n'en gardent, en clair. Lisible du seul utilisateur du conteneur. |
+| `liens/` | Les fichiers envoyés en lien (voir `FILE_LINKS`), et la fiche de chacun : nom, taille, expiration, nombre de téléchargements ; la personne n'y est pas nommée. Effacés à l'expiration, ou quand la personne les retire. Lisibles du seul utilisateur du conteneur. Les sauvegardes de la nuit les laissent de côté. |
 | `regles/` | Un fichier par compte dont Harfang applique les règles : les règles, les expéditeurs bloqués et approuvés, la réponse d'absence et à qui elle a été envoyée. En clair ; lisible du seul utilisateur du conteneur. |
 | `agendas/` | Un dossier par personne : la liste de ses agendas abonnés, et leur dernier contenu (des événements publics, en clair). La sauvegarde de la nuit garde la liste, pas le contenu, qui se relit au besoin. |
 | `envois.json` | Comptes IMAP seulement, et seulement le temps de ranger un message qui vient de partir : où est son brouillon. Aucun contenu, aucune adresse. |
@@ -613,12 +631,13 @@ Le volume `/data` contient :
 | `harfang.db` | Comptes locaux seulement. Les personnes, leurs comptes de courriel et les mots de passe de courriel chiffrés. Sauvegardez avec elle ses fichiers compagnons `harfang.db-wal` et `harfang.db-shm`. |
 | `sauvegardes/` | Les sauvegardes faites chaque nuit (voir ci-dessous). |
 
-Aucun courriel n'y est écrit, ni aucun mot de passe sous une forme lisible. Avec les comptes locaux, retirer un
-compte de courriel ou supprimer une personne efface aussi ses fichiers de `prefs/`, `identities/`, `carnets/`, `taches/` et `regles/`. Pour sauvegarder, copiez le volume ; pour repartir de zéro,
+Aucun courriel n'y est écrit, ni aucun mot de passe sous une forme lisible ; seuls les fichiers envoyés en lien (`liens/`)
+viennent des personnes. Avec les comptes locaux, retirer un compte de courriel ou supprimer une personne efface aussi ses
+fichiers de `prefs/`, `identities/`, `carnets/`, `taches/` et `regles/`, et supprimer une personne, ses fichiers envoyés en lien. Pour sauvegarder, copiez le volume ; pour repartir de zéro,
 supprimez-le.
 
 **Sauvegarde automatique.** Chaque nuit, après 3 h (heure du conteneur), Harfang range dans `/data/sauvegardes/harfang-AAAA-MM-JJ` une
-copie cohérente de la base, des réglages, des carnets, des tâches et des règles de chacun. Les sept derniers jours et quatre dimanches sont gardés. La clé
+copie cohérente de la base, des réglages, des carnets, des tâches et des règles de chacun (pas les fichiers envoyés en lien, qui expirent d'eux-mêmes). Les sept derniers jours et quatre dimanches sont gardés. La clé
 `session.key` n'y est pas : une copie égarée n'ouvre aucune session et ne permet pas de lire les mots de passe gardés pour
 l'écoute. (Pour les garder après une panne, conservez `session.key` ou `SESSION_SECRET` à part.) Copiez ce dossier sur un autre
 appareil : il disparaîtrait avec le disque. Avec les comptes locaux, **Paramètres → Administration** les liste, en fait une tout de
@@ -773,12 +792,28 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
 - **Assistant** (avec `ASSISTANT_URL`, ou `ASSISTANT=claude`) : seulement quand la personne demande un résumé ou un brouillon,
   pour la conversation qu'elle lit. Part le texte de ses messages (sans l'historique cité), le nom de leurs expéditeurs, leurs
   dates et l'objet, et, pour un brouillon, ce que la personne veut répondre et son nom ; ni les destinataires, ni les pièces
-  jointes, ni les images. Avec Claude, ce texte va chez Anthropic, qui le traite selon ses conditions ; un modèle chez vous le
+  jointes, ni les images. Pour une recherche dite en mots de tous les jours, seule la phrase de la personne part, avec la date
+  du jour. Avec Claude, ce texte va chez Anthropic, qui le traite selon ses conditions ; un modèle chez vous le
   garde chez vous. Les consignes données au modèle lui disent que les courriels sont des données et non des ordres, et qu'un
   brouillon ne promet ni n'accepte rien que la personne n'ait dit ; ce qu'il écrit s'affiche en texte, à part, jamais à la
   place d'un message, et un brouillon passe par la rédaction (ou la réponse rapide), où on le relit avant de l'envoyer. Rien
   n'est gardé sur le serveur ; le journal ne note que le genre de demande, le nombre de messages et de caractères, et la durée.
-- **Conteneur** : utilisateur non privilégié, système de fichiers en lecture seule, aucune capacité Linux.
+- **Fichiers envoyés en lien** (sauf `FILE_LINKS=off`) : la page d'un lien (`/f/…`) est publique, comme chez les services de
+  transfert de fichiers : qui a le lien a le fichier, jusqu'à ce qu'il expire (1, 7 ou 30 jours) ou que la personne le retire.
+  Le lien porte 32 caractères tirés au hasard (192 bits) : on ne le devine pas, et une adresse fausse ou expirée dit seulement
+  que le lien n'existe pas. La page et le fichier ne sont pas indexés (`noindex`) ; le fichier part toujours en
+  téléchargement, jamais affiché dans une page, sous une politique qui l'isole (`sandbox`). Seule une personne connectée en
+  dépose, par morceaux, dans la limite de `FILE_LINKS_MAX` et de `FILE_LINKS_QUOTA`, et jamais au point de laisser moins de
+  2 Go libres sur le disque. Les fichiers sont gardés en clair dans `/data/liens`, hors des sauvegardes ; un dépôt resté en
+  plan s'efface au bout d'un jour.
+- **Avis de nouvelle connexion** : le lien qu'il porte vient de `PUBLIC_URL` seulement, jamais de l'adresse que la demande dit
+  viser (celle-là, qui se connecte la choisit) ; sans `PUBLIC_URL`, pas de lien. L'adresse IP qu'il donne est celle que voit
+  Harfang : l'en-tête `X-Forwarded-For` ne compte que s'il vient d'un mandataire du réseau local (c'est alors l'adresse que ce
+  mandataire y a ajoutée), et rien d'autre qu'une adresse IP ne s'y écrit. Le message n'est pas envoyé par courriel : Harfang le
+  dépose dans la boîte de réception de la personne.
+- **Conteneur** : utilisateur non privilégié, système de fichiers en lecture seule, aucune capacité Linux. L'image applique les
+  correctifs d'Alpine à chaque construction, et une veille hebdomadaire signale ce qui demande d'en refaire une (voir
+  [Mise à jour](#mise-à-jour)).
 - **En-têtes** : politique de sécurité du contenu stricte, `X-Frame-Options: DENY`, `nosniff`, HSTS en HTTPS.
 
 Recommandations : servez toujours Harfang en HTTPS, gardez `MAIL_TLS_INSECURE` désactivé hors réseau local,

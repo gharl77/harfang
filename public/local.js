@@ -8,6 +8,7 @@ import { newerLine } from './nouvelle.js';
 import { qrSvg } from './qr.js';
 import { keysSetting } from './cles.js';
 import { publishedAt } from './ical.js';
+import { attachSwipe } from './gestures.js';
 
 export const COLORS = { gold: '#f0b840', coral: '#f0997b', teal: '#5dcaa5', purple: '#afa9ec', green: '#97c459', blue: '#85b7eb', pink: '#ed93b1', gray: '#b4b2a9' };
 const COLOR_NAMES = { gold: 'Or', coral: 'Corail', teal: 'Turquoise', purple: 'Violet', green: 'Vert', blue: 'Bleu', pink: 'Rose', gray: 'Gris' };
@@ -196,14 +197,27 @@ export function mountUnified(host, openHere, parse = (q) => ({ text: q })) {
     const { a, c, e } = x;
     const open = () => { if (a.id === L.active?.id) return openHere(e.id); try { sessionStorage.setItem(OPEN, JSON.stringify({ a: a.id, id: e.id })); } catch {} switchTo(a.id); };
     const archive = c.archive, trash = c.role('trash'), f = a.id + ':' + e.id;
-    return h('div.all-row', { role: 'listitem', class: unread(x) ? 'is-unread' : '', 'data-id': f },
+    const doArchive = () => act(x, { mailboxIds: { [archive.id]: true } }, x.members.length > 1 ? t('Conversation archivée') : t('Message archivé'));
+    const doTrash = () => act(x, { mailboxIds: { [trash.id]: true } }, x.members.length > 1 ? t('Conversation supprimée') : t('Message supprimé'));
+    const doRead = () => act(x, { 'keywords/$seen': unread(x) ? true : null }, '');
+    // Au doigt, ici aussi : archiver, supprimer, lu ou non lu ; les autres actions demandent d'ouvrir la boîte du message.
+    const swipe = (dir) => {
+      const key = prefs[dir > 0 ? 'swipeRight' : 'swipeLeft'];
+      if (key === 'archive' && archive) return { key, label: t('Archiver'), icon: 'archive', run: doArchive };
+      if (key === 'trash' && trash) return { key, label: t('Supprimer'), icon: 'trash', run: doTrash };
+      if (key === 'read') return { key, label: unread(x) ? t('Marquer comme lu') : t('Marquer comme non lu'), icon: unread(x) ? 'mailOpen' : 'mail', run: doRead };
+      return null;
+    };
+    const el = h('div.all-row', { role: 'listitem', class: unread(x) ? 'is-unread' : '', 'data-id': f },
       h('button.all-open', { type: 'button', 'data-f': f, onclick: open }, pastille(a, { count: false }),
         h('span.all-text', h('span.all-top', h('b', who(e.from?.[0]) || t('(expéditeur inconnu)')), x.members.length > 1 && h('span.pill', { title: t('{0} messages dans la conversation', x.members.length) }, String(x.members.length)), h('small', a.title), e.hasAttachment && icon('clip', 14), x.members.some((m) => m.keywords?.$flagged) && h('span.all-flag', { title: t('Avec indicateur') }, icon('flag', 14)), h('time', shortDate(e.receivedAt))),
           h('span.all-subject', e.subject || t('(sans objet)')), h('span.all-preview', e.preview || ''))),
       h('span.all-actions',
-        ibtn2('mailOpen', t('Lu / non lu'), () => act(x, { 'keywords/$seen': unread(x) ? true : null }, '')),
-        archive && ibtn2('archive', t('Archiver'), () => act(x, { mailboxIds: { [archive.id]: true } }, x.members.length > 1 ? t('Conversation archivée') : t('Message archivé'))),
-        trash && ibtn2('trash', t('Supprimer'), () => act(x, { mailboxIds: { [trash.id]: true } }, x.members.length > 1 ? t('Conversation supprimée') : t('Message supprimé')))));
+        ibtn2('mailOpen', t('Lu / non lu'), doRead),
+        archive && ibtn2('archive', t('Archiver'), doArchive),
+        trash && ibtn2('trash', t('Supprimer'), doTrash)));
+    attachSwipe(el, { pick: swipe });
+    return el;
   };
   // La vue se tient à jour seule tant qu'elle est à l'écran ; une actualisation silencieuse ne vide pas la liste.
   const timer = setInterval(() => { if (!list.isConnected) return clearInterval(timer); if (!document.hidden && !query && !document.body.classList.contains('locked')) load(true); }, 60000);

@@ -52,7 +52,7 @@ async function piece(request, at, ask = fetch(request)) {
 self.addEventListener('fetch', (event) => {
   const at = new URL(event.request.url), app = !at.pathname.startsWith('/api/'), ours = at.origin === self.location.origin, get = event.request.method === 'GET';
   if (ours && at.pathname === '/partage' && event.request.method === 'POST') { event.respondWith(received(event.request)); return; }
-  if (!ours) return;
+  if (!ours || at.pathname.startsWith('/f/')) return; // la page d'un fichier envoyé en lien n'est pas l'application
   if (event.request.mode !== 'navigate') {
     if (!get || kept === false) return;
     if (at.pathname.startsWith('/v/') || at.pathname === '/harfang-180.png' || at.pathname === '/badge-96.png' || at.pathname === '/manifest.webmanifest') event.respondWith(ownFile(event.request, at.pathname));
@@ -114,11 +114,12 @@ const LOOK = { icon: '/harfang-180.png', badge: '/badge-96.png', dir: 'auto' };
 // l'abonnement. Ailleurs, on se tait quand la page est sous les yeux : elle montre elle-même ce qui arrive.
 const UA = self.navigator.userAgent, MUST = /iPhone|iPad|iPod/.test(UA) || (/AppleWebKit/.test(UA) && !/Chrome|Chromium|Android/.test(UA));
 const inFront = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((c) => c.visibilityState === 'visible' && c.focused);
-async function show({ title, body = '' }, { account = '', email = '', tag, at, lang, remind = '', acts = 0, join = '', code = '' } = {}) {
+// « open » : ce que le clic ouvre, autre qu'un message (« appareils » : la liste des appareils connectés).
+async function show({ title, body = '' }, { account = '', email = '', tag, at, lang, remind = '', acts = 0, join = '', code = '', open = '' } = {}) {
   const page = !MUST && await inFront();
-  if (page) return page.postMessage({ arrivee: { title, body, compte: account, message: email, rappel: remind, reunion: join, code } });
+  if (page) return page.postMessage({ arrivee: { title, body, compte: account, message: email, rappel: remind, reunion: join, code, ouvrir: open } });
   const list = buttons({ mail: !!(acts && email), join, lang, room: self.Notification?.maxActions || 0, code: !!code });
-  return self.registration.showNotification(title, { ...LOOK, body, tag: tag || 'harfang-courriel', data: { account, email, remind, join, code }, ...(list.length ? { actions: list } : {}), ...(remind ? { requireInteraction: true } : {}), ...(lang ? { lang } : {}), ...(at ? { timestamp: at } : {}) });
+  return self.registration.showNotification(title, { ...LOOK, body, tag: tag || 'harfang-courriel', data: { account, email, remind, join, code, open }, ...(list.length ? { actions: list } : {}), ...(remind ? { requireInteraction: true } : {}), ...(lang ? { lang } : {}), ...(at ? { timestamp: at } : {}) });
 }
 // Rien de nouveau à dire : une notification muette, refermée aussitôt (voir plus haut).
 async function hush(set) {
@@ -221,7 +222,7 @@ async function act(what, account, email) {
 // Un clic ouvre le message lui-même, dans le compte qui l'a reçu.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const { account = '', email = '', remind = '', join = '', code = '' } = event.notification.data || {};
+  const { account = '', email = '', remind = '', join = '', code = '', open = '' } = event.notification.data || {};
   if (event.action === 'join' && /^https:/.test(join)) { event.waitUntil(self.clients.openWindow(join)); return; }
   event.waitUntil((async () => {
     if ((event.action === 'archive' || event.action === 'read') && email) {
@@ -233,6 +234,14 @@ self.addEventListener('notificationclick', (event) => {
     const page = list.find((c) => c.focused) || list.find((c) => c.visibilityState === 'visible') || list[0];
     // « Copier le code » : la page le copie, une fois au premier plan. Sans page ouverte, le message s'ouvre, et son code avec.
     if (event.action === 'copy' && code && page && 'focus' in page) { await page.focus().catch(() => {}); page.postMessage({ copie: code }); return undefined; }
+    if (open === 'appareils') {
+      if (page && 'focus' in page) { page.postMessage({ reglages: 'appareils' }); return page.focus(); }
+      return self.clients.openWindow('/?reglages=appareils');
+    }
+    if (open === 'taches') {
+      if (page && 'focus' in page) { page.postMessage({ compte: account, taches: true }); return page.focus(); }
+      return self.clients.openWindow('/?' + new URLSearchParams({ ...(account ? { compte: account } : {}), vue: 'taches' }).toString());
+    }
     if (page && 'focus' in page) { page.postMessage({ compte: account, message: email, agenda: !!remind }); return page.focus(); }
     const q = new URLSearchParams({ ...(account ? { compte: account } : {}), ...(email ? { message: email } : {}), ...(remind ? { vue: 'agenda' } : {}) }).toString();
     return self.clients.openWindow('/' + (q ? '?' + q : ''));

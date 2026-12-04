@@ -1,7 +1,7 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
 import { h, icon, ibtn, t, toast, copyText, menu, closeMenu, dialog, escapeHtml, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, lang, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
 import { allCards, api, early, jmap, bind, setEmails, ref, blobUrl, dropStale, hurried, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, setViewed, mailPath } from './jmap.js';
-import { netDown, onNet, onWake } from './net.js';
+import { netDown, onNet, onWake, retryNow } from './net.js';
 import { follow } from './live.js';
 import { dropRescue, findRescue } from './rescue.js';
 import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, takePendingOpen, repaintBars, accountDialog, COLORS } from './local.js';
@@ -38,7 +38,8 @@ import { scheduledDialog } from './scheduled.js';
 import { checkNudges, nudgeNote, nudgeSoon, nudgeable, nudgesDialog } from './nudge.js';
 import { TODO, dueKey, dueOf, isTodo } from './afaire.js';
 import { checkTodos, dueLabel, dueTag, groupName, todoIn, todoMenu, todoNote, todoSoon, todoSource, todoable, watchTodos } from './todo.js';
-import { mountTasks, taskSource, tasksHere } from './taches.js';
+import { mountTasks, taskFromMail, taskSource, tasksHere } from './taches.js';
+import { assistantOn, askSearch, byWhom } from './assistant.js';
 import { nudgeAt, nudgeDue } from './relance.js';
 import { snoozeBox, snoozeMenu, snoozedUntil, unsnoozed, wakeSnoozed } from './snooze.js';
 import { IMPORTANCE, PRIORITY, RECEIPT } from './mdn.js';
@@ -59,7 +60,7 @@ const ROLES = ['inbox', 'drafts', 'sent', 'archive', 'junk', 'trash'];
 const ROLE_NAME = { inbox: 'Boîte de réception', drafts: 'Brouillons', sent: 'Éléments envoyés', archive: 'Archives', junk: 'Courrier indésirable', trash: 'Éléments supprimés' };
 const ROLE_ICON = { inbox: 'inbox', drafts: 'draft', sent: 'send', archive: 'archive', junk: 'junk', trash: 'trash' };
 const LIST_PROPS = ['threadId', 'mailboxIds', 'keywords', 'from', 'to', 'subject', 'receivedAt', 'preview', 'hasAttachment', 'size'];
-export const FULL_PROPS = ['threadId', 'mailboxIds', 'keywords', 'from', 'to', 'cc', 'bcc', 'replyTo', 'subject', 'receivedAt', 'sentAt', 'preview', 'hasAttachment',
+export const FULL_PROPS = ['threadId', 'mailboxIds', 'keywords', 'from', 'sender', 'to', 'cc', 'bcc', 'replyTo', 'subject', 'receivedAt', 'sentAt', 'preview', 'hasAttachment',
   'messageId', 'inReplyTo', 'references', 'blobId', 'bodyValues', 'htmlBody', 'textBody', 'attachments'];
 
 const PIN = '$pinned';
@@ -216,8 +217,13 @@ const theirRole = (name) => { const b = S.boxes.get(S.boxId); return b?.shared ?
 // Où ranger ce qu'on archive : le dossier d'archives, sinon « Tous les messages » (Gmail), sinon un dossier de ce
 // nom, au premier niveau (que certains serveurs rangent sous la boîte de réception). Dans une boîte partagée, ses archives à elle :
 // ce qu'on y archive ne la quitte pas pour la vôtre.
-export const archiveBox = () => (S.boxes.get(S.boxId)?.shared ? theirRole('archive')
-  : role('archive') || role('all') || [...S.boxes.values()].find((b) => !b.role && !b.shared && /^archives?$/i.test(b.name) && (!b.parentId || S.boxes.get(b.parentId)?.role === 'inbox')));
+const ownArchive = () => role('archive') || role('all') || [...S.boxes.values()].find((b) => !b.role && !b.shared && /^archives?$/i.test(b.name) && (!b.parentId || S.boxes.get(b.parentId)?.role === 'inbox'));
+export const archiveBox = () => (S.boxes.get(S.boxId)?.shared ? theirRole('archive') : ownArchive());
+// Où archiver un message précis, d'après le dossier où il est (et non celui qu'on regarde).
+const archiveOf = (m) => {
+  const shared = Object.keys(m?.mailboxIds || {}).map((id) => S.boxes.get(id)).find((b) => b?.shared)?.shared;
+  return shared ? [...S.boxes.values()].find((x) => x.shared === shared && x.sharedRole === 'archive') : ownArchive();
+};
 const shortName = (b) => (ROLE_NAME[roleOf(b)] ? t(ROLE_NAME[roleOf(b)]) : b.name);
 // Le nom d'un dossier ; celui d'une boîte partagée dit à qui elle est.
 export const boxName = (b) => (!b ? '' : b.shared ? t('{0} ({1})', shortName(b), b.shared) : shortName(b));
@@ -906,8 +912,27 @@ function rowEl(box) {
       snoozedUntil(e) > 0 && !e.keywords[BACK] && h('span.cat.snooze', { title: t('Reviendra dans la boîte de réception') }, icon('clock', 12), new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(snoozedUntil(e))))),
     h('div.row-prev', marked(e.preview || ' '))),
   h('div.row-actions', prefs.quick.filter((k) => QUICK[k] && !(['pin', 'todo'].includes(k) && S.noKeywords)).map((k) => QUICK[k]())));
-  attachSwipe(el, now);
+  attachSwipe(el, { pick: (dir) => swipeFor(dir, now), hold: (at) => rowMenu(at, S.sel.has(now().id) ? targets() : [now()]) });
   return el;
+}
+// Balayer une ligne au doigt : l'action choisie pour ce sens (Paramètres → Liste des messages), si elle a un sens ici.
+// « now » : rend la ligne telle qu'elle est au moment où l'on agit.
+function swipeFor(dir, now) {
+  const row = now(), key = prefs[dir > 0 ? 'swipeRight' : 'swipeLeft'], words = !S.noKeywords && !S.whole;
+  const unread = rowUnread(row), flagged = rowFlagged(row), pinned = rowPinned(row);
+  const A = {
+    archive: S.boxId !== archiveBox()?.id && [t('Archiver'), 'archive', () => archiveRows([now()])],
+    trash: [t('Supprimer'), 'trash', () => deleteRows([now()])],
+    read: [unread ? t('Marquer comme lu') : t('Marquer comme non lu'), unread ? 'mailOpen' : 'mail', () => toggleRead([now()])],
+    flag: [flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), 'flag', () => toggleFlag([now()])],
+    move: [t('Déplacer vers…'), 'move', (el) => moveMenu(el, (id) => moveRows([now()], id), () => passTo([now()]))],
+    snooze: words && role('inbox') && [t('Reporter…'), 'clock', (el) => snoozeMenu(el, [now()])],
+    todo: words && [t('À faire…'), 'todo', (el) => todoMenu(el, [now().email], scope(now()))],
+    pin: words && [pinned ? t('Désépingler') : t('Épingler'), 'pin', () => togglePin([now()])],
+    junk: isJunk(row) ? role('inbox') && [t('Non indésirable'), 'inbox', () => notJunk([now()])] : role('junk') && [t('Indésirable'), 'junk', () => moveRows([now()], role('junk').id)],
+  };
+  const a = A[key];
+  return a ? { key, label: a[0], icon: a[1], run: a[2] } : null;
 }
 function onRowClick(ev, row) {
   if (ev.shiftKey && S.anchor && rowById(S.anchor)) {
@@ -1011,7 +1036,7 @@ export function catMenu(anchor, emails) {
     return { label: catName(key), checked: on, fn: () => setKeyword(emails, catKw(key), !on) };
   }));
 }
-// Balayage sur écran tactile : vers la droite on archive, vers la gauche on supprime.
+// Le menu d'une ligne : clic droit, ou appui long au doigt.
 export function rowMenu(anchor, tg) {
   if (!tg.length) return;
   const unread = tg.some(rowUnread), flagged = tg.every(rowFlagged);
@@ -1022,6 +1047,8 @@ export function rowMenu(anchor, tg) {
     { label: unread ? t('Marquer comme lu') : t('Marquer comme non lu'), icon: unread ? 'mailOpen' : 'mail', fn: () => toggleRead(tg) },
     { label: flagged ? t('Retirer l’indicateur') : t('Ajouter un indicateur'), icon: 'flag', fn: () => toggleFlag(tg) },
     !S.noKeywords && !S.whole && { label: t('À faire…'), icon: 'todo', fn: () => todoMenu(anchor, tg.map((r) => r.email), tg.flatMap(scope)) },
+    tg.length === 1 && !S.whole && tasksHere() && !tg[0].email.keywords.$draft && { label: t('Créer une tâche…'), icon: 'tasks',
+      fn: () => taskFromMail(tg[0].email, { text: tg[0].email.preview || '', link: mailLink(tg[0].email), accountId: homeAcc(), fail, open: () => setView('tasks') }) },
     !S.noKeywords && !S.whole && { label: tg.every(rowPinned) ? t('Désépingler') : t('Épingler'), icon: 'pin', fn: () => togglePin(tg) },
     !S.noKeywords && !S.whole && { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, tg.flatMap(scope)) },
     !S.noKeywords && !S.whole && role('inbox') && { label: t('Reporter…'), icon: 'clock', fn: () => snoozeMenu(anchor, tg) },
@@ -1152,12 +1179,7 @@ export async function moveRows(rows, destId) {
   if (!rows.length || !destId || !S.started) return;
   // Tout, « Annuler » compris, s'adresse au compte où l'action a commencé.
   const run = bind({ spare: true }), acc = S.acc, gen = S.gen, name = boxName(S.boxes.get(destId));
-  const go = {}, back = {};
-  for (const m of rows.flatMap(scope)) {
-    const marks = { ...junkPatch(m, destId), ...(m.keywords[BACK] ? unsnoozed(m) : {}) }; // classé : il n'est plus « de retour »
-    go[m.id] = { mailboxIds: { [destId]: true }, ...marks };
-    back[m.id] = { mailboxIds: { ...m.mailboxIds }, ...Object.fromEntries(Object.keys(marks).map((k) => [k, m.keywords[k.slice(9)] ? true : null])) };
-  }
+  const { go, back } = moveSets(rows.flatMap(scope), destId);
   const restore = dropRows(rows);
   try {
     await setEmails(run, acc, { update: go });
@@ -1167,6 +1189,53 @@ export async function moveRows(rows, destId) {
       if (gen === S.gen) sync();
     } } });
   } catch (e) { fail(e); if (gen === S.gen) { restore(); sync(); } }
+}
+// Ce qui range ces messages dans « destId » (« go »), et ce qui les remet où ils étaient (« back », pour « Annuler »).
+function moveSets(list, destId) {
+  const go = {}, back = {};
+  for (const m of list) {
+    const marks = { ...junkPatch(m, destId), ...(m.keywords[BACK] ? unsnoozed(m) : {}) }; // classé : il n'est plus « de retour »
+    go[m.id] = { mailboxIds: { [destId]: true }, ...marks };
+    back[m.id] = { mailboxIds: { ...m.mailboxIds }, ...Object.fromEntries(Object.keys(marks).map((k) => [k, m.keywords[k.slice(9)] ? true : null])) };
+  }
+  return { go, back };
+}
+// Envoyer et archiver (voir compose.js) : seulement en réponse à un message de ce compte, qui a des archives où aller et n'y est
+// pas déjà.
+function canArchiveReply(c) {
+  const m = c.orig;
+  if (prefs.sendArchive === 'off' || c.mode === 'draft' || !m?.mailboxIds || c.acc !== S.acc) return false;
+  const a = archiveOf(m);
+  return !!a && !m.mailboxIds[a.id];
+}
+// Le message auquel on vient de répondre quitte son dossier pour les archives, avec, si la liste montre des conversations, les
+// messages de sa conversation qui sont dans ce même dossier. Rend de quoi les y remettre, ou null s'il n'y avait rien à faire.
+async function archiveReplied(c) {
+  if (!canArchiveReply(c)) return null;
+  const run = bind({ spare: true }), acc = c.acc, gen = S.gen;
+  let m = c.orig, list = null;
+  try {
+    // Lu de nouveau : le message a pu changer de dossier depuis qu'on a commencé à répondre.
+    const r = await run([['Email/get', { accountId: acc, ids: [m.id], properties: ['threadId', 'mailboxIds', 'keywords'] }, 'e'],
+      ...(prefs.threads !== 'off' ? [['Thread/get', { accountId: acc, '#ids': ref('e', 'Email/get', '/list/*/threadId') }, 't'],
+        ['Email/get', { accountId: acc, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), properties: ['mailboxIds', 'keywords'] }, 'm']] : [])]);
+    m = r.e.list[0];
+    if (!m) return null;
+    list = r.m?.list || null;
+  } catch { /* sans réseau ni copie : ce qu'on en savait en ouvrant la réponse */ }
+  const dest = archiveOf(m);
+  if (!dest || m.mailboxIds[dest.id]) return null;
+  const home = Object.keys(m.mailboxIds);
+  list = (list || [m]).filter((x) => x.id === m.id || (!x.keywords.$draft && home.some((id) => x.mailboxIds[id])));
+  if (!list.some((x) => x.id === m.id)) list.push(m);
+  const { go, back } = moveSets(list, dest.id), ids = new Set(list.map((x) => x.id));
+  const restore = gen === S.gen ? dropRows(S.rows.filter((x) => ids.has(x.email.id) || x.members?.some((y) => ids.has(y.id)))) : () => {};
+  try { await setEmails(run, acc, { update: go }); } catch (e) { if (gen === S.gen) { restore(); sync(); } throw e; }
+  refreshBoxes();
+  return async () => {
+    await setEmails(run, acc, { update: back });
+    if (gen === S.gen) { if (netDown()) restore(); sync(); }
+  };
 }
 // Classer ou déclasser comme indésirable : en plus du déplacement, on pose les mots-clés
 // standard ($junk / $notjunk) dont le filtre antipourriel du serveur se sert pour apprendre.
@@ -1291,24 +1360,34 @@ function badgeNow() {
 }
 // Une notification cliquée : le message lui-même, dans le compte qui l'a reçu.
 let clicked = null; // … avant que la page soit prête
-async function openNotified({ compte = '', message = '', agenda = false, ecrire = null, partage = '', brouillon = '' }) {
-  if (!S.started) { clicked = { compte, message, agenda, ecrire, partage, brouillon }; return; }
+async function openNotified({ compte = '', message = '', agenda = false, taches = false, ecrire = null, partage = '', brouillon = '', reglages = '' }) {
+  if (!S.started) { clicked = { compte, message, agenda, taches, ecrire, partage, brouillon, reglages }; return; }
+  if (reglages === 'appareils') return showDevices();
   // La fenêtre de rédaction : son brouillon. S'il n'est plus là, elle devient Harfang, le temps de le dire.
   if (brouillon) { if (S.view !== 'mail') await setView('mail'); await openDraft(brouillon); if (!composer.isActive()) setTimeout(() => location.replace('/'), 2500); return; }
   if (ecrire || partage) history.replaceState(null, '', '/');
   if (partage && !(ecrire = partage === '1' ? await fromShare() : null)) { if (partage !== '1') toast(t('Le partage n’a pas pu être reçu. Réessayez.'), { error: true }); return; }
   if (ecrire) { if (S.view !== 'mail') await setView('mail'); composer.open({ mode: 'new', ...ecrire }); return; }
-  if (L.on && compte && compte !== L.active?.id) { if (L.accounts.some((a) => a.id === compte)) await switchAccount(compte, () => (agenda ? setView('calendar') : message && openById(message))); return; }
+  if (L.on && compte && compte !== L.active?.id) { if (L.accounts.some((a) => a.id === compte)) await switchAccount(compte, () => (agenda ? setView('calendar') : taches ? setView('tasks') : message && openById(message))); return; }
   document.querySelectorAll('dialog[open]').forEach((d) => { if (!d.classList.contains('relogin')) d.close(); });
   if (agenda) { if (agendaHere()) setView('calendar'); return; }
+  if (taches) { if (tasksHere()) setView('tasks'); return; }
   if (S.view !== 'mail') await setView('mail');
   if (message) openById(message);
 }
+// Les appareils connectés, dans les paramètres : « Compte » avec un seul serveur, « Profil et sécurité » avec les comptes locaux.
+function showDevices() {
+  if (location.search) history.replaceState(null, '', '/');
+  document.querySelectorAll('dialog[open]').forEach((d) => { if (!d.classList.contains('relogin')) d.close(); });
+  openSettings(L.on ? 'profile' : 'account');
+  setTimeout(() => { const box = document.getElementById('appareils'); box?.scrollIntoView({ block: 'start' }); box?.querySelector('.set-alert input')?.focus({ preventScroll: true }); }, 300);
+}
 // Une arrivée pendant qu'on a Harfang sous les yeux : la liste la montre, si c'est elle qu'on regarde ; sinon, un mot.
 // Un code à usage unique s'annonce toujours, avec de quoi le copier.
-function arrived({ title, body, compte = '', message = '', rappel = '', reunion = '', code = '' }) {
+function arrived({ title, body, compte = '', message = '', rappel = '', reunion = '', code = '', ouvrir = '' }) {
+  if (ouvrir === 'appareils') return toast([title, String(body || '').split('\n')[0]].filter(Boolean).join(' — '), { timeout: 30000, action: { label: t('Voir les appareils'), fn: showDevices } });
   if (!S.started || ALONE) return; // la fenêtre principale l'annonce
-  if (rappel) { if (!reminded(rappel)) tellAlarm({ title, body }, rappel, () => openNotified({ compte, agenda: true }), reunion ? { url: reunion } : null); return; }
+  if (rappel) { if (!reminded(rappel)) tellAlarm({ title, body }, rappel, () => openNotified({ compte, agenda: ouvrir !== 'taches', taches: ouvrir === 'taches' }), reunion ? { url: reunion } : null, ouvrir === 'taches'); return; }
   const here = !L.on || !compte || compte === L.active?.id, inbox = S.boxes.get(S.boxId)?.role === 'inbox' && !S.search && S.view === 'mail' && !composer.isOpen();
   if (here) syncSoon();
   if (L.on) refreshUnread().then(badgeNow, () => {});
@@ -1323,7 +1402,8 @@ async function copyNotified(code) {
 navigator.serviceWorker?.addEventListener('message', (e) => {
   if (e.data?.arrivee) arrived(e.data.arrivee);
   else if (typeof e.data?.copie === 'string') copyNotified(e.data.copie);
-  else if (e.data?.compte != null || e.data?.message || e.data?.agenda) openNotified(e.data);
+  else if (e.data?.reglages) openNotified({ reglages: e.data.reglages });
+  else if (e.data?.compte != null || e.data?.message || e.data?.agenda || e.data?.taches) openNotified(e.data);
 });
 // Une mise à jour du serveur doit atteindre les pages déjà ouvertes : on compare la version servie
 // à celle qui tourne ici, et on recharge dès que cela ne dérange pas.
@@ -1395,6 +1475,8 @@ function blank() {
 export const sharedAccounts = () => S.session?.shared || [];
 // Le compte de la personne, même quand une boîte partagée est ouverte : son carnet, son agenda, ses photos.
 export const homeAcc = () => S.session?.home?.accountId || S.acc;
+// L'adresse d'un message dans Harfang : elle l'ouvre, dans son compte (voir askedView, et setLocal dans local.js).
+export const mailLink = (e) => `${location.origin}/?${L.on && L.active ? `compte=${encodeURIComponent(L.active.id)}&` : ''}message=${encodeURIComponent(e.id)}`;
 export async function openShared(id) {
   const home = S.session.home || { accountId: S.session.accountId, accountName: S.session.accountName, canSubmit: S.session.canSubmit };
   const to = id || home.accountId, sh = sharedAccounts().find((x) => x.id === to);
@@ -1554,15 +1636,35 @@ export async function setView(view, whole = false, more = {}) {
   else if (view === 'tasks') mountTasks(els.alt, ctx);
   else { els.alt.replaceChildren(); setTitle(); }
 }
-async function advancedSearch() {
+async function advancedSearch({ ask: said = false } = {}) {
   const q = parseSearch(els.search.value || S.search);
   const f = (type, value = '') => h('input.field', { type, value });
   const from = f('text', q.from), to = f('text', q.to), subject = f('text', q.subject), words = f('text', q.text), after = f('date', q.after), before = f('date', q.before);
   const attach = h('input.check', { type: 'checkbox', checked: !!q.attach }), everywhere = h('input.check', { type: 'checkbox', checked: S.searchAll });
   const row = (label, el) => h('label.stack', h('span', label), el);
-  const ok = await dialog({ title: t('Recherche avancée'), ok: t('Rechercher'), body: h('div.form-grid',
+  // Avec l'assistant : la recherche se dit en mots de tous les jours, et remplit les champs, qu'on relit avant de chercher.
+  let ac = null;
+  const smart = assistantOn(S.session), phrase = smart && h('input.field', { type: 'text', maxlength: '300', autocomplete: 'off', enterkeyhint: 'go', 'aria-label': t('Décrivez ce que vous cherchez'),
+    placeholder: t('Ex. : les factures reçues de Paul depuis septembre'), onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); understand(); } } });
+  const go = smart && h('button.btn', { type: 'button', onclick: () => understand() }, icon('sparkle', 16), h('span', t('Remplir')));
+  const note = smart && h('p.muted.ai-search-note', { 'aria-live': 'polite' }, t('Seule cette phrase est envoyée à l’assistant. Vous voyez la recherche avant de la lancer.'));
+  async function understand() {
+    const text = phrase.value.trim();
+    if (!text) { phrase.focus(); return; }
+    ac?.abort(); ac = new AbortController();
+    go.disabled = true; note.textContent = t('L’assistant lit votre demande…');
+    try {
+      const o = await askSearch(text, { signal: ac.signal });
+      from.value = o.from; to.value = o.to; subject.value = o.subject; words.value = o.text; after.value = o.after; before.value = o.before; attach.checked = o.attach;
+      note.textContent = t('Relisez la recherche ci-dessous, puis lancez-la.') + ' ' + byWhom(S.session);
+    } catch (e) { if (!e.aborted) note.textContent = t(e.message); }
+    go.disabled = false;
+  }
+  const ok = await dialog({ title: t('Recherche avancée'), ok: t('Rechercher'), onOpen: () => { if (said && phrase) phrase.focus(); }, body: h('div.form-grid',
+    smart && h('div.stack.ai-search', h('label.stack', h('span', t('Décrivez ce que vous cherchez')), h('div.ai-search-row', phrase, go)), note),
     row(t('De'), from), row(t('À'), to), row(t('Objet'), subject), row(t('Contient les mots'), words), row(t('Reçu après le'), after), row(t('Reçu avant le'), before),
     h('label.inline', attach, h('span', t('Avec pièce jointe'))), h('label.inline', everywhere, h('span', t('Chercher dans tous les dossiers')))) });
+  ac?.abort();
   if (!ok) return;
   const quote = (v) => (/\s/.test(v) ? `"${v}"` : v);
   const parts = [words.value.trim(), from.value.trim() && 'de:' + quote(from.value.trim()), to.value.trim() && 'à:' + quote(to.value.trim()), subject.value.trim() && 'objet:' + quote(subject.value.trim()),
@@ -1573,10 +1675,10 @@ async function advancedSearch() {
 function showShortcuts() {
   const rows = [['J / ↓', t('Message suivant')], ['K / ↑', t('Message précédent')], ['N', t('Nouveau message')], ['R', t('Répondre')], ['A', t('Répondre à tous')], ['F', t('Transférer')],
     ['E', t('Archiver')], [t('Suppr'), t('Supprimer')], ['V', t('Déplacer')], ['U', t('Lu / non lu')], ['S', t('Indicateur')], ['T', t('À faire')], ['X', t('Sélectionner')],
-    ['/', t('Rechercher')], [t('Ctrl + K'), t('Palette de commandes')], [t('Ctrl + Maj + 1…9'), t('Étapes rapides')], [t('Ctrl + Entrée'), t('Envoyer le message')], [t('Échap'), t('Fermer ou annuler')], ['?', t('Afficher cette aide')]];
+    ['/', t('Rechercher')], [t('Ctrl + K'), t('Palette de commandes')], [t('Ctrl + Maj + 1…9'), t('Étapes rapides')], [t('Ctrl + Entrée'), t('Envoyer le message')], [t('Ctrl + Maj + Entrée'), t('Envoyer et archiver (en réponse)')], [t('Échap'), t('Fermer ou annuler')], ['?', t('Afficher cette aide')]];
   dialog({ title: t('Raccourcis clavier'), ok: t('Fermer'), cancel: null, body: h('dl.keys', rows.map(([k, l]) => [h('dt', h('kbd', k)), h('dd', l)])) });
 }
-const refreshNow = () => { if (netDown()) { syncSoon(); toast(t('Harfang ne répond pas. Nouvel essai en cours…'), { timeout: 2500 }); } else { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); } };
+const refreshNow = () => { if (netDown()) { retryNow(); toast(t('Harfang ne répond pas. Nouvel essai en cours…'), { timeout: 2500 }); } else { sync(); toast(t('Courrier actualisé'), { timeout: 1800 }); } };
 async function logout() {
   if (composer.isActive() && !(await composer.close())) return;
   if (waiting() && !(await confirmDialog(t('Se déconnecter sans les envoyer ?'), waiting() > 1 ? t('{0} messages attendent le réseau sur cet appareil : ils seront perdus.', waiting()) : t('Un message attend le réseau sur cet appareil : il sera perdu.'), t('Se déconnecter')))) return;
@@ -1699,7 +1801,7 @@ function buildShell() {
       }),
       h('a.brand', { href: '/', 'aria-label': 'Harfang' }, h('img', { src: ICON, alt: '', width: '28', height: '28' }), h('span', 'Harfang')),
       h('form.search', { role: 'search', onsubmit: (e) => { e.preventDefault(); if (S.view !== 'mail') setView('mail'); runSearch(els.search.value); els.search.blur(); } }, icon('search'), els.search,
-        ibtn('sort', t('Recherche avancée'), advancedSearch, { class: 'search-adv' })),
+        ibtn('sort', t('Recherche avancée'), () => advancedSearch(), { class: 'search-adv' })),
       h('div.top-actions',
         ibtn('refresh', t('Actualiser'), refreshNow),
         ibtn('settings', t('Paramètres'), () => openSettings()),
@@ -1752,7 +1854,7 @@ export async function start(gen = S.gen) {
   composer ||= createComposer({
     fromAccounts, canWait: offline, wait: setAside,
     get host() { return els.compose; },
-    accountId: () => S.acc, identities: () => S.identities, role, maxUpload: () => S.session.maxSizeUpload, maxDelay: () => S.session.maxDelayedSend || 0, canNudge: nudgeable, nudged: nudgeSoon,
+    accountId: () => S.acc, identities: () => S.identities, role, maxUpload: () => S.session.maxSizeUpload, fileLinks: () => S.session.fileLinks || null, calendars: () => has(CAP.calendars) || !!S.session.feeds, maxDelay: () => S.session.maxDelayedSend || 0, canNudge: nudgeable, nudged: nudgeSoon,
     contacts: contactList, groups: () => S.groups,
     remember, imagesAllowed, known: knownAddr, phone: () => mobile.matches || low.matches,
     opened: () => { document.body.classList.add('reading'); renderCmd(); },
@@ -1786,6 +1888,7 @@ export async function start(gen = S.gen) {
     },
     reopenDraft: openDraft,
     sentFor,
+    canArchive: canArchiveReply, archiveReplied,
   });
   await pulled;
   if (gen !== S.gen) return false;
@@ -1854,10 +1957,10 @@ export async function start(gen = S.gen) {
   // Le fuseau de la personne : le serveur en a besoin pour ses rappels d'agenda.
   if (prefs.zone !== ZONE) { prefs.zone = ZONE; savePrefs(); }
   if (ALONE) return true;
-  watchReminders({ accountId: homeAcc, open: () => setView('calendar'), elsewhere: (a = L.active) => L.on && prefs.pushOn && !!a?.watch,
+  watchReminders({ accountId: homeAcc, open: () => setView('calendar'), openTasks: () => setView('tasks'), elsewhere: (a = L.active) => L.on && prefs.pushOn && !!a?.watch,
     // Les agendas abonnés : le serveur les rappelle quand l'un des comptes de la personne est à l'écoute.
     feedsElsewhere: () => L.on && prefs.pushOn && L.accounts.some((a) => a.watch),
-    notify: (text, key, join) => { if (prefs.notify && globalThis.Notification?.permission === 'granted') showHere(text, 'rappel-' + key, () => setView('calendar'), { remind: true, join: join?.url || '' }); } });
+    notify: (text, key, join, task) => { if (prefs.notify && globalThis.Notification?.permission === 'granted') showHere(text, 'rappel-' + key, () => setView(task ? 'tasks' : 'calendar'), { remind: true, join: join?.url || '', go: task ? 'taches' : '' }); } });
   for (const u of S.session.unsent || []) tellUnsent(u);
   if (L.active) L.active.unsent = false;
   // Dans un autre compte, on l'apprend aussi ; l'ouvrir en dit plus.
@@ -1922,10 +2025,12 @@ function refreshUnreadSoon(n) {
 function askedView() {
   const q = new URLSearchParams(location.search), mail = q.get('mailto'), share = q.get('partage');
   if (ALONE) { clicked = { brouillon: ALONE }; return; }
+  if (q.get('reglages') === 'appareils') { clicked = { reglages: 'appareils' }; return; }
   // L'adresse reste telle quelle jusqu'à ce que la page démarre : se connecter à Harfang (comptes locaux) la recharge.
   if (mail != null || share != null) { clicked = mail != null ? { ecrire: parseMailto(mail) } : { partage: share || 'non' }; return; }
-  if (q.get('vue') !== 'agenda') return;
-  clicked = { compte: q.get('compte') || '', agenda: true };
+  const vue = q.get('vue');
+  if (vue !== 'agenda' && vue !== 'taches') return;
+  clicked = { compte: q.get('compte') || '', agenda: vue === 'agenda', taches: vue === 'taches' };
   if (!q.get('compte')) history.replaceState(null, '', '/');
 }
 // Ce que le travailleur de service a gardé d'un partage (voir sw.js) : lu une fois, puis effacé.
@@ -2036,7 +2141,8 @@ function openCommands() {
     todoable() && it(t('À faire'), 'todo', () => showTodos(), { group: G.go }),
     ...(L.on ? L.accounts.filter((a) => a.id !== L.active?.id).map((a) => it(t('Ouvrir « {0} »', a.title), 'inbox', () => switchAccount(a.id), { group: G.acc })) : []),
     it(t('Actualiser'), 'refresh', refreshNow, { group: G.app }),
-    it(t('Recherche avancée'), 'search', advancedSearch, { group: G.app }),
+    it(t('Recherche avancée'), 'search', () => advancedSearch(), { group: G.app }),
+    assistantOn(S.session) && it(t('Chercher en le disant…'), 'sparkle', () => advancedSearch({ ask: true }), { group: G.app, words: t('recherche assistant langage naturel') }),
     role('inbox') && it(t('Infolettres'), 'list', newslettersDialog, { group: G.app, words: t('désabonner') }),
     !S.session.viewing && it(t('Faire de la place'), 'trash', makeRoom, { group: G.app, words: t('espace stockage quota gros messages') }),
     it(t('Toutes les pièces jointes'), 'clip', filesDialog, { group: G.app, words: t('fichiers documents photos PDF') }),

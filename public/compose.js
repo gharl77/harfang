@@ -17,6 +17,8 @@ import { dropRescue, keepRescue, rescueId } from './rescue.js';
 import { RECEIPT_SET, importanceOf, importanceProps, receiptTo } from './mdn.js';
 import { netDown, onNet } from './net.js';
 import { FULL, IMAGE, dataFile, dataUrl, imageFile, lasting, named, pastedFiles, spacer } from './images.js';
+import { askLink, dropLink, linkHtml, linkUrl, sendLinked } from './gros.js';
+import { pickSlots } from './dispos.js';
 
 
 // Découpe une liste d'adresses, tapée ou collée. Une virgule entre guillemets, ou dans un nom (« Tremblay, Marie <m@…> »), ne
@@ -363,7 +365,7 @@ export function createComposer(ctx) {
       oninput: () => { c.subject = subject.value; touch(); } });
     const editor = h('div.comp-editor', { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': t('Corps du message'), spellcheck: 'true', html: c.html,
       oninput: touch,
-      onkeydown: (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(); } },
+      onkeydown: (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(null, e.shiftKey && !!ctx.canArchive?.(c)); } },
       onpaste: (e) => { const f = pastedFiles(e); if (f.length) { e.preventDefault(); placeFiles(f); } else setTimeout(adoptImages); },
       ondrop: (e) => { const f = [...(e.dataTransfer?.files || [])]; if (f.some(isImage)) { e.preventDefault(); e.stopPropagation(); editor.focus(); placeFiles(f); } else if (!f.length) setTimeout(adoptImages); } });
     c.editor = editor;
@@ -435,6 +437,8 @@ export function createComposer(ctx) {
       h('div.comp-bar',
         ibtn('back', t('Fermer et garder le brouillon'), () => close(), { class: 'only-mobile', 'data-close': '1' }),
         c.sendBtn,
+        ctx.canArchive?.(c) && h('button.btn.comp-sendarch', { type: 'button', title: t('Envoyer et archiver'), 'aria-label': t('Envoyer et archiver'), onclick: () => send(null, true) },
+          icon('archive', 16), h('span', t('Envoyer et archiver'))),
         ctx.maxDelay?.() > 0 && ibtn('clock', t('Envoyer plus tard'), (e) => later(e.currentTarget), { class: 'comp-clock' }),
         ctx.canNudge?.() && ibtn('bell', t('Me rappeler si personne ne répond'), (e) => nudgeMenu(e.currentTarget, setNudge, c.nudge), { class: 'comp-bell', 'aria-pressed': String(!!c.nudge) }),
         ibtn('more', t('Options du message'), (e) => optionsMenu(e.currentTarget), { class: 'comp-opts' }),
@@ -456,9 +460,26 @@ export function createComposer(ctx) {
       c.flagsEl = h('div.comp-flags', { hidden: true }),
       c.diverted && divertedNote(c),
       h('div.comp-tools', { role: 'toolbar', 'aria-label': t('Mise en forme') }, richTools(editor, touch, (files) => placeFiles(files)), h('span.tool-sep'),
-        h('button.tool.tool-wide', { type: 'button', title: t('Modèles'), 'aria-label': t('Modèles'), onclick: tplMenu }, icon('template', 16), h('span', t('Modèles')))),
+        h('button.tool.tool-wide', { type: 'button', title: t('Modèles'), 'aria-label': t('Modèles'), onclick: tplMenu }, icon('template', 16), h('span', t('Modèles'))),
+        ctx.calendars?.() && h('button.tool.tool-wide.comp-avail', { type: 'button', title: t('Partager mes disponibilités'), 'aria-label': t('Partager mes disponibilités'), onclick: shareTimes },
+          icon('calendar', 16), h('span', t('Disponibilités')))),
       editor, c.attsEl, c.suggestions = h('datalist', { id: 'harfang-contacts' }));
     c.el = el;
+    // Trop étroite pour tout dire (la rédaction à côté de la liste, en français surtout) : « Joindre » (le trombone se comprend
+    // seul), puis les autres libellés, laissent leur icône seule, plutôt que de pousser hors de vue les boutons du bout (fermer).
+    // (Gardés ici : « c » est vidé quand la rédaction se ferme, et l'observateur peut encore sonner après.)
+    const bar = el.querySelector('.comp-bar'), status = c.statusEl;
+    // L'état (« Brouillon enregistré à… ») prend la place qui reste ; réduit à « Br… », il ne dit plus rien à l'œil : il s'efface
+    // alors, mais reste lu par les lecteurs d'écran.
+    const fitBar = () => {
+      bar.classList.remove('tight', 'tighter');
+      if (bar.scrollWidth > bar.clientWidth) {
+        bar.classList.add('tight');
+        if (bar.scrollWidth > bar.clientWidth) bar.classList.add('tighter');
+      }
+      status.classList.toggle('squeezed', status.clientWidth < 72);
+    };
+    new ResizeObserver(fitBar).observe(bar);
     c.dockTitle = h('strong');
     c.dockBar = h('div.dock-bar', { onclick: (e) => { if (c?.dock === 'mini' && !e.target.closest('button')) setDock(ctx.phone() ? '' : 'float'); } }, icon('draft', 16), c.dockTitle,
       ibtn('down', t('Réduire'), () => setDock(c.dock !== 'mini' ? 'mini' : ctx.phone() ? '' : 'float'), { class: 'dock-fold' }),
@@ -591,10 +612,9 @@ export function createComposer(ctx) {
   // Une image collée ou déposée dans le texte y reste (image « en ligne ») ; le reste devient pièce jointe.
   const isImage = (f) => IMAGE.test(f.type);
   function placeFiles(files) {
-    const cur = c;
-    addFiles(files.filter((f) => !isImage(f)));
-    for (const file of files.filter(isImage)) {
-      if (file.size > ctx.maxUpload()) { toast(t('« {0} » dépasse la taille permise ({1}).', file.name, fmtSize(ctx.maxUpload())), { error: true }); continue; }
+    const cur = c, big = (f) => f.size > ctx.maxUpload();
+    addFiles(files.filter((f) => !isImage(f) || big(f)));
+    for (const file of files.filter((f) => isImage(f) && !big(f))) {
       // Elle paraît aussitôt ; elle est déposée pendant qu'on continue, et l'envoi l'attend.
       const url = URL.createObjectURL(file);
       previews.push(url);
@@ -666,11 +686,12 @@ export function createComposer(ctx) {
     if (!c) return;
     const cur = c;
     cur.attsEl.replaceChildren(...cur.atts.map((a) => {
-      const drop = () => { cur.atts.splice(cur.atts.indexOf(a), 1); a.ac?.abort(); paintAtts(); touch(); };
+      const drop = () => { cur.atts.splice(cur.atts.indexOf(a), 1); a.ac?.abort(); if (a.token) unlink(cur, a); paintAtts(); touch(); };
       a.bar = a.pending ? h('progress.att-progress', { max: '1', value: a.done || 0, 'aria-label': t('Envoi de « {0} »', attName(a)) }) : null;
       return h('div.att', { class: a.pending ? 'is-pending' : a.gone || a.failed ? 'is-gone' : '' },
-        icon(a.type?.startsWith('image/') ? 'image' : 'draft', 16), h('span.att-name', attName(a)),
-        h('span.muted', a.pending ? (a.waits = h('span', shareOf(a))) : a.gone ? t('introuvable') : a.failed ? t('non envoyée') : a.wait ? t('{0}, gardée ici', fmtSize(a.size || 0)) : fmtSize(a.size || 0)),
+        icon(a.link ? 'link' : a.type?.startsWith('image/') ? 'image' : 'draft', 16), h('span.att-name', attName(a)),
+        h('span.muted', a.pending ? (a.waits = h('span', shareOf(a))) : a.gone ? t('introuvable') : a.failed ? t('non envoyée') : a.wait ? t('{0}, gardée ici', fmtSize(a.size || 0))
+          : a.link ? t('{0}, en lien', fmtSize(a.size || 0)) : fmtSize(a.size || 0)),
         a.failed && h('button.linkbtn', { type: 'button', title: a.failed, onclick: () => deposit(cur, a) }, t('Réessayer')),
         ibtn('x', a.pending ? t('Annuler l’envoi de « {0} »', a.name) : t('Retirer {0}', a.name), drop), a.bar);
     }));
@@ -682,9 +703,17 @@ export function createComposer(ctx) {
     if (waits()) { a.wait = true; if (c === cur) { paintAtts(); touch(); } return; }
     Object.assign(a, { pending: true, failed: '', wait: false, done: 0, ac: new AbortController() });
     if (c === cur) paintAtts();
+    const shown = (n) => { a.done = n; if (a.bar) a.bar.value = n; if (a.waits) a.waits.textContent = shareOf(a); };
     try {
-      const r = await upload(a.file, cur.run.base, { signal: a.ac.signal, onProgress: (n, all) => { a.done = all ? Math.min(1, n / all) : 0; if (a.bar) a.bar.value = a.done; if (a.waits) a.waits.textContent = shareOf(a); } });
-      a.blobId = r.blobId; a.pending = false;
+      if (a.link) {
+        // En lien : le fichier part sur le serveur Harfang, et le lien s'écrit dans le texte.
+        const r = await sendLinked(a, ctx.fileLinks(), { signal: a.ac.signal, onProgress: shown });
+        a.pending = false; a.ready = true;
+        if (c === cur) placeLink(cur, a, r);
+      } else {
+        const r = await upload(a.file, cur.run.base, { signal: a.ac.signal, onProgress: (n, all) => shown(all ? Math.min(1, n / all) : 0) });
+        a.blobId = r.blobId; a.pending = false;
+      }
       if (c === cur) touch();
     } catch (e) {
       a.pending = false;
@@ -697,14 +726,71 @@ export function createComposer(ctx) {
     }
     if (c === cur) paintAtts();
   }
-  async function addFiles(files) {
-    const cur = c;
-    await Promise.all(files.map(async (file) => {
-      if (file.size > ctx.maxUpload()) return toast(t('« {0} » dépasse la taille permise ({1}).', file.name, fmtSize(ctx.maxUpload())), { error: true });
-      const a = { name: file.name, type: file.type || 'application/octet-stream', size: file.size, file };
-      cur.atts.push(a);
-      await deposit(cur, a);
-    }));
+  // « link » : la personne a demandé de les envoyer en lien. Sinon, ceux que le serveur de courriel refuserait sont proposés en lien,
+  // si Harfang le permet (voir gros.js) ; les autres partent tout de suite.
+  async function addFiles(files, { link = false } = {}) {
+    const cur = c, most = ctx.maxUpload(), info = ctx.fileLinks?.() || null;
+    const add = (file, extra = {}) => { const a = { name: file.name, type: file.type || 'application/octet-stream', size: file.size, file, ...extra }; cur.atts.push(a); return deposit(cur, a); };
+    const big = files.filter((f) => link || f.size > most), going = files.filter((f) => !big.includes(f)).map((f) => add(f));
+    const fit = info ? big.filter((f) => f.size <= info.max) : [];
+    for (const f of big.filter((x) => !fit.includes(x))) {
+      toast(!info ? t('« {0} » dépasse la taille permise ({1}).', f.name, fmtSize(most)) : f.size > most ? t('« {0} » dépasse aussi la taille permise pour un lien ({1}).', f.name, fmtSize(info.max))
+        : t('« {0} » dépasse la taille permise pour un lien ({1}).', f.name, fmtSize(info.max)), { error: true });
+    }
+    const line = caretLine(cur), days = fit.length ? await askLink(fit, info, { big: !link, limit: most }) : 0;
+    if (days && c === cur) going.push(...fit.map((f) => add(f, { link: true, days, at: line })));
+    await Promise.all(going);
+  }
+  // Le lien d'un fichier arrivé : après la ligne où l'on écrivait en le choisissant (« a.at »), sinon en haut du texte.
+  function placeLink(cur, a, r) {
+    a.url = linkUrl(ctx.fileLinks(), a.token);
+    const box = document.createElement('div');
+    box.innerHTML = linkHtml(a, a.url, r.until);
+    a.said = box.textContent;
+    insertBlock(cur, box.innerHTML, a.at);
+    touch();
+  }
+  // La ligne du texte (un enfant direct de l'éditeur) où est le curseur, hors du message cité ; ou null.
+  function caretLine(cur) {
+    const sel = getSelection();
+    if (!cur?.editor || !sel?.rangeCount) return null;
+    const r = sel.getRangeAt(0);
+    let n = r.startContainer === cur.editor ? cur.editor.childNodes[Math.max(0, r.startOffset - 1)] : r.startContainer;
+    if (!n || n === cur.editor || !cur.editor.contains(n)) return null;
+    while (n.parentNode !== cur.editor) n = n.parentNode;
+    return n.nodeType === 1 && (n.matches('.harfang-cite') || n.querySelector('.harfang-cite')) ? null : n;
+  }
+  // Un paragraphe ajouté au texte, sans déplacer le curseur : après « line », sinon en haut (au-dessus de la signature et du
+  // message cité).
+  function insertBlock(cur, html, line = null) {
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    const nodes = [...box.childNodes];
+    if (line?.isConnected && line.parentNode === cur.editor) line.after(...nodes); else cur.editor.prepend(...nodes);
+  }
+  // Retirer une pièce en lien : le fichier quitte le serveur, et son lien quitte le texte (le paragraphe entier, s'il est intact).
+  function unlink(cur, a) {
+    dropLink(a.token).catch(() => {});
+    if (!a.url) return;
+    for (const x of cur.editor.querySelectorAll('a[href]')) {
+      if (x.getAttribute('href') !== a.url) continue;
+      const p = x.closest('p');
+      if (p && cur.editor.contains(p) && p.textContent === a.said) p.remove(); else x.remove();
+    }
+  }
+  // Partager ses disponibilités : les moments libres choisis s'écrivent après la ligne où l'on était.
+  async function shareTimes() {
+    const cur = c, line = caretLine(cur);
+    const html = await pickSlots({ me: ctx.identities().map((i) => String(i.email || '').toLowerCase()), accountId: cur.acc });
+    if (!html || c !== cur) return;
+    insertBlock(cur, html, line);
+    touch();
+  }
+  // Choisir des fichiers à envoyer en lien, même petits.
+  function pickForLink() {
+    const input = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { addFiles([...input.files], { link: true }); input.remove(); }, oncancel: () => input.remove() });
+    document.body.append(input);
+    input.click();
   }
 
   // « Me rappeler si personne ne répond » : noté sur le brouillon, puis sur le message envoyé.
@@ -722,6 +808,7 @@ export function createComposer(ctx) {
       { label: t('Importance basse'), checked: cur.importance === 'low', fn: () => setFlag(cur, 'importance', cur.importance === 'low' ? '' : 'low') },
       '-',
       { label: t('Demander un accusé de lecture'), checked: cur.receipt, fn: () => setFlag(cur, 'receipt', !cur.receipt) },
+      ...(ctx.fileLinks?.() ? ['-', { label: t('Joindre un fichier en lien…'), icon: 'link', fn: pickForLink }] : []),
     ]);
   }
   function setFlag(cur, key, value) {
@@ -1047,9 +1134,11 @@ export function createComposer(ctx) {
   }
   // De quoi reconnaître, plus tard, si le message a changé depuis.
   const print = (cur) => JSON.stringify([cur.to, cur.cc, cur.bcc, cur.subject, cur.editor.innerHTML, cur.atts.map((a) => a.name)]);
-  async function send(holdUntil = null) {
+  // « archive » : envoyer et archiver (voir archived).
+  async function send(holdUntil = null, archive = false) {
     const cur = c;
     if (!(holdUntil instanceof Date)) holdUntil = null; // appelé aussi par un clic ou un raccourci clavier
+    archive = archive === true && !holdUntil;
     if (!cur || cur.sending) return;
     if (holdUntil && !(holdUntil.getTime() > Date.now() + 60e3 && holdUntil.getTime() < Date.now() + ctx.maxDelay() * 1000)) return toast(t('Cette date est trop proche ou trop lointaine pour un envoi différé.'), { error: true });
     const okAll = [cur.fields.to, cur.fields.cc, cur.fields.bcc].map((f) => f.commit()).every(Boolean);
@@ -1062,8 +1151,8 @@ export function createComposer(ctx) {
     if (prefs.attachCheck !== 'off' && !cur.atts.length && mentionsFile(cur) && !(await confirmDialog(t('Pièce jointe oubliée ?'), t('Votre message parle d’une pièce jointe, mais il n’en a pas.'), t('Envoyer quand même'), false))) { cur.sending = false; if (cur.dirty) autosave(); cur.el.querySelector('.comp-attach')?.focus(); return; }
     if (!cur.subject.trim() && !(await confirmDialog(t('Envoyer sans objet ?'), t('Ce message n’a pas d’objet.'), t('Envoyer quand même'), false))) { cur.sending = false; if (cur.dirty) autosave(); return; }
     // Sans réseau : il attend sur cet appareil, et partira de lui-même.
-    if (waits()) { await wait(cur, 'send', holdUntil); return; }
-    const release = hold(cur), job = deliver(cur, holdUntil);
+    if (waits()) { if ((await wait(cur, 'send', holdUntil)) && archive) archived(cur); return; }
+    const release = hold(cur), job = deliver(cur, holdUntil, archive);
     going.add(job);
     setStatus(t('Envoi…'));
     const ok = await job;
@@ -1073,8 +1162,24 @@ export function createComposer(ctx) {
     release();
     if (c === cur && cur.dirty) autosave();
   }
+  // Envoyer et archiver : la conversation part aux archives une fois l'envoi accepté (ou mis de côté, sans réseau). « said » : le
+  // résultat de l'envoi, annoncé avec ; sans lui, l'envoi attend encore (délai d'annulation, réseau), et rien n'est dit si tout va
+  // bien. Rend de quoi remettre la conversation où elle était, ou null.
+  async function archived(cur, said = null) {
+    let back = null;
+    try { back = await ctx.archiveReplied?.(cur); } catch (e) {
+      if (said) announce(said);
+      toast(t('La conversation n’a pas pu être archivée : {0}', t(e.message)), { error: true });
+      return null;
+    }
+    const undo = { label: t('Désarchiver'), fn: () => back().catch((e) => toast(t(e.message), { error: true })) };
+    if (said && !back) announce(said);
+    else if (said) toast(said.filed ? t('Message envoyé, et la conversation archivée') : t('Message envoyé, mais il n’a pas pu être classé dans les éléments envoyés. La conversation est archivée.'), { timeout: 9000, action: undo });
+    else if (back && waits()) toast(t('Conversation archivée'), { action: undo });
+    return back;
+  }
   // L'envoi lui-même. Rend faux s'il n'a pas eu lieu : le message reste ouvert, ou dans les brouillons.
-  async function deliver(cur, holdUntil) {
+  async function deliver(cur, holdUntil, archive = false) {
     const closed = () => { if (c === cur) { leave(); } };
     try {
       while (cur.busy) await pause(100);
@@ -1111,18 +1216,20 @@ export function createComposer(ctx) {
       if (!delay) {
         const said = await submit(cur, () => cur.run([['EmailSubmission/set', args, 'x']]));
         closed();
-        announce(said, holdUntil);
+        // Un destinataire refusé : la conversation reste où elle est, le temps de s'en occuper.
+        if (archive && !said.refused.length) await archived(cur, said); else announce(said, holdUntil);
         ctx.sent();
       } else {
         // Annuler l'envoi : Harfang garde le message le temps voulu, puis l'envoie, que la page soit encore ouverte ou non.
         const kept = await cur.run.hold([['EmailSubmission/set', args, 'x']], delay).catch((e) => { throw e.held ? Object.assign(new Error('Connexion perdue pendant l’envoi : Harfang ne sait pas si le message est parti.'), { unknown: true }) : e; });
         closed();
         ctx.sent();
+        const unarchive = archive ? await archived(cur) : null; // un envoi annulé ou manqué la remet où elle était
         let out = null;
         const end = (ask) => (out ||= (async () => {
           clearTimeout(timer);
           let gone = true;
-          try { announce(await submit(cur, ask)); } catch (e) { gone = false; failed(cur, e); }
+          try { announce(await submit(cur, ask)); } catch (e) { gone = false; failed(cur, e); unarchive?.().catch(() => {}); }
           waiting.delete(now);
           ctx.sent();
           return gone;
@@ -1136,15 +1243,16 @@ export function createComposer(ctx) {
           try { back = await kept.cancel(); } catch { toast(t('Le serveur ne répond pas : l’envoi n’a pas pu être annulé.'), { error: true }); }
           if (!back) { if (back === false) toast(t('Trop tard : le message est déjà parti.'), { error: true }); return void end(kept.result); }
           out = Promise.resolve(true); waiting.delete(now);
+          unarchive?.().catch(() => {});
           ctx.reopenDraft(cur.draftId);
         };
-        toast(t('Envoi dans {0} secondes…', delay), { timeout: delay * 1000, action: { label: undoLabel(), fn: undo } });
+        toast(unarchive ? t('Envoi dans {0} secondes… La conversation est archivée.', delay) : t('Envoi dans {0} secondes…', delay), { timeout: delay * 1000, action: { label: undoLabel(), fn: undo } });
       }
       done(cur);
       return true;
     } catch (e) {
       // Le réseau a lâché avant l'envoi : le message attend qu'il revienne.
-      if (e.net && !e.unknown && waits() && await wait(cur, 'send', holdUntil)) return true;
+      if (e.net && !e.unknown && waits() && await wait(cur, 'send', holdUntil)) { if (archive) archived(cur); return true; }
       // Sans réponse du serveur : le prochain essai vérifiera d'abord, et rien ne retirera une copie peut-être envoyée.
       if (e.unknown) { cur.tried = print(cur); cur.doubt = true; }
       if (c === cur) setStatus(e.unknown || e.maybe ? t('Envoi à vérifier') : '');
@@ -1162,7 +1270,7 @@ export function createComposer(ctx) {
     // Vers la corbeille, dans sa dernière version : on pourra l'y rouvrir. Sans corbeille, il est effacé.
     if (trash && cur.dirty && !waits()) await save(true, cur).catch(() => {});
     if (c === cur) { leave(); }
-    for (const a of cur.atts) a.ac?.abort();
+    for (const a of cur.atts) { a.ac?.abort(); if (a.token && !a.ready) dropLink(a.token).catch(() => {}); }
     done(cur);
     try {
       cur.doubt = true;

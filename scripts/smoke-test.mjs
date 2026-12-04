@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-'));
-const env = { ...process.env, MOCK_PORT: '18790', PORT: '18780', JMAP_URL: 'http://127.0.0.1:18790', DATA_DIR: data };
+const env = { ...process.env, MOCK_PORT: '18790', PORT: '18780', JMAP_URL: 'http://127.0.0.1:18790', DATA_DIR: data, FILE_LINKS_MAX: '300k' };
 const kids = [spawn(process.execPath, ['scripts/mock-jmap.mjs'], { cwd: root, env, stdio: 'ignore' }), spawn(process.execPath, ['server.js'], { cwd: root, env, stdio: 'ignore' })];
 const base = 'http://127.0.0.1:18780';
 const H = { 'X-Harfang': '1', 'Content-Type': 'application/json' };
@@ -36,6 +36,31 @@ try {
   assert.ok(!set.includes('demo'), 'le témoin ne contient rien en clair');
   cookie = set.split(';')[0];
   assert.equal((await (await call('/api/session')).json()).accountId, 'a1');
+
+  // Avis de nouvelle connexion (lib/connexions.js) : rien la toute première fois, ni depuis un navigateur déjà connu, ni quand
+  // la personne a coupé l'avis (plus bas, avec les réglages) ; sinon, un message non lu dans sa boîte de réception, dans sa langue.
+  const notices = async () => (await jmap([['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-inbox', text: 'Nouvelle connexion à Harfang' } }, 'q']]))[0][1].ids;
+  const noticesAfter = async (n) => { // le message part après la réponse : on l'attend, puis on laisse aux autres le temps d'arriver
+    let ids = [];
+    for (let i = 0; i < 80 && ids.length < n; i++) { await new Promise((r) => setTimeout(r, 50)); ids = await notices(); }
+    await new Promise((r) => setTimeout(r, 300));
+    return notices();
+  };
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  const enter = async (headers = {}) => (await fetch(base + '/api/login', { method: 'POST', headers: { ...H, 'User-Agent': iphone, 'Accept-Language': 'en-CA,en', ...headers }, body: JSON.stringify({ username: 'demo@exemple.test', password: 'demo' }) })).status;
+  {
+    const known = login.headers.getSetCookie().find((x) => x.startsWith('harfang-a-'))?.split(';')[0];
+    assert.ok(known, 'témoin d’appareil posé à la connexion');
+    assert.equal(await enter({ Cookie: known }), 200, 'connexion depuis le même navigateur');
+    assert.equal(await enter(), 200, 'connexion depuis un navigateur inconnu');
+    const ids = await noticesAfter(1);
+    assert.equal(ids.length, 1, 'un seul avis : ni la première connexion, ni le navigateur connu n’en donnent');
+    const [m] = (await jmap([['Email/get', { accountId: 'a1', ids, properties: ['subject', 'keywords', 'from'] }, 'g']]))[0][1].list;
+    assert.equal(m.subject, 'Nouvelle connexion à Harfang : iPhone · Safari', 'l’appareil, dans la langue de la personne (pas celle du navigateur inconnu)');
+    assert.ok(!m.keywords.$seen, 'non lu : aucune notification ne l’a déjà dit');
+    assert.deepEqual(m.from.map((x) => [x.name, x.email]), [['Harfang', 'demo@exemple.test']]);
+    await jmap([['Email/set', { accountId: 'a1', destroy: ids }, 'd']]);
+  }
 
   const r = await jmap([
     ['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-inbox', hasAttachment: true }, limit: 5 }, 'q'],
@@ -68,6 +93,10 @@ try {
   const tok = await fetch(base + '/api/login', { method: 'POST', headers: H, body: JSON.stringify({ username: 'quelqu-un-d-autre@exemple.test', password: 'jeton-demo' }) });
   assert.equal(tok.status, 200, 'connexion par jeton');
   assert.equal((await tok.json()).username, 'demo@exemple.test', 'le nom vient du serveur');
+  // … et c'est à cette personne-là que l'avis de nouvelle connexion est adressé.
+  const byToken = await noticesAfter(1);
+  assert.equal(byToken.length, 1, 'connexion par jeton depuis un navigateur inconnu : avis');
+  await jmap([['Email/set', { accountId: 'a1', destroy: byToken }, 'd']]);
 
   const up = await (await call('/api/upload', { method: 'POST', body: 'bonjour', headers: { 'Content-Type': 'text/plain' } })).json();
   assert.equal(up.size, 7);
@@ -113,6 +142,18 @@ try {
   assert.equal(other.status, 412, 'l’onglet d’une autre personne est refusé');
   assert.equal(other.headers.get('set-cookie'), null, '… sans fermer la session de celle qui est connectée');
   assert.equal((await (await call('/api/prefs')).json()).prefs.sort, 'size', '… et rien n’est enregistré chez elle');
+  // L'avis de nouvelle connexion coupé dans les réglages : la connexion suivante n'en donne pas (celle d'après, avec l'avis
+  // rétabli, en donne un, et un seul).
+  {
+    const kept = (await (await call('/api/prefs')).json()).prefs;
+    assert.equal((await call('/api/prefs', { method: 'PATCH', body: JSON.stringify({ ops: [['set', 'signinAlert', 'off']] }) })).status, 200);
+    assert.equal(await enter(), 200, 'connexion avec l’avis coupé');
+    assert.equal((await call('/api/prefs', { method: 'PUT', body: JSON.stringify(kept) })).status, 200);
+    assert.equal(await enter(), 200);
+    const ids = await noticesAfter(1);
+    assert.equal(ids.length, 1, 'avis coupé : rien');
+    await jmap([['Email/set', { accountId: 'a1', destroy: ids }, 'd']]);
+  }
   assert.equal((await call('/api/jmap', { method: 'POST', body: JSON.stringify({ using: [], methodCalls: [] }), headers: { 'X-Harfang-Qui': 'zo%C3%A9' } })).status, 412);
 
   // Une pièce jointe reste dans la mémoire du navigateur, mais ne se montre qu'avec l'accord du serveur.
@@ -235,6 +276,66 @@ try {
     for (const m of fs.readFileSync(path.join(root, 'public', f), 'utf8').matchAll(/\bt\(\s*'((?:\\.|[^'\\])*)'/g)) { const x = m[1].replace(/\\'/g, "'"); if (EN[x] === undefined && !EN_PREFIX.some(([fr]) => x.startsWith(fr))) missing.push(`${f} : ${x}`); }
   }
   assert.deepEqual(missing, [], 'textes sans version anglaise');
+  // La veille des failles (scripts/veille.mjs) lit bien npm audit, apk et la base de sécurité d'Alpine, et ne réclame rien
+  // pour une mise à jour sans faille connue.
+  {
+    const v = await import('./veille.mjs');
+    assert.deepEqual([v.apkCmp('1.37.0-r12', '1.37.0-r13'), v.apkCmp('3.3.2-r1', '3.3.10-r0'), v.apkCmp('1.2_rc1-r0', '1.2-r0'), v.apkCmp('1.2_p1-r0', '1.2-r5'), v.apkCmp('2.0a-r0', '2.0-r3'), v.apkCmp('8.11.1-r0', '8.11.1-r0')], [-1, -1, -1, 1, 1, 0], 'versions Alpine');
+    const ups = v.apkUpdates('libcrypto3-3.3.3-r0 x86_64 {openssl} (Apache-2.0) [upgradable from: libcrypto3-3.3.2-r0]\nbusybox-1.37.0-r13 x86_64 {busybox} (GPL-2.0-only) [upgradable from: busybox-1.37.0-r12]\nzlib-1.3.1-r2 x86_64 {zlib} (Zlib) [upgradable from: zlib-1.3.1-r1]');
+    const found = v.secFixes(ups, [{ packages: [{ pkg: { name: 'openssl', secfixes: { '3.3.3-r0': ['CVE-2025-0001'], '3.3.2-r0': ['CVE-2024-0002'], 0: ['CVE-2000-1'] } } }, { pkg: { name: 'busybox', secfixes: { '1.37.0-r13': ['CVE-2025-0003 ALPINE-1'] } } }] }]);
+    assert.deepEqual(found.map((u) => [u.name, u.origin, u.from, u.to, u.cves.join()]), [['libcrypto3', 'openssl', '3.3.2-r0', '3.3.3-r0', 'CVE-2025-0001'], ['busybox', 'busybox', '1.37.0-r12', '1.37.0-r13', 'CVE-2025-0003'], ['zlib', 'zlib', '1.3.1-r1', '1.3.1-r2', '']], 'apk list -u et secdb');
+    assert.deepEqual(v.apkUpdates('Installed:                                Available:\nlibssl3-3.3.2-r0                        < 3.3.3-r0\n').map((u) => [u.name, u.from, u.to].join()), ['libssl3,3.3.2-r0,3.3.3-r0'], 'apk version');
+    const audit = v.auditFindings({ vulnerabilities: { standardwebhooks: { name: 'standardwebhooks', severity: 'moderate', via: ['@stablelib/ed25519'], effects: ['@anthropic-ai/sdk'], fixAvailable: true },
+      '@stablelib/ed25519': { name: '@stablelib/ed25519', severity: 'moderate', via: [{ name: '@stablelib/ed25519', title: 'Signature malleability', url: 'https://github.com/advisories/GHSA-x3ff-w252-2g7j', severity: 'moderate', range: '<=2.0.2' }], effects: ['standardwebhooks'], fixAvailable: true } } });
+    assert.deepEqual(audit.map((a) => [a.name, a.range, a.fix, a.through.join()]), [['@stablelib/ed25519', '<=2.0.2', 'npm audit fix', 'standardwebhooks']], 'npm audit');
+    const node = v.nodeFix('v24.11.0', [{ version: 'v25.2.0', security: true }, { version: 'v24.12.0', security: false, date: '2026-12-01' }, { version: 'v24.11.1', security: true, date: '2026-11-20' }, { version: 'v24.11.0', security: false }]);
+    assert.deepEqual(node, { current: 'v24.11.0', fixed: 'v24.11.1', date: '2026-11-20', latest: 'v24.12.0' }, 'Node.js');
+    assert.equal(v.nodeFix('v24.12.0', [{ version: 'v24.12.0', security: true }]), null, 'Node.js déjà à jour');
+    const r = v.report({ audit, image: { name: 'img', alpine: '3.22.2', created: '2026-12-03T10:00:00Z', node: 'v24.11.0', updates: found }, node, when: new Date('2026-12-07T06:17:00Z') });
+    assert.ok(r.todo === 4 && /CVE-2025-0001/.test(r.text) && /Autres mises à jour · Other updates : zlib/.test(r.text) && /^<!-- veille: \w{16} -->/.test(r.text), 'rapport de la veille');
+    assert.equal(v.report({ audit: [], image: { name: 'img', alpine: '3.22.2', node: 'v24.12.0', updates: [found[2]] }, node: null }).todo, 0, 'une mise à jour sans faille connue ne demande rien');
+  }
+  }
+  // Gros fichiers envoyés en lien (lib/liens.js) : refus clairs, dépôt par morceaux, page publique, fichier entier ou en partie, retrait.
+  {
+    const s = await (await call('/api/session')).json();
+    assert.deepEqual(s.fileLinks && [s.fileLinks.max, s.fileLinks.days.join(), s.fileLinks.chunk > 0], [300000, '1,7,30', true], 'la session annonce les liens');
+    const make = (b) => call('/api/liens', { method: 'POST', body: JSON.stringify(b) });
+    assert.equal((await make({ name: 'trop.bin', size: 300001, days: 7 })).status, 413, 'au-delà de FILE_LINKS_MAX');
+    assert.equal((await make({ name: 'x.bin', size: 10, days: 3 })).status, 400, 'une durée qui n’est pas offerte');
+    assert.equal((await make({ name: 'x.bin', size: 0, days: 7 })).status, 400, 'un fichier vide');
+    const made = await make({ name: 'Plan <final> "v2".pdf', type: 'application/pdf', size: 250000, days: 7, zone: 'America/Toronto' });
+    assert.equal(made.status, 201);
+    const link = await made.json();
+    assert.match(link.token, /^[A-Za-z0-9_-]{32}$/, 'un jeton de 32 caractères');
+    assert.equal(link.done, false);
+    assert.equal((await fetch(`${base}/f/${link.token}`)).status, 404, 'pas de page avant que le fichier soit arrivé');
+    const bytes = crypto.randomBytes(250000);
+    const put = (at, part) => call(`/api/liens/${link.token}?at=${at}`, { method: 'PUT', body: part, headers: { 'Content-Type': 'application/octet-stream' } });
+    assert.equal((await put(5, bytes.subarray(5, 100))).status, 409, 'un morceau qui n’est pas à sa place');
+    assert.equal((await put(0, bytes.subarray(0, 150000))).status, 200);
+    const last = await put(150000, bytes.subarray(150000));
+    assert.equal(last.status, 200);
+    assert.equal((await last.json()).done, true, 'arrivé en entier');
+    const pg = await fetch(`${base}/f/${link.token}`, { headers: { 'Accept-Language': 'fr-CA' } }), page = await pg.text();
+    assert.equal(pg.status, 200);
+    assert.match(pg.headers.get('content-security-policy'), /default-src 'none'/);
+    assert.match(pg.headers.get('x-robots-tag'), /noindex/);
+    assert.ok(page.includes('Plan &lt;final&gt; &quot;v2&quot;.pdf') && !page.includes('<final>'), 'le nom du fichier, échappé');
+    assert.ok(page.includes(`href="/f/${link.token}/fichier"`) && /Télécharger/.test(page), 'la page mène au fichier');
+    const file = await fetch(`${base}/f/${link.token}/fichier`);
+    assert.equal(file.status, 200);
+    assert.equal(file.headers.get('content-disposition'), 'attachment; filename="Plan <final> _v2_.pdf"; filename*=UTF-8\'\'Plan%20%3Cfinal%3E%20%22v2%22.pdf');
+    assert.ok(Buffer.from(await file.arrayBuffer()).equals(bytes), 'le fichier, tel qu’envoyé');
+    const tail = await fetch(`${base}/f/${link.token}/fichier`, { headers: { Range: 'bytes=249990-' } });
+    assert.equal(tail.status, 206);
+    assert.equal(tail.headers.get('content-range'), 'bytes 249990-249999/250000');
+    assert.ok(Buffer.from(await tail.arrayBuffer()).equals(bytes.subarray(249990)), 'la fin seulement, pour reprendre un téléchargement');
+    const list = await (await call('/api/liens')).json();
+    assert.deepEqual([list.used, list.links.length, list.links[0].downloads], [250000, 1, 1], 'la liste : la place prise, un téléchargement compté (pas la reprise)');
+    assert.equal((await fetch(`${base}/api/liens`, { headers: H })).status, 401, 'la liste, sans témoin');
+    assert.equal((await call(`/api/liens/${link.token}`, { method: 'DELETE' })).status, 200);
+    assert.equal((await fetch(`${base}/f/${link.token}/fichier`)).status, 404, 'retiré : le lien ne mène plus à rien');
   }
   const bye = await call('/api/logout', { method: 'POST' });
   assert.equal(bye.status, 200);

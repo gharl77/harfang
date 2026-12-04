@@ -28,21 +28,23 @@ database.
 - **Writing**: reply, reply all, forward, formatting, images in the text, attachments, automatic drafts,
   signatures, templates with fields (`{first name}`, `{subject}`…), “@” to mention and add someone, undo send; read a
   message while writing another; quick reply under the conversation; the editor in its own window; emoji
-  reactions, in Gmail's format
+  reactions, in Gmail's format; “Send and archive”; large files sent as links; your availability, taken from the calendar
 - **Rules**: automatic filing with several conditions and actions, also of what is already there; blocked and safe senders;
   sub-addresses (you+shop@) to give to sites; out-of-office reply — by the server or, if it offers none, by Harfang
 - **Following up**: a reminder if nobody replies, snoozing, a newsletters page to get rid of them
-- **Search**: current folder or everywhere, with operators (`from:` `to:` `subject:` `before:` `after:`)
+- **Search**: current folder or everywhere, with operators (`from:` `to:` `subject:` `before:` `after:`); or described in
+  everyday words, with the assistant
 - **Contacts**: the server's address book or, if it has none, one kept by Harfang; a person's card with one click
 - **Calendar**: month, week and day hour by hour, repetitions, guests, online meetings, reminders ¹; all your accounts'
   together, subscribed calendars (`.ics`), birthdays, drag to move, an event taken from a message
-- **Tasks**: things to do apart from email, by due date, in several lists, also shown in the calendar; those of your calendar
-  server, which your other devices see, or else a list kept by Harfang
+- **Tasks**: things to do apart from email, by due date, in several lists, also shown in the calendar; repeating, with a
+  reminder when due; taken from a message in one click; those of your calendar server, which your other devices see, or else a
+  list kept by Harfang
 - **Live**: new mail appears without reloading; notifications even when the app is closed, showing as much of the
   message as you choose, when you choose, from whom you choose ¹
 - **Offline**: nothing you write is lost, and everything picks up by itself; if you choose, the device keeps your latest
   messages: Harfang opens without a network, and what you send leaves when it is back, only once
-- **On a phone**: full-screen layout, gestures, installable on the Home Screen
+- **On a phone**: full-screen layout, gestures (what a swipe does is your choice), installable on the Home Screen
 - **Accessibility**: text up to 200%, a more legible or dyslexia font, reduced motion, high contrast, screen reader
   announcements
 - **Translation**, if you want it: a message in another language translates in one click, through a LibreTranslate you host
@@ -109,7 +111,9 @@ troubleshooting are covered in the
 - Sign in with Face ID, Touch ID or Windows Hello (passkeys), on the devices where you turn it on: neither face nor
   fingerprint leave the device, and what the passkey opens stays encrypted by a secret only the device can make again.
 - Connected devices show in the settings (the kind of device and browser, no IP address): a lost phone signs out
-  from elsewhere.
+  from elsewhere. A notice warns when the account is opened on a new device.
+- A large file sent as a link opens through a link of 192 random bits, which expires (1, 7 or 30 days);
+  `FILE_LINKS=off` does without it.
 - Email content is rendered in an isolated, script-free frame; external loads are blocked until images are
   accepted, and those then go through the server, which lets only real images through.
 - Attachments are never interpreted as pages of the application.

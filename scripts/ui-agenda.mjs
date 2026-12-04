@@ -114,6 +114,35 @@ try {
   ok(r?.icone && r.reste === 0 && r.etat === 'completed' && r.sansDate === 0, 'l’agenda montre les tâches à leur échéance ; leur fiche s’y ouvre ; cochée, la tâche en sort', r);
   r = await step('les tâches faites', TJ + `clearToasts(); go('Tâches'); await until(() => $('.tk-group'), 8000); go('Options des tâches'); (await item('Montrer les tâches faites')).click(); await until(() => $('.tk-group.is-done'), 6000); const faites = $$('.tk-group.is-done .tk-item').map((x) => x.textContent); $('.tk-group.is-done .tk-item .tk-check').click(); await until(() => /Tâche rouverte/.test(toasts()), 6000); go('Options des tâches'); (await item('Montrer les tâches faites')).click(); await wait(800); return { faites, toast: toasts(), cache: !$('.tk-group.is-done') };`);
   ok(r && r.faites.some((x) => /Réserver le chalet/.test(x)) && r.faites.some((x) => /Rendre les livres/.test(x)) && /Tâche rouverte/.test(r.toast) && r.cache, '… les faites se montrent sur demande, et se rouvrent', r);
+  r = await step('répéter et rappeler', TJ + `clearToasts(); await tj([['Task/set', { accountId: 'a1', create: { n: { '@type': 'Task', title: 'Arroser les plantes', due: day(2) + 'T00:00:00', showWithoutTime: true, taskListIds: { tl1: true } } } }, 's']]);
+    go('Options des tâches'); (await item('Actualiser')).click(); await until(() => line(/Arroser/), 6000);
+    const open = async () => { line(/Arroser/).querySelector('.tk-main').click(); return until(() => dlg()?.querySelector('select[aria-label="Rappel"]') && dlg(), 5000); };
+    const ring = (d) => d.querySelector('select[aria-label="Rappel"]'), values = (s) => [...s.options].map((o) => o.value).join();
+    let d = await open(); const sans = [ring(d).value, values(ring(d))];
+    const rep = d.querySelector('select[aria-label="Répéter"]'); rep.value = 'weekly'; rep.dispatchEvent(new Event('change')); ring(d).value = 'PT9H'; ring(d).dispatchEvent(new Event('change')); await save();
+    const a = await task(/Arroser/), cloche = !!line(/Arroser/)?.querySelector('.tk-icon[title="Avec rappel"]');
+    d = await open(); const relu = ring(d).value; type(d.querySelector('input[type=time]'), '14:30'); const heure = [ring(d).value, values(ring(d))]; await save();
+    const b = await task(/Arroser/);
+    d = await open(); type(d.querySelector('input[type=date]'), ''); await wait(100); const vide = { aide: !d.querySelector('.tk-need').hidden, rappel: ring(d).closest('label').hidden, repete: d.querySelector('select[aria-label="Répéter"]').closest('label').parentElement.hidden }; await save();
+    const c = await task(/Arroser/);
+    return { sans, regle: a.recurrenceRules?.[0]?.frequency, alerte: a.alerts && Object.values(a.alerts).map((x) => x.trigger.offset + '/' + x.trigger.relativeTo).join(), cloche, relu, heure,
+      b: { due: b.due, alerte: b.alerts && Object.values(b.alerts).map((x) => x.trigger.offset).join(), regle: b.recurrenceRules?.[0]?.frequency }, vide, c: { due: c.due ?? null, regle: c.recurrenceRules ?? null, alertes: c.alerts ?? null } };`);
+  ok(r && r.sans.join('|') === '|,PT9H,-PT6H' && r.regle === 'weekly' && r.alerte === 'PT9H/end' && r.cloche && r.relu === 'PT9H', 'une tâche se répète et rappelle : le jour même à 9 h, compté de son échéance', r);
+  ok(r && r.heure.join('|') === 'PT0S|,PT0S,-PT15M,-PT1H,-P1D' && /T14:30:00$/.test(r.b.due) && r.b.alerte === 'PT0S' && r.b.regle === 'weekly', '… une heure donnée, les rappels proposés suivent, et la répétition reste', r);
+  ok(r && r.vide.aide && r.vide.rappel && r.vide.repete && r.c.due === null && r.c.regle === null && r.c.alertes === null, '… sans échéance, ni répétition ni rappel : la fiche le dit', r);
+  r = await step('tâche d’après un message', TJ + `clearToasts(); await jm([['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { 'm-inbox': true }, keywords: {}, from: [{ name: 'Léa Tremblay', email: 'lea@exemple.test' }], to: [{ email: 'demo@exemple.test' }], subject: 'Re: Rapport trimestriel', bodyValues: { t: { value: 'Bonjour,\\n\\nPeux-tu me l’envoyer le 15 janvier à 14 h ?\\n\\nLéa' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's']]);
+    go('Courriel'); $('.top-actions .ibtn').click(); await until(() => row('Rapport trimestriel'), 8000); row('Rapport trimestriel').click(); await until(() => ($('.rd-head h2')?.textContent || '').includes('Rapport trimestriel'), 6000);
+    $$('.msg-actions .ibtn').find((b) => b.getAttribute('aria-label') === 'Autres actions').click(); (await item('Créer une tâche…')).click(); const d = await until(() => dlg()?.querySelector('input[type=date]') && dlg(), 6000);
+    const fiche = { titre: d.querySelector('input[type=text]').value, jour: d.querySelector('input[type=date]').value, heure: d.querySelector('input[type=time]').value, notes: d.querySelector('textarea').value };
+    d.querySelector('form').requestSubmit(); await until(() => /Tâche créée/.test(toasts()), 6000);
+    const x = await task(/Rapport trimestriel/); byText('.toast button', 'Voir les tâches').click(); await until(() => line(/Rapport trimestriel/), 8000);
+    const icone = !!line(/Rapport trimestriel/).querySelector('.tk-icon[title="D’après un message"]');
+    line(/Rapport trimestriel/).querySelector('.tk-main').click(); (await until(() => dlg()?.querySelector('.tk-mail'), 5000)).click();
+    await until(() => ($('.rd-head h2')?.textContent || '').includes('Rapport trimestriel') && !dlg(), 8000);
+    return { fiche, due: x?.due, tz: x?.timeZone, icone, rouvert: $('.rd-head h2')?.textContent, TZ, origin: location.origin };`);
+  ok(r && r.fiche.titre === 'Rapport trimestriel' && /^\d{4}-01-15$/.test(r.fiche.jour) && r.fiche.heure === '14:00' && r.fiche.notes.startsWith('D’après un message de Léa Tremblay, ') && r.fiche.notes.includes('\n' + r.origin + '/?message='),
+    'une tâche d’après un message : la fiche s’ouvre avec son objet, la date dont il parle, et de quoi le rouvrir', r);
+  ok(r && /-01-15T14:00:00$/.test(r.due || '') && r.tz === r.TZ && r.icone && /Rapport trimestriel/.test(r.rouvert || ''), '… enregistrée, la tâche le dit d’une icône, et « Ouvrir le message » le rouvre', r);
   await step('retour à l’agenda', `go('Agenda'); await until(() => $('.cal'));`);
   // ----- sur un téléphone -----
   await browser.viewport(390, 844, true); await sleep(600);

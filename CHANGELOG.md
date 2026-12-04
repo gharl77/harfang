@@ -2,6 +2,153 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+Le balayage au choix, et dix idées : un avis quand votre compte s'ouvre ailleurs, « Envoyer et archiver », les gros fichiers
+envoyés en lien, vos disponibilités dans un message, des tâches qui se répètent, préviennent et naissent d'un message, la
+recherche dite en mots de tous les jours, et une veille des failles.
+
+**Lire et trier**
+
+- **Le balayage, au choix** : Paramètres → Liste des messages → « Balayer vers la droite » et « Balayer vers la gauche » :
+  archiver, supprimer, marquer comme lu ou non lu, l'indicateur, déplacer, reporter, à faire, épingler, indésirable, ou rien
+  (d'usine : archiver et supprimer, comme avant). Le choix suit la personne d'un appareil à l'autre. Sous la ligne qui glisse,
+  l'action paraît à sa couleur ; passé le seuil, son icône grossit, et lâcher la fait ; un geste que le système interrompt ne
+  fait rien. « Toutes les boîtes » se balaie aussi : archiver, supprimer, lu ou non lu.
+- **« envoyé par »** : un message envoyé au nom de quelqu'un d'autre (en-tête « Sender » : une adjointe, un service d'envoi,
+  une liste de diffusion) le dit à côté de l'expéditeur ; le survol donne le détail. Le message n'est pas modifié.
+- **Aucun rappel ne se perd** : au-delà de trois avis à la fois, le plus ancien disparaissait sans bruit, et un rappel avec lui.
+  Ceux qui doivent rester (un rappel, un envoi refusé) attendent maintenant qu'une place se libère.
+
+**Écrire**
+
+- **Envoyer et archiver** : dans une réponse ou un transfert, un bouton à côté d'« Envoyer » (`Ctrl` + `Maj` + `Entrée`) envoie
+  le message et range la conversation dans les archives ; l'avis offre « Désarchiver ». Il se retire dans Paramètres →
+  Rédaction. Quand la barre de la rédaction manque de place, « Joindre », puis les autres boutons, gardent leur icône seule
+  au lieu de pousser hors de vue celui qui ferme.
+- **Gros fichiers, en lien** : un fichier trop gros pour le serveur de courriel part en lien, comme chez Gmail ou Outlook, mais
+  gardé par votre serveur Harfang. Le message porte un lien de téléchargement, valable 1, 7 ou 30 jours. Le fichier monte par
+  morceaux de 8 Mio et reprend où il en était après une coupure ; « Joindre un fichier en lien… » (options du message) le fait
+  pour n'importe quel fichier. Paramètres → Rédaction → « Fichiers envoyés en lien » dit jusqu'à quand et combien de
+  téléchargements, copie le lien, retire le fichier. La page du lien, publique, ne s'indexe pas, et le fichier part toujours en
+  téléchargement. Réglages : `FILE_LINKS`, `FILE_LINKS_MAX` (2 Go), `FILE_LINKS_QUOTA` (10 Go par personne), et `PUBLIC_URL`
+  pour l'adresse des liens ; la rédaction prévient quand un lien ne s'ouvrira que dans votre réseau.
+- **Vos disponibilités** : le bouton « Disponibilités » de la rédaction cherche les moments libres de votre agenda (durée,
+  période et heures au choix) et les écrit dans le message, avec le fuseau horaire. C'est du texte, qu'on relit ; l'agenda
+  n'est montré à personne.
+
+**Tâches**
+
+- **Répéter** et **Rappel**, dans la fiche d'une tâche qui a une échéance : chaque jour, semaine, deux semaines, mois ou année ;
+  à l'échéance, 15 minutes, 1 heure ou 1 jour avant (pour une tâche sans heure : le jour même à 9 h, ou la veille à 18 h). Le
+  rappel paraît Harfang ouvert, avec un bouton « Tâches », et en notification Harfang fermé (comptes à l'écoute). Une tâche que
+  Harfang garde, vue par plusieurs comptes, ne se rappelle qu'une fois. Sur un serveur CalDAV, les rappels s'écrivent dans la
+  tâche ; un rappel fait ailleurs, que Harfang ne sait pas lire, reste tel quel, comme ceux qui partent par courriel.
+- **Une tâche d'après un message** : « Créer une tâche… » (menu d'un message, ou d'une ligne) la remplit de l'objet, de la date
+  dont parle le message et d'un lien qui le rouvre ; sa fiche a un bouton « Ouvrir le message ».
+
+**Rechercher**
+
+- **Chercher en le disant**, avec l'assistant : « les factures de Paul depuis septembre » remplit la recherche avancée, qu'on
+  relit avant de la lancer. Seule la phrase part au modèle, avec la date du jour ; aucun message. Aussi dans la palette de
+  commandes (« Chercher en le disant… »).
+
+**Sécurité**
+
+- **Avis de nouvelle connexion** : quand votre compte s'ouvre sur un appareil ou dans un navigateur où vous n'étiez jamais
+  entré, un message arrive dans votre boîte de réception (l'appareil, l'heure, l'adresse IP) et, avec les comptes locaux, une
+  notification sur vos autres appareils, qui mène aux appareils connectés. Rien la toute première fois, cinq au plus par heure ;
+  le lien vient de `PUBLIC_URL` seulement. L'adresse IP n'est prise de l'en-tête `X-Forwarded-For` que s'il vient d'un
+  mandataire du réseau local, et rien d'autre qu'une adresse IP ne s'écrit dans l'avis : qui se connecte ne peut pas y glisser
+  son texte. L'interrupteur est en tête de « Appareils connectés ».
+- **Veille des failles** : chaque lundi, GitHub vérifie les bibliothèques (`npm audit`), les paquets Alpine de l'image publiée
+  et Node.js ; ce qui demande d'agir s'écrit dans un ticket « veille », un seul, fermé quand il n'y a plus rien. L'image
+  applique maintenant les correctifs d'Alpine à sa construction (`apk upgrade`).
+
+**Corrections**
+
+- **« Actualiser » sans réseau** : quand la page croit Harfang injoignable, « Actualiser » réessaie tout de suite au lieu
+  d'attendre le prochain essai (jusqu'à 15 secondes). C'est ce qu'attendait l'essai de Safari qui échouait de temps en temps
+  (« session expirée sans rien en cours ») ; l'essai annonce aussi, comme un navigateur, que la page redevient visible.
+- Trouvés par les essais avant d'arriver chez vous : un nom en double qui aurait arrêté les rappels de tâches du serveur, et
+  les fichiers en lien qui empêchaient de démarrer quand le dossier de données est fermé en écriture (ils le notent au
+  journal, `lien.dossier`, et Harfang démarre).
+- **Essais** : des parcours d'interface pour chaque nouveauté (balayage, « Toutes les boîtes », envoyer et archiver, fichier en
+  lien, disponibilités, recherche dite, tâches répétées et rappelées, tâche d'après un message, quatre rappels à la fois), et
+  des essais du serveur (fichiers en lien de bout en bout, avis de nouvelle connexion, rappels de tâches, assistant).
+
+Swipes your way, and ten ideas: a notice when your account is opened elsewhere, “Send and archive”, large files sent as links,
+your availability in a message, tasks that repeat, remind you and come from a message, search described in everyday words,
+and a vulnerability watch.
+
+**Reading and sorting**
+
+- **Swipes, your choice**: Settings → Message list → “Swipe right” and “Swipe left”: archive, delete, mark as read or unread,
+  flag, move, snooze, to do, pin, junk, or nothing (out of the box: archive and delete, as before). The choice follows the
+  person from one device to another. Under the sliding row, the action shows in its color; past the threshold, its icon grows,
+  and letting go does it; a gesture the system interrupts does nothing. “All inboxes” can be swiped too: archive, delete, read
+  or unread.
+- **“sent by”**: a message sent on someone else's behalf (“Sender” header: an assistant, a mailing service, a mailing list)
+  says so next to the sender; hovering gives the details. The message is not changed.
+- **No reminder gets lost**: beyond three notices at once, the oldest quietly disappeared, and a reminder with it. Those that
+  must stay (a reminder, a refused message) now wait until there is room.
+
+**Writing**
+
+- **Send and archive**: when replying or forwarding, a button next to “Send” (`Ctrl` + `Shift` + `Enter`) sends the message and
+  files the conversation in the archive; the notice offers “Unarchive”. It can be removed in Settings → Writing. When the
+  editor's bar is short of room, “Attach”, then the other buttons, keep their icon only instead of pushing the close button out
+  of sight.
+- **Large files, as a link**: a file too large for the mail server goes as a link, as with Gmail or Outlook, but kept by your
+  Harfang server. The message carries a download link, valid for 1, 7 or 30 days. The file is uploaded in 8 MiB pieces and
+  picks up where it was after a cut; “Attach a file as a link…” (message options) does it for any file. Settings → Writing →
+  “Files sent as links” says until when and how many downloads, copies the link, removes the file. The link's page, public, is
+  not indexed, and the file is always downloaded. Settings: `FILE_LINKS`, `FILE_LINKS_MAX` (2 GB), `FILE_LINKS_QUOTA` (10 GB per
+  person), and `PUBLIC_URL` for the links' address; the editor warns when a link will only open on your network.
+- **Your availability**: the editor's “Availability” button looks for free times in your calendar (length, period and hours
+  of your choice) and writes them into the message, with the time zone. It is text, which you check; the calendar is shown to
+  nobody.
+
+**Tasks**
+
+- **Repeat** and **Reminder**, in the card of a task that has a due date: every day, week, two weeks, month or year; when due,
+  15 minutes, 1 hour or 1 day before (for a task without a time: that day at 9 am, or the day before at 6 pm). The reminder
+  shows while Harfang is open, with a “Tasks” button, and as a notification while it is closed (accounts being watched). A
+  task Harfang keeps, seen by several accounts, is reminded once only. On a CalDAV server, reminders are written into the task;
+  a reminder made elsewhere that Harfang cannot read stays as it is, as do those sent by email.
+- **A task from an email**: “Create a task…” (a message's menu, or a row's) fills it with the subject, the date the message
+  mentions and a link that reopens it; its card has an “Open the message” button.
+
+**Search**
+
+- **Search by describing**, with the assistant: “invoices from Paul since September” fills in the advanced search, which you
+  check before running it. Only the sentence goes to the model, with today's date; no message does. Also in the command palette
+  (“Search by describing…”).
+
+**Security**
+
+- **New sign-in notice**: when your account is opened on a device or in a browser where you had never signed in, a message
+  arrives in your inbox (the device, the time, the IP address) and, with local accounts, a notification on your other devices,
+  which leads to the connected devices. Nothing the very first time, five per hour at most; the link comes from `PUBLIC_URL`
+  only. The IP address is only taken from the `X-Forwarded-For` header when it comes from a proxy on the local network, and
+  nothing but an IP address is written in the notice: whoever signs in cannot slip their own text into it. The switch is at
+  the top of “Connected devices”.
+- **Vulnerability watch**: every Monday, GitHub checks the libraries (`npm audit`), the Alpine packages of the published image
+  and Node.js; what calls for action is written in a “veille” issue, a single one, closed when nothing is left. The image now
+  applies Alpine's fixes when it is built (`apk upgrade`).
+
+**Fixes**
+
+- **“Refresh” without a network**: when the page believes Harfang is unreachable, “Refresh” tries again at once instead of
+  waiting for the next try (up to 15 seconds). That is what the Safari test that failed now and then (“session expired with
+  nothing going on”) was waiting for; the test also announces, as a browser does, that the page is visible again.
+- Caught by the tests before reaching you: a duplicate name that would have stopped the server's task reminders, and files
+  sent as links preventing startup when the data folder is not writable (they note it in the log, `lien.dossier`, and
+  Harfang starts).
+- **Tests**: interface runs for each new feature (swipes, “All inboxes”, send and archive, file sent as a link, availability,
+  described search, repeating and reminded tasks, task from an email, four reminders at once), and server tests (files sent as
+  links end to end, new sign-in notice, task reminders, assistant).
+
 ## 2026.12.5 — 3 décembre 2026
 
 Deux corrections : une réponse rapide qui pouvait partir deux fois, et une bibliothèque signalée par `npm audit`.

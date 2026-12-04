@@ -79,6 +79,21 @@ const client = () => {
   call.cookie = () => cookie;
   return call;
 };
+// Un appareil abonné aux notifications, avec de vraies clés : il déchiffre ce qu'il reçoit (RFC 8291).
+const pushDevice = async (name) => {
+  const nodeCrypto = await import('node:crypto'), ec = nodeCrypto.createECDH('prime256v1'), auth = nodeCrypto.randomBytes(16);
+  ec.generateKeys();
+  const read = (x) => {
+    const b = x.body, salt = b.subarray(0, 16), idlen = b[20], as = b.subarray(21, 21 + idlen), ct = b.subarray(21 + idlen);
+    const hk = (sl, ikm, info, n) => Buffer.from(nodeCrypto.hkdfSync('sha256', ikm, sl, info, n));
+    const ikm = hk(auth, ec.computeSecret(as), Buffer.concat([Buffer.from('WebPush: info\0'), ec.getPublicKey(), as]), 32);
+    const d = nodeCrypto.createDecipheriv('aes-128-gcm', hk(salt, ikm, Buffer.from('Content-Encoding: aes128gcm\0'), 16), hk(salt, ikm, Buffer.from('Content-Encoding: nonce\0'), 12));
+    d.setAuthTag(ct.subarray(ct.length - 16));
+    const plain = Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]);
+    return JSON.parse(plain.subarray(0, plain.length - 1).toString());
+  };
+  return { sub: { endpoint: `http://127.0.0.1:${PUSH}/${name}`, keys: { p256dh: ec.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } }, read };
+};
 
 try {
   const admin = client(), anna = client(), nobody = client();
@@ -113,6 +128,14 @@ try {
     ok(r?.assistant?.model === 'essai-local' && r.assistant.where === 'local' && r.assistant.max === 24000 && asked.status === 200 && out === '{"t":"- Souper"}\n{"done":true}\n'
       && iaHeard.length === 1 && iaHeard[0].url === '/v1/chat/completions' && nobodyAsks === 401,
       'comptes locaux : l’assistant, dit dans la session du compte, répond à la personne connectée, à elle seule', { session: r?.assistant, status: asked.status, out, iaHeard, nobodyAsks });
+  }
+  { // Les gros fichiers en lien, en comptes locaux : à la personne connectée ; la session du compte les annonce.
+    const made = await admin('POST', '/api/liens', { name: 'grand.zip', size: 5, days: 1 }), token = made[1]?.token;
+    const put = await fetch(`${BASE}/api/liens/${token}?at=0`, { method: 'PUT', headers: { 'X-Harfang': '1', 'Content-Type': 'application/octet-stream', Cookie: admin.cookie() }, body: 'abcde' });
+    const got = await (await fetch(`${BASE}/f/${token}/fichier`)).text(), list = await admin('GET', '/api/liens');
+    const strangers = [(await nobody('GET', '/api/liens'))[0], (await nobody('POST', '/api/liens', { name: 'x', size: 1, days: 1 }))[0]];
+    ok(r?.fileLinks?.days?.join() === '1,7,30' && made[0] === 201 && put.status === 200 && got === 'abcde' && list[1]?.links?.[0]?.token === token && strangers.join() === '401,401',
+      'comptes locaux : un fichier en lien, à la personne connectée ; la session du compte l’annonce', { session: r?.fileLinks, made, put: put.status, got, strangers });
   }
   [st, r] = await admin('POST', `/api/a/${jm.id}/jmap`, { using: [], methodCalls: [['Mailbox/get', { accountId: 'a1' }, 'm']] });
   ok(st === 200 && r.methodResponses[0][1].list.length > 3, 'courriel lu par le compte JMAP');
@@ -484,6 +507,29 @@ try {
   const piece = async (call, acc) => { const q = await call('POST', `/api/a/${acc.id}/jmap`, { using: [], methodCalls: [['Email/query', { accountId: 'a1', filter: { hasAttachment: true }, limit: 1 }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['attachments'] }, 'e']] }); return `/api/a/${acc.id}/blob/${q[1].methodResponses[1][1].list[0].attachments[0].blobId}/x.pdf?type=application/pdf`; };
   const etag = (await admin.raw(await piece(admin, jm))).headers.get('etag'), ask = async (tag) => (await fetch(BASE + await piece(anna, hers), { headers: { 'X-Harfang': '1', Cookie: anna.cookie(), 'If-None-Match': tag } })).status;
   ok(etag && await ask(etag) === 200, 'une pièce gardée pour une personne ne vaut pas pour une autre', String(etag));
+
+  // Avis de nouvelle connexion (lib/connexions.js) : Anna entre depuis un navigateur où elle n'était jamais venue. Son appareil
+  // abonné reçoit une notification qui ouvre la liste des appareils ; son premier compte de courriel, un message, déjà lu
+  // puisque la notification est arrivée.
+  {
+    const phone = await pushDevice('anna-avis');
+    ok((await anna('POST', '/api/push/subscribe', phone.sub))[0] === 200, 'avis de connexion : un appareil d’Anna abonné');
+    received.length = 0;
+    ok((await client()('POST', '/api/login', { username: 'anna', password: 'mot-de-passe-anna' }))[0] === 200, 'Anna entre depuis un autre navigateur');
+    for (let i = 0; i < 80 && !received.length; i++) await new Promise((res) => setTimeout(res, 50));
+    let told = null;
+    try { told = received[0] && phone.read(received[0]); } catch (e) { told = { erreur: e.message }; }
+    const look = async () => (await anna('POST', `/api/a/${hers.id}/jmap`, { using: [], methodCalls: [['Email/query', { accountId: 'a1', filter: { inMailbox: 'm-inbox', text: 'Nouvelle connexion à Harfang' } }, 'q'],
+      ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['subject', 'keywords'] }, 'g']] }))[1]?.methodResponses?.[1]?.[1]?.list || [];
+    let found = [];
+    for (let i = 0; i < 80 && !found.length; i++) { found = await look(); if (!found.length) await new Promise((res) => setTimeout(res, 50)); }
+    ok(received.length === 1 && told?.title === 'Nouvelle connexion à Harfang' && /^appareil inconnu, .+\.\nCe n’est pas vous \? Touchez pour voir vos appareils\.$/.test(told.body)
+      && told.open === 'appareils' && told.tag === 'harfang-connexion' && told.lang === 'fr', 'avis de connexion : la notification, déchiffrée par l’appareil', JSON.stringify(told));
+    ok(found.length === 1 && found[0].subject === 'Nouvelle connexion à Harfang : appareil inconnu' && found[0].keywords.$seen === true, 'avis de connexion : le message, déjà lu, dans le premier compte', JSON.stringify(found));
+    await anna('POST', `/api/a/${hers.id}/jmap`, { using: [], methodCalls: [['Email/set', { accountId: 'a1', destroy: found.map((x) => x.id) }, 'd']] });
+    await anna('POST', '/api/push/unsubscribe', { endpoint: phone.sub.endpoint });
+    received.length = 0;
+  }
 
   // Appareils prévenus : plus rien après une déconnexion, « Déconnecter mes autres appareils », un nouveau mot de passe.
   const device = (n) => ({ endpoint: `http://127.0.0.1:${PUSH}/anna-${n}`, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } });

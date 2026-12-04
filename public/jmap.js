@@ -265,6 +265,9 @@ const post = (onProgress) => Object.assign((path, { method, body, headers, signa
   alive(STUCK);
   x.send(body);
 }), { own: true });
+// Un morceau d'un fichier envoyé en lien (voir gros.js) : comme un dépôt, il dit où il en est, et on peut y renoncer.
+export const sendPart = (path, blob, { onProgress = null, signal = null } = {}) =>
+  api(path, { method: 'PUT', body: blob, headers: { 'Content-Type': 'application/octet-stream' }, send: post(onProgress), ...(signal ? { signal } : {}) });
 // Deux dépôts à la fois : un navigateur n'ouvre que quelques connexions, et le reste de la page en a besoin.
 let uploads = 0;
 const queued = [];

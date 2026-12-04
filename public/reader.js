@@ -1,5 +1,5 @@
 // Volet de lecture : ouverture d'une conversation, affichage des messages, actions sur un message.
-import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, face, fail, homeAcc, isDark, isJunk, junkPatch, knownAddr, knownAs, moduleCtx, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, settingsCtx, sync, syncSoon, targets, toggleRead, unique, withHeads } from './app.js';
+import { AUTH, CATS, FULL_PROPS, LOGO, S, UNSUB, afterSelect, boxName, catColor, catKw, catMenu, catName, compose, composer, deleteRows, els, face, fail, homeAcc, isDark, isJunk, junkPatch, knownAddr, mailLink, knownAs, moduleCtx, moveMenu, moveRows, renderCmd, renderRows, role, rowById, searchTerms, setKeyword, setView, settingsCtx, sync, syncSoon, targets, toggleRead, unique, withHeads } from './app.js';
 import { authOf, imageHouse, listedFor, oddLinks } from './alerts.js';
 import { bounceCard } from './bounce.js';
 import { importanceOf } from './mdn.js';
@@ -13,6 +13,7 @@ import { nudgeLabel, nudgeMenu, nudgeSoon, nudgeable } from './nudge.js';
 import { laterOn, nudgeAt, nudgeDue, unnudged } from './relance.js';
 import { todoHead, todoMenu } from './todo.js';
 import { joinButton, writable } from './event.js';
+import { taskFromMail } from './taches.js';
 import { inviteOf, replyIcs, replyMime } from './rsvp.js';
 import { parseMailto } from './compose.js';
 import { passOne } from './passage.js';
@@ -281,13 +282,15 @@ function msgCard(e) {
   const imp = importanceOf(e);
   // Un message dont le domaine de l'expéditeur a signé l'envoi (DMARC) : ce domaine se lit à côté du nom, et son logo (BIMI),
   // s'il en publie un, remplace les initiales. Une photo du carnet passe devant.
-  const domain = authOf(e[AUTH]) === 'pass' ? (from?.email || '').split('@')[1]?.toLowerCase() || '' : '', avatarEl = face(from, 'lg');
+  const domain = authOf(e[AUTH]) === 'pass' ? (from?.email || '').split('@')[1]?.toLowerCase() || '' : '', avatarEl = face(from, 'lg'), by = senderOf(e);
   if (domain && S.session.bimi && prefs.bimi !== 'off' && !avatarEl.classList.contains('has-photo')) putPhoto(avatarEl, '/api/bimi?d=' + encodeURIComponent(domain));
   const head = h('header.msg-head', { onclick: toggle, class: multi ? 'is-toggle' : '' },
     avatarEl,
     h('div.msg-who',
       h('div.msg-from', open && from?.email ? h('button.msg-name', { type: 'button', title: t('Voir qui c’est'), onclick: (ev) => personCard(ev.currentTarget, from) }, h('strong', h('bdi', who(from)))) : h('strong', h('bdi', who(from) || t('(expéditeur inconnu)'))), open && from?.name && h('span.muted', who(from) === from.email && from.name !== from.email ? t('se présente comme « {0} »', from.name) : `<${from.email}>`),
-        open && domain && h('span.auth-ok', { title: t('Ce message vient bien de {0} : ce domaine a signé son envoi (DMARC).', domain) }, icon('check', 12), h('bdi', domain))),
+        open && domain && h('span.auth-ok', { title: t('Ce message vient bien de {0} : ce domaine a signé son envoi (DMARC).', domain) }, icon('check', 12), h('bdi', domain)),
+        open && by && h('span.msg-by', { title: t('{0} a envoyé ce message au nom de {1} (en-tête « Sender »).', by.name ? `${by.name} <${by.email}>` : by.email, from.email) },
+          t('envoyé par {0}', ''), h('bdi', by.email))),
       open ? h('div.msg-to', recipientList(e), e[UNSUB]?.length > 0 && h('button.linkbtn.unsub', { type: 'button', onclick: () => unsubscribe(e) }, t('Se désabonner')))
         : h('div.msg-prev', e.preview || '')),
     h('div.msg-meta',
@@ -439,6 +442,12 @@ function trust(e, redraw) {
   keep(Object.fromEntries([...Object.entries(before).filter(([x]) => x !== addr), [addr, oddities.get(e)?.auth === 'fail' ? 2 : before[addr] || 1]].slice(-300)));
   toast(t('Plus d’avertissement pour {0}. Cela se change dans Réglages → Lecture.', addr), { action: { label: undoLabel(), fn: () => keep(Object.fromEntries(Object.entries(prefs.trusted).filter(([x]) => x !== addr).concat(before[addr] ? [[addr, before[addr]]] : []))) } });
 }
+// « De la part de » : le message dit avoir été envoyé par quelqu'un d'autre que son auteur (en-tête « Sender » : une assistante,
+// un service d'envoi, une liste de diffusion). L'en-tête de Harfang le dit ; le message lui-même n'est pas touché.
+function senderOf(e) {
+  const s = e.sender?.[0], f = e.from?.[0];
+  return s?.email && f?.email && s.email.toLowerCase() !== f.email.toLowerCase() ? s : null;
+}
 // Ce qui mérite qu'on se méfie d'un message (voir alerts.js). Le calcul est fait une fois par message.
 const oddities = new WeakMap();
 function alertsOf(e, body) {
@@ -471,6 +480,7 @@ function msgMenu(e, anchor, card, redraw) {
     '-',
     !S.noKeywords && { label: t('Catégoriser'), icon: 'tag', fn: () => catMenu(anchor, [e]) },
     (has(CAP.calendars) || otherAccounts().length > 0) && { label: t('Créer un événement…'), icon: 'calendar', fn: () => eventFrom(e) },
+    has(CAP.tasks) && !e.keywords.$draft && { label: t('Créer une tâche…'), icon: 'tasks', fn: () => taskFrom(e) },
     nudgeable() && e.mailboxIds[role('sent')?.id] && { label: t('Me rappeler si personne ne répond…'), icon: 'bell', fn: () => nudgeMenu(anchor, (ms) => nudgeSent(e, ms), nudgeAt(e) || nudgeDue(e)) },
     sender && rulesAvailable() && (isBlocked(sender) ? null : { label: t('Bloquer {0}', sender), icon: 'junk', fn: () => blockSender(e) }),
     sender && rulesAvailable() && !isSafe(sender) && { label: t('Approuver {0}', sender), icon: 'shield', fn: () => senderRule('safe', sender) },
@@ -499,6 +509,12 @@ async function eventFrom(e) {
     const done = await makeEvent(moduleCtx(), said?.start || soon, { title, allDay: !!said?.allDay, end: said?.end || null, place: meetingIn(text)?.url || '', description: [text.length > 1500 ? text.slice(0, 1500).trimEnd() + '…' : text, about].filter(Boolean).join('\n\n') });
     if (!done) toast(t('Aucun calendrier sur le serveur'), { error: true });
   } catch (err) { fail(err); }
+}
+// Une tâche d'après ce message (voir taches.js) : la date dont il parle est cherchée dans son texte, sans les citations.
+function taskFrom(e) {
+  const doc = new DOMParser().parseFromString(bodyOf(e, { edit: true }).html.slice(0, 400000), 'text/html');
+  for (const n of doc.querySelectorAll('style, script, blockquote, .gmail_quote')) n.remove();
+  return taskFromMail(e, { text: plainText(doc.body), link: mailLink(e), accountId: homeAcc(), fail, open: () => setView('tasks') });
 }
 // Imprime le message seul, précédé de son objet, de son expéditeur, de ses destinataires et de sa date.
 // Cet en-tête n'existe qu'à l'impression : rien ne change à l'écran.

@@ -33,6 +33,8 @@ function probe(ms = wait) {
     probe();
   }, ms);
 }
+// La personne demande d'actualiser : on réessaie maintenant, sans attendre le prochain essai prévu.
+export const retryNow = () => { if (down) probe(0); };
 // La page s'en va : ses demandes interrompues ne disent rien du réseau.
 addEventListener('pagehide', () => { leaving = true; });
 addEventListener('pageshow', () => { leaving = false; });

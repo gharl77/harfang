@@ -1,9 +1,9 @@
-// Rappels d'agenda, pendant que Harfang est ouvert. (Fermé, c'est le serveur qui prévient, pour les comptes « à l'écoute » :
-// voir lib/watch.js.) Les événements du jour et du lendemain sont relus de temps en temps.
+// Rappels d'agenda et de tâches, pendant que Harfang est ouvert. (Fermé, c'est le serveur qui prévient, pour les comptes « à
+// l'écoute » : voir lib/watch.js.) Les événements du jour et du lendemain, et les tâches à faire, sont relus de temps en temps.
 import { otherAccounts, reachAccount } from './agendas.js';
 import { CAP, api, bind, has, ref } from './jmap.js';
 import { onWake } from './net.js';
-import { FAR, FAR_AGAIN, NEAR, alarmKey, alarmsOf, alarmText, remindOf } from './alarms.js';
+import { FAR, FAR_AGAIN, NEAR, alarmKey, alarmsOf, alarmText, remindOf, taskAlarms, taskEvent, taskText } from './alarms.js';
 import { meetingOf } from './meet.js';
 import { spread } from './recur.js';
 import { lang, prefs, t, toast } from './ui.js';
@@ -23,13 +23,26 @@ function mark(key) {
 }
 const closed = (key) => { shown.add(key); write({ ...said(), [key]: -Date.now() }); };
 // Un mot dans la page, qui reste jusqu'à ce qu'on le ferme.
-// « join » : la réunion en ligne, s'il y en a une.
-export const tellAlarm = ({ title, body }, key, open, join = null) => toast(`${t('Rappel')} : ${title} — ${body}`, { timeout: 15 * 60e3, onClose: () => closed(key), action: join ? { label: t('Rejoindre'), fn: () => window.open(join.url, '_blank', 'noopener,noreferrer') } : { label: t('Agenda'), fn: open } });
-// Les comptes qui ont un agenda : celui qui est ouvert, et les autres de la personne.
+// « join » : la réunion en ligne, s'il y en a une ; « task » : c'est une tâche, que le bouton montre.
+export const tellAlarm = ({ title, body }, key, open, join = null, task = false) => toast(`${t('Rappel')} : ${title} — ${body}`, { timeout: 15 * 60e3, onClose: () => closed(key),
+  action: join ? { label: t('Rejoindre'), fn: () => window.open(join.url, '_blank', 'noopener,noreferrer') } : { label: task ? t('Tâches') : t('Agenda'), fn: open } });
+// Les comptes qui ont un agenda ou des tâches : celui qui est ouvert, et les autres de la personne.
 async function places(c) {
-  const out = has(CAP.calendars) ? [{ run: bind(), accountId: c.accountId(), elsewhere: () => c.elsewhere() }] : [];
-  for (const a of otherAccounts()) { try { const r = await reachAccount(a); if (r.caps.has(CAP.calendars)) out.push({ run: r.run, accountId: r.accountId, elsewhere: () => c.elsewhere(a) }); } catch { /* il ne répond pas */ } }
+  const out = has(CAP.calendars) || has(CAP.tasks) ? [{ run: bind(), accountId: c.accountId(), elsewhere: () => c.elsewhere(), cal: has(CAP.calendars), tasks: has(CAP.tasks) }] : [];
+  for (const a of otherAccounts()) {
+    try {
+      const r = await reachAccount(a), cal = r.caps.has(CAP.calendars), tasks = r.caps.has(CAP.tasks);
+      if (cal || tasks) out.push({ run: r.run, accountId: r.accountId, elsewhere: () => c.elsewhere(a), cal, tasks });
+    } catch { /* il ne répond pas */ }
+  }
   return out;
+}
+// Les tâches à faire qui demandent un rappel (voir taskAlarms). Des comptes qui partagent les mêmes tâches (celles que Harfang garde)
+// donnent les mêmes clés : elles ne sont dites qu'une fois.
+async function tasksIn({ run, accountId, elsewhere }) {
+  const r = await run([['Task/query', { accountId, filter: { progress: ['needs-action', 'in-process'] }, limit: 2000 }, 'q'],
+    ['Task/get', { accountId, '#ids': ref('q', 'Task/query', '/ids'), properties: ['id', 'uid', 'title', 'due', 'start', 'timeZone', 'showWithoutTime', 'progress', 'alerts'] }, 't']], [CAP.tasks]);
+  return (r.t.list || []).filter((x) => x.alerts).flatMap((task) => { const e = taskEvent(task); return taskAlarms(task, prefs.remind, ZONE).map((at) => ({ e, at, key: alarmKey(e, at), elsewhere, task })); });
 }
 export async function readAlarms(all = false) {
   if (!ctx || remindOf(prefs.remind) === 'off') { list = []; far = []; return; }
@@ -49,14 +62,15 @@ export async function readAlarms(all = false) {
       return spread(r.events || [], from, to, ZONE).flatMap((e) => alarmsOf(e, prefs.remind, ZONE).map((at) => ({ e, at, key: alarmKey(e, at), elsewhere: () => !!mine.feedsElsewhere?.() })));
     } catch { return []; }
   };
-  // Un compte qui ne répond pas n'empêche pas les rappels des autres.
-  const read = async (from, to, limit) => {
-    const [r, subscribed] = await Promise.all([Promise.allSettled(where.map((p) => readIn(p, from, to, limit))), fromFeeds(from, to)]);
+  // Un compte qui ne répond pas n'empêche pas les rappels des autres. Les tâches, sans date de fin, sont relues avec les plus proches.
+  const read = async (from, to, limit, tasks = false) => {
+    const jobs = where.flatMap((p) => [p.cal && readIn(p, from, to, limit), tasks && p.tasks && tasksIn(p).then((l) => l.filter((x) => x.at > from && x.at < to))].filter(Boolean));
+    const [r, subscribed] = await Promise.all([Promise.allSettled(jobs), fromFeeds(from, to)]);
     if (r.length && r.every((x) => x.status === 'rejected')) throw r[0].reason;
     return [...r.flatMap((x) => x.value || []), ...subscribed];
   };
   try {
-    const near = await read(now - 3600e3, now + NEAR, 300);
+    const near = await read(now - 3600e3, now + NEAR, 300, true);
     if (ctx !== mine) return;
     list = near;
     if (!all && now - farAt < FAR_AGAIN) return;
@@ -69,18 +83,18 @@ function tick() {
   if (!ctx) return;
   const now = Date.now();
   if (now - readAt > AGAIN) readAlarms();
-  for (const { e, key, elsewhere } of [...list, ...far].filter((x) => x.at <= now && x.at > now - LATE && !shown.has(x.key))) {
+  for (const { e, key, elsewhere, task } of [...list, ...far].filter((x) => x.at <= now && x.at > now - LATE && !shown.has(x.key))) {
     if (shown.has(key)) continue;
     shown.add(key);
     if (said()[key] < 0) continue; // fermé avant un rechargement, ou dans un autre onglet
-    const before = mark(key), said1 = alarmText(e, { lang: lang(), zone: ZONE });
+    const before = mark(key), said1 = task ? taskText(task, { lang: lang(), zone: ZONE }) : alarmText(e, { lang: lang(), zone: ZONE }), join = task ? null : meetingOf(e);
     // Sous les yeux : un mot dans la page. Sinon, une notification, sauf si le serveur s'en charge.
-    if (!document.hidden) tellAlarm(said1, key, () => ctx.open(), meetingOf(e));
-    else if (!before && !elsewhere()) ctx.notify(said1, key, meetingOf(e));
+    if (!document.hidden) tellAlarm(said1, key, task ? () => ctx.openTasks?.() : () => ctx.open(), join, !!task);
+    else if (!before && !elsewhere()) ctx.notify(said1, key, join, !!task);
   }
 }
-// « c » : { accountId(), open(), elsewhere(compte) : le serveur prévient-il déjà cet appareil, feedsElsewhere() : de même pour les agendas
-// abonnés, notify(texte, clé) }. Sans agenda nulle part, il reste ceux auxquels on s'abonne.
+// « c » : { accountId(), open(), openTasks(), elsewhere(compte) : le serveur prévient-il déjà cet appareil, feedsElsewhere() : de même
+// pour les agendas abonnés, notify(texte, clé, réunion, tâche) }. Sans agenda nulle part, il reste ceux auxquels on s'abonne.
 export function watchReminders(c) {
   ctx = c; list = []; far = []; readAt = farAt = 0;
   clearInterval(timer);

@@ -176,6 +176,10 @@ async function capture(lang, browser) {
     await browser.run(ROW(en ? 'cottage' : 'chalet'));
     await browser.run(`document.querySelector('.msg-actions .ibtn').click(); ${WAIT(900)} document.querySelector('.comp-editor').focus(); document.execCommand('insertText', false, ${JSON.stringify(en ? 'Perfect, see you Saturday!' : 'Parfait, à samedi !')}); ${WAIT(3200)}`);
     await browser.shot(file('redaction'));
+    // Ses disponibilités, dans la réponse : les moments libres de l'agenda, à cocher (fermé sans rien insérer).
+    await browser.run(`document.querySelector('.comp-avail').click(); ${WAIT(1800)}`);
+    await browser.shot(file('disponibilites'));
+    await browser.run(`[...document.querySelectorAll('dialog[open]')].pop().close(); ${WAIT(500)}`);
     await browser.run(`document.querySelector('.comp-bar .btn.primary').click(); ${WAIT(2200)}`);
 
     browser.at(`${lang} lire en écrivant`);
@@ -249,6 +253,12 @@ async function capture(lang, browser) {
     // Les tâches : celles du faux serveur, rangées par échéance.
     await browser.run(`document.querySelectorAll('.module')[3].click(); ${WAIT(1500)}`);
     await browser.shot(file('taches'));
+    // La fiche d'une tâche : se répéter, être prévenu (fermée sans rien enregistrer).
+    await browser.run(`[...document.querySelectorAll('.tk-item')].find((x) => x.textContent.includes(${JSON.stringify(en ? 'plumber' : 'plombier')})).querySelector('.tk-main').click(); ${WAIT(900)}
+      const d = [...document.querySelectorAll('dialog[open]')].pop(), set = (label, v) => { const s = d.querySelector('select[aria-label="' + label + '"]'); s.value = v; for (const k of ['input', 'change']) s.dispatchEvent(new Event(k, { bubbles: true })); };
+      set(${JSON.stringify(en ? 'Repeat' : 'Répéter')}, 'weekly'); set(${JSON.stringify(en ? 'Reminder' : 'Rappel')}, '-PT15M'); ${WAIT(400)}`);
+    await browser.shot(file('tache-fiche'));
+    await browser.run(`[...document.querySelectorAll('dialog[open]')].pop().close(); ${WAIT(400)}`);
     await browser.run(`document.querySelectorAll('.module')[0].click(); ${WAIT(900)}`);
 
     browser.at(`${lang} style clair`);
@@ -262,6 +272,12 @@ async function capture(lang, browser) {
     await browser.viewport(390, 844, true);
     await browser.open(base + '/', 2500);
     await browser.shot(file('telephone-liste'));
+    // Un balayage en cours : sous la ligne, l'action choisie, à sa couleur ; le geste est ensuite interrompu, sans rien faire.
+    await browser.run(`const row = document.querySelectorAll('.rows .row')[1], b = row.getBoundingClientRect(), x = b.left + b.width * 0.3, y = b.top + b.height / 2;
+      const ev = (type, cx) => { const t = new Touch({ identifier: 1, target: row, clientX: cx, clientY: y }); row.dispatchEvent(new TouchEvent(type, { touches: type === 'touchcancel' ? [] : [t], changedTouches: [t], bubbles: true, cancelable: true })); };
+      ev('touchstart', x); for (let i = 1; i <= 8; i++) { ev('touchmove', x + 170 * i / 8); ${WAIT(16)} } window.__swipe = () => ev('touchcancel', x + 170); ${WAIT(300)}`);
+    await browser.shot(file('balayage'));
+    await browser.run(`window.__swipe(); ${WAIT(400)}`);
     await browser.run(ROW('Hydro'));
     await browser.shot(file('telephone-message'));
     await browser.run(`await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } });`);

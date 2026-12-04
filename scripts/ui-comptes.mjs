@@ -131,6 +131,28 @@ try {
   r = await step('depuis un message', `byText('.modules .module', 'Courriel').click(); await until(() => rows() > 3); const d = new Date(); d.setDate(d.getDate() + 6); const dit = new Intl.DateTimeFormat('fr-CA', { weekday: 'long', day: 'numeric', month: 'long' }).format(d); await jm('Maison', [['Email/set', { create: { n: { mailboxIds: { [(await boxOf('Maison', 'inbox')).id]: true }, keywords: {}, from: [{ name: 'Léa Fortin', email: 'lea@exemple.test' }], to: [{ email: 'demo@exemple.test' }], subject: 'RE: Rencontre de suivi', bodyValues: { t: { value: 'Bonjour,\\n\\nOn se voit ' + dit + ' de 13 h 30 à 15 h ?\\n\\nLéa' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's']]); $('.top-actions .ibtn').click(); (await until(() => row('Rencontre de suivi'), 8000)).click(); await until(() => /suivi/.test($('.rd-head h2')?.textContent || '')); await wait(300); $$('.msg-actions .ibtn').pop().click(); (await menuItem(/Créer un événement/)).click(); await until(() => dlg()?.querySelector('input[type=time]'), 6000); await wait(300); dlg().querySelector('form').requestSubmit(); await until(() => !dlg(), 6000); await wait(500); const e = (await events('Maison')).find((x) => /suivi/.test(x.title)); return [e?.title, e?.start, e?.duration, day(6)];`);
   ok(r?.[0] === 'Rencontre de suivi' && r[1] === r[3] + 'T13:30:00' && r[2] === 'PT1H30M', 'un événement se crée depuis un message, à la date qu’il annonce', r);
 
+  // ----- « Toutes les boîtes », au doigt : ce qu'on a choisi, quand ça a un sens d'une boîte à l'autre -----
+  r = await step('balayer partout', `clearToasts(); byText('.rail .acct', 'Toutes').click(); await until(() => $$('.all-rows .all-row').length > 5, 9000);
+    if (typeof TouchEvent === 'undefined' || typeof Touch === 'undefined') { await goto('Maison'); return { skip: true }; }
+    const ui = await module('ui.js'), out = {}, at = (f) => $('.all-rows .all-row[data-id="' + f + '"]');
+    const swipe = async (row, dx, peek) => { const b = row.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+      const ev = (type, cx) => { const t = new Touch({ identifier: 1, target: row, clientX: cx, clientY: y }); row.dispatchEvent(new TouchEvent(type, { touches: type === 'touchend' ? [] : [t], changedTouches: [t], bubbles: true, cancelable: true })); };
+      ev('touchstart', x); for (let i = 1; i <= 8; i++) { ev('touchmove', x + dx * i / 8); await wait(16); }
+      const seen = peek?.(); ev('touchend', x + dx); return seen; };
+    // D'usine, vers la droite : archiver, et « Annuler » le défait.
+    const one = $$('.all-rows .all-row')[0], f = one.dataset.id, box = $('.all-rows');
+    out.arch = await swipe(one, 160, () => [one.querySelector('.swipe-bg')?.textContent, getComputedStyle(box).overflowX].join('|')); await wait(900); out.gone = !at(f);
+    const tt = $$('.toast').find((x) => /archivé/.test(x.textContent)); out.toast = tt?.textContent; tt?.querySelector('.linkbtn')?.click(); await until(() => at(f), 9000); out.back = !!at(f);
+    // Lu ou non lu ; « Épingler » n'a pas de sens ici : la ligne ne bouge pas.
+    ui.prefs.swipeRight = 'read'; ui.prefs.swipeLeft = 'pin';
+    const u = at(f), was = u.classList.contains('is-unread'); out.read = await swipe(u, 160, () => u.querySelector('.swipe-bg')?.textContent); await wait(700); out.flipped = at(f)?.classList.contains('is-unread') !== was;
+    const v = at(f); out.none = await swipe(v, -160, () => [!!v.querySelector('.swipe-bg'), v.style.transform].join('|')); await wait(400); out.stays = !!at(f);
+    await swipe(at(f), 160); await wait(700); out.again = at(f)?.classList.contains('is-unread') === was;
+    ui.prefs.swipeRight = 'archive'; ui.prefs.swipeLeft = 'trash'; clearToasts(); await goto('Maison'); return out;`);
+  if (r?.skip) ok(true, '« Toutes les boîtes » : (le geste lui-même ne s’imite pas dans ce navigateur)');
+  else ok(r?.arch === 'Archiver|hidden' && r.gone && /archivé/.test(r.toast || '') && r.back && /^Marquer comme (non )?lu$/.test(r.read || '') && r.flipped && r.none === 'false|' && r.stays && r.again,
+    '« Toutes les boîtes » : un balayage archive (et « Annuler » le défait), marque lu ou non lu, sans faire déborder la liste ; une action qui n’a pas de sens ici ne fait rien', r);
+
   // ----- tous ces comptes, sans réseau -----
   await step('garder', `const m = await module('horsligne.js'); await m.setOffline('mail'); return 1;`);
   way.cut(); await sleep(300);

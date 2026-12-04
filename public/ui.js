@@ -12,6 +12,10 @@ const DEFAULTS = {
   theme: 'dark', density: 'cozy', pane: 'right', lang: '', images: 'known', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [],
   preview: '1', avatars: 'on', threads: 'on', sort: 'date', convOrder: 'newest', markRead: 'now', afterDelete: 'next',
   signatures: {}, font: 'system', fontSize: '11', undoSend: '0', replyAll: 'off', quick: ['archive', 'trash', 'read', 'flag'],
+  swipeRight: 'archive', swipeLeft: 'trash', // balayer une ligne au doigt (voir gestures.js) : l'action de chaque sens, ou « none »
+  signinAlert: 'on', // avis de nouvelle connexion (voir lib/connexions.js) : « on » ou « off »
+  sendArchive: 'on', // le bouton « Envoyer et archiver » des réponses (voir compose.js)
+  availLength: '60', availSpan: '7', availFrom: '540', availTo: '1020', // « Partager mes disponibilités » (voir dispos.js) : durée, jours, heures (en minutes)
   favs: [], catNames: {}, templates: [], quotes: 'off', keys: 'on', snoozeBox: '', notifDetail: USUAL, notifBadge: true, attachCheck: 'on', trusted: {},
   imagesFrom: [], imagesV: 0, // expéditeurs (ou « @domaine ») dont les images s'affichent ; version du choix des images
   receipts: 'ask', // accusés de lecture demandés : « ask » (le proposer) ou « never »
@@ -74,7 +78,7 @@ export function forgetPerson() {
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
-const SYNCED = ['cleanLinks', 'bimi', 'translateOffer', 'translateTo', 'translateNever', 'assistant', 'uiFont', 'motion', 'contrast', 'announce', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
+const SYNCED = ['cleanLinks', 'bimi', 'translateOffer', 'translateTo', 'translateNever', 'assistant', 'uiFont', 'motion', 'contrast', 'announce', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'swipeRight', 'swipeLeft', 'signinAlert', 'sendArchive', 'availLength', 'availSpan', 'availFrom', 'availTo', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
 // Un réglage qui n'est pas dans cette liste reste sur cet appareil : la fenêtre Paramètres le dit.
 export const deviceOnly = (key) => !SYNCED.includes(key);
 // Où en est l'enregistrement sur le serveur : « saving », « saved », ou « waiting » (il réessaiera, au retour du réseau).
@@ -351,6 +355,8 @@ export function ibtn(name, label, onclick, extra = {}) {
 
 // ---------- messages éphémères ----------
 let toastHost;
+const waiting = []; // les avis qui doivent rester, mis de côté faute de place : ils reviennent dès qu'une place se libère
+const toRoom = () => { while (waiting.length && toastHost.children.length < 3) toastHost.append(waiting.shift()); };
 // Une fenêtre ouverte passe devant toute la page, et la rend inerte : les avis s'y placent, pour se lire et se cliquer.
 export function placeToasts(except = null) {
   const top = [...document.querySelectorAll('dialog[open]')].filter((d) => d !== except).pop() || document.body;
@@ -360,14 +366,19 @@ export function placeToasts(except = null) {
 export function toast(msg, { action, timeout = 6000, error = false, onClose = null } = {}) {
   toastHost ||= h('div.toasts', { role: 'status', 'aria-live': 'polite' });
   placeToasts();
-  const close = () => el.remove();
+  const close = () => { el.remove(); const i = waiting.indexOf(el); if (i >= 0) waiting.splice(i, 1); toRoom(); };
   const el = h('div.toast', { class: error ? 'is-error' : '', role: error ? 'alert' : null }, h('span', msg),
     [action].flat().filter(Boolean).map((a) => h('button.linkbtn', { type: 'button', onclick: () => { close(); onClose?.(); a.fn(); } }, a.label)),
     ibtn('x', t('Fermer'), () => { close(); onClose?.(); }));
   if (timeout > 60e3) el.dataset.stay = '1';
   toastHost.append(el);
-  // Trois à la fois : les plus anciens laissent la place, ceux qui doivent rester en dernier.
-  while (toastHost.children.length > 3) (toastHost.querySelector('.toast:not([data-stay])') || toastHost.firstChild).remove();
+  // Trois à la fois : les plus anciens laissent la place, ceux qui doivent rester en dernier. Ceux-là (un rappel, un envoi
+  // refusé) ne se perdent pas : ils attendent à l'écart, et reviennent quand un autre se ferme.
+  while (toastHost.children.length > 3) {
+    const old = toastHost.querySelector('.toast:not([data-stay])') || toastHost.firstChild;
+    old.remove();
+    if (old.dataset.stay) waiting.push(old);
+  }
   setTimeout(close, error ? Math.max(9000, timeout) : timeout);
 }
 
