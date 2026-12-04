@@ -2,11 +2,12 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.6 — 4 décembre 2026
 
 Le balayage au choix, et dix idées : un avis quand votre compte s'ouvre ailleurs, « Envoyer et archiver », les gros fichiers
 envoyés en lien, vos disponibilités dans un message, des tâches qui se répètent, préviennent et naissent d'un message, la
-recherche dite en mots de tous les jours, et une veille des failles.
+recherche dite en mots de tous les jours, et une veille des failles. Aussi : le menu « ⋯ » s'ouvre en entier, les longues
+listes des Paramètres se replient, et la limite d'essais de connexion ne se contourne plus avec un en-tête inventé.
 
 **Lire et trier**
 
