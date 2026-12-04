@@ -2,7 +2,7 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.7 — 4 décembre 2026
 
 Un nouveau visage, moins proche d'Outlook et toujours en bande dessinée. Les fonctions ne changent pas, et le contenu des
 courriels reste tel qu'il est arrivé.
