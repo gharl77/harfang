@@ -813,6 +813,11 @@ affichées. Au clavier, les flèches passent d'une section à l'autre.
   raccourcis, taille du texte…) ; les autres vous suivent d'un appareil à l'autre.
 - Ce qui a son propre bouton **Enregistrer** (votre nom, votre mot de passe, la réponse automatique, l'identité d'envoi)
   attend ce bouton : changer de section ou fermer la fenêtre avant demande d'abord « Abandonner vos changements ? ».
+- Les **listes** qui peuvent s'allonger (images toujours permises, expéditeurs bloqués, approuvés ou sans avertissement,
+  conversations ignorées, traduction jamais proposée) se replient au-delà de cinq derrière un bouton qui dit combien elles
+  comptent, par exemple « 23 adresses et domaines » : la fenêtre ne s'allonge pas d'autant. Dépliée, une liste offre
+  « Chercher dans la liste » (`Échap` vide la recherche). L'ajout se fait au-dessus, liste repliée ou non, et un mot le
+  confirme quand elle est repliée.
 - La **langue** change au rechargement de la page : une fois choisie, **Recharger maintenant** l'applique, quand vous voulez.
 - Sur un **téléphone**, les paramètres prennent tout l'écran : la liste des sections, puis la section choisie, avec
   « ‹ Paramètres » pour revenir (le bouton Retour et `Échap` y reviennent aussi).

@@ -67,6 +67,17 @@ recherche dite en mots de tous les jours, et une veille des failles.
 
 **Corrections**
 
+- **Le menu « ⋯ » entier** : le menu d'un message (une vingtaine de choix) n'avait droit qu'à 520 pixels ; le reste défilait
+  en dedans, sans barre visible sur le Mac, et le menu semblait coupé (« Imprimer », « Télécharger le message » hors de vue).
+  Un menu a maintenant toute la hauteur de la fenêtre. S'il n'y tient pas, ses lignes se resserrent ; s'il n'y tient toujours
+  pas, une flèche en haut ou en bas dit qu'il reste des choix, comme dans les menus du Mac, et un clic dessus fait défiler. Sur
+  un téléphone, la feuille monte plus haut et montre la même flèche.
+- **Les longues listes des Paramètres se replient** : les images toujours permises, les expéditeurs bloqués, approuvés ou sans
+  avertissement, les conversations ignorées et les langues jamais traduites se replient, au-delà de cinq, derrière un bouton
+  qui dit combien la liste compte ; dépliée, on y cherche. L'ajout reste au-dessus, et un mot le confirme quand la liste est
+  repliée ; un retrait passe le clavier à la ligne suivante au lieu de le perdre. Les expéditeurs bloqués et approuvés se
+  listent, comme les autres, du plus récent au plus ancien, et leur champ d'ajout a maintenant un nom pour les lecteurs
+  d'écran.
 - **« Actualiser » sans réseau** : quand la page croit Harfang injoignable, « Actualiser » réessaie tout de suite au lieu
   d'attendre le prochain essai (jusqu'à 15 secondes). C'est ce qu'attendait l'essai de Safari qui échouait de temps en temps
   (« session expirée sans rien en cours ») ; l'essai annonce aussi, comme un navigateur, que la page redevient visible.
@@ -75,7 +86,10 @@ recherche dite en mots de tous les jours, et une veille des failles.
   journal, `lien.dossier`, et Harfang démarre).
 - **Essais** : des parcours d'interface pour chaque nouveauté (balayage, « Toutes les boîtes », envoyer et archiver, fichier en
   lien, disponibilités, recherche dite, tâches répétées et rappelées, tâche d'après un message, quatre rappels à la fois), et
-  des essais du serveur (fichiers en lien de bout en bout, avis de nouvelle connexion, rappels de tâches, assistant).
+  des essais du serveur (fichiers en lien de bout en bout, avis de nouvelle connexion, rappels de tâches, assistant). Aussi :
+  le menu entier ou qui défile, la longue liste repliée ; et deux essais propres à Safari corrigés (l'heure s'y écrit
+  « 20:44 » ; une date que l'essai efface y reste marquée invalide la première fois, ce que ne vit pas une personne qui
+  l'efface au clavier).
 
 Swipes your way, and ten ideas: a notice when your account is opened elsewhere, “Send and archive”, large files sent as links,
 your availability in a message, tasks that repeat, remind you and come from a message, search described in everyday words,
@@ -139,6 +153,16 @@ and a vulnerability watch.
 
 **Fixes**
 
+- **The whole “⋯” menu**: a message's menu (some twenty choices) was only allowed 520 pixels; the rest scrolled inside it,
+  with no visible scrollbar on a Mac, and the menu looked cut off (“Print”, “Download the message” out of sight). A menu now
+  has the whole height of the window. If it does not fit, its rows tighten; if it still does not fit, an arrow at the top or
+  bottom says more choices are there, as in Mac menus, and clicking it scrolls. On a phone, the sheet goes higher and shows the
+  same arrow.
+- **Long lists in Settings fold up**: images always allowed, blocked, safe senders and senders without warnings, ignored
+  conversations and languages never translated fold up past five behind a button that says how many the list holds;
+  unfolded, it can be searched. Adding stays above, and a word confirms it when the list is folded; removing an entry moves
+  the keyboard to the next row instead of losing it. Blocked and safe senders are listed, like the others, newest first, and
+  their adding field now has a name for screen readers.
 - **“Refresh” without a network**: when the page believes Harfang is unreachable, “Refresh” tries again at once instead of
   waiting for the next try (up to 15 seconds). That is what the Safari test that failed now and then (“session expired with
   nothing going on”) was waiting for; the test also announces, as a browser does, that the page is visible again.
@@ -147,7 +171,9 @@ and a vulnerability watch.
   Harfang starts).
 - **Tests**: interface runs for each new feature (swipes, “All inboxes”, send and archive, file sent as a link, availability,
   described search, repeating and reminded tasks, task from an email, four reminders at once), and server tests (files sent as
-  links end to end, new sign-in notice, task reminders, assistant).
+  links end to end, new sign-in notice, task reminders, assistant). Also: the whole or scrolling menu, the folded long list;
+  and two Safari-only tests fixed (the time is written “20:44” there; a date the test clears stays marked invalid there the
+  first time, which someone clearing it with the keyboard does not run into).
 
 ## 2026.12.5 — 3 décembre 2026
 

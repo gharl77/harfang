@@ -768,6 +768,10 @@ arrow keys move from one section to the next.
   shortcuts, text size…); the others follow you from one device to another.
 - What has its own **Save** button (your name, your password, the automatic reply, the sending identity) waits for that
   button: changing section or closing the window first asks “Discard your changes?”.
+- **Lists** that can grow long (images always allowed, blocked, safe senders or senders without warnings, ignored
+  conversations, translation never offered) fold up past five behind a button that says how many they hold, for example
+  “23 addresses and domains”: the window does not grow with them. Unfolded, a list offers “Search the list” (`Esc` clears the
+  search). Adding is done above it, folded or not, and a word confirms it when the list is folded.
 - The **language** changes when the page reloads: once chosen, **Reload now** applies it, whenever you like.
 - On a **phone**, settings take the whole screen: the list of sections, then the chosen section, with “‹ Settings” to go
   back (the Back button and `Esc` go back too).

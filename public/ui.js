@@ -384,6 +384,8 @@ export function toast(msg, { action, timeout = 6000, error = false, onClose = nu
 
 // ---------- menu contextuel ----------
 let openMenu;
+// Mouvement réduit : celui du système, ou celui choisi dans Harfang (Paramètres → Accessibilité).
+const calm = () => document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function closeMenu() { const was = !!openMenu; openMenu?.(); return was; }
 export function menu(anchor, items, head = null) {
   closeMenu();
@@ -397,6 +399,20 @@ export function menu(anchor, items, head = null) {
       h('span.menu-label', it.label), it.hint && h('kbd', it.hint)))));
   // Dans un dialogue modal, le menu doit vivre dans le dialogue, sinon il passe derrière.
   ((anchor instanceof Element && anchor.closest('dialog')) || document.body).append(el);
+  // Le menu a toute la hauteur de la fenêtre. S'il n'y tient pas, ses lignes se resserrent (écran large) ; s'il n'y tient toujours
+  // pas, une flèche en haut ou en bas dit qu'il reste des choix, comme dans les menus du Mac, et un clic dessus fait défiler.
+  const over = () => el.scrollHeight > el.clientHeight + 1;
+  if (over()) el.classList.add('tight');
+  if (over()) {
+    const more = (dir) => h('div.menu-more', { class: dir, 'aria-hidden': 'true',
+      onclick: () => el.scrollBy({ top: (dir === 'down' ? 1 : -1) * Math.max(60, el.clientHeight - 80), behavior: calm() ? 'auto' : 'smooth' }) }, icon(dir, 16));
+    const up = more('up'), down = more('down');
+    el.classList.add('scrolls');
+    el.prepend(up); el.append(down);
+    const edges = () => { up.classList.toggle('on', el.scrollTop > 2); down.classList.toggle('on', el.scrollTop + el.clientHeight < el.scrollHeight - 2); };
+    el.addEventListener('scroll', edges, { passive: true });
+    edges();
+  }
   const r = anchor instanceof Element ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y };
   const { offsetWidth: w, offsetHeight: ht } = el;
   el.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';

@@ -81,7 +81,7 @@ textarea.field { resize: vertical; }
 .toast.is-error { background: var(--danger); color: light-dark(#fff, #2a0805); }
 .toast.is-error .linkbtn { color: inherit; }
 @keyframes rise { from { opacity: 0; translate: 0 8px; } }
-.menu { position: fixed; z-index: 70; min-width: 210px; max-width: min(340px, calc(100vw - 16px)); max-height: min(70vh, 520px); overflow: auto; padding: 6px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); animation: rise .12s ease-out; outline: 0; }
+.menu { --mt: 6px; --mb: 6px; --safe: 0px; position: fixed; z-index: 70; min-width: 210px; max-width: min(340px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: auto; overscroll-behavior: contain; padding: 6px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); animation: rise .12s ease-out; outline: 0; }
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 6px 12px; border: 0; border-radius: 8px; background: none; text-align: start; }
 .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover); outline: 0; }
 .menu-item:disabled { color: var(--muted); cursor: default; }
@@ -91,6 +91,16 @@ textarea.field { resize: vertical; }
 .menu-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-check { width: 16px; }
 .menu-sep { height: 1px; margin: 6px 4px; background: var(--border); }
+/* Menu plus long que la fenêtre : lignes resserrées (écran large), puis flèches qui disent qu'il reste des choix en haut ou en bas.
+   Elles ne prennent pas de place (marge négative) et ne se voient que s'il y a quelque chose à faire défiler de ce côté. */
+@media (min-width: 861px) { .menu.tight .menu-item { min-height: 30px; padding-block: 4px; } .menu.tight .menu-sep { margin-block: 4px; } }
+.menu.scrolls { scroll-padding-block: 30px calc(30px + var(--safe)); }
+.menu-more { position: sticky; z-index: 1; display: grid; place-items: center; height: 26px; color: var(--text); opacity: 0; pointer-events: none; transition: opacity .12s; }
+.menu-more.up { top: calc(-1 * var(--mt)); margin: calc(-1 * var(--mt)) 0 calc(var(--mt) - 26px); background: linear-gradient(var(--surface) 60%, transparent); }
+.menu-more.down { height: calc(26px + var(--safe)); padding-bottom: var(--safe); bottom: calc(-1 * (var(--mb) + var(--safe))); margin: calc(var(--mb) - 26px) 0 calc(-1 * (var(--mb) + var(--safe)));
+  background: linear-gradient(transparent, var(--surface) 40%); }
+.menu-more.on { opacity: .85; pointer-events: auto; cursor: pointer; }
+.menu-more.on:hover { opacity: 1; }
 .dlg { width: min(440px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .dlg.wide { width: min(600px, calc(100vw - 24px)); }
 .dlg::backdrop { background: rgb(10 12 20 / .45); backdrop-filter: blur(3px); }
@@ -455,6 +465,14 @@ body.reading .main[data-pane="off"] .list { display: none; }
 .item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add-row { display: flex; gap: 8px; }
 .add-row .field { flex: 1; }
+/* Longue liste repliée derrière un bouton qui dit combien elle compte (voir foldList, settings.js). */
+.fold { display: grid; gap: 8px; }
+.fold-btn { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 0 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+@media (hover: hover) { .fold-btn:hover { background: var(--hover); } }
+.fold-btn > .ico { color: var(--muted); transition: rotate .15s; }
+.fold-btn[aria-expanded="false"] > .ico { rotate: -90deg; }
+.fold-label { flex: 1; min-width: 0; font-weight: 550; }
+.fold-state { color: var(--accent); font-size: 13px; }
 .multi { display: grid; gap: 6px; justify-items: stretch; }
 .multi > .linkbtn { justify-self: start; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
@@ -761,8 +779,8 @@ body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .folder .badge { display: inline !important; }
   .module { height: 40px; }
   /* Menus et dialogues : feuilles ancrées en bas de l'écran */
-  .menu { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: 100%; max-width: none; max-height: 72dvh; border-radius: 18px 18px 0 0; border-width: 1px 0 0;
-    padding: 10px 8px calc(10px + env(safe-area-inset-bottom)); box-shadow: 0 0 0 100vmax rgb(10 12 20 / .45); animation: sheet .2s ease-out; }
+  .menu { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: 100%; max-width: none; max-height: 88dvh; border-radius: 18px 18px 0 0; border-width: 1px 0 0;
+    --mt: 10px; --mb: 10px; --safe: env(safe-area-inset-bottom, 0px); padding: var(--mt) 8px calc(var(--mb) + var(--safe)); box-shadow: 0 0 0 100vmax rgb(10 12 20 / .45); animation: sheet .2s ease-out; }
   .menu-item { min-height: 48px; font-size: 16px; padding-inline: 14px; }
   .dlg, .dlg.wide, .dlg.wide:has(.settings2) { width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 18px 18px 0 0; border-width: 1px 0 0; animation: sheet .22s ease-out; }
   .dlg form { padding: 18px 16px calc(16px + env(safe-area-inset-bottom)); max-height: 92dvh; }

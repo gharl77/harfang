@@ -311,12 +311,54 @@ export function openSettings(ctx) {
     ];
   }
 
+  // ----- listes qui peuvent devenir longues -----
+  // Au-delà de FOLD_AT, la liste se replie derrière un bouton qui dit combien elle compte (la fenêtre ne s'allonge pas d'autant),
+  // et dépliée, on y cherche. Ce qui l'allonge (le champ d'ajout) reste au-dessus, liste repliée ou non.
+  // « entries() » : [{ key, icon, name, title, drop (le nom du bouton Retirer), remove }] ; « remove » rend vrai (ou une promesse
+  // de vrai) quand c'est retiré. « count(n) » : ce que dit le bouton. « after(n) » : appelé à chaque dessin.
+  const FOLD_AT = 5;
+  let foldSeq = 0;
+  function foldList(entries, count, after = null) {
+    let open = null, query = '';
+    const id = 'fold-' + ++foldSeq, label = h('span.fold-label'), state = h('span.fold-state', { 'aria-hidden': 'true' });
+    const toggle = h('button.fold-btn', { type: 'button', 'aria-expanded': 'false', 'aria-controls': id, onclick: () => { open = !open; paint(); } }, icon('down', 16), label, state);
+    const find = h('input.field.fold-find', { type: 'search', placeholder: t('Chercher dans la liste'), 'aria-label': t('Chercher dans la liste'), 'aria-controls': id, autocapitalize: 'none', spellcheck: 'false',
+      oninput: () => { query = find.value.trim().toLowerCase(); paint(); } });
+    // Échap vide d'abord la recherche, sans fermer la fenêtre.
+    find.addEventListener('keydown', (e) => { if (e.key === 'Escape' && find.value) { e.preventDefault(); e.stopPropagation(); find.value = ''; query = ''; paint(); } });
+    const box = h('div.items', { id });
+    const paint = (focusAt = -1) => {
+      const all = entries(), long = all.length > FOLD_AT;
+      if (open === null) open = !long; // la première fois : courte, elle se montre ; longue, elle se replie
+      toggle.hidden = !long;
+      label.textContent = count(all.length);
+      state.textContent = open ? t('Masquer') : t('Afficher');
+      toggle.setAttribute('aria-expanded', String(open));
+      find.hidden = !long || !open;
+      if (find.hidden && query) { query = ''; find.value = ''; }
+      box.hidden = long && !open;
+      const seen = query ? all.filter((x) => `${x.key} ${x.name}`.toLowerCase().includes(query)) : all;
+      box.replaceChildren(...(!all.length ? [h('p.muted', t('Liste vide.'))] : !seen.length ? [h('p.muted', t('Rien ne correspond à ce filtre'))]
+        : seen.map((x, i) => h('div.item', icon(x.icon, 16), h('span.item-name', { title: x.title || null }, x.name),
+          ibtn('x', x.drop, async () => { if (await x.remove()) paint(i); })))));
+      // Après un retrait, le clavier va au bouton Retirer de la ligne qui a pris la place (ou de la dernière).
+      if (focusAt >= 0) { const xs = box.querySelectorAll('.item .ibtn'); (xs[Math.min(focusAt, xs.length - 1)] || (find.hidden ? null : find) || (toggle.hidden ? null : toggle))?.focus(); }
+      after?.(all.length);
+    };
+    // Une entrée ajoutée : la recherche s'efface pour qu'on la voie en tête ; liste repliée, un mot le dit.
+    const added = (name) => {
+      if (query) { query = ''; find.value = ''; }
+      paint();
+      if (!toggle.hidden && !open) toast(t('{0} est dans la liste', name));
+    };
+    return { el: h('div.fold', toggle, find, box), paint, added };
+  }
+
   // ----- expéditeurs dont les images s'affichent d'elles-mêmes -----
   function allowedImages() {
-    const box = h('div.items');
-    const save = (list) => { prefs.imagesFrom = list; savePrefs(); paint(); ctx.refresh(); };
-    const paint = () => box.replaceChildren(...((prefs.imagesFrom || []).length ? [...prefs.imagesFrom].reverse().map((a) => h('div.item', icon(a.startsWith('@') ? 'link' : 'mail', 16), h('span.item-name', a.replace(/^@/, '')),
-      ibtn('x', t('Retirer {0}', a.replace(/^@/, '')), () => save(prefs.imagesFrom.filter((x) => x !== a))))) : [h('p.muted', t('Liste vide.'))]));
+    const save = (list) => { prefs.imagesFrom = list; savePrefs(); ctx.refresh(); };
+    const list = foldList(() => [...(prefs.imagesFrom || [])].reverse().map((a) => ({ key: a, icon: a.startsWith('@') ? 'link' : 'mail', name: a.replace(/^@/, ''), drop: t('Retirer {0}', a.replace(/^@/, '')),
+      remove: () => { save(prefs.imagesFrom.filter((x) => x !== a)); return true; } })), (n) => t('{0} adresses et domaines', n));
     const input = h('input.field', { type: 'text', placeholder: t('adresse@exemple.com ou exemple.com'), 'aria-label': t('Ajouter une adresse ou un domaine'), autocapitalize: 'none', spellcheck: 'false' });
     const add = () => {
       const v = input.value.trim().toLowerCase().replace(/^@/, '');
@@ -324,48 +366,42 @@ export function openSettings(ctx) {
       if (!entry) return toast(t('Écrivez une adresse de courriel ou un domaine.'), { error: true });
       if (entry.startsWith('@') && !imageHouse('x' + entry)) return toast(t('Ce domaine est ouvert à tout le monde : ajoutez plutôt une adresse.'), { error: true });
       input.value = '';
-      return save([...(prefs.imagesFrom || []).filter((x) => x !== entry), entry].slice(-1000));
+      save([...(prefs.imagesFrom || []).filter((x) => x !== entry), entry].slice(-1000));
+      return list.added(entry.replace(/^@/, ''));
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
-    paint();
+    list.paint();
     return h('div.setting.col', h('span.setting-label', t('Images toujours permises'), h('small', t('Leurs images s’affichent d’elles-mêmes, comme celles des personnes que vous connaissez : votre carnet, les gens à qui vous avez écrit, les expéditeurs approuvés.'))),
-      h('div.add-row', input, h('button.btn', { type: 'button', onclick: add }, t('Ajouter'))), box);
+      h('div.add-row', input, h('button.btn', { type: 'button', onclick: add }, t('Ajouter'))), list.el);
   }
 
   // ----- conversations ignorées (voir ignore.js) -----
   function ignoredList() {
-    const box = h('div.items'), wrap = h('div.setting.col', h('span.setting-label', t('Conversations ignorées'),
-      h('small', t('Leurs messages, et ceux qui les continuent, vont aux éléments supprimés. Retirée d’ici, une conversation n’est plus ignorée ; ce qui est déjà aux éléments supprimés y reste.'))), box);
-    const paint = () => {
-      const list = [...ignoredHere()].reverse();
-      wrap.hidden = !list.length;
-      box.replaceChildren(...list.map((x) => h('div.item', icon('trash', 16), h('span.item-name', { title: x.at ? t('Ignorée le {0}', fullDate(x.at)) : '' }, x.s || t('(sans objet)')),
-        ibtn('x', t('Ne plus ignorer « {0} »', x.s || t('(sans objet)')), () => { forgetIgnored(x); paint(); toast(t('Cette conversation n’est plus ignorée.')); }))));
-    };
-    paint();
+    const list = foldList(() => [...ignoredHere()].reverse().map((x) => ({ key: x.s || '', icon: 'trash', name: x.s || t('(sans objet)'), title: x.at ? t('Ignorée le {0}', fullDate(x.at)) : '',
+      drop: t('Ne plus ignorer « {0} »', x.s || t('(sans objet)')), remove: () => { forgetIgnored(x); toast(t('Cette conversation n’est plus ignorée.')); return true; } })),
+    (n) => t('{0} conversations', n), (n) => { wrap.hidden = !n; });
+    const wrap = h('div.setting.col', h('span.setting-label', t('Conversations ignorées'),
+      h('small', t('Leurs messages, et ceux qui les continuent, vont aux éléments supprimés. Retirée d’ici, une conversation n’est plus ignorée ; ce qui est déjà aux éléments supprimés y reste.'))), list.el);
+    list.paint();
     return wrap;
   }
 
   // ----- langues dont on ne propose plus la traduction -----
   function neverList() {
-    const box = h('div.items'), wrap = h('div.setting.col', h('span.setting-label', t('Traduction jamais proposée'), h('small', t('Retirée d’ici, une langue est de nouveau proposée.'))), box);
-    const paint = () => {
-      const list = prefs.translateNever || [];
-      wrap.hidden = !list.length;
-      box.replaceChildren(...list.map((c) => h('div.item', icon('translate', 16), h('span.item-name', langName(c)),
-        ibtn('x', t('Proposer de nouveau pour : {0}', langName(c)), () => { prefs.translateNever = list.filter((x) => x !== c); savePrefs(); paint(); }))));
-    };
-    paint();
+    const list = foldList(() => (prefs.translateNever || []).map((c) => ({ key: c, icon: 'translate', name: langName(c), drop: t('Proposer de nouveau pour : {0}', langName(c)),
+      remove: () => { prefs.translateNever = (prefs.translateNever || []).filter((x) => x !== c); savePrefs(); return true; } })),
+    (n) => t('{0} langues', n), (n) => { wrap.hidden = !n; });
+    const wrap = h('div.setting.col', h('span.setting-label', t('Traduction jamais proposée'), h('small', t('Retirée d’ici, une langue est de nouveau proposée.'))), list.el);
+    list.paint();
     return wrap;
   }
 
   // ----- expéditeurs dont on ne veut plus d'avertissement -----
   function trusted() {
-    const box = h('div.items'), list = () => Object.keys(prefs.trusted).reverse();
-    const paint = () => box.replaceChildren(...(list().length ? list().map((a) => h('div.item', icon('mail', 16), h('span.item-name', a),
-      ibtn('x', t('Retirer {0}', a), () => { prefs.trusted = Object.fromEntries(Object.entries(prefs.trusted).filter(([x]) => x !== a)); savePrefs(); paint(); ctx.refresh(); }))) : [h('p.muted', t('Liste vide.'))]));
-    paint();
-    return h('div.setting.col', h('span.setting-label', t('Expéditeurs sans avertissement'), h('small', t('« Prudence avec ce message » ne paraît pas au-dessus de leurs messages.'))), box);
+    const list = foldList(() => Object.keys(prefs.trusted).reverse().map((a) => ({ key: a, icon: 'mail', name: a, drop: t('Retirer {0}', a),
+      remove: () => { prefs.trusted = Object.fromEntries(Object.entries(prefs.trusted).filter(([x]) => x !== a)); savePrefs(); ctx.refresh(); return true; } })), (n) => t('{0} expéditeurs', n));
+    list.paint();
+    return h('div.setting.col', h('span.setting-label', t('Expéditeurs sans avertissement'), h('small', t('« Prudence avec ce message » ne paraît pas au-dessus de leurs messages.'))), list.el);
   }
 
   // ----- expéditeurs bloqués et approuvés -----
@@ -374,19 +410,21 @@ export function openSettings(ctx) {
   function senders() {
     if (!rulesAvailable()) return unavailable();
     const box = h('div.stack-lg', h('p.muted', t('Chargement…')));
+    // Les deux listes se redessinent ensemble : une adresse ajoutée à l'une quitte l'autre. La plus récente vient en tête.
+    const lists = {};
     const block = (kind, title, help) => {
-      const input = h('input.field', { type: 'text', placeholder: t('adresse@exemple.com ou @domaine.com'), autocapitalize: 'none', spellcheck: 'false' });
+      const input = h('input.field', { type: 'text', placeholder: t('adresse@exemple.com ou @domaine.com'), 'aria-label': t('Ajouter une adresse ou un domaine'), autocapitalize: 'none', spellcheck: 'false' });
+      const list = lists[kind] = foldList(() => [...rules()[kind]].reverse().map((a) => ({ key: a, icon: isDomain(a) ? 'users' : 'mail', name: a, drop: t('Retirer {0}', a),
+        remove: async () => { try { if (await removeSender(kind, a)) { ctx.refresh(); return true; } } catch (e) { fail(e); } return false; } })), (n) => t('{0} adresses et domaines', n));
       const add = async () => {
         const v = input.value.trim().toLowerCase();
         if (!/^(@[\w.-]+\.\w+|[^\s@]+@[\w.-]+\.\w+)$/.test(v)) return toast(t('Entrez une adresse ou un domaine précédé de @.'), { error: true });
-        try { if (await addSender(kind, v)) { input.value = ''; paint(); ctx.refresh(); } } catch (e) { fail(e); }
+        try { if (await addSender(kind, v)) { input.value = ''; for (const [k, l] of Object.entries(lists)) if (k !== kind) l.paint(); list.added(v); ctx.refresh(); } } catch (e) { fail(e); }
       };
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
-      const list = rules()[kind];
+      list.paint();
       return h('div.setting.col', h('span.setting-label', title, h('small', help)),
-        h('div.add-row', input, h('button.btn', { type: 'button', onclick: add }, t('Ajouter'))),
-        h('div.items', list.length ? list.map((a) => h('div.item', icon(isDomain(a) ? 'users' : 'mail', 16), h('span.item-name', a),
-          ibtn('x', t('Retirer {0}', a), async () => { try { if (await removeSender(kind, a)) { paint(); ctx.refresh(); } } catch (e) { fail(e); } }))) : h('p.muted', t('Liste vide.'))));
+        h('div.add-row', input, h('button.btn', { type: 'button', onclick: add }, t('Ajouter'))), list.el);
     };
     const paint = () => box.replaceChildren(...(ownRules() ? [h('p.muted', WHO())] : []),
       block('blocked', t('Expéditeurs bloqués'), t('Leurs messages vont directement dans le courrier indésirable.')),

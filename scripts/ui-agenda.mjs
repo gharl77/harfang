@@ -114,6 +114,8 @@ try {
   ok(r?.icone && r.reste === 0 && r.etat === 'completed' && r.sansDate === 0, 'l’agenda montre les tâches à leur échéance ; leur fiche s’y ouvre ; cochée, la tâche en sort', r);
   r = await step('les tâches faites', TJ + `clearToasts(); go('Tâches'); await until(() => $('.tk-group'), 8000); go('Options des tâches'); (await item('Montrer les tâches faites')).click(); await until(() => $('.tk-group.is-done'), 6000); const faites = $$('.tk-group.is-done .tk-item').map((x) => x.textContent); $('.tk-group.is-done .tk-item .tk-check').click(); await until(() => /Tâche rouverte/.test(toasts()), 6000); go('Options des tâches'); (await item('Montrer les tâches faites')).click(); await wait(800); return { faites, toast: toasts(), cache: !$('.tk-group.is-done') };`);
   ok(r && r.faites.some((x) => /Réserver le chalet/.test(x)) && r.faites.some((x) => /Rendre les livres/.test(x)) && /Tâche rouverte/.test(r.toast) && r.cache, '… les faites se montrent sur demande, et se rouvrent', r);
+  // WebKit valide une date effacée par programme avant que ses trois parties soient vides, et garde ce « invalide » : la fiche ne
+  // s'enregistrait pas. Effacée une seconde fois, elle est valide (une personne, elle, efface les parties au clavier).
   r = await step('répéter et rappeler', TJ + `clearToasts(); await tj([['Task/set', { accountId: 'a1', create: { n: { '@type': 'Task', title: 'Arroser les plantes', due: day(2) + 'T00:00:00', showWithoutTime: true, taskListIds: { tl1: true } } } }, 's']]);
     go('Options des tâches'); (await item('Actualiser')).click(); await until(() => line(/Arroser/), 6000);
     const open = async () => { line(/Arroser/).querySelector('.tk-main').click(); return until(() => dlg()?.querySelector('select[aria-label="Rappel"]') && dlg(), 5000); };
@@ -123,7 +125,7 @@ try {
     const a = await task(/Arroser/), cloche = !!line(/Arroser/)?.querySelector('.tk-icon[title="Avec rappel"]');
     d = await open(); const relu = ring(d).value; type(d.querySelector('input[type=time]'), '14:30'); const heure = [ring(d).value, values(ring(d))]; await save();
     const b = await task(/Arroser/);
-    d = await open(); type(d.querySelector('input[type=date]'), ''); await wait(100); const vide = { aide: !d.querySelector('.tk-need').hidden, rappel: ring(d).closest('label').hidden, repete: d.querySelector('select[aria-label="Répéter"]').closest('label').parentElement.hidden }; await save();
+    d = await open(); const sansDate = d.querySelector('input[type=date]'); for (let i = 0; i < 2; i++) { sansDate.value = ''; for (const k of ['input', 'change']) sansDate.dispatchEvent(new Event(k, { bubbles: true })); await wait(100); } const vide = { aide: !d.querySelector('.tk-need').hidden, rappel: ring(d).closest('label').hidden, repete: d.querySelector('select[aria-label="Répéter"]').closest('label').parentElement.hidden }; await save();
     const c = await task(/Arroser/);
     return { sans, regle: a.recurrenceRules?.[0]?.frequency, alerte: a.alerts && Object.values(a.alerts).map((x) => x.trigger.offset + '/' + x.trigger.relativeTo).join(), cloche, relu, heure,
       b: { due: b.due, alerte: b.alerts && Object.values(b.alerts).map((x) => x.trigger.offset).join(), regle: b.recurrenceRules?.[0]?.frequency }, vide, c: { due: c.due ?? null, regle: c.recurrenceRules ?? null, alertes: c.alerts ?? null } };`);

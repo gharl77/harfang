@@ -128,6 +128,27 @@ try {
   ok(J(r?.options) === J(['Des personnes connues, sinon demander', 'Toujours demander', 'Toujours afficher']) && r.value === 'known' && /passent par le serveur Harfang/.test(r.help) && /ouvert à tout le monde/.test(r.refused) && /ouvert à tout le monde/.test(r.suffix)
     && J(r.added) === J(['exemple.org', 'librairie.test', 'inconnue@boutique.test']) && J(r.removed) === J(['librairie.test', 'inconnue@boutique.test']) && !r.list.includes('@exemple.org'),
     'réglages : trois choix, la liste des images permises (ajouter, retirer) ; un domaine ouvert à tous est refusé', r);
+  // Une longue liste se replie derrière un bouton qui dit combien elle compte : la fenêtre des réglages ne s'allonge pas d'autant.
+  r = await step('longue liste', `const u = await ui(), before = [...u.prefs.imagesFrom]; u.prefs.imagesFrom = [...before, ...Array.from({ length: 12 }, (_, i) => 'personne' + i + '@boutique' + (i % 3) + '.test')]; u.savePrefs();
+    $$('.top-actions .ibtn')[1].click(); await until(() => dlg()); byText('.set-tab', 'Lecture').click(); await wait(400);
+    const bloc = byText('.setting.col', 'Images toujours permises'), btn = bloc.querySelector('.fold-btn'), box = bloc.querySelector('.items'), find = bloc.querySelector('.fold-find');
+    const out = { label: btn?.textContent, expanded: btn?.getAttribute('aria-expanded'), controls: btn?.getAttribute('aria-controls') === box.id, boxHidden: box.hidden, height: Math.round(bloc.getBoundingClientRect().height) };
+    type(bloc.querySelector('.add-row input'), 'nouvelle@boutique.test'); bloc.querySelector('.add-row button').click(); await wait(300);
+    out.added = { label: btn.textContent, still: box.hidden, toast: toasts() }; clearToasts();
+    btn.click(); await wait(200); out.open = { expanded: btn.getAttribute('aria-expanded'), rows: box.querySelectorAll('.item').length, find: !find.hidden, first: box.querySelector('.item-name')?.textContent, label: btn.textContent };
+    type(find, 'boutique1'); await wait(200); out.filtered = $$('.item-name', box).map((x) => x.textContent);
+    type(find, 'personne99'); await wait(200); out.none = box.textContent;
+    const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }); find.dispatchEvent(ev); await wait(200); out.cleared = { value: find.value, rows: box.querySelectorAll('.item').length, kept: ev.defaultPrevented };
+    const next = box.querySelectorAll('.item-name')[2].textContent; box.querySelectorAll('.item')[1].querySelector('.ibtn').click(); await wait(300);
+    out.focus = document.activeElement?.getAttribute('aria-label'); out.next = next; out.count = btn.textContent;
+    btn.click(); await wait(200); out.folded = { expanded: btn.getAttribute('aria-expanded'), boxHidden: box.hidden, find: find.hidden };
+    await closeAll(); u.prefs.imagesFrom = before; u.savePrefs(); await u.flushPrefs(); return out;`);
+  ok(/^14 adresses et domaines/.test(r?.label || '') && r.expanded === 'false' && r.controls && r.boxHidden && r.height < 200 && /^15 adresses et domaines/.test(r.added.label) && r.added.still && /nouvelle@boutique\.test est dans la liste/.test(r.added.toast),
+    'une longue liste d’images permises se replie derrière un bouton qui dit combien elle compte ; l’ajout se fait quand même, et se dit', r);
+  ok(r?.open.expanded === 'true' && r.open.rows === 15 && r.open.find && r.open.first === 'nouvelle@boutique.test' && /Masquer$/.test(r.open.label)
+    && J(r.filtered) === J(['personne10@boutique1.test', 'personne7@boutique1.test', 'personne4@boutique1.test', 'personne1@boutique1.test']) && /Rien ne correspond/.test(r.none)
+    && r.cleared.value === '' && r.cleared.rows === 15 && r.cleared.kept && r.focus === 'Retirer ' + r.next && /^14 adresses/.test(r.count) && r.folded.expanded === 'false' && r.folded.boxHidden && r.folded.find,
+    '… dépliée, on y cherche (Échap vide la recherche sans fermer la fenêtre) ; un retrait passe le clavier à la ligne suivante ; elle se replie', r);
   r = await step('ancien choix', `const u = await ui(); u.prefs.images = 'ask'; u.prefs.imagesV = 0; u.savePrefs(); await u.flushPrefs(); const p = await serverPrefs(); return [p.images, p.imagesV];`);
   ok(J(r) === J(['ask', 0]), 'un ancien « toujours demander », d’avant ce choix, est en place', r);
   await browser.open(A + '/', 2500);

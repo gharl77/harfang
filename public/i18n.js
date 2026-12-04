@@ -1313,6 +1313,8 @@ Object.assign(EN, {
   'Partager mes disponibilités': 'Share my availability',
   'Créer une tâche…': 'Create a task…',
   'Tâche créée': 'Task created',
+  'Chercher dans la liste': 'Search the list', '{0} est dans la liste': '{0} is on the list', '{0} adresses et domaines': '{0} addresses and domains',
+  '{0} conversations': '{0} conversations', '{0} langues': '{0} languages',
   'Voir les tâches': 'See tasks',
   'D’après un message': 'From an email',
   'À l’échéance': 'When due',

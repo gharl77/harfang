@@ -224,6 +224,32 @@ try {
     'renvoyer un message envoyé : ses destinataires, son objet, son texte et son importance, dans un nouveau message', r);
 
   // =====================================================================================================
+  // Le menu « ⋯ » tient dans la fenêtre : entier quand il y a la place ; sinon ses lignes se resserrent, et une flèche dit ce qui
+  // reste à voir (un clic dessus fait défiler), sans que le clavier perde la ligne choisie.
+  // =====================================================================================================
+  const MORE = `const more = async () => { $('.msg.is-open .msg-actions .ibtn[aria-label="Autres actions"]').click(); const m = await until(() => $('.menu .menu-item') && $('.menu'), 3000); await wait(250); return m; };
+    const esc = async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(150); };`;
+  r = await step('menu entier', MORE + `
+    await show('Réunion de lundi'); const m = await more(), rect = m.getBoundingClientRect(), items = $$('.menu-item', m), last = items.at(-1).getBoundingClientRect();
+    const out = { n: items.length, fits: m.scrollHeight <= m.clientHeight + 1, inside: rect.top >= 0 && rect.bottom <= innerHeight, lastSeen: last.bottom <= rect.bottom, arrows: $$('.menu-more', m).length, label: items.at(-1).textContent };
+    await esc(); return out;`);
+  ok(r?.n >= 12 && r.fits && r.inside && r.lastSeen && r.arrows === 0 && /Télécharger le message/.test(r.label), 'le menu « ⋯ » d’un message s’ouvre en entier quand la fenêtre a la place', r);
+  await browser.viewport(1360, 470);
+  r = await step('menu trop long', MORE + `
+    const m = await more(), rect = m.getBoundingClientRect(), up = $('.menu-more.up', m), down = $('.menu-more.down', m);
+    const out = { inside: rect.top >= 0 && rect.bottom <= innerHeight + 1, row: Math.round($('.menu-item', m).getBoundingClientRect().height), up: up?.classList.contains('on'), down: down?.classList.contains('on'), hidden: up?.getAttribute('aria-hidden') };
+    down.click(); await until(() => up.classList.contains('on') && !down.classList.contains('on'), 3000); out.after = { up: up.classList.contains('on'), down: down.classList.contains('on'), end: Math.abs(m.scrollTop + m.clientHeight - m.scrollHeight) <= 2 };
+    m.scrollTop = 0; await wait(200); out.top = { up: up.classList.contains('on'), down: down.classList.contains('on') };
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); await wait(400);
+    const f = document.activeElement, fr = f.getBoundingClientRect(), mr = m.getBoundingClientRect();
+    out.key = { label: f.textContent, seen: fr.top >= mr.top && fr.bottom <= mr.bottom, open: !!$('.menu') };
+    await esc(); return out;`);
+  ok(r?.inside && r.row === 30 && r.down === true && r.up === false && r.hidden === 'true' && r.after.up && !r.after.down && r.after.end && !r.top.up && r.top.down,
+    '… dans une fenêtre trop basse, il la remplit sans en sortir, ses lignes se resserrent, et une flèche dit ce qui reste ; un clic dessus fait défiler', r);
+  ok(r?.key && /Télécharger le message/.test(r.key.label) && r.key.seen && r.key.open, '… et au clavier, la ligne choisie se voit toujours', r);
+  await browser.viewport(1360, 860); await sleep(300);
+
+  // =====================================================================================================
   // Suggestions d'adresses
   // =====================================================================================================
   await step('longs envois', `for (let i = 0; i < 230; i += 46) await jm([['Email/set', { accountId: 'a1', create: Object.fromEntries(Array.from({ length: 46 }, (_, k) => ['n' + k, { mailboxIds: { 'm-sent': true }, keywords: { $seen: true }, from: [{ email: 'demo@exemple.test' }], to: [{ name: 'Personne ' + (i + k), email: 'p' + (i + k) + '@loin.test' }], subject: 'Envoi ' + (i + k), receivedAt: new Date(Date.now() - (i + k + 1) * 3600e3).toISOString(), ...text('x') }])) }, 's']]); localStorage.setItem('harfang.contacts', JSON.stringify({ ...JSON.parse(localStorage.getItem('harfang.contacts') || '{}'), learned: { a1: Date.now() }, list: [] }));`);
@@ -258,7 +284,7 @@ try {
   r = await step('rappel paru', `await until(() => rows() > 3); const said = (re) => until(() => $$('.toast').find((x) => re.test(x.textContent)), 60000), g = await said(/Rappeler le garage/), d = await said(/Voyage lointain/); await wait(800); const most = $$('.toast').length, loin = d?.textContent, tache = g?.textContent, bouton = g?.querySelector('.linkbtn')?.textContent; g?.querySelector('.ibtn').click(); const b = await said(/Dentiste de rappel/), c = await said(/Rappel qu’on ferme/), back = $$('.toast').length, dit = b?.textContent; c?.querySelector('.ibtn').click(); b?.querySelector('.linkbtn').click(); await until(() => $('.cal-grid')); return { dit, loin, tache, bouton, most, back, agenda: !!$('.cal-grid') };`);
   ok(/^Rappel : Dentiste de rappel — \d\d(?: h |:)\d\d/.test(r?.dit || '') && r.agenda, 'un événement qui approche : un mot le rappelle, et mène à l’agenda', r);
   ok(/Voyage lointain/.test(r?.loin || ''), '… un rappel demandé deux semaines avant aussi', r);
-  ok(/^Rappel : Rappeler le garage — Échéance : (aujourd’hui|demain), \d\d h \d\d/.test(r?.tache || '') && r.bouton === 'Tâches', '… une tâche à faire aussi, comptée de son échéance : le mot mène aux tâches', r);
+  ok(/^Rappel : Rappeler le garage — Échéance : (aujourd’hui|demain), \d\d(?: h |:)\d\d/.test(r?.tache || '') && r.bouton === 'Tâches', '… une tâche à faire aussi, comptée de son échéance : le mot mène aux tâches', r);
   ok(r?.most === 3 && r.back === 3 && !!r.dit, '… quatre à la fois : trois se voient, et le quatrième paraît quand on en ferme un', r);
   r = await step('choisir un rappel', `await until(() => byText('.cal-ev', 'Dentiste de rappel')); byText('.cal-ev', 'Dentiste de rappel').click(); const d = await until(() => dlg(), 4000); const s = d.querySelector('select[aria-label="Rappel"]'), avant = [s.value, [...s.options].length]; s.value = '-PT30M'; d.querySelector('form').requestSubmit(); await until(() => !dlg()); await wait(600); const get = async () => (await jm([['CalendarEvent/query', { accountId: 'a1', filter: { uid: 'rappel-1' } }, 'q'], ['CalendarEvent/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'CalendarEvent/query', path: '/ids' } }, 'e']]))[1][1].list[0]; const a = (await get()).alerts; byText('.cal-ev', 'Dentiste de rappel').click(); const e = await until(() => dlg(), 4000), t2 = e.querySelector('select[aria-label="Rappel"]'), apres = t2.value; e.querySelector('input[type=checkbox]').click(); await wait(100); const entier = [...t2.options].map((o) => o.value).join(); await closeAll(); return { avant, a, apres, entier };`);
   ok(r?.avant[0] === 'keep' && r.a.a1?.trigger.offset === '-PT30M' && r.apres === '-PT30M' && /PT9H/.test(r.entier) && !/PT5M/.test(r.entier), 'un événement a son rappel, qu’on choisit ; un rappel particulier est gardé tant qu’on n’y touche pas', r);
