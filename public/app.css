@@ -1811,6 +1811,37 @@ body:not([data-view="mail"]) .ftabs { display: none; }
 @media (min-width: 861px) {
   :root[data-skin="planche"] body:not([data-view="mail"]) .body > .compose-btn { width: 128px; height: 64px; font-size: 19px; }
 }
+/* Fenêtre basse (portable, téléphone couché) : la bande se resserre, pour que la liste montre encore des messages. */
+@media (min-width: 861px) and (max-height: 760px) {
+  :root[data-skin] .top { min-height: 56px; }
+  :root[data-skin] .brand-owl { width: 42px; height: 42px; }
+  :root[data-skin="planche"] .top { margin-top: calc(8px + env(safe-area-inset-top)); }
+  :root[data-skin] .body { gap: 10px 16px; padding-top: 10px; }
+  :root[data-skin="planche"] :is(body, body:not([data-view="mail"])) .body > .compose-btn { width: 128px; height: 64px; font-size: 19px; }
+  :root[data-skin="kiosque"] .body > .compose-btn { height: 46px; font-size: 21px; }
+  :root[data-skin="fil"] .body > .compose-btn { height: 50px; }
+  :root[data-skin] .cmdbar { margin-bottom: 10px; }
+}
+@media (min-width: 861px) and (max-height: 580px) {
+  :root[data-skin] .top { min-height: 46px; padding-block: calc(4px + env(safe-area-inset-top)) 4px; }
+  :root[data-skin="planche"] .top { margin: calc(6px + env(safe-area-inset-top)) 12px 0; padding-top: 4px; }
+  :root[data-skin] .brand-owl { display: none; }
+  :root[data-skin] .brand-icon { display: block; }
+  :root[data-skin] .brand span { font-size: 24px; }
+  :root[data-skin] .top .module { height: 34px; }
+  :root[data-skin] .top .search { height: 36px; }
+  :root[data-skin] .top .top-actions .ibtn, :root[data-skin] .top .account .avatar { width: 34px; height: 34px; }
+  :root[data-skin] .body { gap: 6px 12px; padding: 6px 12px 0; }
+  :root[data-skin] .rail .acct { height: 34px; }
+  .ftabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-block: 2px 5px; }
+  .ftab { min-height: 32px; }
+  :root[data-skin="planche"] :is(body, body:not([data-view="mail"])) .body > .compose-btn { width: 104px; height: 46px; padding-bottom: 2px; font-size: 16px; }
+  :root[data-skin="kiosque"] .body > .compose-btn { height: 40px; padding: 0 16px; font-size: 18px; }
+  :root[data-skin="fil"] .body > .compose-btn { height: 44px; }
+  :root[data-skin="fil"] .body > .compose-btn > span { padding-block: 3px; font-size: 17px; }
+  :root[data-skin] .cmdbar { height: 42px; margin-bottom: 6px; }
+}
+
 /* Couleurs imposées (contraste élevé de Windows) : l'étoile et le billet redeviennent de simples boutons ; l'onglet ouvert est surligné. */
 @media (forced-colors: active) {
   .ftab[aria-current="page"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }

@@ -136,6 +136,30 @@ try {
     '… « Le fil » : une seule colonne, le message s’ouvre à la place de la liste, Échap y revient ; un réglage de cet appareil', r);
   ok(r?.kiosque === 'kiosque,right,grid' && r.back === 'planche,right,block' && !r.server, '… « Le kiosque » : les messages en cartes, le message à côté ; rien de cela ne part au serveur', r);
 
+  // ----- le clavier reste sur le module choisi ; jamais d'étoile « Nouveau ! » aux indésirables -----
+  r = await step('modules, indésirables', `await closeAll(); await until(() => rows() > 3);
+    const mod = (re) => $$('.top .modules .module').find((x) => re.test(x.textContent)), cur = () => $('.ftab[aria-current=page]'), out = {};
+    let m = mod(/Contacts/); m.focus(); m.click(); await until(() => document.body.dataset.view === 'contacts'); await wait(300);
+    out.contacts = document.activeElement?.textContent.trim();
+    m = mod(/Courriel/); m.focus(); m.click(); await until(() => document.body.dataset.view === 'mail' && rows() > 3); await wait(300);
+    out.mail = document.activeElement?.textContent.trim();
+    await api('/api/jmap', { using: [], methodCalls: [['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { 'm-junk': true }, keywords: {}, from: [{ name: 'Loterie', email: 'gros-lot@x.test' }], to: [{ email: 'demo@exemple.test' }], subject: 'Gros lot du jour', bodyValues: { t: { value: 'x' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's']] });
+    const junk = $$('.ftab').find((x) => /Indésirables/.test(x.textContent)), f = junk.dataset.f; junk.click();
+    const spam = await until(() => cur()?.dataset.f === f && $$('.rows .row').find((x) => /Gros lot du jour/.test(x.textContent)));
+    out.junk = [spam?.classList.contains('is-unread'), Date.now() - Date.parse(spam?.querySelector('time')?.getAttribute('datetime')) < 864e5, !!spam?.querySelector('.new-star')].join();
+    $('.ftabs .ftab').click(); await until(() => cur() === $('.ftabs .ftab') && rows() > 3);
+    return out;`);
+  ok(r?.contacts === 'Contacts' && r.mail === 'Courriel', 'modules : en choisir un garde le clavier dessus', r);
+  ok(r?.junk === 'true,true,false', '… aux indésirables, un message non lu du jour n’a pas l’étoile « Nouveau ! »', r);
+
+  // ----- fenêtre basse (portable, grand téléphone couché) : la bande se resserre, la liste montre encore des messages -----
+  await browser.viewport(932, 430); await new Promise((done) => setTimeout(done, 600));
+  r = await step('fenêtre basse', `await until(() => rows() > 3); await wait(300);
+    const l = $('.rows').getBoundingClientRect(), seen = $$('.rows .row:not(.skel)').map((x) => x.getBoundingClientRect()).filter((b) => Math.min(b.bottom, l.bottom) - Math.max(b.top, l.top) >= 40).length;
+    return { seen, write: Math.round($('.body > .compose-btn').getBoundingClientRect().height), scroll: getComputedStyle($('.ftabs')).overflowX, owl: getComputedStyle($('.brand-owl')).display, page: document.documentElement.scrollWidth <= innerWidth };`);
+  ok(r?.seen >= 1 && r.write <= 50 && r.scroll === 'auto' && r.owl === 'none' && r.page, 'fenêtre basse (932 × 430) : la bande se resserre (petite étoile, onglets qui défilent), la liste montre des messages', r);
+  await browser.viewport(1360, 860); await new Promise((done) => setTimeout(done, 600));
+
   // ----- téléphone : la liste, puis la section -----
   await browser.viewport(390, 844, true);
   await browser.open(A + '/', 2500);
@@ -170,6 +194,17 @@ try {
   ok(r?.fixed === 'fixed' && r.bottom === 0 && r.above && r.write === 0 && r.menu && r.room, 'téléphone : les modules dans une barre en bas ; le bouton pour écrire juste au-dessus, et la liste se lit jusqu’au bout', r);
   ok(r?.scroll === 'auto' && r.oneLine, '… les onglets des dossiers sur une ligne qui défile ; ☰ ouvre le tiroir', r);
   ok(r?.reading === '0,true' && r.back, '… un message ouvert prend la place de la barre (la barre d’actions est en bas), qui revient ensuite', r);
+  r = await step('téléphone, onglet en vue', `await closeAll(); await until(() => rows() > 3);
+    const tabs = $('.ftabs'), cur = () => $('.ftab[aria-current=page]');
+    const inView = () => { const a = cur().getBoundingClientRect(), b = tabs.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; };
+    $('.top-menu').click(); await wait(400);
+    $$('#dossiers .folder').find((x) => /Factures/.test(x.textContent)).click();
+    await until(() => /Factures/.test(cur()?.textContent || '') && !document.body.classList.contains('nav-open')); await wait(300);
+    const out = { far: tabs.scrollLeft > 0, shown: inView() };
+    $('.ftabs .ftab').click(); await until(() => cur() === $('.ftabs .ftab')); await wait(300);
+    out.back = inView() && tabs.scrollLeft === 0;
+    return out;`);
+  ok(r?.far && r.shown && r.back, '… un dossier choisi dans le tiroir : son onglet se montre dans la rangée qui défile', r);
 
   // ----- balayer une ligne : l'action de chaque sens se choisit -----
   r = await step('balayage', `const ui = await module('ui.js'); await open(); tab('list').click(); await wait(300);

@@ -17,7 +17,8 @@ courriels reste tel qu'il est arrivé.
   indésirables, corbeille, et celui qui est ouvert) deviennent des onglets au-dessus de la liste, avec leurs nombres. Les autres,
   les recherches enregistrées et les boîtes partagées sont dans le tiroir **Tous les dossiers**, qui s'ouvre aussi quand on y
   amène un message. Un message déposé sur un onglet y est rangé ; le clic droit d'un onglet donne le menu du dossier.
-- **« Nouveau ! »** : un message pas encore lu, arrivé depuis moins d'un jour, porte une étoile dorée.
+- **« Nouveau ! »** : un message pas encore lu, arrivé depuis moins d'un jour, porte une étoile dorée (jamais aux
+  indésirables ni à la corbeille).
 - **Les comptes locaux** : leurs pastilles se rangent au-dessus des onglets, avec leur nom et leurs non-lus.
 - **Deux autres dispositions**, dans Paramètres → Apparence → **Disposition** (pour cet appareil) : **le fil**, une seule
   colonne comme un webtoon, les messages en bulles à côté du portrait de l'expéditeur, sous des cartouches (« Aujourd'hui »,
@@ -28,12 +29,15 @@ courriels reste tel qu'il est arrivé.
   au-dessus de la liste ; le bouton pour écrire prend la forme de la disposition (étoile, billet doré, bulle). Les comptes
   restent en haut du tiroir.
 - Les deux styles, BD nocturne et ligne claire, valent pour les trois dispositions.
+- Dans une fenêtre basse (portable, grand téléphone couché), la bande se resserre pour laisser voir les messages.
 - Au clavier, le tiroir des dossiers se referme avec Échap et rend la main au bouton qui l'a ouvert ; un dossier choisi dans
-  le tiroir passe la main à son onglet. Les boutons qui l'ouvrent disent s'il est ouvert. En contraste élevé (couleurs
-  imposées), l'étoile et le billet redeviennent de simples boutons et l'onglet ouvert est surligné.
+  le tiroir passe la main à son onglet ; le clavier reste sur le module qu'on vient de choisir. Les boutons qui ouvrent le
+  tiroir disent s'il est ouvert. En contraste élevé (couleurs imposées), l'étoile et le billet redeviennent de simples
+  boutons et l'onglet ouvert est surligné.
 - **Tests** : deux parcours d'interface pour les dispositions (onglets, tiroir, étoiles « Nouveau ! », passage de l'une à
-  l'autre, puis le téléphone : barre des modules, bouton pour écrire, lecture) et une vérification de plus pour le clavier
-  dans le tiroir ; les parcours existants suivent les modules, « Écrire ! » et les dossiers à leur nouvelle place.
+  l'autre, puis le téléphone : barre des modules, bouton pour écrire, lecture), d'autres pour le clavier dans le tiroir et
+  sur les modules, les indésirables sans étoile, la fenêtre basse et l'onglet ouvert qui se montre sur téléphone ; les
+  parcours existants suivent les modules, « Écrire ! » et les dossiers à leur nouvelle place.
 
 A new face, less like Outlook and still a comic book. Nothing Harfang does changes, and the content of emails stays as it
 arrived.
@@ -48,7 +52,7 @@ arrived.
   one) become tabs above the list, with their counts. The others, saved searches and shared mailboxes are in the **All
   folders** drawer, which also opens when you bring a message to it. A message dropped on a tab is filed there; right-clicking
   a tab gives the folder's menu.
-- **“New!”**: a message still unread that arrived less than a day ago wears a golden star.
+- **“New!”**: a message still unread that arrived less than a day ago wears a golden star (never in junk or trash).
 - **Local accounts**: their badges line up above the tabs, with their names and unread counts.
 - **Two other layouts**, in Settings → Appearance → **Layout** (for this device): **the scroll**, a single column like a
   webtoon, messages as speech bubbles beside the sender's portrait, under captions (“Today”, “Yesterday”), each one opening in
@@ -58,12 +62,15 @@ arrived.
 - **On a phone**: the modules move to a bar at the bottom of the screen, under your thumb; the folder tabs scroll above the
   list; the button to write takes the layout's shape (star, golden ticket, bubble). Accounts stay at the top of the drawer.
 - Both styles, night comic and clear line, work with all three layouts.
+- In a short window (laptop, large phone held sideways), the band tightens so messages stay in view.
 - With the keyboard, Escape closes the folder drawer and returns focus to the button that opened it; choosing a folder in
-  the drawer moves focus to its tab. The buttons that open it say whether it is open. In high contrast (forced colors), the
-  star and the ticket become plain buttons and the open tab is highlighted.
+  the drawer moves focus to its tab; focus stays on the module just chosen. The buttons that open the drawer say whether
+  it is open. In high contrast (forced colors), the star and the ticket become plain buttons and the open tab is
+  highlighted.
 - **Tests**: two interface flows for the layouts (tabs, drawer, “New!” stars, switching between them, then the phone:
-  module bar, button to write, reading) and one more check for the keyboard in the drawer; the existing flows follow the
-  modules, “Write!” and the folders to their new places.
+  module bar, button to write, reading), and checks for the keyboard in the drawer and on the modules, junk without stars,
+  short windows and the open tab coming into view on a phone; the existing flows follow the modules, “Write!” and the
+  folders to their new places.
 
 ## 2026.12.6 — 4 décembre 2026
 

@@ -302,7 +302,8 @@ export function renderNav() {
     h('button.navlink', { type: 'button', onclick: () => newFolder(null) }, icon('folderPlus', 16), h('span', t('Nouveau dossier'))),
     shared.length > 0 && h('div.nav-title', t('Boîtes partagées')),
     shared.length > 0 && h('div.tree', { role: 'tree', 'aria-label': t('Boîtes partagées') }, shared)].filter(Boolean)));
-  els.mods?.replaceChildren(...moduleButtons().filter(Boolean));
+  // Les modules se redessinent eux aussi : le clavier reste sur celui qu'on vient de choisir.
+  if (els.mods) keepFocus(els.mods, () => els.mods.replaceChildren(...moduleButtons().filter(Boolean)));
   renderTabs();
 }
 // ----- onglets des dossiers -----
@@ -349,9 +350,20 @@ function closeNav(chose = false) {
   // Après un choix, les onglets se redessinent d'abord (renderNav) ; le clavier s'y pose ensuite.
   queueMicrotask(() => {
     const seen = (x) => !!x?.isConnected && x.getClientRects().length > 0;
-    [chose && els.tabs?.querySelector('.ftab[aria-current="page"]'), from, els.tabs?.querySelector('.ftab-all'), document.querySelector('.top-menu'), els.mods?.querySelector('[aria-pressed="true"]')]
+    // (☰ avant l'onglet : sur téléphone, c'est lui qui ouvre le tiroir, et il reste en vue.)
+    [chose && els.tabs?.querySelector('.ftab[aria-current="page"]'), from, document.querySelector('.top-menu'), els.tabs?.querySelector('.ftab-all'), els.mods?.querySelector('[aria-pressed="true"]')]
       .find(seen)?.focus();
   });
+}
+// Les onglets défilent (téléphone, fenêtre basse) : celui qui vient de s'ouvrir se montre, sans contrarier ensuite qui les fait défiler.
+let tabShown = '';
+function showCurrentTab() {
+  const cur = els.tabs.querySelector('.ftab[aria-current="page"]'), key = cur?.dataset.f || '';
+  if (key === tabShown || !els.tabs.getClientRects().length) return; // (cachés hors du courriel : on verra au retour)
+  tabShown = key;
+  if (!cur || els.tabs.scrollWidth <= els.tabs.clientWidth + 1) return;
+  const a = cur.getBoundingClientRect(), b = els.tabs.getBoundingClientRect();
+  if (a.left < b.left || a.right > b.right) els.tabs.scrollLeft += a.left < b.left ? a.left - b.left - 12 : a.right - b.right + 12;
 }
 function renderTabs() {
   if (!els.tabs) return;
@@ -361,6 +373,7 @@ function renderTabs() {
   const all = h('button.ftab.ftab-all', { type: 'button', 'data-f': 'tab:all', 'aria-controls': 'dossiers', 'aria-expanded': String(navOpen()), onclick: toggleNav,
     ondragenter: (e) => { if (S.dragging && !navOpen()) toggleNav(e); } }, icon('folder', 16), h('span.ftab-name', t('Tous les dossiers')), icon('chevDown', 14));
   keepFocus(els.tabs, () => els.tabs.replaceChildren(...[boxes[0] && tabEl(boxes[0]), todo, ...boxes.slice(1).map(tabEl), all].filter(Boolean)));
+  showCurrentTab();
 }
 // Une boîte partagée, dans le tiroir des dossiers : un clic l'ouvre (JMAP), ou montre et cache ses dossiers (IMAP).
 function ownerEl(name, ic, key, fn, { closed = null, count = 0 } = {}) {
@@ -924,8 +937,9 @@ function rowEl(box) {
   const name = person.map(who).join(', ') || (outgoing() ? t('(aucun destinataire)') : t('(expéditeur inconnu)'));
   const draft = !!e.keywords.$draft;
   const pinned = rowPinned(row), cats = rowCats(row), todo = todoIn(scope(row));
-  // « Nouveau ! » : pas encore lu, et arrivé depuis moins d'un jour.
-  const fresh = unread && !draft && !outgoing() && Date.now() - Date.parse(e.receivedAt) < 864e5;
+  // « Nouveau ! » : pas encore lu, et arrivé depuis moins d'un jour. Jamais aux indésirables ni à la corbeille : on n'y attire pas l'œil.
+  const binned = Object.keys(e.mailboxIds || {}).some((id) => ['junk', 'trash'].includes(roleOf(S.boxes.get(id))));
+  const fresh = unread && !draft && !outgoing() && !binned && Date.now() - Date.parse(e.receivedAt) < 864e5;
   const quick = (ic, label, fn) => ibtn(ic, label, (ev) => { ev.stopPropagation(); fn(); }, { tabIndex: -1 });
   const QUICK = {
     archive: () => quick('archive', t('Archiver'), () => archiveRows([now()])),
@@ -1858,7 +1872,7 @@ function buildShell() {
   app.replaceChildren(
     h('header.top',
       // Les dossiers sont dans un tiroir, sur tous les écrans (voir aussi l'onglet « Tous les dossiers »).
-      ibtn('menu', t('Afficher ou masquer les dossiers'), toggleNav, { class: 'top-menu', 'aria-controls': 'dossiers', 'aria-expanded': 'false' }),
+      ibtn('menu', t('Afficher ou masquer les dossiers'), toggleNav, { class: 'top-menu', 'aria-controls': 'dossiers', 'aria-expanded': String(navOpen()) }),
       h('a.brand', { href: '/', 'aria-label': 'Harfang' }, h('img.brand-icon', { src: ICON, alt: '', width: '28', height: '28' }), h('img.brand-owl', { src: LOGO, alt: '', width: '52', height: '52' }), h('span', 'Harfang')),
       els.mods,
       h('form.search', { role: 'search', onsubmit: (e) => { e.preventDefault(); if (S.view !== 'mail') setView('mail'); runSearch(els.search.value); els.search.blur(); } }, icon('search'), els.search,

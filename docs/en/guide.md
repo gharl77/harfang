@@ -5,7 +5,7 @@
 Harfang looks like a comic-book page. At the top, the masthead: the modules (Mail, Contacts, Calendar, Tasks) and the
 search. Below it, “Write!” and tabs for the everyday folders (inbox, to do, your favorites, drafts, sent, archive, junk,
 trash); the others are in the **All folders** drawer. Then two panels: the message list and the open message. A message
-that arrived less than a day ago, and is still unread, wears a “New!” star.
+that arrived less than a day ago, and is still unread, wears a “New!” star (never in junk or trash).
 
 Two other layouts can be picked in **Settings → Appearance → Layout**, with no change to what Harfang does: **the scroll**
 (a single column, messages as speech bubbles beside the sender's portrait, each one opening in place) and **the

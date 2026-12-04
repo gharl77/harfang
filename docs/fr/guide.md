@@ -6,7 +6,7 @@ Harfang se présente comme une page de bande dessinée. En haut, le bandeau : le
 Tâches) et la recherche. Dessous, « Écrire ! » et les onglets des dossiers de tous les jours (réception, à faire, vos
 favoris, brouillons, envoyés, archives, indésirables, corbeille) ; les autres sont dans le tiroir **Tous les dossiers**.
 Puis deux cases : la liste des messages et le message ouvert. Un message arrivé depuis moins d'un jour, et pas encore lu,
-porte une étoile « Nouveau ! ».
+porte une étoile « Nouveau ! » (jamais aux indésirables ni à la corbeille).
 
 Deux autres dispositions se choisissent dans **Paramètres → Apparence → Disposition**, sans rien changer aux fonctions :
 **le fil** (une seule colonne, les messages en bulles à côté du portrait de l'expéditeur, chacun s'ouvre à sa place) et
