@@ -2,8 +2,15 @@
 
 *[English](../en/guide.md)*
 
-Harfang se lit comme la plupart des logiciels de courriel : les dossiers à gauche, la liste des messages au
-centre, le message ouvert à droite.
+Harfang se présente comme une page de bande dessinée. En haut, le bandeau : les modules (Courriel, Contacts, Agenda,
+Tâches) et la recherche. Dessous, « Écrire ! » et les onglets des dossiers de tous les jours (réception, à faire, vos
+favoris, brouillons, envoyés, archives, indésirables, corbeille) ; les autres sont dans le tiroir **Tous les dossiers**.
+Puis deux cases : la liste des messages et le message ouvert. Un message arrivé depuis moins d'un jour, et pas encore lu,
+porte une étoile « Nouveau ! ».
+
+Deux autres dispositions se choisissent dans **Paramètres → Apparence → Disposition**, sans rien changer aux fonctions :
+**le fil** (une seule colonne, les messages en bulles à côté du portrait de l'expéditeur, chacun s'ouvre à sa place) et
+**le kiosque** (les messages en cartes, le message ouvert à côté). Le choix vaut pour l'appareil où il est fait.
 
 ![La boîte de réception](../images/fr/boite-de-reception.jpg)
 
@@ -206,7 +213,7 @@ personne d'un appareil à l'autre, compte par compte.
   l'écoute (comptes locaux), sans notification.
 
 - **Dossiers** : clic droit sur un dossier (ou son bouton « ⋯ ») pour créer un sous-dossier, renommer,
-  supprimer, tout marquer comme lu, vider, ou l'ajouter aux **favoris** affichés en haut.
+  supprimer, tout marquer comme lu, vider, ou l'ajouter aux **favoris**, qui deviennent des onglets au-dessus de la liste.
 - **Partager un dossier** (même menu, « Partager… ») : quand votre serveur le permet (Stalwart, par exemple, ou un serveur IMAP
   qui connaît les droits d'accès), ouvrez un de vos dossiers à une autre personne du même serveur. Cherchez-la par son nom ou son
   adresse, puis choisissez « Peut lire », « Peut lire et classer » (ajouter, retirer, déplacer, marquer) ou « Peut tout faire »
@@ -245,7 +252,7 @@ L'assistant remplit les champs (de, à, objet, mots, dates, pièce jointe) : rel
 message. La palette de commandes y mène aussi : « Chercher en le disant… ».
 
 **Recherches enregistrées** : une recherche que vous refaites souvent se garde comme un dossier. Après avoir cherché,
-« Enregistrer la recherche », au-dessus des résultats, lui donne un nom ; elle paraît alors dans la colonne de gauche, sous
+« Enregistrer la recherche », au-dessus des résultats, lui donne un nom ; elle paraît alors dans le tiroir « Tous les dossiers », sous
 « Recherches », et se relance d'un clic, dans le même dossier ou dans tous les dossiers, comme au départ. Clic droit (ou « ⋯ »)
 pour la renommer ou la retirer. Elles suivent la personne d'un appareil à l'autre, compte par compte.
 
@@ -256,7 +263,7 @@ aussi.
 
 ## Écrire
 
-« Nouveau message » ouvre la rédaction ; Répondre, Répondre à tous et Transférer reprennent le message
+« Écrire ! » (sur un téléphone, le bouton en bas à droite) ouvre la rédaction ; Répondre, Répondre à tous et Transférer reprennent le message
 d'origine sous votre texte, images comprises. Si vous n'avez pas affiché les images externes de ce message,
 elles gardent leur place dans la rédaction sans être chargées, et accompagnent quand même l'envoi. Affichées, elles
 passent par le serveur Harfang dans la rédaction aussi ; le message envoyé garde leur adresse d'origine.
@@ -394,7 +401,7 @@ ou touche `T`. Aujourd'hui, demain, cette semaine, la semaine prochaine, une dat
 
 - L'échéance se voit sur la ligne et en tête du message, en rouge quand elle est passée. « Terminé » la retire ; « Annuler »
   revient en arrière.
-- Le dossier **À faire**, en haut à gauche, réunit ceux de tous les dossiers, du plus pressé au moins pressé : en retard,
+- L'onglet **À faire**, au-dessus de la liste, réunit ceux de tous les dossiers, du plus pressé au moins pressé : en retard,
   aujourd'hui, demain, cette semaine, plus tard, sans échéance. Son nombre compte ce qui est pour aujourd'hui ou en retard ; la
   boîte de réception le rappelle aussi.
 - **Le rappel** : le jour venu, à 9 h (ou à l'heure choisie), Harfang le dit, par une notification si la page n'est pas sous les
@@ -455,7 +462,7 @@ plus une fois par semaine à chaque personne, jamais à une liste ni à un robot
 
 ## Contacts
 
-Les boutons sous « Nouveau message » passent du courriel aux contacts et à l'agenda.
+Les modules du bandeau (en bas de l'écran, sur un téléphone) passent du courriel aux contacts, à l'agenda et aux tâches.
 
 ![Les contacts](../images/fr/contacts.jpg)
 
@@ -559,14 +566,14 @@ Des choses à faire qui ne viennent pas d'un courriel : payer une facture, rappe
 ## Boîtes partagées
 
 Une boîte que d'autres vous ont ouverte sur le serveur — « info@… », « ventes@… », un dossier public —
-paraît dans la colonne de gauche, sous **Boîtes partagées**. Harfang ne crée pas ces partages : c'est
+paraît dans le tiroir « Tous les dossiers », sous **Boîtes partagées**. Harfang ne crée pas ces partages : c'est
 l'administrateur du serveur de courriel qui les donne.
 
 - **Sur un serveur IMAP** (Dovecot, Cyrus…) : chaque boîte partagée se déplie sous son nom, avec ses
   dossiers ; un clic sur le nom la replie, et son nombre de non-lus reste en vue. Les dossiers publics y
   paraissent aussi.
-- **Sur un serveur JMAP** (Stalwart, Fastmail…) : un clic ouvre la boîte à la place de la vôtre. Le haut de
-  la colonne le rappelle (« Boîte partagée : info@… ») ; **Ma boîte** vous y ramène.
+- **Sur un serveur JMAP** (Stalwart, Fastmail…) : un clic ouvre la boîte à la place de la vôtre. Le haut du
+  tiroir des dossiers le rappelle (« Boîte partagée : info@… ») ; **Ma boîte** vous y ramène.
 - **On y travaille comme chez soi** : lire, classer, marquer. Ce qu'on y supprime va à *sa* corbeille (à la
   vôtre si elle n'en a pas) ; ce qu'on y archive, à *ses* archives — sans dossier d'archives, Harfang le dit
   plutôt que de sortir le message de la boîte commune.
@@ -597,8 +604,8 @@ y rattachez vos comptes de courriel — autant que vous voulez.
   réglages restent.
 
   ![L'ajout d'un compte de courriel](../images/fr/ajout-compte.jpg)
-- **Passer de l'un à l'autre** : la barre de gauche montre une pastille par compte, avec son titre et son
-  nombre de non-lus. Un clic ouvre ce compte ; celui qui est ouvert est rappelé au-dessus des dossiers. Leur
+- **Passer de l'un à l'autre** : une pastille par compte, au-dessus de la liste, avec son titre et son
+  nombre de non-lus. Un clic ouvre ce compte ; celui qui est ouvert est rappelé en haut du tiroir des dossiers. Leur
   ordre se change dans **Paramètres → Comptes de courriel**, en glissant un compte ou avec les flèches. Si un
   compte ne peut pas s'ouvrir, Harfang dit pourquoi et revient à celui que vous lisiez. Pendant l'ouverture
   d'un compte lent, vous pouvez en choisir un autre sans attendre.
@@ -641,7 +648,9 @@ haut du tiroir des dossiers.
 ## Sur téléphone
 
 Harfang s'adapte à l'écran : la liste occupe toute la largeur, et un message s'ouvre en plein écran avec la
-barre d'actions en bas.
+barre d'actions en bas. Les modules (Courriel, Contacts, Agenda, Tâches) sont dans une barre en bas de l'écran, sous le
+pouce ; les onglets des dossiers défilent au-dessus de la liste, et le bouton ☰, en haut à gauche, ouvre le tiroir de tous
+les dossiers.
 
 <img src="../images/fr/telephone-liste.jpg" alt="La liste sur téléphone" width="300"> <img src="../images/fr/telephone-message.jpg" alt="Un message sur téléphone" width="300">
 
@@ -824,7 +833,7 @@ affichées. Au clavier, les flèches passent d'une section à l'autre.
 
 | Groupe | Section | Contenu |
 |---|---|---|
-| Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), densité, langue, raccourcis |
+| Affichage | Apparence | Style (BD nocturne, ligne claire ou selon le système), disposition (la planche, le fil, le kiosque), densité, langue, raccourcis |
 | | Accessibilité | Taille du texte (jusqu'à 200 %), police plus lisible ou pour la dyslexie, mouvement réduit, contraste élevé, annonces du lecteur d'écran |
 | | Liste des messages | Aperçu du texte, avatars, regroupement par conversation, tri, actions rapides au survol, ce que fait un balayage vers la droite ou vers la gauche, étapes rapides |
 | | Lecture | Volet de lecture, ordre dans une conversation, marquer comme lu, images externes et images toujours permises, accusés de lecture, texte cité replié, liens ouverts sans paramètres de suivi, traduction proposée, assistant, logos des expéditeurs vérifiés, nouveaux expéditeurs triés d'abord, expéditeurs sans avertissement, conversations ignorées |
@@ -858,7 +867,7 @@ Web ouvre alors un nouveau message dans Harfang.
 
 Vos signatures, modèles, favoris, catégories, préférences de lecture, étapes rapides, recherches enregistrées et conversations
 ignorées vous suivent d'un appareil à l'autre, de même que vos réglages d'accessibilité : ce que vous changez sur l'un s'ajoute à ce que vous avez
-changé sur l'autre. La largeur des volets, le style, la taille du texte et les notifications restent propres à chaque appareil.
+changé sur l'autre. La largeur des volets, le style, la disposition, la taille du texte et les notifications restent propres à chaque appareil.
 
 **Se déconnecter** arrête les notifications de cet appareil et n'y laisse rien de personnel : ni signature, ni
 modèle, ni adresse apprise, ni pièce jointe, ni message gardé pour le hors ligne. Sans réseau, la session se ferme sur le serveur
@@ -868,6 +877,13 @@ personne qui se connecte sur le même navigateur n'hérite de rien.
 Le style « Ligne claire » est le pendant clair du style par défaut :
 
 ![Le style Ligne claire](../images/fr/ligne-claire.jpg)
+
+Les deux autres dispositions, à choisir dans **Apparence → Disposition** : le fil, une colonne de bulles, et le kiosque, un mur
+de cartes.
+
+![La disposition « le fil »](../images/fr/disposition-fil.jpg)
+
+![La disposition « le kiosque »](../images/fr/disposition-kiosque.jpg)
 
 ## Accessibilité
 

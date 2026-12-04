@@ -1,5 +1,5 @@
 // Harfang — application : connexion, dossiers, liste, lecture, actions.
-import { h, icon, ibtn, t, toast, copyText, menu, closeMenu, dialog, escapeHtml, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, debounce, lang, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
+import { h, icon, ibtn, t, toast, copyText, menu, closeMenu, dialog, escapeHtml, confirmDialog, promptDialog, prefs, savePrefs, applyPrefs, shortDate, fullDate, dateGroup, who, avatar, hueOf, skinNow, debounce, lang, locale, pullPrefs, refreshPrefs, onPrefs, ownPrefs, adoptDevice, undoLabel, scopePrefs, keepFocus, dayToUtc } from './ui.js';
 import { allCards, api, early, jmap, bind, setEmails, ref, blobUrl, dropStale, hurried, onOther, onUnauthorized, setCaps, setWho, has, CAP, diag, trace, setAccount, setViewed, mailPath } from './jmap.js';
 import { netDown, onNet, onWake, retryNow } from './net.js';
 import { follow } from './live.js';
@@ -106,10 +106,10 @@ const ALONE = (() => { const id = new URLSearchParams(location.search).get('brou
 if (ALONE) document.body.classList.add('alone');
 // Ces seuils suivent la taille du texte (voir acces.js), comme ceux de la feuille de style.
 const mobile = media('(max-width: 860px)');
-const narrow = media('(max-width: 1100px)'); // les dossiers s'ouvrent par-dessus le reste
 const low = media('(max-height: 580px)'); // téléphone couché : une petite fenêtre n'aurait pas de place pour le texte
 const canHover = matchMedia('(hover: hover)');
-const onePane = () => mobile.matches || prefs.pane === 'off';
+// Le fil n'a qu'une colonne : un message s'y ouvre à la place de la liste, comme sans volet de lecture.
+const onePane = () => mobile.matches || prefs.pane === 'off' || skinNow() === 'fil';
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
 export const isDark = () => prefs.theme === 'dark' || (prefs.theme === 'auto' && darkMq.matches);
 export const fail = (e) => { trace.warn('action impossible :', e?.message || e); if (!e?.auth) toast(t(e?.message || 'Erreur'), { error: true }); };
@@ -294,8 +294,6 @@ export function renderNav() {
   const favs = prefs.favs.map((id) => S.boxes.get(id)).filter(Boolean), saved = savedSearches();
   keepFocus(els.nav, () => els.nav.replaceChildren(...[
     L.on && accountBar('strip'), L.on && navHead(openSettings),
-    h('button.btn.primary.compose-btn', { type: 'button', onclick: () => compose('new') }, icon('compose'), h('span', t('Nouveau message'))),
-    h('div.modules', { role: 'group', 'aria-label': t('Modules') }, moduleButtons()),
     todoable() && h('div.tree', { role: 'tree', 'aria-label': t('À faire') }, todoEl()),
     favs.length > 0 && h('div.tree', { role: 'tree', 'aria-label': t('Favoris') }, h('div.nav-title', t('Favoris')), favs.map((b) => folderEl(b, 0, false, false, true))),
     saved.length > 0 && h('div.tree', { role: 'tree', 'aria-label': t('Recherches enregistrées') }, h('div.nav-title', t('Recherches')), saved.map(searchEl)),
@@ -304,8 +302,67 @@ export function renderNav() {
     h('button.navlink', { type: 'button', onclick: () => newFolder(null) }, icon('folderPlus', 16), h('span', t('Nouveau dossier'))),
     shared.length > 0 && h('div.nav-title', t('Boîtes partagées')),
     shared.length > 0 && h('div.tree', { role: 'tree', 'aria-label': t('Boîtes partagées') }, shared)].filter(Boolean)));
+  els.mods?.replaceChildren(...moduleButtons().filter(Boolean));
+  renderTabs();
 }
-// Une boîte partagée, dans la colonne de gauche : un clic l'ouvre (JMAP), ou montre et cache ses dossiers (IMAP).
+// ----- onglets des dossiers -----
+// Au-dessus de la liste : la réception, « À faire », les favoris, les dossiers de tous les jours, et celui qui est ouvert s'il
+// n'en est pas. Tous les autres sont dans le tiroir « Tous les dossiers », qui s'ouvre aussi quand on y amène un message.
+const TAB_NAME = { inbox: 'Réception', drafts: 'Brouillons', sent: 'Envoyés', archive: 'Archives', junk: 'Indésirables', trash: 'Corbeille' };
+function tabBoxes() {
+  const out = [], seen = new Set(), add = (b) => { if (b && !seen.has(b.id)) { seen.add(b.id); out.push(b); } };
+  add(role('inbox'));
+  for (const id of prefs.favs) add(S.boxes.get(id));
+  for (const r of ['drafts', 'sent', 'archive', 'junk', 'trash']) add(role(r));
+  if (!S.searchAll) add(S.boxes.get(S.boxId));
+  return out;
+}
+function tabEl(b) {
+  const active = b.id === S.boxId && !S.searchAll, r = roleOf(b), count = r === 'drafts' ? b.totalEmails : b.unreadEmails;
+  const el = h('button.ftab', {
+    type: 'button', 'aria-current': active ? 'page' : null, 'data-f': 'tab:' + b.id, title: boxName(b),
+    onclick: () => selectBox(b.id),
+    oncontextmenu: (e) => { e.preventDefault(); folderMenu(b, { x: e.clientX, y: e.clientY }); },
+    ondragover: (e) => { if (S.dragging && b.id !== S.boxId) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('is-drop'); } },
+    ondragleave: () => el.classList.remove('is-drop'),
+    ondrop: (e) => { e.preventDefault(); el.classList.remove('is-drop'); const rows = S.dragging; S.dragging = null; if (rows) moveRows(rows, b.id); },
+  }, icon(ROLE_ICON[r] || 'folder', 16), h('span.ftab-name', TAB_NAME[r] && !b.shared ? t(TAB_NAME[r]) : shortName(b)),
+  count ? h('span.ftab-n', { 'aria-label': r === 'drafts' ? (count > 1 ? t('{0} brouillons', count) : t('1 brouillon')) : count > 1 ? t('{0} non lus', count) : t('1 non lu') }, count > 999 ? '999+' : String(count)) : null);
+  return el;
+}
+// ----- le tiroir « Tous les dossiers » -----
+// Il s'ouvre par l'onglet « Tous les dossiers » ou, sur téléphone, par ☰. En se fermant, il ne perd pas le clavier qui s'y trouvait :
+// après un choix, celui-ci va à l'onglet de ce qu'on vient d'ouvrir ; sinon, au bouton qui avait ouvert le tiroir.
+let navFrom = null;
+const navOpen = () => document.body.classList.contains('nav-open');
+function navAria() { for (const b of document.querySelectorAll('.ftab-all, .top-menu')) b.setAttribute('aria-expanded', String(navOpen())); }
+function toggleNav(e) {
+  if (navOpen()) return closeNav();
+  navFrom = e?.currentTarget || null;
+  document.body.classList.add('nav-open'); navAria();
+}
+function closeNav(chose = false) {
+  if (!navOpen()) return;
+  const inside = !!els.nav?.contains(document.activeElement), from = navFrom;
+  document.body.classList.remove('nav-open'); navFrom = null; navAria();
+  if (!inside) return;
+  // Après un choix, les onglets se redessinent d'abord (renderNav) ; le clavier s'y pose ensuite.
+  queueMicrotask(() => {
+    const seen = (x) => !!x?.isConnected && x.getClientRects().length > 0;
+    [chose && els.tabs?.querySelector('.ftab[aria-current="page"]'), from, els.tabs?.querySelector('.ftab-all'), document.querySelector('.top-menu'), els.mods?.querySelector('[aria-pressed="true"]')]
+      .find(seen)?.focus();
+  });
+}
+function renderTabs() {
+  if (!els.tabs) return;
+  const n = (S.due?.late || 0) + (S.due?.today || 0), boxes = tabBoxes();
+  const todo = todoable() && h('button.ftab.is-todo', { type: 'button', 'aria-current': S.todo ? 'page' : null, 'data-f': 'tab:todo', onclick: () => showTodos() },
+    icon('todo', 16), h('span.ftab-name', t('À faire')), n ? h('span.ftab-n', { class: S.due.late ? 'is-late' : '', 'aria-label': n > 1 ? t('{0} pour aujourd’hui ou en retard', n) : t('1 pour aujourd’hui ou en retard') }, String(n)) : null);
+  const all = h('button.ftab.ftab-all', { type: 'button', 'data-f': 'tab:all', 'aria-controls': 'dossiers', 'aria-expanded': String(navOpen()), onclick: toggleNav,
+    ondragenter: (e) => { if (S.dragging && !navOpen()) toggleNav(e); } }, icon('folder', 16), h('span.ftab-name', t('Tous les dossiers')), icon('chevDown', 14));
+  keepFocus(els.tabs, () => els.tabs.replaceChildren(...[boxes[0] && tabEl(boxes[0]), todo, ...boxes.slice(1).map(tabEl), all].filter(Boolean)));
+}
+// Une boîte partagée, dans le tiroir des dossiers : un clic l'ouvre (JMAP), ou montre et cache ses dossiers (IMAP).
 function ownerEl(name, ic, key, fn, { closed = null, count = 0 } = {}) {
   const twisty = closed == null ? h('span.twisty') : h('button.twisty', { type: 'button', tabIndex: -1, 'aria-label': closed ? t('Développer') : t('Réduire'), onclick: (e) => { e.stopPropagation(); fn(); } }, icon(closed ? 'chevRight' : 'chevDown', 14));
   const el = h('div.folder.is-owner', {
@@ -329,7 +386,7 @@ function openSearch(x) {
   if (!x.all && x.box && S.boxes.has(x.box)) S.boxId = x.box;
   S.searchAll = !!x.all;
   if (S.view !== 'mail') setView('mail');
-  document.body.classList.remove('nav-open');
+  closeNav(true);
   setTitle(); renderReader();
   runSearch(x.q);
 }
@@ -362,13 +419,13 @@ function searchMenu(x, anchor) {
 }
 async function keepSearch() {
   const was = savedSearches().find(sameSearch);
-  if (was) { prefs.searches = savedSearches().filter((y) => y !== was); savePrefs(); renderNav(); renderListHead(); return toast(t('Recherche retirée de la colonne de gauche')); }
+  if (was) { prefs.searches = savedSearches().filter((y) => y !== was); savePrefs(); renderNav(); renderListHead(); return toast(t('Recherche retirée du tiroir des dossiers')); }
   const q = S.search, all = !!S.searchAll, box = all ? '' : S.boxId;
   const name = (await promptDialog(t('Enregistrer la recherche'), t('Nom'), q))?.trim();
   if (!name || q !== S.search) return;
   prefs.searches = [...savedSearches(), { id: Date.now().toString(36), name: name.slice(0, 80), q, all, box }].slice(-30);
   savePrefs(); renderNav(); renderListHead();
-  toast(t('Recherche enregistrée : elle se relance depuis la colonne de gauche.'));
+  toast(t('Recherche enregistrée : elle se relance depuis le tiroir « Tous les dossiers ».'));
 }
 // Ce qui est à faire, de tous les dossiers.
 function todoEl() {
@@ -381,7 +438,7 @@ export function showTodos() {
   S.sel.clear();
   if (S.view !== 'mail') setView('mail');
   els.search.value = '';
-  document.body.classList.remove('nav-open');
+  closeNav(true);
   renderNav(); setTitle(); renderReader();
   els.rows.scrollTop = 0;
   loadList();
@@ -512,7 +569,7 @@ function selectBox(id) {
   S.boxId = id; S.todo = false; S.search = ''; S.searchAll = false; S.filter = 'all'; S.cat = null;
   if (S.view !== 'mail') setView('mail'); S.sel.clear(); S.whole = false; S.openId = null; S.thread = null; S.anchor = null;
   els.search.value = '';
-  document.body.classList.remove('nav-open');
+  closeNav(true);
   renderNav(); setTitle(); renderReader();
   els.rows.scrollTop = 0;
   loadList();
@@ -765,7 +822,7 @@ function renderListHead() {
       S.cat && h('button.chipbtn', { type: 'button', 'aria-pressed': 'true', title: t('Retirer ce filtre'), onclick: () => { S.cat = null; loadList(); } },
         h('i.dot', { style: `--c:${catColor(S.cat)}` }), catName(S.cat), ' ×'),
       S.search && h('button.chipbtn.scope', { type: 'button', 'aria-pressed': String(S.searchAll), onclick: () => { S.searchAll = !S.searchAll; renderNav(); loadList(); } }, t('Tous les dossiers')),
-      S.search && !S.todo && h('button.chipbtn', { type: 'button', 'data-f': 'garder', 'aria-pressed': String(savedSearches().some(sameSearch)), title: savedSearches().some(sameSearch) ? t('Retirer de la colonne de gauche') : t('La garder dans la colonne de gauche, comme un dossier'), onclick: keepSearch },
+      S.search && !S.todo && h('button.chipbtn', { type: 'button', 'data-f': 'garder', 'aria-pressed': String(savedSearches().some(sameSearch)), title: savedSearches().some(sameSearch) ? t('Retirer du tiroir des dossiers') : t('La garder dans le tiroir des dossiers, comme un dossier'), onclick: keepSearch },
         icon('star', 14), savedSearches().some(sameSearch) ? t('Recherche enregistrée') : t('Enregistrer la recherche'))));
 }
 function sortMenu(anchor) {
@@ -830,7 +887,7 @@ function steady(box, draw) {
 // Mesurée une fois par disposition, sur quelques lignes : la changer ferait sauter la liste aussi.
 let sizedFor = '';
 function sizeRows() {
-  const how = [prefs.density, prefs.preview, prefs.avatars, mobile.matches].join();
+  const how = [prefs.density, prefs.preview, prefs.avatars, mobile.matches, skinNow()].join();
   if (how === sizedFor) return;
   const few = [...els.rows.querySelectorAll('.row:not(.skel)')].slice(0, 9).map((x) => x.offsetHeight).filter((n) => n > 20).sort((a, b) => a - b);
   if (few.length < 5) return;
@@ -867,6 +924,8 @@ function rowEl(box) {
   const name = person.map(who).join(', ') || (outgoing() ? t('(aucun destinataire)') : t('(expéditeur inconnu)'));
   const draft = !!e.keywords.$draft;
   const pinned = rowPinned(row), cats = rowCats(row), todo = todoIn(scope(row));
+  // « Nouveau ! » : pas encore lu, et arrivé depuis moins d'un jour.
+  const fresh = unread && !draft && !outgoing() && Date.now() - Date.parse(e.receivedAt) < 864e5;
   const quick = (ic, label, fn) => ibtn(ic, label, (ev) => { ev.stopPropagation(); fn(); }, { tabIndex: -1 });
   const QUICK = {
     archive: () => quick('archive', t('Archiver'), () => archiveRows([now()])),
@@ -882,7 +941,7 @@ function rowEl(box) {
     flagged && t('Avec indicateur'), pinned && t('Épinglé'), todo && (dueOf(todo) ? t('À faire : {0}', dueLabel(dueOf(todo))) : t('À faire')), e.keywords.$answered && t('Vous avez répondu'), ...cats.map(([key]) => catName(key))].filter(Boolean).join(', ');
   const el = h('div.row', {
     role: 'listitem', 'aria-label': said, tabIndex: open || (!S.openId && row === S.rows[0]) ? 0 : -1, 'aria-current': open ? 'true' : null, 'data-id': row.id, draggable: canHover.matches,
-    class: [unread && 'is-unread', checked && 'is-checked', open && 'is-open', pinned && 'is-pinned'].filter(Boolean).join(' '),
+    class: [unread && 'is-unread', fresh && 'is-new', checked && 'is-checked', open && 'is-open', pinned && 'is-pinned'].filter(Boolean).join(' '), style: `--hue:${hueOf(person[0])}`,
     onclick: (ev) => { if (el.dataset.held) { delete el.dataset.held; return; } onRowClick(ev, now()); },
     onkeydown: (ev) => { if (ev.target === el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.key === ' ' ? toggleSel(now()) : openRow(now()); } },
     oncontextmenu: (ev) => { ev.preventDefault(); rowMenu({ x: ev.clientX, y: ev.clientY }, S.sel.has(row.id) ? targets() : [now()]); },
@@ -907,6 +966,7 @@ function rowEl(box) {
         e.hasAttachment && h('span', { title: t('Pièce jointe') }, icon('clip', 14)),
         pinned && h('span.pinned', { title: t('Épinglé') }, icon('pin', 14)),
         flagged && h('span.flagged', { title: t('Avec indicateur') }, icon('flag', 14))),
+      fresh && h('span.new-star', { 'aria-hidden': 'true' }, t('Nouveau !')),
       h('time.row-date', { datetime: e.receivedAt, title: fullDate(e.receivedAt) }, shortDate(e.receivedAt))),
     h('div.row-subj', h('span', marked(e.subject || t('(sans objet)'))), todo && dueTag(todo), cats.map(([key]) => h('span.cat', { style: `--c:${catColor(key)}` }, catName(key))),
       snoozedUntil(e) > 0 && !e.keywords[BACK] && h('span.cat.snooze', { title: t('Reviendra dans la boîte de réception') }, icon('clock', 12), new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(snoozedUntil(e))))),
@@ -1457,10 +1517,9 @@ function applyLayout() {
   // Un filet à la couleur du compte ouvert, pour savoir d'un coup d'œil où l'on est.
   document.documentElement.style.setProperty('--acct', L.on && L.active ? COLORS[L.active.color] || 'transparent' : 'transparent');
   const main = app.querySelector('.main');
-  if (main) { main.dataset.pane = prefs.pane; main.style.setProperty('--list-w', px(prefs.listWidth) + 'px'); }
+  if (main) { main.dataset.pane = skinNow() === 'fil' ? 'off' : prefs.pane; main.style.setProperty('--list-w', px(prefs.listWidth) + 'px'); }
   app.querySelector('.split')?.setAttribute('aria-valuenow', String(prefs.listWidth));
   document.body.dataset.view = S.view;
-  document.body.classList.toggle('nav-closed', !prefs.navOpen);
 }
 // Un compte qui s'ouvre repart de rien : aucun geste ne peut viser l'ancien.
 function blank() {
@@ -1625,7 +1684,7 @@ export async function setView(view, whole = false, more = {}) {
   // Une rédaction en cours reste sous la main, rangée ; s'il n'y a rien d'écrit, elle se ferme. (« whole » : on la reprend en grand.)
   if (!whole && composer.isActive() && !(await composer.aside())) return;
   S.view = view;
-  document.body.classList.remove('nav-open');
+  closeNav(true);
   applyLayout(); renderNav();
   const base = moduleCtx(), ctx = { ...base, extra: [todoable() && todoSource((compte, message) => openNotified({ compte, message })), tasksHere() && taskSource(base)].filter(Boolean), ...more };
   L.allOn = view === 'all';
@@ -1712,7 +1771,7 @@ function onKey(e) {
     t: () => tg.length && todoable() && !S.whole && todoMenu(els.cmd.querySelector('[data-k=todo]') || els.cmd, tg.map((r) => r.email), tg.flatMap(scope)),
     x: () => rowById(S.openId) && toggleSel(rowById(S.openId)),
     '/': () => els.search.focus(), '?': showShortcuts,
-    Escape: () => { if (S.sel.size) { S.sel.clear(); afterSelect(); } else if (document.body.classList.contains('nav-open')) document.body.classList.remove('nav-open'); else if (S.openId && !composer.isOpen()) closeReader(); },
+    Escape: () => { if (S.sel.size) { S.sel.clear(); afterSelect(); } else if (navOpen()) closeNav(); else if (S.openId && !composer.isOpen()) closeReader(); },
   };
   const fn = map[key];
   if (!fn) return;
@@ -1742,7 +1801,7 @@ function layersOpen() {
   on(onePane() && S.view === 'mail' && (S.thread || (S.openId && !composer.isOpen())) && !S.sel.size, closeReader);
   on(phone && S.sel.size, () => { S.sel.clear(); afterSelect(); });
   on(composer.isOpen(), () => composer.close());
-  on(narrow.matches && document.body.classList.contains('nav-open'), () => document.body.classList.remove('nav-open'));
+  on(navOpen(), () => closeNav());
   return list;
 }
 
@@ -1751,7 +1810,10 @@ function layersOpen() {
 function buildShell() {
   els.search = h('input', { type: 'search', placeholder: t('Rechercher'), 'aria-label': t('Rechercher dans le courrier'), enterkeyhint: 'search', autocomplete: 'off' });
   els.search.addEventListener('search', () => { if (!els.search.value && S.search) runSearch(''); });
-  els.nav = h('nav.nav', { 'aria-label': t('Dossiers') });
+  els.nav = h('nav.nav', { id: 'dossiers', 'aria-label': t('Dossiers') });
+  els.mods = h('div.modules', { role: 'group', 'aria-label': t('Modules') });
+  els.tabs = h('nav.ftabs', { 'aria-label': t('Dossiers principaux') });
+  els.write = h('button.btn.primary.compose-btn', { type: 'button', 'data-hint': t('Écrire à quelqu’un…'), onclick: () => compose('new') }, icon('compose'), h('span', t('Écrire !')));
   els.cmd = h('div.cmdbar', { role: 'toolbar', 'aria-label': t('Actions sur les messages') });
   els.listHead = h('div.list-head');
   els.rows = h('div.rows', { role: 'list', 'aria-label': t('Messages') });
@@ -1795,11 +1857,10 @@ function buildShell() {
     ]) }, avatar(me));
   app.replaceChildren(
     h('header.top',
-      ibtn('menu', t('Afficher ou masquer les dossiers'), () => {
-        if (narrow.matches) document.body.classList.toggle('nav-open');
-        else { prefs.navOpen = !prefs.navOpen; savePrefs(); applyLayout(); }
-      }),
-      h('a.brand', { href: '/', 'aria-label': 'Harfang' }, h('img', { src: ICON, alt: '', width: '28', height: '28' }), h('span', 'Harfang')),
+      // Les dossiers sont dans un tiroir, sur tous les écrans (voir aussi l'onglet « Tous les dossiers »).
+      ibtn('menu', t('Afficher ou masquer les dossiers'), toggleNav, { class: 'top-menu', 'aria-controls': 'dossiers', 'aria-expanded': 'false' }),
+      h('a.brand', { href: '/', 'aria-label': 'Harfang' }, h('img.brand-icon', { src: ICON, alt: '', width: '28', height: '28' }), h('img.brand-owl', { src: LOGO, alt: '', width: '52', height: '52' }), h('span', 'Harfang')),
+      els.mods,
       h('form.search', { role: 'search', onsubmit: (e) => { e.preventDefault(); if (S.view !== 'mail') setView('mail'); runSearch(els.search.value); els.search.blur(); } }, icon('search'), els.search,
         ibtn('sort', t('Recherche avancée'), () => advancedSearch(), { class: 'search-adv' })),
       h('div.top-actions',
@@ -1808,9 +1869,11 @@ function buildShell() {
         account)),
     els.net = h('div.netbar', { role: 'status' }),
     h('div.body', { class: L.on ? 'has-rail' : '' },
+      els.write,
       L.on && accountBar('rail'),
+      els.tabs,
       els.nav,
-      h('div.scrim', { onclick: () => document.body.classList.remove('nav-open') }),
+      h('div.scrim', { onclick: () => closeNav() }),
       h('main.main', els.cmd,
         h('div.panes', h('section.list', { 'aria-label': t('Liste des messages') }, els.listHead, els.pull, els.rows), split, els.reader, els.compose)),
       els.alt,

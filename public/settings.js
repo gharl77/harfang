@@ -67,6 +67,8 @@ export function openSettings(ctx) {
         [['', t('Selon le navigateur')], ['fr', 'Français'], ['en', 'English']].map(([v, l]) => h('option', { value: v, selected: was === v, lang: v || null }, l)));
       return [
         field(t('Style'), select('theme', [['dark', t('BD nocturne (sombre)')], ['light', t('Ligne claire (clair)')], ['auto', t('Selon le système')]])),
+        field(t('Disposition'), select('skin', [['planche', t('La planche')], ['fil', t('Le fil')], ['kiosque', t('Le kiosque')]]),
+          t('La planche : la liste et le message côte à côte. Le fil : une seule colonne, les messages en bulles, chacun s’ouvre à sa place. Le kiosque : les messages en cartes, le message ouvert à côté. Toutes les fonctions restent les mêmes.')),
         field(t('Densité de la liste'), select('density', [['roomy', t('Aérée')], ['cozy', t('Confortable')], ['compact', t('Compacte')]])),
         field(t('Langue'), pick), apply,
         field(t('Raccourcis clavier à une touche'), toggle('keys'), [t('Par exemple R pour répondre. Les flèches et Échap restent actifs.'),

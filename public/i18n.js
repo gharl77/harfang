@@ -686,8 +686,8 @@ Object.assign(EN, {
   'Personnes': 'People', 'Recherches enregistrées': 'Saved searches', 'Recherches': 'Searches',
   '« {0} », dans tous les dossiers': '“{0}”, in all folders', '« {0} », dans « {1} »': '“{0}”, in “{1}”', 'le dossier ouvert': 'the open folder',
   'Actions de la recherche « {0} »': 'Actions for the search “{0}”', 'Renommer la recherche': 'Rename the search', 'Enregistrer la recherche': 'Save the search',
-  'Recherche retirée de la colonne de gauche': 'Search removed from the left column', 'Recherche enregistrée : elle se relance depuis la colonne de gauche.': 'Search saved: run it again from the left column.',
-  'Retirer de la colonne de gauche': 'Remove from the left column', 'La garder dans la colonne de gauche, comme un dossier': 'Keep it in the left column, like a folder',
+  'Recherche retirée du tiroir des dossiers': 'Search removed from the folder drawer', 'Recherche enregistrée : elle se relance depuis le tiroir « Tous les dossiers ».': 'Search saved: run it again from the “All folders” drawer.',
+  'Retirer du tiroir des dossiers': 'Remove from the folder drawer', 'La garder dans le tiroir des dossiers, comme un dossier': 'Keep it in the folder drawer, like a folder',
   'Recherche enregistrée': 'Saved search',
   'Ignorer la conversation': 'Ignore conversation', 'Ne plus ignorer la conversation': 'Stop ignoring conversation',
   'Ce compte n’a pas de dossier des éléments supprimés.': 'This account has no deleted items folder.',
@@ -1379,4 +1379,17 @@ Object.assign(EN, {
   'Bouton « Envoyer et archiver »': '“Send and archive” button',
   'Dans une réponse ou un transfert : le message part, et sa conversation quitte la boîte de réception pour les archives. Raccourci : Ctrl + Maj + Entrée.':
     'When replying or forwarding: the message is sent, and its conversation leaves the inbox for the archive. Shortcut: Ctrl + Shift + Enter.',
+});
+
+// Les trois dispositions : la planche, le fil, le kiosque (voir SKINS dans ui.js).
+Object.assign(EN, {
+  'Écrire !': 'Write!',
+  'Écrire à quelqu’un…': 'Write to someone…',
+  'Dossiers principaux': 'Main folders',
+  'Réception': 'Inbox', 'Envoyés': 'Sent', 'Corbeille': 'Trash',
+  'Nouveau !': 'New!',
+  'Disposition': 'Layout',
+  'La planche': 'The comic page', 'Le fil': 'The scroll', 'Le kiosque': 'The newsstand',
+  'La planche : la liste et le message côte à côte. Le fil : une seule colonne, les messages en bulles, chacun s’ouvre à sa place. Le kiosque : les messages en cartes, le message ouvert à côté. Toutes les fonctions restent les mêmes.':
+    'The comic page: the list and the message side by side. The scroll: a single column, messages in speech bubbles, each opening in its place. The newsstand: messages as cards, the open message beside them. Every feature stays the same.',
 });

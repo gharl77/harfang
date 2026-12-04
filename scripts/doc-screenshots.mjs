@@ -152,6 +152,19 @@ async function capture(lang, browser) {
     await browser.run(ROW(en ? 'cottage' : 'chalet'));
     await browser.shot(file('boite-de-reception'));
 
+    // Les deux autres dispositions (voir SKINS dans ui.js), tant que les nouveaux messages portent leur étoile ; la planche revient ensuite.
+    browser.at(`${lang} dispositions`);
+    const SKIN = (skin) => `localStorage.setItem('harfang.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}'), skin: ${JSON.stringify(skin)} }));`;
+    await browser.run(SKIN('fil'));
+    await browser.open(base + '/', 2500);
+    await browser.shot(file('disposition-fil'));
+    await browser.run(SKIN('kiosque'));
+    await browser.open(base + '/', 2500);
+    await browser.run(ROW(en ? 'cottage' : 'chalet'));
+    await browser.shot(file('disposition-kiosque'));
+    await browser.run(SKIN('planche'));
+    await browser.open(base + '/', 2500);
+
     browser.at(`${lang} message`);
     await browser.run(ROW('Hydro'));
     await browser.shot(file('message'));

@@ -175,7 +175,7 @@ try {
 
   // ----- contacts -----
   r = await step('gros carnet', `
-    $$('.mods button, .nav button, .rail button').find((b) => b.getAttribute('aria-label') === 'Contacts' || b.title === 'Contacts' || b.textContent.trim() === 'Contacts').click(); await until(() => $$('.c-row').length > 1000, 12000); const n = $$('.c-row').length;
+    $$('.top .modules button, .nav button, .rail button').find((b) => b.getAttribute('aria-label') === 'Contacts' || b.title === 'Contacts' || b.textContent.trim() === 'Contacts').click(); await until(() => $$('.c-row').length > 1000, 12000); const n = $$('.c-row').length;
     const s = $('.mod-search input'), find = async (q) => { type(s, q); await wait(150); return $$('.c-row strong').map((x) => x.textContent); };
     const out = { n, accents: await find('lea fort'), phone: await find('418 555-0142'), org: await find('menuiserie') }; await find(''); return out;`);
   ok(r?.n === 1203, 'un carnet de 1 203 fiches s’ouvre en entier, page après page', r?.n);
@@ -192,13 +192,13 @@ try {
   ok(r?.rene?.name.components?.map((x) => x.value).join() === 'M.,René,Lévesque' && r.rene.phones.p1.features?.mobile && r.rene.notes.n1.note === 'Une note qui se poursuit plus loin' && r.zoe?.phones.p1.number === '+1-418-555-0199' && r.zoe.emails.e1.contexts?.work, '… prénom, nom, usages et notes rangés à leur place', r);
 
   r = await step('suggestions', `
-    $$('.mods button, .nav button, .rail button').find((b) => /Courriel/.test(b.getAttribute('aria-label') || b.title || b.textContent)).click(); await until(() => rows() > 3); $('.compose-btn').click(); await until(() => $('.comp-editor')); const i = $('.comp-fields .recips input'); await wait(200); const before = $('#harfang-contacts').childElementCount;
+    $$('.top .modules button, .nav button, .rail button').find((b) => /Courriel/.test(b.getAttribute('aria-label') || b.title || b.textContent)).click(); await until(() => rows() > 3); $('.compose-btn').click(); await until(() => $('.comp-editor')); const i = $('.comp-fields .recips input'); await wait(200); const before = $('#harfang-contacts').childElementCount;
     i.focus(); i.value = 'personne 0007'; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(150); const hit = [...$('#harfang-contacts').options].map((o) => o.value); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); await shut(); return { before, hit };`);
   ok(r?.hit.join() === 'Personne 0007 <personne7@exemple.test>' && r.before <= 400, 'les suggestions couvrent tout le carnet, pas seulement ses premières fiches', r);
 
   // ----- écrire : barré, surligné, tableau ; importance et accusé de lecture, gardés avec le brouillon -----
   r = await step('mise en forme', `
-    $$('.mods button, .nav button, .rail button').find((b) => /Courriel/.test(b.getAttribute('aria-label') || b.title || b.textContent))?.click(); await until(() => rows() > 3);
+    $$('.top .modules button, .nav button, .rail button').find((b) => /Courriel/.test(b.getAttribute('aria-label') || b.title || b.textContent))?.click(); await until(() => rows() > 3);
     $('.compose-btn').click(); await until(() => $('.comp-editor'));
     const ed = $('.comp-editor'), tl = (name) => $$('.comp-tools .tool').find((b) => b.getAttribute('aria-label') === name), pickItem = (re) => until(() => $$('.menu .menu-item').find((b) => re.test(b.textContent)));
     const subject = $('.comp-subject'); subject.value = 'Mise en forme'; subject.dispatchEvent(new Event('input', { bubbles: true }));

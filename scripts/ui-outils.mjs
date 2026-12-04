@@ -21,7 +21,7 @@ const MORE = HELP + `
   const accountMenu = async (label) => { $('.account').click(); (await item(label)).click(); };
   const settings = async (tab) => { $$('.top-actions .ibtn')[1].click(); await until(() => dlg()); byText('.set-tab', tab).click(); await wait(300); };
   const person = async (n = 0, sel = '.msg-from .msg-name') => { $$(sel)[n].click(); await until(() => $('.menu')); };
-  const view = async (name) => { $$('.mods button, .nav button, .rail button').find((b) => b.getAttribute('aria-label') === name || b.title === name || b.textContent.trim() === name).click(); await wait(400); };
+  const view = async (name) => { $$('.top .modules button, .nav button, .rail button').find((b) => b.getAttribute('aria-label') === name || b.title === name || b.textContent.trim() === name).click(); await wait(400); };
   const cards = async () => (await jm([['ContactCard/query', {}, 'q'], ['ContactCard/get', { '#ids': { resultOf: 'q', name: 'ContactCard/query', path: '/ids' } }, 'c']]))[1][1].list;
   const pressEnter = (el) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   const picture = async (w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, w / 2, h); g.fillStyle = '#36c'; g.fillRect(w / 2, 0, w / 2, h); return new Promise((r) => cv.toBlob(r, 'image/png')); };
@@ -113,7 +113,7 @@ try {
     $('[data-f=garder]').click(); await until(() => !$('[data-f^="search:"]'), 4000);
     return { kept, found, pressed, left: (await module('ui.js')).prefs.searches.length };`);
   ok(r?.kept?.[0]?.join() === 'De Léa,Léa,false' && r.found && r.pressed === 'true' && r.left === 0,
-    'recherche enregistrée : gardée comme un dossier dans la colonne de gauche, relancée d’un clic, retirée d’un autre', r);
+    'recherche enregistrée : gardée comme un dossier dans le tiroir des dossiers, relancée d’un clic, retirée d’un autre', r);
   r = await step('conversation ignorée', `
     // (Pas de « Collègue » : la règle « Collègues », plus haut, rangerait le fil dans Projets à la prochaine actualisation.)
     const voisin = [{ name: 'Voisin', email: 'voisin@x.test' }];

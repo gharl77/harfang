@@ -2,8 +2,14 @@
 
 *[Français](../fr/guide.md)*
 
-Harfang reads like most mail software: folders on the left, the message list in the middle, the open
-message on the right.
+Harfang looks like a comic-book page. At the top, the masthead: the modules (Mail, Contacts, Calendar, Tasks) and the
+search. Below it, “Write!” and tabs for the everyday folders (inbox, to do, your favorites, drafts, sent, archive, junk,
+trash); the others are in the **All folders** drawer. Then two panels: the message list and the open message. A message
+that arrived less than a day ago, and is still unread, wears a “New!” star.
+
+Two other layouts can be picked in **Settings → Appearance → Layout**, with no change to what Harfang does: **the scroll**
+(a single column, messages as speech bubbles beside the sender's portrait, each one opening in place) and **the
+newsstand** (messages as cards, the open message beside them). The choice applies to the device where it is made.
 
 ![The inbox](../images/en/boite-de-reception.jpg)
 
@@ -195,7 +201,7 @@ time. They follow the person from one device to another, account by account.
   care of it for watched accounts (local accounts), without a notification.
 
 - **Folders**: right-click a folder (or its “⋯” button) to create a subfolder, rename, delete, mark all as
-  read, empty, or add it to the **favorites** shown at the top.
+  read, empty, or add it to the **favorites**, which become tabs above the list.
 - **Sharing a folder** (same menu, “Share…”): when your server allows it (Stalwart, for instance, or an IMAP server that knows
   access rights), open one of your folders to another person on the same server. Look them up by name or address, then pick
   “Can read”, “Can read and file” (add, remove, move, flag) or “Can do everything” (also subfolders, rename, delete, share in
@@ -232,7 +238,7 @@ sentence goes to the model, with today's date (to understand “last week”); n
 too: “Search by describing…”.
 
 **Saved searches**: a search you run often can be kept like a folder. After searching, “Save the search”, above the results,
-gives it a name; it then appears in the left column, under “Searches”, and runs again in one click, in the same folder or in all
+gives it a name; it then appears in the “All folders” drawer, under “Searches”, and runs again in one click, in the same folder or in all
 folders, as it did at first. Right-click (or “⋯”) to rename or remove it. They follow the person from one device to another,
 account by account.
 
@@ -242,7 +248,7 @@ a message meanwhile. With Gmail, archived messages are found too.
 
 ## Writing
 
-“New message” opens the editor; Reply, Reply all and Forward include the original message under your text,
+“Write!” (on a phone, the button at the bottom right) opens the editor; Reply, Reply all and Forward include the original message under your text,
 images included. If you have not shown that message's external images, they keep their place in the editor
 without being loaded, and still go with what you send. Once shown, they go through the Harfang server in the editor too;
 the message you send keeps their original address.
@@ -369,7 +375,7 @@ or the `T` key. Today, tomorrow, this week, next week, a date and time of your c
 ![The “To do” list](../images/en/a-faire.jpg)
 
 - The due date shows on the row and at the top of the message, in red once it has passed. “Done” removes it; “Undo” goes back.
-- The **To do** folder, top left, gathers those of every folder, most urgent first: overdue, today, tomorrow, this week, later, no
+- The **To do** tab, above the list, gathers those of every folder, most urgent first: overdue, today, tomorrow, this week, later, no
   due date. Its number counts what is due today or overdue; the inbox reminds you too.
 - **The reminder**: on the day, at 9 a.m. (or at the time you chose), Harfang tells you, with a notification if the page is not in
   front of you. With local accounts, a watched account notifies even when Harfang is closed.
@@ -426,7 +432,7 @@ each person, never to a list or a robot, and only to those who write to you dire
 
 ## Contacts
 
-The buttons under “New message” switch between mail, contacts and calendar.
+The modules in the masthead (at the bottom of the screen, on a phone) switch between mail, contacts, calendar and tasks.
 
 ![Contacts](../images/en/contacts.jpg)
 
@@ -524,13 +530,13 @@ to the calendar. (For a message to deal with, see [To do](#to-do).)
 ## Shared mailboxes
 
 A mailbox others opened to you on the server — “info@…”, “sales@…”, a public folder — appears in the
-left column, under **Shared mailboxes**. Harfang does not create these shares: the mail server's
+“All folders” drawer, under **Shared mailboxes**. Harfang does not create these shares: the mail server's
 administrator grants them.
 
 - **On an IMAP server** (Dovecot, Cyrus…): each shared mailbox unfolds under its name, with its folders; a
   click on the name folds it, and its unread count stays in view. Public folders appear there too.
 - **On a JMAP server** (Stalwart, Fastmail…): a click opens the mailbox in place of yours. The top of the
-  column says so (“Shared mailbox: info@…”); **My mailbox** takes you back.
+  folder drawer says so (“Shared mailbox: info@…”); **My mailbox** takes you back.
 - **Work in it as at home**: read, file, mark. What you delete there goes to *its* trash (to yours if it has
   none); what you archive, to *its* archive — without an archive folder, Harfang says so rather than take
   the message out of the common mailbox.
@@ -559,8 +565,8 @@ accounts — as many as you like.
   Harfang in, **Reconnect** is enough: the account and its settings stay.
 
   ![Adding a mail account](../images/en/ajout-compte.jpg)
-- **Switching**: the bar on the left shows one badge per account, with its title and its unread count. A
-  click opens that account; the open one is recalled above the folders. Their order is changed in
+- **Switching**: one badge per account, above the list, with its title and its unread count. A
+  click opens that account; the open one is recalled at the top of the folder drawer. Their order is changed in
   **Settings → Mail accounts**, by dragging an account or with the arrows. If an account cannot be opened,
   Harfang says why and goes back to the one you were reading. While a slow account opens, you can pick another
   one without waiting.
@@ -600,7 +606,8 @@ drawer.
 ## On a phone
 
 Harfang adapts to the screen: the list takes the full width, and a message opens full screen with the
-action bar at the bottom.
+action bar at the bottom. The modules (Mail, Contacts, Calendar, Tasks) sit in a bar at the bottom of the screen, under
+your thumb; the folder tabs scroll above the list, and the ☰ button, top left, opens the drawer with every folder.
 
 <img src="../images/en/telephone-liste.jpg" alt="The list on a phone" width="300"> <img src="../images/en/telephone-message.jpg" alt="A message on a phone" width="300">
 
@@ -778,7 +785,7 @@ arrow keys move from one section to the next.
 
 | Group | Section | Content |
 |---|---|---|
-| Display | Appearance | Style (night comic, clear line or match system), density, language, shortcuts |
+| Display | Appearance | Style (night comic, clear line or match system), layout (the comic page, the scroll, the newsstand), density, language, shortcuts |
 | | Accessibility | Text size (up to 200%), more legible or dyslexia font, reduced motion, high contrast, screen reader announcements |
 | | Message list | Message preview, avatars, conversation grouping, sorting, quick actions on hover, what a swipe right or left does, quick steps |
 | | Reading | Reading pane, order within a conversation, mark as read, external images and images always allowed, read receipts, folded quoted text, links opened without tracking parameters, translation offer, assistant, verified senders’ logos, new senders screened first, senders without warnings, ignored conversations |
@@ -811,7 +818,7 @@ opens a new message in Harfang.
 
 Your signatures, templates, favorites, categories, reading preferences, quick steps, saved searches and ignored conversations
 follow you from one device to another, and so do your accessibility settings: what you change on one adds to what you changed on the other.
-Pane widths, style, text size and notifications stay specific to each device.
+Pane widths, style, layout, text size and notifications stay specific to each device.
 
 **Signing out** stops this device's notifications and leaves nothing personal on it: no signature, template,
 learned address, attachment or message kept for offline use. Without a network, the session is closed on the server as soon as it
@@ -821,6 +828,13 @@ with the same browser inherits nothing.
 The “Clear line” style is the light counterpart of the default style:
 
 ![The Clear line style](../images/en/ligne-claire.jpg)
+
+The two other layouts, chosen in **Appearance → Layout**: the scroll, a column of speech bubbles, and the newsstand, a wall of
+cards.
+
+![The “scroll” layout](../images/en/disposition-fil.jpg)
+
+![The “newsstand” layout](../images/en/disposition-kiosque.jpg)
 
 ## Accessibility
 

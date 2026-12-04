@@ -10,6 +10,7 @@ import { applyAccess, px } from './acces.js';
 // ---------- préférences ----------
 const DEFAULTS = {
   theme: 'dark', density: 'cozy', pane: 'right', lang: '', images: 'known', signature: '', notify: false, listWidth: 400, navOpen: true, closed: [],
+  skin: 'planche', // la disposition (voir SKINS) : « planche », « fil » ou « kiosque »
   preview: '1', avatars: 'on', threads: 'on', sort: 'date', convOrder: 'newest', markRead: 'now', afterDelete: 'next',
   signatures: {}, font: 'system', fontSize: '11', undoSend: '0', replyAll: 'off', quick: ['archive', 'trash', 'read', 'flag'],
   swipeRight: 'archive', swipeLeft: 'trash', // balayer une ligne au doigt (voir gestures.js) : l'action de chaque sens, ou « none »
@@ -38,11 +39,15 @@ const DEFAULTS = {
   textSize: '100', uiFont: 'style', motion: 'auto', contrast: 'auto', announce: 'on',
 };
 // Ceux-ci tiennent à l'appareil, quelle que soit la personne ; le reste est à elle.
-const DEVICE = ['theme', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look', 'notifDetail', 'notifBadge', 'notifQuiet', 'notifFrom', 'notifTo', 'calMode', 'textSize'];
+const DEVICE = ['theme', 'skin', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look', 'notifDetail', 'notifBadge', 'notifQuiet', 'notifFrom', 'notifTo', 'calMode', 'textSize'];
 export const prefs = (() => {
   try { return { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}') }; } catch { return structuredClone(DEFAULTS); }
 })();
 const store = () => { try { localStorage.setItem('harfang.prefs', JSON.stringify(prefs)); } catch {} };
+// Les trois dispositions : la planche (liste et lecture côte à côte), le fil (une colonne de bulles), le kiosque (des cartes).
+// Elles ne changent que l'allure : chaque fonction reste là où on la cherche.
+export const SKINS = ['planche', 'fil', 'kiosque'];
+export const skinNow = () => (SKINS.includes(prefs.skin) ? prefs.skin : 'planche');
 // Passage au look BD : le style nocturne devient le choix de départ, une seule fois.
 if (prefs.look !== 'bd') { prefs.look = 'bd'; prefs.theme = 'dark'; store(); }
 
@@ -230,6 +235,7 @@ export function applyPrefs() {
   const r = document.documentElement;
   r.lang = lang();
   r.dataset.theme = prefs.theme;
+  r.dataset.skin = skinNow();
   r.dataset.density = prefs.density;
   r.dataset.preview = prefs.preview;
   r.dataset.avatars = prefs.avatars;
@@ -567,10 +573,14 @@ export function initials(a) {
   const parts = s.split(/[\s._@-]+/).filter(Boolean);
   return ((parts[0]?.[0] || '?') + (parts.length > 1 ? parts[1][0] : '')).toUpperCase();
 }
-export function avatar(a, size = '') {
+// La teinte d'une personne : la même pour ses initiales et, dans le kiosque, pour le haut de sa carte.
+export function hueOf(a) {
   let hue = 0;
   for (const c of (a?.email || who(a) || '?').toLowerCase()) hue = (hue * 31 + c.charCodeAt(0)) % 360;
-  const el = h('span.avatar', { class: size, style: `--hue:${hue}`, 'aria-hidden': 'true' }, initials(a));
+  return hue;
+}
+export function avatar(a, size = '') {
+  const el = h('span.avatar', { class: size, style: `--hue:${hueOf(a)}`, 'aria-hidden': 'true' }, initials(a));
   if (a?.photo) putPhoto(el, a.photo);
   return el;
 }

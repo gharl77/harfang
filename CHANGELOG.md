@@ -2,6 +2,69 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+Un nouveau visage, moins proche d'Outlook et toujours en bande dessinée. Les fonctions ne changent pas, et le contenu des
+courriels reste tel qu'il est arrivé.
+
+**L'allure**
+
+- **La planche**, la nouvelle allure de départ : l'écran devient une page de BD. Un bandeau doré, cerné d'encre, porte le
+  harfang, les modules (Courriel, Contacts, Agenda, Tâches) en onglets et la recherche ; « Écrire ! » éclate dans une étoile ;
+  la liste et le message ouvert sont deux cases posées sur une gouttière tramée, le nom du dossier en cartouche, les actions en
+  lettrage BD.
+- **Plus de colonne de dossiers** : ceux de tous les jours (réception, à faire, favoris, brouillons, envoyés, archives,
+  indésirables, corbeille, et celui qui est ouvert) deviennent des onglets au-dessus de la liste, avec leurs nombres. Les autres,
+  les recherches enregistrées et les boîtes partagées sont dans le tiroir **Tous les dossiers**, qui s'ouvre aussi quand on y
+  amène un message. Un message déposé sur un onglet y est rangé ; le clic droit d'un onglet donne le menu du dossier.
+- **« Nouveau ! »** : un message pas encore lu, arrivé depuis moins d'un jour, porte une étoile dorée.
+- **Les comptes locaux** : leurs pastilles se rangent au-dessus des onglets, avec leur nom et leurs non-lus.
+- **Deux autres dispositions**, dans Paramètres → Apparence → **Disposition** (pour cet appareil) : **le fil**, une seule
+  colonne comme un webtoon, les messages en bulles à côté du portrait de l'expéditeur, sous des cartouches (« Aujourd'hui »,
+  « Hier »), chacun s'ouvrant à sa place, et « Écrire à quelqu'un… » en bulle ; **le kiosque**, un mur de cartes de collection
+  (la couleur de l'expéditeur en tête, l'étoile « Nouveau ! » en coin), les dossiers en étiquettes de rayon, le message ouvert
+  posé comme un album sur une pile de pages, sous une enseigne noir et or.
+- **Sur téléphone** : les modules passent dans une barre en bas de l'écran, sous le pouce ; les onglets des dossiers défilent
+  au-dessus de la liste ; le bouton pour écrire prend la forme de la disposition (étoile, billet doré, bulle). Les comptes
+  restent en haut du tiroir.
+- Les deux styles, BD nocturne et ligne claire, valent pour les trois dispositions.
+- Au clavier, le tiroir des dossiers se referme avec Échap et rend la main au bouton qui l'a ouvert ; un dossier choisi dans
+  le tiroir passe la main à son onglet. Les boutons qui l'ouvrent disent s'il est ouvert. En contraste élevé (couleurs
+  imposées), l'étoile et le billet redeviennent de simples boutons et l'onglet ouvert est surligné.
+- **Tests** : deux parcours d'interface pour les dispositions (onglets, tiroir, étoiles « Nouveau ! », passage de l'une à
+  l'autre, puis le téléphone : barre des modules, bouton pour écrire, lecture) et une vérification de plus pour le clavier
+  dans le tiroir ; les parcours existants suivent les modules, « Écrire ! » et les dossiers à leur nouvelle place.
+
+A new face, less like Outlook and still a comic book. Nothing Harfang does changes, and the content of emails stays as it
+arrived.
+
+**The look**
+
+- **The comic page**, the new starting look: the screen becomes a comic-book page. A golden masthead, outlined in ink,
+  carries the owl, the modules (Mail, Contacts, Calendar, Tasks) as tabs and the search; “Write!” bursts out of a star; the
+  list and the open message are two panels on a dotted gutter, the folder name in a caption box, the actions in comic
+  lettering.
+- **No more folder column**: the everyday folders (inbox, to do, favorites, drafts, sent, archive, junk, trash, and the open
+  one) become tabs above the list, with their counts. The others, saved searches and shared mailboxes are in the **All
+  folders** drawer, which also opens when you bring a message to it. A message dropped on a tab is filed there; right-clicking
+  a tab gives the folder's menu.
+- **“New!”**: a message still unread that arrived less than a day ago wears a golden star.
+- **Local accounts**: their badges line up above the tabs, with their names and unread counts.
+- **Two other layouts**, in Settings → Appearance → **Layout** (for this device): **the scroll**, a single column like a
+  webtoon, messages as speech bubbles beside the sender's portrait, under captions (“Today”, “Yesterday”), each one opening in
+  place, and “Write to someone…” as a bubble; **the newsstand**, a wall of collectible cards (the sender's color on top, the
+  “New!” star in the corner), folders as shelf tags, the open message laid like an album on a pile of pages, under a black
+  and gold sign.
+- **On a phone**: the modules move to a bar at the bottom of the screen, under your thumb; the folder tabs scroll above the
+  list; the button to write takes the layout's shape (star, golden ticket, bubble). Accounts stay at the top of the drawer.
+- Both styles, night comic and clear line, work with all three layouts.
+- With the keyboard, Escape closes the folder drawer and returns focus to the button that opened it; choosing a folder in
+  the drawer moves focus to its tab. The buttons that open it say whether it is open. In high contrast (forced colors), the
+  star and the ticket become plain buttons and the open tab is highlighted.
+- **Tests**: two interface flows for the layouts (tabs, drawer, “New!” stars, switching between them, then the phone:
+  module bar, button to write, reading) and one more check for the keyboard in the drawer; the existing flows follow the
+  modules, “Write!” and the folders to their new places.
+
 ## 2026.12.6 — 4 décembre 2026
 
 Le balayage au choix, et dix idées : un avis quand votre compte s'ouvre ailleurs, « Envoyer et archiver », les gros fichiers

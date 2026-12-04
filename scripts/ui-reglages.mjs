@@ -1,6 +1,8 @@
 // La fenêtre Paramètres : onglets et noms pour le lecteur d'écran, interrupteurs qui s'appliquent aussitôt, enregistrement qui se
 // dit, recherche dans toutes les sections (sans rien demander au serveur), clavier, rien d'écrit qui se perde sans qu'on le dise,
 // langue sans rechargement imposé, au téléphone la liste des sections puis la section choisie, et ce que fait une ligne qu'on balaie.
+// Aussi : les trois dispositions (la planche, le fil, le kiosque), les onglets des dossiers et leur tiroir, l'étoile « Nouveau ! »,
+// et sur téléphone la barre des modules en bas.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
 import { pilot, HELP, PREFS } from './dev/pilote.mjs';
 
@@ -102,6 +104,38 @@ try {
     'langue : la choisir ne recharge rien ; « Recharger maintenant » le fait, quand on veut', r);
   ok(r && !r.debugLook && r.debugAbout && r.shortcuts === 'Raccourcis clavier', '… le mode débogage est dans « À propos », et « Voir les raccourcis » les montre', r);
 
+  // ----- la disposition : la planche (au départ), le fil, le kiosque ; les onglets des dossiers, le tiroir, « Nouveau ! » -----
+  r = await step('disposition', `await closeAll(); const ui = await module('ui.js'); await until(() => rows() > 3);
+    const cur = () => $('.ftab[aria-current=page]');
+    const out = { skin: document.documentElement.dataset.skin, pref: ui.prefs.skin, drawer0: getComputedStyle($('#dossiers')).visibility, tabs: $$('.ftabs .ftab').length,
+      first: cur() === $('.ftabs .ftab'), mods: $$('.top .modules .module').length, write: $('.body > .compose-btn')?.offsetWidth > 0 };
+    // (Les onglets se redessinent après un clic : on les reconnaît à leur data-f, pas à l'élément.)
+    const other = $$('.ftab:not(.is-todo):not(.ftab-all)').find((b) => b !== cur()), f = other.dataset.f, name = other.title; other.click();
+    out.other = await until(() => cur()?.dataset.f === f && $('#liste')?.textContent === name && name);
+    $('.ftabs .ftab').click(); await until(() => cur() === $('.ftabs .ftab') && rows() > 3);
+    $('.ftab-all').click(); await wait(350); out.drawer = [document.body.classList.contains('nav-open'), getComputedStyle($('#dossiers')).visibility].join();
+    key('Escape'); await wait(350); out.shut = [document.body.classList.contains('nav-open'), getComputedStyle($('#dossiers')).visibility].join();
+    const fresh = $$('.rows .row.is-new'); out.fresh = fresh.length; out.stars = $$('.rows .row .new-star').length;
+    out.starsOk = fresh.every((x) => x.classList.contains('is-unread') && x.querySelector('.new-star')?.getAttribute('aria-hidden') === 'true');
+    const pick = async (v) => { await open(); tab('look').click(); await wait(200); const s = setting('Disposition').querySelector('select'); s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(300); await closeAll(); await wait(200); };
+    await open(); tab('look').click(); await wait(200);
+    out.choices = [...(setting('Disposition')?.querySelectorAll('option') || [])].map((o) => o.value).join() + (setting('Disposition')?.querySelector('.here') ? '|ici' : ''); await closeAll();
+    await pick('fil'); out.fil = [document.documentElement.dataset.skin, $('.main').dataset.pane, ui.prefs.skin].join();
+    $$('.rows .row')[1].click(); await until(() => document.body.classList.contains('reading'));
+    out.filRead = [getComputedStyle($('.list')).display, getComputedStyle($('.reader')).display].join();
+    key('Escape'); await until(() => !document.body.classList.contains('reading')); await wait(200); out.filBack = getComputedStyle($('.list')).display;
+    await pick('kiosque'); out.kiosque = [document.documentElement.dataset.skin, $('.main').dataset.pane, getComputedStyle($('.rows')).display].join();
+    await pick('planche'); out.back = [document.documentElement.dataset.skin, $('.main').dataset.pane, getComputedStyle($('.rows')).display].join();
+    out.server = 'skin' in ((await api('/api/prefs', null, 'GET')).prefs || {});
+    return out;`);
+  ok(r?.skin === 'planche' && r.pref === 'planche' && r.drawer0 === 'hidden' && r.tabs >= 8 && r.first && r.mods >= 3 && r.write,
+    'disposition : la planche au départ ; plus de colonne de dossiers mais des onglets (la réception d’abord), les modules en haut, « Écrire ! » au-dessus', r);
+  ok(r?.other && r.drawer === 'true,visible' && r.shut === 'false,hidden', '… un onglet ouvre son dossier ; « Tous les dossiers » ouvre le tiroir, Échap le referme', r);
+  ok(r?.fresh > 0 && r.stars === r.fresh && r.starsOk, '… l’étoile « Nouveau ! » sur les messages non lus du jour, muette pour le lecteur d’écran (la ligne dit déjà « Non lu »)', r);
+  ok(r?.choices === 'planche,fil,kiosque|ici' && r.fil === 'fil,off,fil' && r.filRead === 'none,flex' && r.filBack === 'flex',
+    '… « Le fil » : une seule colonne, le message s’ouvre à la place de la liste, Échap y revient ; un réglage de cet appareil', r);
+  ok(r?.kiosque === 'kiosque,right,grid' && r.back === 'planche,right,block' && !r.server, '… « Le kiosque » : les messages en cartes, le message à côté ; rien de cela ne part au serveur', r);
+
   // ----- téléphone : la liste, puis la section -----
   await browser.viewport(390, 844, true);
   await browser.open(A + '/', 2500);
@@ -123,6 +157,19 @@ try {
   ok(r?.step2 === 'detail' && r.back2 && r.h3 === 'H3 Lecture' && r.region === 'region/set-title' && r.beside, '… la section choisie en pleine page, « ‹ Paramètres » pour revenir ; l’interrupteur reste à côté de son nom', r);
   ok(r?.step3 === 'list' && r.open3 && r.focus3 === 'Lecture' && r.closed, '… Échap (comme le bouton Retour) revient d’abord à la liste, puis ferme', r);
   ok(r?.navHidden && r.inSide && r.found === 'SELECT Langue' && r.backTo === 'list', '… la recherche y remplace la liste, et mène au réglage', r);
+
+  // ----- téléphone : les modules en bas, sous le pouce ; les onglets au-dessus de la liste -----
+  r = await step('téléphone, disposition', `await closeAll(); await until(() => rows() > 3);
+    const bar = $('.top .modules'), b = bar.getBoundingClientRect(), fab = $('.fab').getBoundingClientRect(), tabs = $('.ftabs');
+    const out = { fixed: getComputedStyle(bar).position, bottom: Math.round(innerHeight - b.bottom), above: fab.bottom <= b.top + 1, write: $('.body > .compose-btn').offsetWidth,
+      scroll: getComputedStyle(tabs).overflowX, oneLine: tabs.offsetHeight < 70, menu: $('.top-menu').offsetWidth > 0, room: parseFloat(getComputedStyle($('.rows')).paddingBottom) >= b.height + 56 };
+    $$('.rows .row')[0].click(); await until(() => document.body.classList.contains('reading')); await wait(200);
+    out.reading = [bar.getBoundingClientRect().height, Math.round($('.cmdbar').getBoundingClientRect().bottom) <= innerHeight].join();
+    key('Escape'); await until(() => !document.body.classList.contains('reading')); await wait(200); out.back = bar.getBoundingClientRect().height > 40;
+    return out;`);
+  ok(r?.fixed === 'fixed' && r.bottom === 0 && r.above && r.write === 0 && r.menu && r.room, 'téléphone : les modules dans une barre en bas ; le bouton pour écrire juste au-dessus, et la liste se lit jusqu’au bout', r);
+  ok(r?.scroll === 'auto' && r.oneLine, '… les onglets des dossiers sur une ligne qui défile ; ☰ ouvre le tiroir', r);
+  ok(r?.reading === '0,true' && r.back, '… un message ouvert prend la place de la barre (la barre d’actions est en bas), qui revient ensuite', r);
 
   // ----- balayer une ligne : l'action de chaque sens se choisit -----
   r = await step('balayage', `const ui = await module('ui.js'); await open(); tab('list').click(); await wait(300);

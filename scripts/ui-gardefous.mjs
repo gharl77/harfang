@@ -369,10 +369,14 @@ try {
     const where = () => (document.activeElement === document.body ? 'perdue' : (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent).trim().slice(0, 30));
     const c = byText('.chips .chipbtn', 'Non lus'); c.focus(); c.click(); await wait(900); const a = where(); byText('.chips .chipbtn', 'Tous').click(); await until(() => row('Hydro'));
     await open('Hydro'); const b = $('.cmdbar .cmd[data-k="pin"]'); b.focus(); b.click(); await wait(900); const bb = where(); $('.cmdbar .cmd[data-k="pin"]').click(); await wait(600);
-    const f = byText('.nav [role=treeitem]', 'Archives'); f.focus(); f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await wait(900); const d = where();
+    // Les dossiers sont dans le tiroir « Tous les dossiers » : Échap le referme et rend le clavier au bouton ; un choix l'envoie à l'onglet du dossier.
+    const all = $('.ftab-all'); all.focus(); all.click(); await wait(300); const opened = all.getAttribute('aria-expanded');
+    byText('.nav [role=treeitem]', 'Archives').focus(); key('Escape'); await wait(300); const closed = where() + '|' + $('.ftab-all').getAttribute('aria-expanded');
+    $('.ftab-all').click(); await wait(300); const f = byText('.nav [role=treeitem]', 'Archives'); f.focus(); f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await wait(900); const d = where();
     byText('.nav [role=treeitem]', 'Boîte de réception').click(); await until(() => row('Hydro'));
-    return { filtre: a, bouton: bb, dossier: d };`);
+    return { filtre: a, bouton: bb, dossier: d, tiroir: opened + '|' + closed };`);
   ok(r?.filtre === 'Non lus' && /[ÉEée]pingler/.test(r.bouton) && /Archives/.test(r.dossier), 'le clavier garde sa place après une action', r);
+  ok(r?.tiroir === 'true|Tous les dossiers|false', 'tiroir des dossiers : Échap le referme et rend le clavier au bouton qui l’a ouvert', r);
 
   r = await step('recherche par date', `
     const real = window.fetch; let body = ''; window.fetch = (u, o) => { if (/"before"/.test(o?.body || '')) body = o.body; return real(u, o); };

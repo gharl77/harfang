@@ -5,6 +5,7 @@
   try { p = JSON.parse(localStorage.getItem('harfang.prefs') || '{}') || {}; acc = localStorage.getItem('harfang.account') || ''; } catch { /* sans réglages */ }
   const r = document.documentElement;
   r.dataset.theme = p.theme || 'dark';
+  r.dataset.skin = ['fil', 'kiosque'].includes(p.skin) ? p.skin : 'planche'; // la disposition (voir SKINS dans ui.js)
   // L'accessibilité aussi (voir acces.js) ; la taille du texte suit dès que l'interface arrive.
   r.dataset.font = ['legible', 'dyslexia'].includes(p.uiFont) ? p.uiFont : 'style';
   r.dataset.motion = p.motion === 'reduce' ? 'reduce' : 'auto';
