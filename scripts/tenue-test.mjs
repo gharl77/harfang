@@ -21,7 +21,7 @@ import { pieces } from '../public/find.js';
 import { inviteOf } from '../public/rsvp.js';
 import { boxWanted, buttons, codeIn, excerpt, fromHtml, fromWanted, notice, quietNow } from '../public/notice.js';
 import { cleanLink } from '../public/liens.js';
-import { seenIp } from '../lib/connexions.js';
+import { clientIp, ipKey, seenIp } from '../lib/connexions.js';
 import { fieldOf, fillFields, firstName } from '../public/champs.js';
 import { rtfOf, unpackTnef } from '../public/tnef.js';
 import { makeSub, subIn, subOf, subRule, tagOf } from '../public/sousadresse.js';
@@ -765,6 +765,25 @@ try {
     ];
     const wrong = CASES.filter(([p, x, want]) => seen(p, x) !== want);
     ok(!wrong.length, 'avis de nouvelle connexion : une adresse IP ou rien, et X-Forwarded-For seulement d’un mandataire local', wrong.map(([p, x]) => `${p} | ${x} → ${seen(p, x)}`));
+    // Les journaux et les limites d'essais suivent la même règle : un en-tête changé à chaque essai ne fait plus une nouvelle
+    // adresse, sauf derrière un mandataire local (qui écrit lui-même la bonne à la fin).
+    const key = (peer, xff) => ipKey(clientIp({ socket: { remoteAddress: peer }, headers: xff === undefined ? {} : { 'x-forwarded-for': xff } }));
+    const KEYS = [
+      ['203.0.113.9', '198.51.100.1', '203.0.113.9'],
+      ['203.0.113.9', '198.51.100.2, 172.31.255.1', '203.0.113.9'],
+      ['::ffff:203.0.113.9', 'n’importe quoi', '203.0.113.9'],
+      ['127.0.0.1', '198.51.100.1, 203.0.113.9', '203.0.113.9'],                             // le mandataire a ajouté la vraie
+      ['2001:db8:1:2:a:b:c:d', '198.51.100.1', '2001:db8:1:2::/64'],
+      ['2001:db8:1:2::77', undefined, '2001:db8:1:2::/64'],                                   // le même réseau /64
+      ['2001:DB8:0001:0002:ffff::1', undefined, '2001:db8:1:2::/64'],
+      ['2001:db8:1:3::1', undefined, '2001:db8:1:3::/64'],                                   // un autre réseau
+      ['2001:db8::1', undefined, '2001:db8:0:0::/64'],
+      ['fe80::1%en0', undefined, 'fe80:0:0:0::/64'],
+      ['64:ff9b::203.0.113.9', undefined, '64:ff9b:0:0::/64'],
+      [undefined, '198.51.100.1', '?'],
+    ];
+    const off = KEYS.filter(([p, x, want]) => key(p, x) !== want);
+    ok(!off.length, 'limites d’essais : X-Forwarded-For seulement d’un mandataire local, une adresse IPv6 comptée par réseau /64', off.map(([p, x]) => `${p} | ${x} → ${key(p, x)}`));
   }
   { // Les champs d'un modèle
     const a = fillFields('<p title="{prénom}">Bonjour {Prénom}, {objet} : {inconnu} {nom}.</p><p>{First Name} — {my name}, {PRENOM}</p>', { first: 'Léa', subject: '<b>souper</b> & vin', name: '', me: 'Camille' });

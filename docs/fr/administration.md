@@ -549,6 +549,11 @@ Harfang parle **HTTP** sur son port ; c'est le proxy qui apporte HTTPS.
 - **Schéma `http`** vers le conteneur, jamais `https` : sinon le proxy répond « 502 Bad Gateway ».
 - **Transmettez `X-Forwarded-Proto`** : Harfang s'en sert pour marquer son témoin de session comme
   « Secure » et activer HSTS. La plupart des proxys le font d'eux-mêmes.
+- **Transmettez `X-Forwarded-For`** (la plupart des proxys le font aussi) : c'est par lui que Harfang connaît l'adresse
+  de la personne, pour ses journaux et ses limites d'essais de connexion. Il ne le croit que si la demande vient d'une
+  adresse privée ou locale (réseaux privés IPv4, boucle locale, `fc00::/7`, `fe80::/10`), et y lit la dernière adresse
+  qui n'est pas locale : celle que le proxy a ajoutée. Derrière un service comme Cloudflare, réglez le proxy pour qu'il
+  retrouve l'adresse du visiteur (« real IP ») ; sinon Harfang voit celle du service.
 - **Clés d'accès** (Face ID, Touch ID) : il leur faut HTTPS et une adresse par nom. Elles sont attachées à ce
   nom : servir Harfang sous un autre nom demande de les réactiver. Le proxy doit laisser passer l'en-tête
   `Origin` tel quel, ce que tous font d'ordinaire.
@@ -745,7 +750,9 @@ chaque opération s'écrit alors dans la console du navigateur. Les erreurs impr
   site sont refusés.
 - **Tentatives de connexion** : limitées par adresse IP et par compte (8 échecs, puis 10 minutes d'attente). Un
   essai compte dès qu'il commence : en lancer cent à la fois n'en donne que huit. Un appareil d'où la personne est déjà
-  entrée a son propre compteur : les essais d'un inconnu ne l'empêchent pas d'entrer.
+  entrée a son propre compteur : les essais d'un inconnu ne l'empêchent pas d'entrer. L'adresse est celle que voit
+  Harfang (voir [Derrière un proxy inverse](#derrière-un-proxy-inverse)) : un en-tête `X-Forwarded-For` inventé ne
+  donne pas d'essais de plus, et une adresse IPv6 compte pour son réseau /64, qu'un appareil peut parcourir à volonté.
 - **Clés d'accès** (Face ID, Touch ID, Windows Hello, clés de sécurité) : vérifiées par Harfang lui-même, sans
   bibliothèque ajoutée — la signature de l'appareil, un défi qui ne sert qu'une fois, le site, la personne
   reconnue par l'appareil, le compteur d'une clé copiée. Ni visage ni empreinte ne quittent l'appareil. Ce

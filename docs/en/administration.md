@@ -536,6 +536,11 @@ Harfang speaks **HTTP** on its port; the proxy provides HTTPS.
 - **`http` scheme** towards the container, never `https`: otherwise the proxy answers “502 Bad Gateway”.
 - **Forward `X-Forwarded-Proto`**: Harfang uses it to mark its session cookie as “Secure” and turn on HSTS.
   Most proxies do this on their own.
+- **Forward `X-Forwarded-For`** (most proxies do this too): it is how Harfang learns the person's address, for its
+  logs and its sign-in attempt limits. Harfang only believes it when the request comes from a private or local address
+  (IPv4 private networks, loopback, `fc00::/7`, `fe80::/10`), and reads the last address in it that is not local: the
+  one the proxy added. Behind a service such as Cloudflare, set the proxy to recover the visitor's address (“real IP”);
+  otherwise Harfang sees the service's.
 - **Passkeys** (Face ID, Touch ID): they need HTTPS and an address by name. They are bound to that name:
   serving Harfang under another name means turning them on again. The proxy must pass the `Origin` header
   through unchanged, which they all normally do.
@@ -727,7 +732,9 @@ to the server log as `client.erreur-js`.
   are refused.
 - **Sign-in attempts**: limited per IP address and per account (8 failures, then a 10-minute wait). An attempt
   counts as soon as it starts: launching a hundred at once gives only eight. A device the person has already signed in from
-  has its own counter: a stranger's attempts do not keep them out.
+  has its own counter: a stranger's attempts do not keep them out. The address is the one Harfang sees (see
+  [Behind a reverse proxy](#behind-a-reverse-proxy)): a made-up `X-Forwarded-For` header gives no extra attempts, and an
+  IPv6 address counts for its /64 network, which a device can roam at will.
 - **Passkeys** (Face ID, Touch ID, Windows Hello, security keys): checked by Harfang itself, with no added
   library — the device's signature, a challenge that serves only once, the site, the person recognized by the
   device, the counter of a copied key. Neither face nor fingerprint leave the device. What a passkey opens is

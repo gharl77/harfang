@@ -64,6 +64,10 @@ recherche dite en mots de tous les jours, et une veille des failles.
 - **Veille des failles** : chaque lundi, GitHub vérifie les bibliothèques (`npm audit`), les paquets Alpine de l'image publiée
   et Node.js ; ce qui demande d'agir s'écrit dans un ticket « veille », un seul, fermé quand il n'y a plus rien. L'image
   applique maintenant les correctifs d'Alpine à sa construction (`apk upgrade`).
+- **L'adresse des limites d'essais** : la limite d'essais de connexion par adresse IP lisait la première valeur de l'en-tête
+  `X-Forwarded-For`, que n'importe qui écrit : en changer à chaque essai suffisait pour ne jamais l'atteindre (la limite par
+  compte tenait toujours). L'adresse suit maintenant la règle de l'avis de connexion, pour ces limites comme pour les journaux
+  et le journal des connexions ; une adresse IPv6 compte pour son réseau /64, qu'un appareil peut parcourir à volonté.
 
 **Corrections**
 
@@ -93,7 +97,8 @@ recherche dite en mots de tous les jours, et une veille des failles.
 
 Swipes your way, and ten ideas: a notice when your account is opened elsewhere, “Send and archive”, large files sent as links,
 your availability in a message, tasks that repeat, remind you and come from a message, search described in everyday words,
-and a vulnerability watch.
+and a vulnerability watch. Also: the “⋯” menu opens in full, long lists in Settings fold up, and the sign-in attempt limit
+can no longer be dodged with a made-up header.
 
 **Reading and sorting**
 
@@ -150,6 +155,10 @@ and a vulnerability watch.
 - **Vulnerability watch**: every Monday, GitHub checks the libraries (`npm audit`), the Alpine packages of the published image
   and Node.js; what calls for action is written in a “veille” issue, a single one, closed when nothing is left. The image now
   applies Alpine's fixes when it is built (`apk upgrade`).
+- **The address behind the attempt limits**: the per-IP sign-in attempt limit read the first value of the `X-Forwarded-For`
+  header, which anyone can write: changing it at each attempt was enough never to reach it (the per-account limit still
+  held). The address now follows the sign-in notice's rule, for these limits as for the logs and the sign-in log; an IPv6
+  address counts for its /64 network, which a device can roam at will.
 
 **Fixes**
 

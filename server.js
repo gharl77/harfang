@@ -26,7 +26,7 @@ import { RULES, createRules } from './lib/regles.js';
 import { createOnce, numbered } from './lib/une-fois.js';
 import { createKeys, keyFile, keyRoutes } from './lib/cles.js';
 import { deviceRoutes, devicesFile } from './lib/appareils.js';
-import { langOf, putInInbox, room, seenIp, signInWords } from './lib/connexions.js';
+import { clientIp, ipKey, langOf, putInInbox, room, seenIp, signInWords } from './lib/connexions.js';
 import { createVersions } from './lib/versions.js';
 import { createFileLinks } from './lib/liens.js';
 
@@ -212,7 +212,6 @@ function cookieHeader(req, value, maxAgeSec) {
   if (maxAgeSec != null) c += `; Max-Age=${maxAgeSec}`;
   return c;
 }
-const clientIp = (req) => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '?';
 
 // ---------- session JMAP ----------
 const sessions = new Map(); // empreinte de l'autorisation → { at, s }
@@ -387,7 +386,7 @@ const device = {
   // Une personne déjà connectée sur un appareil qui n'a pas encore son témoin le reçoit.
   welcome(req, user, more = '') { const set = [this.known(req, user) ? '' : this.header(req, user), more].filter(Boolean); return set.length ? { 'Set-Cookie': set } : {}; },
   // Les compteurs que touche un essai pour ce nom, depuis cet appareil.
-  keys(req, user) { const id = this.known(req, user); return id ? ['d:' + id] : [clientIp(req), 'u:' + user.toLowerCase()]; },
+  keys(req, user) { const id = this.known(req, user); return id ? ['d:' + id] : [ipKey(clientIp(req)), 'u:' + user.toLowerCase()]; },
 };
 // Le corps d'une requête doit être du JSON valide : sinon c'est une erreur du client (400), pas du serveur.
 async function readJson(req, limit) {
@@ -517,7 +516,7 @@ function signInAlert(req, { who, name, prefs, tools, address, push = null, local
 const keyNo = (name) => crypto.createHmac('sha256', KEY).update('cle:' + String(name).toLowerCase()).digest().subarray(0, 16).toString('base64url');
 const STALE = 'Le serveur de courriel refuse l’adresse et le mot de passe gardés avec cette clé d’accès (mot de passe changé ?) : connectez-vous avec votre mot de passe, puis, dans les réglages, « Activer sur cet appareil » la remettra à jour.';
 const deviceApi = deviceRoutes({ devices, closeSid, json, readJson, HttpError, log });
-const fixedKeys = keyRoutes({ HttpError, json, readJson, log, mask, takeTry, clientIp, keys: createKeys({ HttpError }), store: keyFile(DATA_DIR, HttpError), handle: (who) => who,
+const fixedKeys = keyRoutes({ HttpError, json, readJson, log, mask, takeTry, clientIp, ipKey, keys: createKeys({ HttpError }), store: keyFile(DATA_DIR, HttpError), handle: (who) => who,
   async enter(rec, secret, req, res, remember, used) {
     let o = null;
     try { o = JSON.parse(secret.toString('utf8')); } catch { /* refusée plus bas */ }
@@ -925,7 +924,7 @@ function cannotStart(e) {
 }
 const localModule = LOCAL ? await import('./lib/local.js') : null;
 const makeLocal = (deps) => { try { return localModule.createLocal(deps); } catch (e) { return cannotStart(e); } };
-const local = LOCAL ? makeLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, takeTry, device, samePerson, renewable, devices, deviceApi, versions,
+const local = LOCAL ? makeLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, ipKey, takeTry, device, samePerson, renewable, devices, deviceApi, versions,
   handleMail, handleFeeds, book, tasks, feeds, relay, bimi, translator, assistant, fileLinks, rules, once, toolsOf, signInAlert, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
 const store = local?.store ?? null;
 
