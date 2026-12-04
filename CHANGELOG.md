@@ -2,7 +2,7 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.8 — 4 décembre 2026
 
 Avec Gmail et les autres serveurs IMAP, la liste et les messages s'ouvrent plus vite. Rien ne change à l'écran, et le
 contenu des courriels reste tel qu'il est arrivé.
