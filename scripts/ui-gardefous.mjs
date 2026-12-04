@@ -602,7 +602,8 @@ try {
   await fromPage(`await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } });`); // session terminée autrement que par le bouton
   imap.box('INBOX').rows = [];
   await signin('bruno@exemple.test');
-  r = await afterSwitch('autre personne ensuite', `await until(() => $('.compose-btn')); await wait(1800); $('.compose-btn').click(); await until(() => $('.comp-editor')); const ui = await module('ui.js');
+  // (Le bouton est recherché de nouveau avant le clic : la page peut encore se redessiner pendant l'attente.)
+  r = await afterSwitch('autre personne ensuite', `await until(() => $('.compose-btn')); await wait(1800); (await until(() => $('.compose-btn'))).click(); await until(() => $('.comp-editor')); const ui = await module('ui.js');
     const out = { signature: $('.comp-editor').textContent.trim(), suggestions: $$('#harfang-contacts option').length, modeles: ui.prefs.templates.length, serveur: JSON.stringify((await api('/api/prefs', null, 'GET')).prefs || {}), theme: ui.prefs.theme }; $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); await api('/api/logout'); return out;`);
   ok(r && !r.signature && !r.suggestions && !r.modeles && !/Alice/.test(r.serveur) && r.theme === 'dark', 'une autre personne, sur le même navigateur, n’hérite ni de la signature, ni des modèles, ni des correspondants', r);
   await signin('alice@exemple.test');
