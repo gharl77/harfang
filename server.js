@@ -734,7 +734,7 @@ async function handleMail(req, res, url, p, ctx) {
       if (LOG_LEVEL >= LEVELS.debug) try { req.detail = b.methodCalls.map((c) => c[0]).join(','); } catch {}
       if (book.serves(s.caps) && book.asked(b.methodCalls)) return json(res, 200, book.answer(person, b.methodCalls, s.accountId));
       if (tasks.serves(s.caps) && tasks.asked(b.methodCalls)) return json(res, 200, await tasks.answer(person, b.methodCalls, s.accountId, imap.davOf(...creds)));
-      return json(res, 200, await once(userKey, req.headers['x-harfang-fois'], () => imap.jmap(...creds, b)));
+      return json(res, 200, await once(userKey, req.headers['x-harfang-fois'], () => imap.jmap(...creds, b, { page: true })));
     }
     const body = await readBody(req, 20e6);
     if (book.serves(s.caps) && /"(?:ContactCard|AddressBook)\//.test(body.subarray(0, 4000).toString('latin1'))) {

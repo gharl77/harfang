@@ -379,6 +379,11 @@ operation was refused.
   is rebuilt after a restart. Count a few hundred megabytes for very large mailboxes.
 - **First opening** of a folder holding tens of thousands of messages takes a few seconds; afterwards only
   the changes are read.
+- **Connections**: two per account to read and file, plus one to listen to the inbox. The folder on screen keeps its
+  own; the other serves Sent (for conversations) and the other folders, and goes back to the server after three minutes
+  without use. A server that refuses the second one does without: everything then goes through a single connection, as
+  before. The first conversations of the list are read ahead, without being marked as read, and their text stays in memory
+  (at most 16 MB per account): they open without asking the server anything.
 - **Folders**: Drafts, Sent and Trash are created at first sign-in if the server has none.
 - **Shared mailboxes**: Harfang shows the namespaces the server announces for other people's mailboxes and
   public folders (the `NAMESPACE` command; with Dovecot, a `namespace` of type `shared` and ACL rights). A

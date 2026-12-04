@@ -1392,6 +1392,8 @@ export async function sync() {
   if (syncAgain) { syncAgain = false; sync(); }
 }
 export const syncSoon = debounce(sync, 600);
+// Seuls des dossiers ont changé, leurs nombres le plus souvent (voir live.js) : la liste reste telle quelle.
+const boxesSoon = debounce(() => { if (S.started && !netDown()) loadBoxes().catch(() => {}); }, 600);
 // Les règles que Harfang applique lui-même : à ce qui vient d'arriver, avant de le montrer.
 let ruling = null;
 async function applyOwnRules() {
@@ -1497,7 +1499,7 @@ let live = null, liveWired = false, liveTimer = 0;
 function connectEvents() {
   live?.close();
   // Repris après une coupure (« back »), le flux ne dit pas ce qui s'est passé entre-temps : on va voir.
-  live = S.session.push && S.started ? follow(`${mailPath('/events')}?p=${prefs.owner || ''}`, (what) => { trace.debug('flux en direct :', what); syncSoon(); }) : null;
+  live = S.session.push && S.started ? follow(`${mailPath('/events')}?p=${prefs.owner || ''}`, (what) => { trace.debug('flux en direct :', what); if (what === 'boxes') boxesSoon(); else syncSoon(); }) : null;
   clearInterval(liveTimer);
   liveTimer = setInterval(() => { if (!document.hidden) { sync(); checkUpdate(); refreshPrefs(); } }, S.session.push ? 5 * 60e3 : 60e3);
   // Les écouteurs de la page ne sont posés qu'une fois, même si on change de compte de courriel.

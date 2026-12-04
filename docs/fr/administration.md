@@ -386,6 +386,11 @@ du conteneur (`LOG_LEVEL=debug`) montre quelle opération a été refusée.
   mégaoctets pour de très grosses boîtes.
 - **Première ouverture** d'un dossier de plusieurs dizaines de milliers de messages : quelques secondes ;
   ensuite, seuls les changements sont lus.
+- **Connexions** : deux par compte pour lire et classer, plus une pour l'écoute de la boîte de réception. Le dossier
+  affiché garde la sienne ; l'autre sert aux envoyés (pour les conversations) et aux autres dossiers, et elle est rendue
+  au serveur après trois minutes sans servir. Un serveur qui refuse la seconde s'en passe : tout passe alors par une seule,
+  comme avant. Les premières conversations de la liste sont lues d'avance, sans être marquées comme lues, et leur texte
+  reste en mémoire (au plus 16 Mo par compte) : elles s'ouvrent sans rien demander au serveur.
 - **Dossiers** : Brouillons, Envoyés et Corbeille sont créés à la première connexion si le serveur n'en a
   pas.
 - **Boîtes partagées** : Harfang montre les espaces de noms que le serveur annonce pour les boîtes d'autres

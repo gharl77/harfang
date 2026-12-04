@@ -2,6 +2,66 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+Avec Gmail et les autres serveurs IMAP, la liste et les messages s'ouvrent plus vite. Rien ne change à l'écran, et le
+contenu des courriels reste tel qu'il est arrivé.
+
+- **Deux connexions par compte** : le dossier affiché garde la sienne ; les envoyés (qu'une conversation montre avec vos
+  réponses) et les autres dossiers passent par la seconde, ouverte d'avance. Avant, l'unique connexion changeait de dossier
+  à chaque fois, ce qui est lent chez Gmail. Un serveur qui refuse la seconde s'en passe, comme avant.
+- **Le haut de la liste est lu d'avance** : ses premières conversations sont lues comme la page les demande à
+  l'ouverture, sans être marquées comme lues, et leur texte reste en mémoire (au plus 16 Mo par compte). Les ouvrir ne
+  demande plus rien au serveur. Cette lecture s'arrête dès que vous demandez autre chose, et un très gros message attend
+  qu'on l'ouvre.
+- **Une conversation se lit d'un coup** : un aller-retour pour tous ses messages, plutôt qu'un par message.
+- **Moins de vérifications** : quand la page demande plusieurs choses à la fois (la liste, les épinglés, ceux qui
+  reviennent d'un report), le dossier n'est vérifié qu'une fois auprès du serveur et la liste des dossiers n'est relue
+  qu'une fois ; un dossier qu'aucune connexion n'a ouvert se vérifie par sa signature (STATUS), sans l'ouvrir.
+- **La connexion reste ouverte** tant qu'une page est là (une question brève toutes les quatre minutes la garde en vie) :
+  revenir à la page après une pause ne demande ni nouvelle connexion ni identification.
+- **Les nombres des dossiers** qui arrivent peu à peu (serveurs qui comptent dossier par dossier) ne font plus relire toute
+  la liste : la page ne relit que ses dossiers.
+- **Une liste filtrée** (les épinglés, ceux qui reviennent d'un report) ne lit plus les en-têtes de mille messages pour en
+  trouver quelques-uns, épars.
+- **Mesuré** sur un serveur Dovecot derrière un relais qui ajoute la latence d'un service distant (environ 50 ms
+  aller-retour), la même page avant et après : la liste à la première ouverture, 3,3 s → 2,7 s ; une conversation qui
+  compte une de vos réponses, 1,2 s → 0,3 s ; les messages suivants du haut de la liste, 0,1 à 0,5 s → 0,03 s ; l'onglet
+  Envoyés, 0,9 s → 0,5 s ; le retour à la réception, 0,6 s → 0,2 s ; la page rechargée après une minute, 1,5 s → 0,7 s.
+  Chez Gmail, où chaque changement de dossier coûte davantage, l'écart devrait être plus grand.
+- **Tests** : un essai avec le faux serveur IMAP (la conversation et sa réponse envoyée, chacune sur sa connexion ; le haut
+  de la liste lu d'avance, sans marquer lu, puis ouvert sans rien relire ; l'avis « dossiers seulement », puis « courriel »
+  quand un message arrive).
+
+With Gmail and other IMAP servers, the list and messages open faster. Nothing changes on screen, and the content of
+emails stays as it arrived.
+
+- **Two connections per account**: the folder on screen keeps its own; Sent (which a conversation shows with your
+  replies) and the other folders go through the second one, opened ahead of time. Before, the single connection switched
+  folders every time, which is slow at Gmail. A server that refuses the second one does without, as before.
+- **The top of the list is read ahead**: its first conversations are read the way the page asks for them when opened,
+  without being marked as read, and their text stays in memory (at most 16 MB per account). Opening them no longer asks the
+  server anything. This reading stops as soon as you ask for something else, and a very large message waits until you open
+  it.
+- **A conversation is read in one go**: one round trip for all its messages, rather than one per message.
+- **Fewer checks**: when the page asks for several things at once (the list, pinned messages, those coming back from a
+  snooze), the folder is checked with the server only once and the folder list is read only once; a folder no connection
+  has open is checked through its signature (STATUS), without opening it.
+- **The connection stays open** while a page is there (a short question every four minutes keeps it alive): coming back
+  to the page after a break needs neither a new connection nor signing in.
+- **Folder counts** that arrive bit by bit (servers that count folder by folder) no longer make the whole list reload:
+  the page only reloads its folders.
+- **A filtered list** (pinned messages, those coming back from a snooze) no longer reads the headers of a thousand messages
+  to find a few scattered ones.
+- **Measured** on a Dovecot server behind a relay that adds the latency of a remote service (about 50 ms round trip), the
+  same page before and after: the list at first opening, 3.3 s → 2.7 s; a conversation holding one of your replies,
+  1.2 s → 0.3 s; the next messages at the top of the list, 0.1 to 0.5 s → 0.03 s; the Sent tab, 0.9 s → 0.5 s; back to
+  the inbox, 0.6 s → 0.2 s; the page reloaded after a minute, 1.5 s → 0.7 s. At Gmail, where each change of folder costs
+  more, the gap should be wider.
+- **Tests**: a check with the fake IMAP server (the conversation and its sent reply, each on its connection; the top of
+  the list read ahead, without marking it read, then opened without reading anything again; the “folders only” notice, then
+  “email” when a message arrives).
+
 ## 2026.12.7 — 4 décembre 2026
 
 Un nouveau visage, moins proche d'Outlook et toujours en bande dessinée. Les fonctions ne changent pas, et le contenu des

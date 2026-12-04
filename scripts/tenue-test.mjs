@@ -1406,6 +1406,46 @@ try {
   ok(before.Sent === '' && before.Projets === '' && before.Chalet === 'Projets' && (await tree()).Nouveau === '' && under.box('INBOX.Nouveau'), 'dossiers rangés sous la boîte de réception par le serveur : ils paraissent au premier niveau, et l’on en crée d’autres', [before, await tree()]);
   cp.kid.kill(); under.close();
 
+  // ----- plus vite (Gmail) : deux connexions, la lecture d'avance, des nombres qui ne font pas relire la liste -----
+  {
+    const fast = await fauxImap({ boxes: BOXES });
+    const q0 = fast.add('INBOX', { subject: 'Question', from: 'ami@exemple.test', text: 'Tu viens samedi ?', date: new Date(Date.now() - 5e6) });
+    fast.add('Sent', { subject: 'Re: Question', from: 'demo@exemple.test', to: 'ami@exemple.test', text: 'Oui, avec plaisir.', reply: q0.id, date: new Date(Date.now() - 4e6) });
+    for (let i = 0; i < 9; i++) fast.add('INBOX', { subject: 'Nouvelle ' + i, text: 'Texte numéro ' + i, date: new Date(Date.now() - i * 1e5) });
+    const fx = launch(18926, { ...env, IMAP_PORT: String(fast.port) });
+    await login(fx);
+    const said = [], es = await fx.call('/api/events', { method: 'GET' });
+    (async () => { for await (const b of es.body) said.push(Buffer.from(b).toString()); })().catch(() => {});
+    const states = () => said.join('').split('\n').filter((l) => l.startsWith('data: {"changed"')).map((l) => Object.keys(Object.values(JSON.parse(l.slice(6)).changed)[0]).sort().join());
+    const fin = (await fx.jmap(['Mailbox/get', {}, 'm'])).m.list.find((b) => b.role === 'inbox').id;
+    await until(() => states().length, 5000);
+    ok(states().length && states().every((k) => k === 'Mailbox'), 'serveur qui compte dossier par dossier : ses premiers nombres arrivent sans faire relire la liste (« Mailbox » seul)', states());
+    // Comme la page : la liste (« queryRows »), puis une conversation ouverte (« fetchThread », dans public/app.js).
+    const LIST = { filter: { inMailbox: fin }, sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: true, position: 0, limit: 50, calculateTotal: true };
+    const READ = { properties: ['threadId', 'mailboxIds', 'keywords', 'from', 'to', 'subject', 'receivedAt', 'preview', 'bodyValues', 'textBody', 'htmlBody', 'attachments', 'header:List-Unsubscribe:asURLs'], fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 };
+    const selects = (name) => fast.log.filter((x) => x.cmd === 'SELECT' && new RegExp(`SELECT "?${name}"?$`).test(x.text)).length;
+    await sleep(300); // la seconde connexion s'ouvre pendant qu'on regarde la liste
+    const top = (await fx.jmap(['Email/query', LIST, 'q'], ['Email/get', { '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['threadId', 'subject'] }, 'e'])).e.list;
+    const read = (x) => fx.jmap(['Thread/get', { ids: [x.threadId] }, 't'], ['Email/get', { '#ids': { resultOf: 't', name: 'Thread/get', path: '/list/*/emailIds' }, ...READ }, 'e']);
+    const talk = await read(top.find((x) => x.subject === 'Question'));
+    await fx.jmap(['Email/query', LIST, 'q']);
+    ok(talk.e?.list?.length === 2 && selects('INBOX') === 1 && selects('Sent') === 1, 'une conversation avec une réponse envoyée : les envoyés ont leur connexion, la liste garde la sienne (pas d’aller-retour d’un dossier à l’autre)', [talk.e?.list?.length, selects('INBOX'), selects('Sent')]);
+    // Pendant qu'on lit la première, celles du haut de la liste se lisent d'avance (« PEEK » : sans les marquer lues) ; la suivante
+    // n'a plus rien à demander au serveur.
+    fast.log.length = 0;
+    await sleep(1500);
+    const early = fast.log.filter((x) => /FETCH/.test(x.cmd)).map((x) => x.text);
+    fast.log.length = 0;
+    const next = await read(top.find((x) => x.subject === 'Nouvelle 1'));
+    const text = Object.values(next.e?.list?.[0]?.bodyValues || {})[0]?.value;
+    ok(text === 'Texte numéro 1' && early.some((t) => /BODY\.PEEK\[1\]/i.test(t)) && !early.some((t) => /[^.]BODY\[/i.test(t)) && !fast.log.some((x) => /FETCH/.test(x.cmd) && /BODY(\.PEEK)?\[/i.test(x.text)), 'les conversations du haut de la liste sont lues d’avance, sans être marquées lues : la suivante s’ouvre sans rien relire, avec son texte', [text, early.slice(0, 4), fast.log.map((x) => x.text).slice(0, 6)]);
+    said.length = 0;
+    fast.add('INBOX', { subject: 'Arrivée', text: 'nouveau' });
+    ok(await until(() => states().some((k) => k.includes('Email')), 6000), 'un message qui arrive : l’avis dit « Email », la page relit sa liste', states());
+    es.body.cancel().catch(() => {});
+    fx.kid.kill(); fast.close();
+  }
+
   // ===================================================================================================
   // Un serveur JMAP qui n'accepte que quatre demandes à la fois
   // ===================================================================================================

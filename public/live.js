@@ -4,8 +4,17 @@
 const DEAD = 50e3, CHECK = 10e3; // le serveur bat toutes les vingt secondes : au-delà, le flux n'est plus bon
 const ASK = 20e3, ANSWER = 5e3;  // la page demande au travailleur partagé s'il est là ; il répond aussitôt
 
-// Un flux, et de quoi le reprendre. « say » reçoit « state » (quelque chose a changé) ou « back » (repris après une coupure :
-// on ne sait pas ce qui s'est passé entre-temps).
+// Ce que dit un avis : « boxes » quand seuls des dossiers ont changé (JMAP : « Mailbox » sans « Email »), le plus souvent leurs
+// nombres ; la page relit alors ses dossiers, pas sa liste. Sinon « state ».
+const kindOf = (data) => {
+  try {
+    const all = Object.values(JSON.parse(data)?.changed || {}).map((x) => Object.keys(x || {}));
+    return all.length && all.every((k) => k.length && k.every((x) => x === 'Mailbox')) ? 'boxes' : 'state';
+  } catch { return 'state'; }
+};
+
+// Un flux, et de quoi le reprendre. « say » reçoit « state » (quelque chose a changé), « boxes » (des dossiers seulement, voir
+// « kindOf ») ou « back » (repris après une coupure : on ne sait pas ce qui s'est passé entre-temps).
 export class Stream {
   constructor(path, say) {
     this.path = path; this.say = say; this.es = null; this.at = Date.now(); this.was = false;
@@ -20,7 +29,7 @@ export class Stream {
     es.onopen = () => { alive(); if (this.was) this.say('back'); this.was = true; };
     es.addEventListener('harfang', alive);
     es.addEventListener('ping', alive);
-    es.addEventListener('state', () => { alive(); this.say('state'); });
+    es.addEventListener('state', (ev) => { alive(); this.say(kindOf(ev.data)); });
     // Le navigateur reprend de lui-même, sauf si le serveur a refusé (session expirée, compte en panne).
     es.onerror = () => { if (this.es === es && es.readyState === EventSource.CLOSED) this.later = setTimeout(() => { if (this.es === es) this.open(); }, 30e3); };
   }
