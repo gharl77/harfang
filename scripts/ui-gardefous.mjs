@@ -602,10 +602,16 @@ try {
   await fromPage(`await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } });`); // session terminée autrement que par le bouton
   imap.box('INBOX').rows = [];
   await signin('bruno@exemple.test');
-  // (Le bouton est recherché de nouveau avant le clic : la page peut encore se redessiner pendant l'attente.)
-  r = await afterSwitch('autre personne ensuite', `await until(() => $('.compose-btn')); await wait(1800); (await until(() => $('.compose-btn'))).click(); await until(() => $('.comp-editor')); const ui = await module('ui.js');
-    const out = { signature: $('.comp-editor').textContent.trim(), suggestions: $$('#harfang-contacts option').length, modeles: ui.prefs.templates.length, serveur: JSON.stringify((await api('/api/prefs', null, 'GET')).prefs || {}), theme: ui.prefs.theme }; $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); await api('/api/logout'); return out;`);
+  // (Le bouton est recherché de nouveau avant le clic : la page peut encore se redessiner pendant l'attente. S'il manque,
+  // l'étape dit ce que la page montre à la place.)
+  r = await afterSwitch('autre personne ensuite', `const shown = () => ({ sans: (document.body.innerText || '').slice(0, 200) });
+    if (!(await until(() => $('.compose-btn'), 15000))) return shown(); await wait(1800); const btn = await until(() => $('.compose-btn'), 15000); if (!btn) return shown();
+    btn.click(); await until(() => $('.comp-editor')); const ui = await module('ui.js');
+    const out = { signature: $('.comp-editor').textContent.trim(), suggestions: $$('#harfang-contacts option').length, modeles: ui.prefs.templates.length, serveur: JSON.stringify((await api('/api/prefs', null, 'GET')).prefs || {}), theme: ui.prefs.theme }; $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor')); return out;`);
   ok(r && !r.signature && !r.suggestions && !r.modeles && !/Alice/.test(r.serveur) && r.theme === 'dark', 'une autre personne, sur le même navigateur, n’hérite ni de la signature, ni des modèles, ni des correspondants', r);
+  // Se déconnecter hors de l'étape : une fois sa session fermée, la page se recharge d'elle-même ; ici, ce rechargement ne peut
+  // plus couper l'étape avant sa réponse.
+  await fromPage(`await fetch('/api/logout', { method: 'POST', headers: { 'X-Harfang': '1' } });`);
   await signin('alice@exemple.test');
   r = await afterSwitch('la première revient', `await until(() => $('.compose-btn')); await wait(800); const ui = await module('ui.js'); return { signature: ui.prefs.signatures.principale, modeles: ui.prefs.templates.map((x) => x.name).join() };`);
   ok(r?.signature === 'Signature de Alice' && r.modeles === 'Modèle de Alice', '… et la première retrouve les siens', r);
