@@ -162,8 +162,11 @@ try {
     const listed = [...bloc.querySelectorAll('.step-item .item-name')].map((x) => x.textContent);
     await closeAll();
     const id = await make({ subject: 'Facture réglée' });
-    $$('.folder').find((f) => /Boîte de réception/.test(f.textContent)).click(); await until(() => row('Facture réglée'), 6000);
-    row('Facture réglée').click(); await until(() => $('.msg.is-open'), 4000);
+    // (Le message est déposé sur le serveur, pas reçu par la page : s'il tarde à paraître, on actualise, comme on le ferait.)
+    $$('.folder').find((f) => /Boîte de réception/.test(f.textContent)).click();
+    const fresh = await until(() => row('Facture réglée'), 4000) || (await refresh(300), await until(() => row('Facture réglée'), 12000));
+    if (!fresh) return { acts, listed, lost: 'Facture réglée n’a pas paru dans la boîte de réception', rows: $$('.rows .row-subj').map((x) => x.textContent).slice(0, 8) };
+    fresh.click(); await until(() => $('.msg.is-open'), 4000);
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '!', code: 'Digit1', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
     await until(async () => (await boxOf(id)) === 'm-archive', 6000);
     const e = (await jm([['Email/get', { ids: [id], properties: ['keywords'] }, 'e']]))[0][1].list[0];

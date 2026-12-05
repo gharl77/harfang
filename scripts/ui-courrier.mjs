@@ -442,19 +442,20 @@ try {
     const att = sent?.attachments?.find((a) => a.type === REACTION), json = att && JSON.parse(await jmapMod.blobText(att.blobId));
     // Revenue du serveur, la sienne reste marquée ; elle ne se montre pas comme un message.
     refresh(); await wait(900); await show('Photos du chalet');
-    const after = await until(() => chips().includes('👍*') && chips(), 6000), shownAfter = $$('.rd-scroll > .msg').length;
+    // (Sur un poste lent, la conversation relue peut tarder : on attend qu'elle montre les deux réactions ; sinon, on dit ce qu'elle montre.)
+    const after = await until(() => /😂/.test(chips()) && chips().includes('👍*') && chips(), 12000), afterSeen = chips(), shownAfter = $$('.rd-scroll > .msg').length;
     // Une infolettre, un message reçu en copie cachée : pas de quoi réagir.
     const can = () => !!$$('.msg-actions .ibtn').find((b) => b.getAttribute('aria-label') === 'Réagir');
     await receive('Nouvelles de la quincaillerie', { ...text('Promotions'), from: [{ name: 'Quincaillerie', email: 'info@quincaillerie.test' }], to: me, 'header:List-Unsubscribe:asURLs': ['https://quincaillerie.test/desabo'] });
     const news = can();
     await receive('Souper vendredi', { ...text('On apporte quoi ?'), from: [{ name: 'Léa Fortin', email: 'lea@exemple.test' }], to: [{ name: 'Les amis', email: 'amis@exemple.test' }] });
     const hidden = can();
-    return { cards, seen, mine, sent: sent && [sent.to.map((a) => a.email).join(), (sent.cc || []).map((a) => a.email).join(), (sent.inReplyTo || []).join()], json, after, shownAfter, news, hidden };`);
+    return { cards, seen, mine, sent: sent && [sent.to.map((a) => a.email).join(), (sent.cc || []).map((a) => a.email).join(), (sent.inReplyTo || []).join()], json, after, afterSeen, shownAfter, news, hidden };`);
   ok(r?.cards?.length === 2 && /Maude Gagnon/.test(r.cards.join()) && /Léa Fortin/.test(r.cards.join()) && /^😂/.test(r.seen[0]) && /Olivier Roy/.test(r.seen[1]) && r.seen[2] === '2' && !r.seen[3] && !r.seen[4],
     'réactions : celle d’Olivier se lit sous le message de Maude (« 😂 », son nom), pas comme un message de plus ; une réaction mal écrite reste un message', r && { cards: r.cards, seen: r.seen });
   ok(/👍\*/.test(r?.mine || '') && r.sent?.[0] === 'maude@exemple.test' && r.sent[1] === 'olivier@exemple.test' && r.sent[2] === 'photos-chalet@exemple.test' && r.json?.version === 1 && r.json.emoji === '👍'
     && /😂/.test(r.after || '') && /👍\*/.test(r.after || '') && r.shownAfter === 2 && r.news === false && r.hidden === false,
-    '… « Réagir » : 👍 part à tous en réponse au message (le format de Gmail), se lit tout de suite et reste marqué comme le sien ; rien à une infolettre ni à un message reçu en copie cachée', r && { mine: r.mine, sent: r.sent, json: r.json, after: r.after, shownAfter: r.shownAfter, news: r.news, hidden: r.hidden });
+    '… « Réagir » : 👍 part à tous en réponse au message (le format de Gmail), se lit tout de suite et reste marqué comme le sien ; rien à une infolettre ni à un message reçu en copie cachée', r && { mine: r.mine, sent: r.sent, json: r.json, after: r.after, afterSeen: r.afterSeen, shownAfter: r.shownAfter, news: r.news, hidden: r.hidden });
 
   // ----- partager un dossier, un calendrier -----
   r = await step('partager un dossier', `

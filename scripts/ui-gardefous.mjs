@@ -587,7 +587,8 @@ try {
   // ----- deux personnes, l'une après l'autre, sur le même navigateur -----
   // Ces appels partent de la page ouverte, qui se recharge d'elle-même dès qu'une autre personne est connectée ou que sa session
   // est fermée (c'est voulu) : l'appel peut être coupé en route. On le refait alors depuis la page rechargée.
-  const fromPage = (js) => browser.run(js).catch(async () => { await sleep(2000); await browser.run(js); });
+  // (Se connecter, se déconnecter : refaire l'appel ne change rien s'il était déjà passé.)
+  const fromPage = async (js) => { for (let i = 0; ; i++) { try { return await browser.run(js); } catch (e) { if (i === 2) throw e; console.log('  note : la page s’est rechargée pendant un appel ; appel refait'); await sleep(2000); } } };
   // De même, juste après un changement de personne, la page peut encore se recharger une fois pendant l'étape suivante : elle
   // est alors refaite, une fois, et le journal le dit.
   const afterSwitch = (label, body) => step(label, body).catch(async (e) => {

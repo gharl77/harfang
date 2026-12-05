@@ -38,7 +38,7 @@ function build() {
 export async function launchWebKit() {
   if (process.platform !== 'darwin') throw new Error('WebKit : seulement sur macOS');
   const kid = spawn(build(), [], { stdio: ['pipe', 'pipe', 'ignore'] });
-  let next = 0, where = '', buf = '', ready, failed;
+  let next = 0, runs = 0, where = '', buf = '', ready, failed;
   const waiting = new Map();
   const started = new Promise((resolve, reject) => { ready = resolve; failed = reject; });
   kid.on('exit', (code) => {
@@ -94,10 +94,20 @@ export async function launchWebKit() {
     viewport: (w, h) => ask({ op: 'size', w, h }),
     async open(url, wait = 1800) { await ask({ op: 'open', url }); await sleep(wait); },
     async run(js) {
-      const r = await ask({ op: 'run', js });
+      // Chaque script marque la page où il commence (sur la même ligne : les numéros de ligne des erreurs ne bougent pas).
+      const mark = `${process.pid}-${++runs}`;
+      const r = await ask({ op: 'run', js: `window.__pilote = ${JSON.stringify(mark)}; ${js}` });
       if (r.error) {
         // La page est partie pendant le script (rechargement, autre adresse) : l'appel échoue, comme avec Chrome.
         if (/no longer reachable/i.test(r.error)) throw new Error('La page a changé pendant le script');
+        // WebKit peut aussi rendre l'erreur d'un appel réseau du script qu'un rechargement a coupé (« Load failed ») : l'appel
+        // échoue dès que le rechargement commence, alors que l'ancienne page reste en place jusqu'à l'arrivée de la nouvelle.
+        // Si, dans les secondes qui suivent, la page n'est plus celle où le script a commencé, c'est le même cas ; sinon,
+        // l'erreur est bien celle du script, et elle compte.
+        for (const t = Date.now(); Date.now() - t < 4000; await sleep(250)) {
+          const here = await ask({ op: 'run', js: 'return window.__pilote ?? null' });
+          if (here.error || here.value !== mark) throw new Error('La page a changé pendant le script');
+        }
         problems.push(`${where} : script — ${r.error}${r.line ? ` (ligne ${r.line})` : ''}`);
         return undefined;
       }
