@@ -833,14 +833,26 @@ even during quiet hours: you chose the time. A device set to show only the sende
 With local accounts, **Settings → Home Assistant** lets [Home Assistant](https://www.home-assistant.io) show your unread
 email, today's events and tasks, or react when an email arrives from someone you follow — a parcel notice, a bill.
 
-1. **Harfang's address for Home Assistant**: usually the page's own is enough (leave it empty). If Home Assistant cannot
-   reach it — its log says “Cannot connect to host”, for example when the name leads to a Tailscale address —, enter
-   Harfang's address on your local network, with its port: `http://192.0.2.20:8780`.
-2. **Where to paste the configuration**: `configuration.yaml`, or, if it already has `rest: !include rest.yaml`, that
+**With the Harfang integration** (the simplest, no YAML):
+
+1. In Home Assistant, **Settings → Marketplace**, menu **⋮ → Custom repositories**: add
+   `https://github.com/gharl77/harfang-homeassistant`, type **Integration**. Download **Harfang**, then restart Home
+   Assistant.
+2. In Harfang, click **Create a token** and copy it.
+3. In Home Assistant, **Settings → Devices & services → Add integration → Harfang**: paste Harfang's address and the
+   token. They are checked before being kept; if the token is replaced later, Home Assistant asks for the new one.
+
+**Harfang's address for Home Assistant**: usually the page's own is enough (leave it empty). If Home Assistant cannot
+reach it — its log says “Cannot connect to host”, for example when the name leads to a Tailscale address —, enter
+Harfang's address on your local network, with its port: `http://192.0.2.20:8780`.
+
+**Or with a YAML file**, without the integration:
+
+1. **Where to paste the configuration**: `configuration.yaml`, or, if it already has `rest: !include rest.yaml`, that
    `rest.yaml` file (the configuration then has no `rest:` line, and starts at the far left with `- resource:`).
-3. Click **Create a token**. It is shown only once: copy it, or copy **the configuration** directly (without a token,
+2. Click **Create a token**. It is shown only once: copy it, or copy **the configuration** directly (without a token,
    **Show the configuration** shows it with a blank to fill in).
-4. Paste it into Home Assistant, check it (**Developer tools → YAML → Check configuration**), then restart it. The
+3. Paste it into Home Assistant, check it (**Developer tools → YAML → Check configuration**), then restart it. The
    “Harfang” sensors appear among the entities. It looks like this:
 
 ```yaml

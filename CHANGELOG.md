@@ -4,6 +4,12 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
 
 ## À venir · Unreleased
 
+- **Intégration Home Assistant** : Harfang s'ajoute maintenant depuis l'interface de Home Assistant, sans YAML (dépôt
+  `gharl77/harfang-homeassistant`, par le Marketplace) : l'adresse et le jeton sont vérifiés avant d'être gardés, et un
+  jeton remplacé est redemandé. **Paramètres → Home Assistant** l'explique, avec l'adresse à copier.
+- **Home Assistant integration**: Harfang is now added from the Home Assistant interface, without YAML (repository
+  `gharl77/harfang-homeassistant`, through the Marketplace): the address and token are checked before being kept, and a
+  replaced token is asked for again. **Settings → Home Assistant** explains it, with the address to copy.
 - **Home Assistant** : dans les paramètres, l'adresse de Harfang que Home Assistant joint (celle du réseau local, quand le
   nom public mène à une adresse Tailscale par exemple), et la configuration pour `configuration.yaml` ou pour un fichier à
   part (`rest: !include rest.yaml`). Sans jeton tout juste créé, elle se voit avec une place à remplir.
