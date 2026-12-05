@@ -458,7 +458,7 @@ try {
     document.addEventListener('focusin', note, true); document.addEventListener('focusout', note, true);
     await write('Garde session', 'Début du texte. '); const ed = $('.comp-editor'); await saved(); await api('/api/logout'); $('.comp-editor').focus(); document.execCommand('insertText', false, 'Dernières frappes. ');
     const d = await locked(); if (!d) return null;
-    const look = () => { const s = getComputedStyle($('#app')); return s.visibility + s.opacity; }, out = { hidden: look(), name: d.querySelector('input[name=username]').value, title: document.title };
+    const look = () => { const s = getComputedStyle($('#app')); return s.visibility + s.opacity; }, out = { hidden: (await until(() => look() === 'hidden0' && look(), 3000)) || look(), name: d.querySelector('input[name=username]').value, title: document.title };
     await answer(d, 'mauvais'); out.refused = await until(() => d.querySelector('.form-error').textContent); d.dispatchEvent(new Event('cancel', { cancelable: true })); d.close(); await wait(200); out.stays = !!dlg()?.matches('.relogin');
     $('.comp-status').textContent = ''; await answer(d, 'demo'); await until(() => !dlg()); out.back = look(); out.resumed = !!(await saved()); out.drafts = (await idsIn('m-drafts', 'Dernières frappes')).length;
     out.focus = document.activeElement === $('.comp-editor');
