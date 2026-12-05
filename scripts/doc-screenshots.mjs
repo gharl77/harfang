@@ -23,7 +23,7 @@ const TAB = (key) => `document.querySelector('.set-tab[data-key="${key}"]').clic
 // Un appel au serveur de démonstration ; et une entrée du menu du compte.
 const CALL = (calls) => `await fetch('/api/jmap', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harfang': '1' }, body: JSON.stringify({ using: [], methodCalls: ${calls} }) });`;
 const ACCOUNT = (label) => `document.querySelector('.account').click(); ${WAIT(300)} [...document.querySelectorAll('.menu-item')].find((x) => x.textContent.includes(${JSON.stringify(label)})).click(); ${WAIT(1500)}`;
-const PREFS = (lang, theme) => `localStorage.setItem('harfang.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}'), lang: ${JSON.stringify(lang)}, theme: ${JSON.stringify(theme)}, look: 'bd' }));`;
+const PREFS = (lang, theme) => `localStorage.setItem('harfang.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}'), lang: ${JSON.stringify(lang)}, theme: ${JSON.stringify(theme)}, look: 'bd', newsSeen: '9999.12.1' }));`; // sans l'avis « Du nouveau » sur les captures
 
 // Mode comptes locaux : compte administrateur, deux comptes de courriel, barre de pastilles.
 async function captureLocal(lang, browser) {

@@ -30,8 +30,9 @@ export const HELP = `
   const closeAll = async () => { $$('dialog[open]').forEach((d) => d.close()); $$('.menu').forEach((m) => m.remove()); await wait(150); };
   const api = (p, body, method = 'POST') => fetch(p, { method, headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }).then((r) => r.json());
 `;
-// (La semaine commence le dimanche : sinon, cela tiendrait au poste qui fait l'essai.)
-export const PREFS = `localStorage.setItem('harfang.prefs', JSON.stringify({ lang: 'fr', theme: 'dark', look: 'bd', weekStart: '0' }));`;
+// (La semaine commence le dimanche : sinon, cela tiendrait au poste qui fait l'essai. Les nouveautés sont vues : l'avis
+// « Du nouveau dans Harfang » ne paraît pas au milieu d'un essai ; ui-reglages l'éprouve à part.)
+export const PREFS = `localStorage.setItem('harfang.prefs', JSON.stringify({ lang: 'fr', theme: 'dark', look: 'bd', weekStart: '0', newsSeen: '9999.12.1' }));`;
 
 export async function pilot(port) {
   if (ENGINE === 'chrome' && !CHROME) { console.error('Chrome introuvable : indiquez son chemin dans la variable CHROME.'); process.exit(2); }

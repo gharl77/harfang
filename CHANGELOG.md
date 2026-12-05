@@ -2,7 +2,11 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.9 — 5 décembre 2026
+
+Dix nouveautés : la mémoire des dossiers IMAP gardée d'un démarrage à l'autre, une ouverture instantanée, la vitesse
+mesurée, les onglets de Gmail, la copie des sauvegardes ailleurs, l'ajout en mots simples, le ménage, un correcteur,
+plusieurs adresses d'envoi et « Quoi de neuf ». Le contenu des courriels reste tel qu'il est arrivé.
 
 - **Mémoire des dossiers gardée sur le disque** (serveurs IMAP, Gmail compris) : après un redémarrage — une mise à
   jour —, Harfang ne demande au serveur que ce qui a changé depuis, au lieu de relire tous les dossiers (une boîte Gmail
@@ -51,6 +55,54 @@ Les versions suivent le format `année.mois.numéro`. · Versions follow `year.m
   **Paramètres → À propos → Quoi de neuf**.
 - **Corrigé** : avec un serveur IMAP, un message lu ailleurs (sur le téléphone, par exemple) pouvait rester « non lu »
   dans Harfang quand un autre message arrivait avant la vérification suivante.
+
+Ten new features: IMAP folders remembered from one start to the next, instant opening, speed measured, Gmail's tabs,
+backups copied elsewhere, adding in plain words, sweep, a spelling and grammar checker, several sending addresses and
+“What's new”. The content of emails stays as it arrived.
+
+- **Folders remembered on disk** (IMAP servers, Gmail included): after a restart — an update —, Harfang asks the server
+  only for what changed since, instead of rereading every folder (a Gmail mailbox of 118,000 messages took two and a half
+  minutes). On a test bench (20,000 messages behind a slow server), the first list after a restart shows in 1.8 s instead
+  of 3.4 s, and a single request for the changes replaces rereading the 20,000 flags. This memory is encrypted with a key
+  drawn from the server's key and the account's password (for an account linked through OAuth, from the personal key that
+  already protects its token); it never keeps the whole text of a message, is erased with the account or after thirty
+  days without a visit, and is not part of backups. `MAIL_MEMORY=off` keeps none.
+- **Speed** in **Settings → Administration**: for each mail server, the usual time and the slow time to open Harfang,
+  show a list, open an email, search and send, measured in the browser (network included), with Harfang's and the
+  server's share in brackets. Neither who nor what: a kind of request and a time. The same summary is written to the log
+  every six hours (`vitesse.jour`).
+- **Instant opening** on a device where offline mode is on: if the server is slow (after an update, on a slow network),
+  Harfang opens at once on what the device keeps — folders and list —, says so above the list, and the server's answer
+  takes its place as soon as it arrives.
+- **Gmail categories**: in a Gmail account's inbox, tabs above the filters — All, Primary, Promotions, Social, Updates,
+  Forums — show what Gmail sorted into each. Gmail does the sorting (Harfang asks it, without moving anything); the tabs
+  combine with the filters, and the sort button hides them.
+- **Backups copied elsewhere**: every night, the backup also goes to another disk, a network share or a WebDAV server
+  (Nextcloud, a NAS), as a `.tar.gz` archive that opens without Harfang — encrypted with a passphrase if you want, and then
+  readable with `openssl`. Set in **Settings → Administration** (your password is asked again) or with `BACKUP_COPY`; the
+  destination is tried before it is kept; fourteen days and eight Sundays stay there. A failure is reported in
+  Administration, to the administrator when Harfang opens and in the log, and the copy is retried every hour.
+- **Add in plain words**: in the calendar and tasks, “Dentist tuesday 2:30pm”, “Dinner friday 6pm @ Paul's” or “Gym every
+  monday 7pm”: the day, the time, the end or the length, the repetition and the place are read, in French or in English,
+  and shown under the field before Enter; “Undo” removes what was just added, “More details…” opens the filled-in form,
+  “Keep the text as is” declines the reading. Everything is read in the page: nothing goes elsewhere.
+- **Sweep**: right-click a message (or “⋯”), and “Sweep…” moves everything a sender has in that folder — once, or also
+  what comes later —, or keeps only their latest message, or those of the last days. The rest goes to deleted items, the
+  archive or a folder; “Undo” puts everything back; a flagged message stays. Harfang does it itself, for every account (at
+  most once a minute when mail arrives, and at any time for an account that notifies you when Harfang is closed). Kept
+  sweeps: **Settings → Rules → Automatic sweep**.
+- **Spelling and grammar**: with a LanguageTool installed next to Harfang (`SPELLCHECK_URL`), spelling, grammar and style
+  mistakes are underlined as you write, without the text changing. A click, or `F7`, says what is wrong and what to put
+  instead; “Ignore” and “Add to dictionary” (a personal dictionary, on every device). The quoted message and the signature
+  are not sent; nothing is kept. **Settings → Composing** turns it off; without a checker, or if it does not answer, the
+  browser's own stays on.
+- **Several sending addresses** (IMAP server): **Settings → Account → Other sending addresses** adds an alias or another
+  address of yours (twenty at most); “From” offers them, each has its own signature, and a reply leaves from the address
+  that received the message. With Gmail, the address must first be in “Send mail as”.
+- **What's new**: after an update, a notice appears once; **Show** lists the new features in plain words, only those that
+  concern you, each with a **Try it** button that takes you there. They stay in **Settings → About → What's new**.
+- **Fixed**: with an IMAP server, a message read elsewhere (on the phone, for example) could stay “unread” in Harfang
+  when another message arrived before the next check.
 
 ## 2026.12.8 — 4 décembre 2026
 
