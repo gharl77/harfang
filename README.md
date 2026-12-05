@@ -1,7 +1,7 @@
 # Harfang
 
 [![Docker image](https://github.com/gharl77/harfang/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/harfang/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.12.10-blue)
+![Version](https://img.shields.io/badge/version-2026.12.11-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -60,8 +60,8 @@ database.
   LanguageTool you host; a personal dictionary
 - **Assistant**, if you want it: a long conversation summarized, a reply draft from what you want to say, by a language model
   you host (Ollama…) or by Claude, from Anthropic
-- **Home Assistant**: your unread email, today's events and tasks, and the emails of a few followed senders, readable with a
-  token that allows nothing else
+- **Home Assistant**: your unread email, today's events and tasks, and the emails of a few followed senders, through the
+  [Harfang integration](https://github.com/gharl77/harfang-homeassistant) (no YAML) and a token that allows nothing else
 - Settings that follow you from one device to another; “What's new” after each update
 - **Several accounts**: optional local sign-in, with as many mail accounts per person as you like — each
   with its own title and colored badge — and an administrator who manages the people; a backup every night, copied if you

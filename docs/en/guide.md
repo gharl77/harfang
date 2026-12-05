@@ -830,49 +830,30 @@ even during quiet hours: you chose the time. A device set to show only the sende
 
 ## Home Assistant
 
-With local accounts, **Settings → Home Assistant** lets [Home Assistant](https://www.home-assistant.io) show your unread
-email, today's events and tasks, or react when an email arrives from someone you follow — a parcel notice, a bill.
-
-**With the Harfang integration** (the simplest, no YAML):
+With local accounts, the Harfang integration lets [Home Assistant](https://www.home-assistant.io) show your unread email,
+today's events and tasks, or react when an email arrives from someone you follow — a parcel notice, a bill.
+**Settings → Home Assistant** gives what you need.
 
 1. In Home Assistant, **Settings → Marketplace**, menu **⋮ → Custom repositories**: add
    `https://github.com/gharl77/harfang-homeassistant`, type **Integration**. Download **Harfang**, then restart Home
    Assistant.
-2. In Harfang, click **Create a token** and copy it.
-3. In Home Assistant, **Settings → Devices & services → Add integration → Harfang**: paste Harfang's address and the
-   token. They are checked before being kept; if the token is replaced later, Home Assistant asks for the new one.
+2. In Harfang, click **Create a token** and copy it (it is shown only once), then **Copy the address**.
+3. In Home Assistant, **Settings → Devices & services → Add integration → Harfang** (or Harfang's **Add the integration**
+   button): paste the address and the token. They are checked before being kept.
+
+A “Harfang” device appears, with its sensors, read once a minute: unread emails (per account as an attribute), unread from
+followed senders, events today, next event, tasks due and overdue, to-do emails, follow-ups.
 
 **Harfang's address for Home Assistant**: usually the page's own is enough (leave it empty). If Home Assistant cannot
-reach it — its log says “Cannot connect to host”, for example when the name leads to a Tailscale address —, enter
+reach it — the integration says it cannot reach Harfang, for example when the name leads to a Tailscale address —, enter
 Harfang's address on your local network, with its port: `http://192.0.2.20:8780`.
 
-**Or with a YAML file**, without the integration:
-
-1. **Where to paste the configuration**: `configuration.yaml`, or, if it already has `rest: !include rest.yaml`, that
-   `rest.yaml` file (the configuration then has no `rest:` line, and starts at the far left with `- resource:`).
-2. Click **Create a token**. It is shown only once: copy it, or copy **the configuration** directly (without a token,
-   **Show the configuration** shows it with a blank to fill in).
-3. Paste it into Home Assistant, check it (**Developer tools → YAML → Check configuration**), then restart it. The
-   “Harfang” sensors appear among the entities. It looks like this:
-
-```yaml
-rest:
-  - resource: https://harfang.example.com/api/maison
-    headers:
-      Authorization: "Bearer hf_…"
-    scan_interval: 60
-    timeout: 30
-    sensor:
-      - name: "Harfang non lus"
-        value_template: "{{ value_json.unread }}"
-        json_attributes: [accounts, followed_unread, latest, followed_latest, events_today, next_event, tasks_due, tasks_late, todos_due, nudges, updated]
-```
-
-This token only allows reading these numbers, nothing else; **Replace the token** makes a new one (the old one stops working
-at once), **Remove the token** cuts access. By default Home Assistant only gets numbers; **Show senders, subjects and
-titles** adds the sender and subject of the latest unread email and the title of the next event. In **Followed senders**,
-one address or domain per line (`canadapost.ca`): their unread email is counted apart (`followed_unread`), among the latest
-forty unread in each inbox — enough to start an automation when the number goes up. Only listened-to accounts count.
+This token only allows reading these numbers, nothing else. **Replace the token** makes a new one: the old one stops working
+at once, and Home Assistant asks for the new one. **Remove the token** cuts access. By default Home Assistant only gets
+numbers; **Show senders, subjects and titles** adds the sender and subject of the latest unread email and the title of the
+next event. In **Followed senders**, one address or domain per line (`canadapost.ca`): their unread email is counted apart
+(“Unread from followed senders” sensor), among the latest forty unread in each inbox — enough to start an automation when the
+number goes up. Only listened-to accounts count.
 
 ## Settings
 

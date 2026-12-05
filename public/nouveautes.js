@@ -8,10 +8,13 @@
 import { h, t, toast, dialog, prefs, savePrefs } from './ui.js';
 
 export const NEWS = [
+  { version: '2026.12.11', items: [
+    { title: 'L’intégration Home Assistant', text: 'Plus de YAML : dans Home Assistant, ajoutez l’intégration Harfang (par le Marketplace) avec l’adresse et le jeton que Harfang vous donne. Elle les vérifie, et redemande le jeton s’il est remplacé.', for: 'home', go: 'settings:maison' },
+  ] },
   { version: '2026.12.10', items: [
     { title: 'Ma journée', text: 'Le bouton soleil, en haut, ou la touche D : à droite de la boîte de réception, les événements, les tâches et les messages « À faire » du jour. Glissez-y un message pour en faire un événement ou une tâche.', go: 'journee' },
     { title: 'Le résumé du matin', text: 'Chaque matin, à l’heure que vous choisissez, une notification dit ce qui vous attend : événements, tâches, relances, non-lus. Un toucher ouvre « Ma journée ».', for: 'local', go: 'settings:notif' },
-    { title: 'Home Assistant', text: 'Home Assistant peut afficher vos non-lus, vos événements et vos tâches du jour, ou réagir quand un courriel arrive de quelqu’un que vous suivez. Harfang vous donne un jeton et la configuration à copier.', for: 'home', go: 'settings:maison' },
+    { title: 'Home Assistant', text: 'Home Assistant peut afficher vos non-lus, vos événements et vos tâches du jour, ou réagir quand un courriel arrive de quelqu’un que vous suivez. Ajoutez-y l’intégration Harfang avec le jeton que Harfang vous donne.', for: 'home', go: 'settings:maison' },
   ] },
   { version: '2026.12.9', items: [
     { title: 'Les onglets de Gmail', text: 'Dans la boîte de réception, des onglets — Principale, Promotions, Réseaux sociaux, Notifications, Forums — montrent ce que Gmail a rangé dans chacun. Le bouton de tri les masque.', for: 'gmail', go: 'gmail' },

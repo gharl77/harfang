@@ -94,7 +94,7 @@ Harfang now answers on `http://<server>:8780`.
 | Tag | Content |
 |---|---|
 | `latest` | The latest published version |
-| `2026.12.10` | A specific version (`year.month.number` format) |
+| `2026.12.11` | A specific version (`year.month.number` format) |
 | `test` | The development branch, to try things before a release |
 
 ### Building the image yourself
@@ -284,7 +284,8 @@ senders, today's events and tasks, “To do” messages, follow-ups. Numbers onl
 and titles. Only a hash of the token is kept (database settings); eight refused tokens in a row from one address block it
 for ten minutes (log: `maison.refus`). The figures come from listened-to accounts (closed-app notifications); a day read
 more than ten minutes ago is read again for the next time. `HOME_ASSISTANT=off` closes this door. Behind a reverse proxy,
-`/api/maison` must pass like the rest of `/api/`.
+`/api/maison` must pass like the rest of `/api/`. Home Assistant reads it through the
+[Harfang integration](https://github.com/gharl77/harfang-homeassistant), installed from its Marketplace.
 
 ### Assistant (summaries and drafts)
 
@@ -747,7 +748,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.10 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.11 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"

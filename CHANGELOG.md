@@ -2,20 +2,16 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.11 — 5 décembre 2026
 
-- **Intégration Home Assistant** : Harfang s'ajoute maintenant depuis l'interface de Home Assistant, sans YAML (dépôt
+- **Intégration Home Assistant** : Harfang s'ajoute depuis l'interface de Home Assistant, sans YAML (dépôt
   `gharl77/harfang-homeassistant`, par le Marketplace) : l'adresse et le jeton sont vérifiés avant d'être gardés, et un
-  jeton remplacé est redemandé. **Paramètres → Home Assistant** l'explique, avec l'adresse à copier.
-- **Home Assistant integration**: Harfang is now added from the Home Assistant interface, without YAML (repository
+  jeton remplacé est redemandé. **Paramètres → Home Assistant** en donne les étapes, l'adresse à copier (celle du réseau
+  local, quand le nom public mène à une adresse Tailscale par exemple) et le jeton ; la configuration YAML n'y est plus.
+- **Home Assistant integration**: Harfang is added from the Home Assistant interface, without YAML (repository
   `gharl77/harfang-homeassistant`, through the Marketplace): the address and token are checked before being kept, and a
-  replaced token is asked for again. **Settings → Home Assistant** explains it, with the address to copy.
-- **Home Assistant** : dans les paramètres, l'adresse de Harfang que Home Assistant joint (celle du réseau local, quand le
-  nom public mène à une adresse Tailscale par exemple), et la configuration pour `configuration.yaml` ou pour un fichier à
-  part (`rest: !include rest.yaml`). Sans jeton tout juste créé, elle se voit avec une place à remplir.
-- **Home Assistant**: in the settings, Harfang's address as Home Assistant reaches it (the local network one, when the
-  public name leads to a Tailscale address for example), and the configuration for `configuration.yaml` or for a separate
-  file (`rest: !include rest.yaml`). Without a freshly created token, it shows with a blank to fill in.
+  replaced token is asked for again. **Settings → Home Assistant** gives the steps, the address to copy (the local network
+  one, when the public name leads to a Tailscale address for example) and the token; the YAML configuration is gone.
 
 ## 2026.12.10 — 5 décembre 2026
 

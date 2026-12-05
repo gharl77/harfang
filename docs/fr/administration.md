@@ -96,7 +96,7 @@ Harfang répond alors sur `http://<serveur>:8780`.
 | Étiquette | Contenu |
 |---|---|
 | `latest` | La dernière version publiée |
-| `2026.12.10` | Une version précise (format `année.mois.numéro`) |
+| `2026.12.11` | Une version précise (format `année.mois.numéro`) |
 | `test` | La branche de développement, pour essayer avant une version |
 
 ### Construire l'image soi-même
@@ -289,7 +289,8 @@ personne permet de qui, l'objet et les titres. Seule l'empreinte du jeton est ga
 refusés de suite depuis une même adresse bloquent celle-ci dix minutes (journal : `maison.refus`). Les chiffres viennent
 des comptes à l'écoute (notifications application fermée) ; une journée lue il y a plus de dix minutes est relue pour la
 fois suivante. `HOME_ASSISTANT=off` ferme cette porte. Derrière un proxy inverse, `/api/maison` doit passer comme le reste
-de `/api/`.
+de `/api/`. Home Assistant le lit par l'[intégration Harfang](https://github.com/gharl77/harfang-homeassistant), installée
+depuis son Marketplace.
 
 ### Assistant (résumés et brouillons)
 
@@ -762,7 +763,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.10 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.11 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"

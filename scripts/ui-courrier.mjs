@@ -826,9 +826,9 @@ try {
     await shut();
     // 7. Paramètres → Rédaction : le correcteur et le dictionnaire ; éteint, il ne demande plus rien.
     await settings('Rédaction');
-    const sw = await until(() => $('input[data-pref=spell]', dlg()), 4000), words = $('.spell-words', dlg());
+    const sw = await until(() => $('dialog[open] input[data-pref=spell]'), 8000), words = $('dialog[open] .spell-words');
     out.setting = { on: sw?.checked, words: words && $$('.item', words).map((x) => x.textContent) };
-    $('.spell-words .ibtn', dlg())?.click(); out.unlearned = !!(await until(() => !ui.prefs.spellWords.length && /Mot retiré : Bonjuor/.test(toasts()), 3000));
+    $('dialog[open] .spell-words .ibtn')?.click(); out.unlearned = !!(await until(() => !ui.prefs.spellWords.length && /Mot retiré : Bonjuor/.test(toasts()), 3000));
     sw.click(); out.off = ui.prefs.spell; await closeAll();
     $('.compose-btn').click(); const ed4 = await until(() => $('.comp-editor')); ed4.focus();
     document.execCommand('insertText', false, 'Encore un mesage, merci.'); await wait(2500);

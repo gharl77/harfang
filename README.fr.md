@@ -1,7 +1,7 @@
 # Harfang
 
 [![Image Docker](https://github.com/gharl77/harfang/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/harfang/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.12.10-blue)
+![Version](https://img.shields.io/badge/version-2026.12.11-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![Plateformes](https://img.shields.io/badge/plateformes-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -66,7 +66,8 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
 - **Assistant**, si on le veut : le résumé d'une longue conversation, un brouillon de réponse d'après ce qu'on veut dire, par un
   modèle de langue qui tourne chez vous (Ollama…) ou par Claude, d'Anthropic
 - **Home Assistant** : vos non-lus, vos événements et vos tâches du jour, et les courriels de quelques expéditeurs suivis,
-  lisibles avec un jeton qui ne permet rien d'autre
+  par l'[intégration Harfang](https://github.com/gharl77/harfang-homeassistant) (sans YAML) et un jeton qui ne permet rien
+  d'autre
 - Des réglages qui vous suivent d'un appareil à l'autre ; « Quoi de neuf » après chaque mise à jour
 - **Plusieurs comptes** : connexion locale facultative, avec autant de comptes de courriel par personne
   qu'on veut — chacun avec son titre et sa pastille de couleur — et un administrateur qui gère les personnes ;

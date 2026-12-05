@@ -200,24 +200,23 @@ try {
     return { listed, told };`);
   ok(r?.listed && r.told, 'un agenda abonné dont on demande les rappels les donne, Harfang ouvert', r);
 
-  // ----- Home Assistant : l'adresse qu'il joint, et la configuration pour un fichier à part -----
+  // ----- Home Assistant : l'intégration, l'adresse qu'elle joint, le jeton -----
   r = await step('home assistant', `clearToasts(); await closeAll(); window.copied = ''; navigator.clipboard.writeText = async (s) => { window.copied = s; };
     $$('.top-actions .ibtn')[1].click(); await until(() => dlg()); (await until(() => byText('.set-tab', 'Home Assistant'), 4000)).click();
-    const base = await until(() => $('#set-home-base', dlg()), 4000), where = $('#set-home-file', dlg()), yaml = () => $('.home-yaml', dlg()).textContent;
-    const first = yaml().split('\\n').slice(0, 2), way = !!$('.home-way a[href*="domain=harfang"]', dlg()) && /harfang-homeassistant/.test($('.home-way', dlg()).textContent), yamlClosed = !$('.home-yaml-way', dlg()).open;
+    const base = await until(() => $('#set-home-base', dlg()), 4000);
+    const way = !!$('.home-way a[href*="domain=harfang"]', dlg()) && /harfang-homeassistant/.test($('.home-way', dlg()).textContent), noYaml = !$('.home-yaml, #set-home-file', dlg()) && !/rest:|YAML/.test(dlg().textContent);
+    byText('.btn', 'Copier l’adresse', dlg()).click(); const page = await until(() => window.copied, 3000); window.copied = '';
     type(base, 'http://192.0.2.20:8780/'); const kept = await until(() => base.value === 'http://192.0.2.20:8780' && base.value, 2000);
     type(base, 'http://192.0.2.20:8780/chemin'); const refused = !base.validity.valid; type(base, 'http://192.0.2.20:8780');
-    where.value = 'include'; where.dispatchEvent(new Event('change', { bubbles: true })); const hole = yaml().split('\\n').slice(0, 3);
+    byText('.btn', 'Copier l’adresse', dlg()).click(); const local = await until(() => window.copied, 3000); window.copied = '';
     (await until(() => byText('.home-set .btn', 'Créer un jeton'), 6000)).click(); const token = (await until(() => $('.home-code', dlg()), 6000)).textContent;
-    byText('.home-token .btn', 'Copier la configuration').click(); const copied = await until(() => window.copied, 3000);
+    byText('.home-token .btn', 'Copier le jeton').click(); const copied = await until(() => window.copied, 3000);
     const prefs = (await module('ui.js')).prefs.haBase; await closeAll();
-    return { first, way, yamlClosed, kept, refused, hole, token, copied: copied.split('\\n').slice(0, 3), prefs };`);
-  ok(r?.way && r.yamlClosed && r.first?.[0] === 'rest:' && /^  - resource: https?:\/\/[^/]+\/api\/maison$/.test(r.first[1]), 'Home Assistant : l’intégration d’abord (où la prendre, de quoi l’ajouter) ; le YAML, replié, va d’ordinaire dans configuration.yaml, à l’adresse de la page', r);
-  ok(r?.kept === 'http://192.0.2.20:8780' && r.refused && r.prefs === 'http://192.0.2.20:8780'
-    && r.hole[0] === '- resource: http://192.0.2.20:8780/api/maison' && /Bearer COLLEZ_ICI_LE_JETON/.test(r.hole[2]),
-    '… une autre adresse se choisit (sans chemin), et la version pour rest.yaml commence tout à gauche, avec une place pour le jeton', r);
-  ok(/^hf_[\w-]{43}$/.test(r?.token) && r.copied[0] === '- resource: http://192.0.2.20:8780/api/maison' && r.copied[2] === `    Authorization: "Bearer ${r.token}"`,
-    '… le jeton créé est dans la configuration copiée, à cette adresse', r);
+    return { way, noYaml, page, kept, refused, local, token, copied, prefs, origin: location.origin };`);
+  ok(r?.way && r.noYaml && r.page === r.origin, 'Home Assistant : les étapes de l’intégration (où la prendre, de quoi l’ajouter), sans YAML ; l’adresse copiée est d’ordinaire celle de la page', r);
+  ok(r?.kept === 'http://192.0.2.20:8780' && r.refused && r.prefs === 'http://192.0.2.20:8780' && r.local === 'http://192.0.2.20:8780',
+    '… une autre adresse se choisit (sans chemin), et c’est elle qui se copie', r);
+  ok(/^hf_[\w-]{43}$/.test(r?.token) && r.copied === r.token, '… le jeton créé se montre une fois et se copie', r);
   imap.close();
 } catch (e) { crash(e); }
 feed.close(); feed.closeAllConnections?.();

@@ -881,52 +881,32 @@ l'heure. Un appareil réglé pour ne montrer que l'expéditeur, ou rien, ne reç
 
 ## Home Assistant
 
-Avec des comptes locaux, **Paramètres → Home Assistant** permet à [Home Assistant](https://www.home-assistant.io) d'afficher
-vos courriels non lus, les événements et les tâches du jour, ou de réagir quand un courriel arrive de quelqu'un que vous
-suivez — un avis de colis, une facture.
-
-**Avec l'intégration Harfang** (le plus simple, sans YAML) :
+Avec des comptes locaux, l'intégration Harfang permet à [Home Assistant](https://www.home-assistant.io) d'afficher vos
+courriels non lus, les événements et les tâches du jour, ou de réagir quand un courriel arrive de quelqu'un que vous
+suivez — un avis de colis, une facture. **Paramètres → Home Assistant** donne ce qu'il faut.
 
 1. Dans Home Assistant, **Paramètres → Marketplace**, menu **⋮ → Dépôts personnalisés** : ajoutez
    `https://github.com/gharl77/harfang-homeassistant`, type **Intégration**. Téléchargez **Harfang**, puis redémarrez Home
    Assistant.
-2. Dans Harfang, cliquez sur **Créer un jeton** et copiez-le.
-3. Dans Home Assistant, **Paramètres → Appareils et services → Ajouter une intégration → Harfang** : collez l'adresse de
-   Harfang et le jeton. Ils sont vérifiés avant d'être gardés ; si le jeton est remplacé plus tard, Home Assistant demande
-   le nouveau.
+2. Dans Harfang, cliquez sur **Créer un jeton** et copiez-le (il n'est montré qu'une fois), puis **Copier l'adresse**.
+3. Dans Home Assistant, **Paramètres → Appareils et services → Ajouter une intégration → Harfang** (ou le bouton
+   **Ajouter l'intégration** de Harfang) : collez l'adresse et le jeton. Ils sont vérifiés avant d'être gardés.
+
+Un appareil « Harfang » paraît, avec ses capteurs, lus une fois la minute : courriels non lus (par compte en attribut),
+non-lus des expéditeurs suivis, événements aujourd'hui, prochain événement, tâches dues et en retard, messages à faire,
+relances.
 
 **Adresse de Harfang pour Home Assistant** : d'ordinaire, celle de la page suffit (laissez vide). Si Home Assistant ne la
-joint pas — son journal dit « Cannot connect to host », par exemple quand le nom mène à une adresse Tailscale —, mettez
-l'adresse de Harfang sur votre réseau local, avec son port : `http://192.0.2.20:8780`.
+joint pas — l'intégration dit qu'elle ne peut pas joindre Harfang, par exemple quand le nom mène à une adresse Tailscale —,
+mettez l'adresse de Harfang sur votre réseau local, avec son port : `http://192.0.2.20:8780`.
 
-**Ou par un fichier YAML**, sans l'intégration :
-
-1. **Où coller la configuration** : `configuration.yaml`, ou, s'il contient déjà `rest: !include rest.yaml`, ce fichier
-   `rest.yaml` (la configuration n'a alors pas de ligne `rest:`, et commence tout à gauche par `- resource:`).
-2. Cliquez sur **Créer un jeton**. Il n'est montré qu'une fois : copiez-le, ou copiez directement **la configuration**
-   (sans jeton, **Voir la configuration** la montre avec une place à remplir).
-3. Collez-la dans Home Assistant, vérifiez-la (**Outils de développement → YAML → Vérifier la configuration**), puis
-   redémarrez-le. Les capteurs « Harfang » paraissent dans les entités. Elle ressemble à ceci :
-
-```yaml
-rest:
-  - resource: https://harfang.example.com/api/maison
-    headers:
-      Authorization: "Bearer hf_…"
-    scan_interval: 60
-    timeout: 30
-    sensor:
-      - name: "Harfang non lus"
-        value_template: "{{ value_json.unread }}"
-        json_attributes: [accounts, followed_unread, latest, followed_latest, events_today, next_event, tasks_due, tasks_late, todos_due, nudges, updated]
-```
-
-Ce jeton ne permet que de lire ces nombres, rien d'autre ; **Remplacer le jeton** en crée un nouveau (l'ancien cesse
-aussitôt de valoir), **Retirer le jeton** coupe l'accès. D'ordinaire, Home Assistant ne reçoit que des nombres ;
-**Montrer qui écrit, les objets et les titres** ajoute l'expéditeur et l'objet du dernier non-lu, et le titre du prochain
-événement. Dans **Expéditeurs suivis**, une adresse ou un domaine par ligne (`postescanada.ca`) : leurs non-lus sont comptés à
-part (`followed_unread`), parmi les quarante derniers non-lus de chaque boîte de réception — de quoi lancer une automatisation
-quand le nombre augmente. Seuls les comptes à l'écoute comptent.
+Ce jeton ne permet que de lire ces nombres, rien d'autre. **Remplacer le jeton** en crée un nouveau : l'ancien cesse
+aussitôt de valoir, et Home Assistant demande le nouveau. **Retirer le jeton** coupe l'accès. D'ordinaire, Home Assistant
+ne reçoit que des nombres ; **Montrer qui écrit, les objets et les titres** ajoute l'expéditeur et l'objet du dernier
+non-lu, et le titre du prochain événement. Dans **Expéditeurs suivis**, une adresse ou un domaine par ligne
+(`postescanada.ca`) : leurs non-lus sont comptés à part (capteur « Non lus des expéditeurs suivis »), parmi les quarante
+derniers non-lus de chaque boîte de réception — de quoi lancer une automatisation quand le nombre augmente. Seuls les comptes
+à l'écoute comptent.
 
 ## Paramètres
 
