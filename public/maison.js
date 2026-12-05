@@ -3,41 +3,49 @@
 import { api } from './jmap.js';
 import { confirmDialog, copyText, fullDate, h, icon, prefs, savePrefs, t, toast, whenShown } from './ui.js';
 
-const ADDRESS = () => location.origin + '/api/maison';
-// Ce que Home Assistant lit, une fois la minute : un capteur, avec tout le reste en attributs.
-export const homeYaml = (token) => `rest:
-  - resource: ${ADDRESS()}
-    headers:
-      Authorization: "Bearer ${token}"
-    scan_interval: 60
-    timeout: 30
-    sensor:
-      - name: "Harfang non lus"
-        unique_id: harfang_non_lus
-        value_template: "{{ value_json.unread }}"
-        unit_of_measurement: "courriels"
-        json_attributes:
-          - accounts
-          - followed_unread
-          - latest
-          - followed_latest
-          - events_today
-          - next_event
-          - tasks_due
-          - tasks_late
-          - todos_due
-          - nudges
-          - updated
-      - name: "Harfang courriels suivis"
-        unique_id: harfang_suivis
-        value_template: "{{ value_json.followed_unread }}"
-      - name: "Harfang événements aujourd'hui"
-        unique_id: harfang_evenements
-        value_template: "{{ value_json.events_today }}"
-      - name: "Harfang tâches"
-        unique_id: harfang_taches
-        value_template: "{{ value_json.tasks_due }}"
+// L'adresse de Harfang telle que Home Assistant la joint : celle de la page d'ordinaire, ou une autre choisie (réseau local,
+// quand le nom public mène ailleurs pour Home Assistant). Sans chemin ni barre finale.
+export const homeBase = (text) => { const v = String(text || '').trim().replace(/\/+$/, ''); return /^https?:\/\/[^\s/?#]+$/i.test(v) ? v : ''; };
+const baseOf = () => homeBase(prefs.haBase) || location.origin;
+export const HOLE = 'COLLEZ_ICI_LE_JETON';
+// Ce que Home Assistant lit, une fois la minute : un capteur, avec tout le reste en attributs. « file » : 'configuration' (le bloc
+// entier, sous « rest: », pour configuration.yaml), ou 'include' (seulement l'élément de la liste, pour un fichier inclus par
+// « rest: !include rest.yaml », où chaque élément commence tout à gauche).
+export function homeYaml(token, { base = baseOf(), file = 'configuration' } = {}) {
+  const item = `- resource: ${base}/api/maison
+  headers:
+    Authorization: "Bearer ${token || HOLE}"
+  scan_interval: 60
+  timeout: 30
+  sensor:
+    - name: "Harfang non lus"
+      unique_id: harfang_non_lus
+      value_template: "{{ value_json.unread }}"
+      unit_of_measurement: "courriels"
+      json_attributes:
+        - accounts
+        - followed_unread
+        - latest
+        - followed_latest
+        - events_today
+        - next_event
+        - tasks_due
+        - tasks_late
+        - todos_due
+        - nudges
+        - updated
+    - name: "Harfang courriels suivis"
+      unique_id: harfang_suivis
+      value_template: "{{ value_json.followed_unread }}"
+    - name: "Harfang événements aujourd'hui"
+      unique_id: harfang_evenements
+      value_template: "{{ value_json.events_today }}"
+    - name: "Harfang tâches"
+      unique_id: harfang_taches
+      value_template: "{{ value_json.tasks_due }}"
 `;
+  return file === 'include' ? item : 'rest:\n' + item.replace(/^(?=.)/gm, '  ');
+}
 
 export function homeSetting() {
   const fail = (e) => toast(t(e?.message || 'Erreur'), { error: true });
@@ -64,22 +72,48 @@ export function homeSetting() {
         h('code.home-code', shown),
         h('div.btnrow',
           h('button.btn', { type: 'button', onclick: () => copyText(shown, t('Jeton copié')) }, icon('copy', 16), t('Copier le jeton')),
-          h('button.btn', { type: 'button', onclick: () => copyText(homeYaml(shown), t('Configuration copiée')) }, icon('copy', 16), t('Copier la configuration'))),
-        h('details', h('summary', t('Voir la configuration')), h('pre.home-yaml', homeYaml(shown)))),
+          h('button.btn', { type: 'button', onclick: () => copyText(homeYaml(shown, { file: where.value }), t('Configuration copiée')) }, icon('copy', 16), t('Copier la configuration')))),
       h('div.btnrow',
         h('button.btn' + (st.on ? '' : '.primary'), { type: 'button', onclick: create }, icon(st.on ? 'refresh' : 'plus', 16), st.on ? t('Remplacer le jeton') : t('Créer un jeton')),
         st.on && h('button.btn', { type: 'button', onclick: remove }, icon('trash', 16), t('Retirer le jeton'))),
       h('div.setting', h('div.setting-text', h('span.setting-name', h('label.setting-label', { for: 'set-home-detail' }, t('Montrer qui écrit, les objets et les titres'))),
         h('small.setting-help', t('Sinon, Home Assistant ne reçoit que des nombres.'))), detail),
     ].filter(Boolean));
+    token = shown;
+    showYaml();
   };
+  // La configuration à coller : l'adresse que Home Assistant joint, et l'endroit où elle va. Le jeton n'y est que juste après
+  // sa création ; sinon, une place à remplir.
+  let token = null;
+  const yaml = h('pre.home-yaml'), hole = h('small.setting-help');
+  const showYaml = () => { yaml.textContent = homeYaml(token, { file: where.value }); hole.hidden = !!token; };
+  const base = h('input.field', { type: 'url', id: 'set-home-base', spellcheck: 'false', autocapitalize: 'none', placeholder: location.origin, value: prefs.haBase || '',
+    onchange: (e) => {
+      const v = e.target.value.trim(), ok = !v || homeBase(v);
+      e.target.setCustomValidity(ok ? '' : t('Une adresse comme http://192.0.2.20:8780, sans chemin.'));
+      if (!ok) { e.target.reportValidity(); return; }
+      prefs.haBase = v ? homeBase(v) : ''; e.target.value = prefs.haBase; savePrefs(); showYaml();
+    } });
+  const where = h('select.field', { id: 'set-home-file', onchange: () => showYaml() },
+    h('option', { value: 'configuration' }, t('Dans configuration.yaml')),
+    h('option', { value: 'include' }, t('Dans un fichier à part (rest: !include rest.yaml)')));
+  const setup = h('div.stackgap.home-setup',
+    h('div.setting.col', h('label.setting-label', { for: 'set-home-base' }, t('Adresse de Harfang pour Home Assistant')),
+      h('small.setting-help', t('D’ordinaire, celle de cette page. Si Home Assistant ne la joint pas (une adresse Tailscale, un autre réseau), celle de Harfang sur votre réseau local, avec son port : http://192.0.2.20:8780.')), base),
+    h('div.setting.col', h('label.setting-label', { for: 'set-home-file' }, t('Où coller la configuration')),
+      h('small.setting-help', t('Si votre configuration.yaml contient déjà « rest: !include rest.yaml », collez-la dans rest.yaml : elle n’a alors pas de ligne « rest: ».')), where),
+    h('details', h('summary', t('Voir la configuration')), hole, yaml,
+      h('div.btnrow', h('button.btn', { type: 'button', onclick: () => copyText(homeYaml(token, { file: where.value }), t('Configuration copiée')) }, icon('copy', 16), t('Copier la configuration')))));
+  hole.textContent = t('Remplacez {0} par votre jeton (il commence par hf_).', HOLE);
+  showYaml();
   // (La recherche des paramètres construit la section sans la montrer : rien n'est demandé au serveur avant.)
   whenShown(box, () => paint());
   const senders = h('textarea.field', { rows: 3, spellcheck: 'false', autocapitalize: 'none', id: 'set-home-senders', placeholder: t('une adresse ou un domaine par ligne : poste.ca, factures@hydro.ca'), value: prefs.haSenders || '',
     onchange: (e) => { prefs.haSenders = e.target.value.slice(0, 4000); savePrefs(); } });
   return [
-    h('p.muted', t('Home Assistant peut afficher vos courriels non lus, les événements et les tâches du jour, ou réagir quand un courriel arrive de quelqu’un que vous suivez (un colis, une facture). Il lit ces nombres à l’adresse {0}, avec un jeton qui ne permet rien d’autre.', ADDRESS())),
+    h('p.muted', t('Home Assistant peut afficher vos courriels non lus, les événements et les tâches du jour, ou réagir quand un courriel arrive de quelqu’un que vous suivez (un colis, une facture). Il les lit avec un jeton qui ne permet rien d’autre.')),
     h('p.muted', t('Seuls les comptes à l’écoute comptent : activez « Me prévenir des nouveaux courriels de ce compte quand Harfang est fermé » dans Comptes de courriel.')),
+    setup,
     box,
     h('div.setting.col', h('label.setting-label', { for: 'set-home-senders' }, t('Expéditeurs suivis')),
       h('small.setting-help', t('Leurs courriels non lus sont comptés à part (« followed_unread »), parmi les quarante derniers non lus de chaque boîte de réception.')), senders),

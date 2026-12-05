@@ -2,6 +2,15 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+- **Home Assistant** : dans les paramètres, l'adresse de Harfang que Home Assistant joint (celle du réseau local, quand le
+  nom public mène à une adresse Tailscale par exemple), et la configuration pour `configuration.yaml` ou pour un fichier à
+  part (`rest: !include rest.yaml`). Sans jeton tout juste créé, elle se voit avec une place à remplir.
+- **Home Assistant**: in the settings, Harfang's address as Home Assistant reaches it (the local network one, when the
+  public name leads to a Tailscale address for example), and the configuration for `configuration.yaml` or for a separate
+  file (`rest: !include rest.yaml`). Without a freshly created token, it shows with a blank to fill in.
+
 ## 2026.12.10 — 5 décembre 2026
 
 Trois nouveautés : Ma journée, le résumé du matin et Home Assistant.

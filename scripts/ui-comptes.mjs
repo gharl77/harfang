@@ -199,6 +199,25 @@ try {
     await (await module('reminders.js')).readAlarms(); const told = await until(() => said().find((x) => /Rappel.*Visite de l’école/.test(x)), 25000);
     return { listed, told };`);
   ok(r?.listed && r.told, 'un agenda abonné dont on demande les rappels les donne, Harfang ouvert', r);
+
+  // ----- Home Assistant : l'adresse qu'il joint, et la configuration pour un fichier à part -----
+  r = await step('home assistant', `clearToasts(); await closeAll(); window.copied = ''; navigator.clipboard.writeText = async (s) => { window.copied = s; };
+    $$('.top-actions .ibtn')[1].click(); await until(() => dlg()); (await until(() => byText('.set-tab', 'Home Assistant'), 4000)).click();
+    const base = await until(() => $('#set-home-base', dlg()), 4000), where = $('#set-home-file', dlg()), yaml = () => $('.home-yaml', dlg()).textContent;
+    const first = yaml().split('\\n').slice(0, 2);
+    type(base, 'http://192.0.2.20:8780/'); const kept = await until(() => base.value === 'http://192.0.2.20:8780' && base.value, 2000);
+    type(base, 'http://192.0.2.20:8780/chemin'); const refused = !base.validity.valid; type(base, 'http://192.0.2.20:8780');
+    where.value = 'include'; where.dispatchEvent(new Event('change', { bubbles: true })); const hole = yaml().split('\\n').slice(0, 3);
+    (await until(() => byText('.home-set .btn', 'Créer un jeton'), 6000)).click(); const token = (await until(() => $('.home-code', dlg()), 6000)).textContent;
+    byText('.home-token .btn', 'Copier la configuration').click(); const copied = await until(() => window.copied, 3000);
+    const prefs = (await module('ui.js')).prefs.haBase; await closeAll();
+    return { first, kept, refused, hole, token, copied: copied.split('\\n').slice(0, 3), prefs };`);
+  ok(r?.first?.[0] === 'rest:' && /^  - resource: https?:\/\/[^/]+\/api\/maison$/.test(r.first[1]), 'Home Assistant : la configuration va d’ordinaire dans configuration.yaml, à l’adresse de la page', r);
+  ok(r?.kept === 'http://192.0.2.20:8780' && r.refused && r.prefs === 'http://192.0.2.20:8780'
+    && r.hole[0] === '- resource: http://192.0.2.20:8780/api/maison' && /Bearer COLLEZ_ICI_LE_JETON/.test(r.hole[2]),
+    '… une autre adresse se choisit (sans chemin), et la version pour rest.yaml commence tout à gauche, avec une place pour le jeton', r);
+  ok(/^hf_[\w-]{43}$/.test(r?.token) && r.copied[0] === '- resource: http://192.0.2.20:8780/api/maison' && r.copied[2] === `    Authorization: "Bearer ${r.token}"`,
+    '… le jeton créé est dans la configuration copiée, à cette adresse', r);
   imap.close();
 } catch (e) { crash(e); }
 feed.close(); feed.closeAllConnections?.();

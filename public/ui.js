@@ -36,6 +36,7 @@ const DEFAULTS = {
   ignored: [], // conversations ignorées (voir ignore.js)
   dayPanel: 'off', // « Ma journée » à droite de la boîte de réception (voir journee.js) : « on » ou « off », sur cet appareil
   morning: 'off', // le résumé du matin (voir public/matin.js, lib/watch.js) : « off » ou l'heure, « 07:00 »
+  haBase: '', // Home Assistant : l'adresse de Harfang qu'il joint, si ce n'est pas celle de la page (voir maison.js)
   haSenders: '', // Home Assistant (voir maison.js) : les expéditeurs suivis, des adresses ou des domaines
   notifQuiet: false, notifFrom: '22:00', notifTo: '07:00', notifPeople: 'all', notifList: [], notifBoxes: {}, remind: 'own', zone: '', weekStart: 'auto', hiddenCals: [], agendasOff: [], todoOn: false, calMode: 'month',
   offline: '', // ce que cet appareil garde pour s'ouvrir sans réseau : rien, « mail » ou « all » (voir horsligne.js)
@@ -88,7 +89,7 @@ export function forgetPerson() {
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
-const SYNCED = ['morning', 'haSenders', 'cleanLinks', 'bimi', 'translateOffer', 'translateTo', 'translateNever', 'assistant', 'spell', 'spellWords', 'uiFont', 'motion', 'contrast', 'announce', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'swipeRight', 'swipeLeft', 'signinAlert', 'sendArchive', 'availLength', 'availSpan', 'availFrom', 'availTo', 'sort', 'threads', 'gmailCats', 'newsSeen', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
+const SYNCED = ['morning', 'haBase', 'haSenders', 'cleanLinks', 'bimi', 'translateOffer', 'translateTo', 'translateNever', 'assistant', 'spell', 'spellWords', 'uiFont', 'motion', 'contrast', 'announce', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'swipeRight', 'swipeLeft', 'signinAlert', 'sendArchive', 'availLength', 'availSpan', 'availFrom', 'availTo', 'sort', 'threads', 'gmailCats', 'newsSeen', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
 // Un réglage qui n'est pas dans cette liste reste sur cet appareil : la fenêtre Paramètres le dit.
 export const deviceOnly = (key) => !SYNCED.includes(key);
 // Où en est l'enregistrement sur le serveur : « saving », « saved », ou « waiting » (il réessaiera, au retour du réseau).

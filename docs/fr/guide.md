@@ -885,8 +885,15 @@ Avec des comptes locaux, **Paramètres → Home Assistant** permet à [Home Assi
 vos courriels non lus, les événements et les tâches du jour, ou de réagir quand un courriel arrive de quelqu'un que vous
 suivez — un avis de colis, une facture.
 
-1. Cliquez sur **Créer un jeton**. Il n'est montré qu'une fois : copiez-le, ou copiez directement **la configuration**.
-2. Collez la configuration dans `configuration.yaml` de Home Assistant, puis redémarrez-le. Elle ressemble à ceci :
+1. **Adresse de Harfang pour Home Assistant** : d'ordinaire, celle de la page suffit (laissez vide). Si Home Assistant ne la
+   joint pas — son journal dit « Cannot connect to host », par exemple quand le nom mène à une adresse Tailscale —, mettez
+   l'adresse de Harfang sur votre réseau local, avec son port : `http://192.0.2.20:8780`.
+2. **Où coller la configuration** : `configuration.yaml`, ou, s'il contient déjà `rest: !include rest.yaml`, ce fichier
+   `rest.yaml` (la configuration n'a alors pas de ligne `rest:`, et commence tout à gauche par `- resource:`).
+3. Cliquez sur **Créer un jeton**. Il n'est montré qu'une fois : copiez-le, ou copiez directement **la configuration**
+   (sans jeton, **Voir la configuration** la montre avec une place à remplir).
+4. Collez-la dans Home Assistant, vérifiez-la (**Outils de développement → YAML → Vérifier la configuration**), puis
+   redémarrez-le. Les capteurs « Harfang » paraissent dans les entités. Elle ressemble à ceci :
 
 ```yaml
 rest:
