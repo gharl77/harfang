@@ -238,6 +238,11 @@ self.addEventListener('notificationclick', (event) => {
       if (page && 'focus' in page) { page.postMessage({ reglages: 'appareils' }); return page.focus(); }
       return self.clients.openWindow('/?reglages=appareils');
     }
+    // Le résumé du matin : « Ma journée ».
+    if (open === 'journee') {
+      if (page && 'focus' in page) { page.postMessage({ journee: true }); return page.focus(); }
+      return self.clients.openWindow('/?vue=journee');
+    }
     if (open === 'taches') {
       if (page && 'focus' in page) { page.postMessage({ compte: account, taches: true }); return page.focus(); }
       return self.clients.openWindow('/?' + new URLSearchParams({ ...(account ? { compte: account } : {}), vue: 'taches' }).toString());

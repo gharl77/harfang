@@ -1,5 +1,6 @@
 // Mode comptes locaux : la personne se connecte à Harfang, puis passe d'un compte de courriel à l'autre.
 // Barre de comptes (pastilles), ajout et réglage d'un compte, profil, administration.
+import { homeSetting } from './maison.js';
 import { h, t, icon, toast, dialog, placeToasts, confirmDialog, copyText, fullDate, shortDate, who, undoLabel, prefs, keepFocus, dayToUtc, fmtSize, locale, whenShown, markSaved } from './ui.js';
 import { api, jmap, ref, setEmails } from './jmap.js';
 import { currentEndpoint } from './push.js';
@@ -471,7 +472,7 @@ export function renderWelcome(app, logo, logout, problem = null) {
 }
 
 // ---------- sections de réglages : comptes de courriel, profil, administration ----------
-export function localSections() {
+export function localSections(session = {}) {
   const out = {
     accounts: [t('Comptes de courriel'), 'mail', () => [
       h('p.muted', t('Chaque compte a un titre et une pastille de couleur, que vous choisissez.')),
@@ -499,6 +500,8 @@ export function localSections() {
       ];
     }],
   };
+  // Home Assistant (voir maison.js), si l'administrateur ne l'a pas fermé (HOME_ASSISTANT=off).
+  if (session.home) out.maison = ['Home Assistant', 'bolt', homeSetting];
   if (L.user.role === 'admin') out.admin = [t('Administration'), 'settings', adminSection];
   return out;
 }

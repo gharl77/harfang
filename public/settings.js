@@ -18,6 +18,7 @@ import { stepsSetting } from './etapes.js';
 import { keysSetting } from './cles.js';
 import { devicesSetting } from './appareils.js';
 import { newerLine } from './nouvelle.js';
+import { MORNINGS } from './matin.js';
 import { newsFor, newsHooks, showNews } from './nouveautes.js';
 import { makeSub, subRule, tagOf } from './sousadresse.js';
 import { SIZES, px } from './acces.js';
@@ -175,6 +176,9 @@ export function openSettings(ctx) {
         pushLine,
         ctx.calendars && field(t('Rappels d’agenda'), select('remind', [['off', t('Jamais')], ['own', t('Ceux que l’événement demande')], ['0', t('À l’heure')], ['5', t('5 minutes avant')], ['10', t('10 minutes avant')], ['15', t('15 minutes avant')], ['30', t('30 minutes avant')], ['60', t('1 heure avant')]], () => ctx.alarms?.()),
           [t('Pour un événement qui n’en demande pas : les autres gardent le leur.'), ' ', ctx.extraSections ? t('Harfang ouvert, ou fermé pour les comptes à l’écoute.') : t('Pendant que Harfang est ouvert.')]),
+        // Le résumé du matin (voir public/matin.js) : le serveur l'envoie, pour les comptes à l'écoute.
+        ctx.extraSections && field(t('Résumé du matin'), select('morning', [['off', t('Jamais')], ...MORNINGS.map((x) => [x, new Intl.DateTimeFormat(lang() === 'fr' ? 'fr-CA' : 'en-CA', { hour: '2-digit', minute: '2-digit' }).format(new Date(2026, 0, 1, Number(x.slice(0, 2)), Number(x.slice(3))))])]),
+          t('Chaque jour à cette heure, une notification : les événements et les tâches du jour, les messages « À faire », les relances sans réponse, les non-lus. Un toucher ouvre « Ma journée ». Pour les comptes à l’écoute, sur les appareils abonnés.')),
         ...(ctx.notifExtra?.() || []),
       ];
     }],
@@ -682,7 +686,7 @@ export function openSettings(ctx) {
   const GROUPS = [
     [t('Affichage'), ['look', 'access', 'list', 'read']],
     [t('Courriel'), ['write', 'notif', 'offline', 'cats', 'junk', 'rules', 'account']],
-    ['Harfang', ['accounts', 'profile', 'admin', 'about']],
+    ['Harfang', ['accounts', 'profile', 'maison', 'admin', 'about']],
   ].map(([label, keys]) => [label, keys.filter((k) => sections[k])]).filter(([, keys]) => keys.length);
   let current = ctx.section && sections[ctx.section] ? ctx.section : 'look';
   // Écran large : les sections en onglets à gauche, la section choisie à droite. Au téléphone, ou dans une fenêtre étroite :

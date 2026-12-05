@@ -49,7 +49,10 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
   répètent et préviennent à l'échéance ; tirées d'un message d'un clic ; celles de votre serveur d'agenda, que vos autres
   appareils voient, ou sinon une liste tenue par Harfang
 - **En direct** : les nouveaux courriels arrivent sans recharger ; notifications même application fermée, qui
-  montrent ce que vous voulez du message, quand vous voulez, de qui vous voulez ¹
+  montrent ce que vous voulez du message, quand vous voulez, de qui vous voulez ¹ ; chaque matin, à l'heure choisie, le résumé
+  de votre journée
+- **Ma journée** : à droite de la boîte de réception, les événements, les tâches et les « À faire » du jour ; un message
+  glissé dessus devient un événement ou une tâche
 - **Hors ligne** : rien de ce que vous écrivez n'est perdu, et tout reprend de soi-même ; au choix, l'appareil garde vos derniers
   messages : Harfang s'ouvre sans réseau — ou aussitôt quand le serveur tarde —, et ce que vous envoyez part au retour, une
   seule fois
@@ -62,6 +65,8 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
   LanguageTool installé chez vous ; un dictionnaire personnel
 - **Assistant**, si on le veut : le résumé d'une longue conversation, un brouillon de réponse d'après ce qu'on veut dire, par un
   modèle de langue qui tourne chez vous (Ollama…) ou par Claude, d'Anthropic
+- **Home Assistant** : vos non-lus, vos événements et vos tâches du jour, et les courriels de quelques expéditeurs suivis,
+  lisibles avec un jeton qui ne permet rien d'autre
 - Des réglages qui vous suivent d'un appareil à l'autre ; « Quoi de neuf » après chaque mise à jour
 - **Plusieurs comptes** : connexion locale facultative, avec autant de comptes de courriel par personne
   qu'on veut — chacun avec son titre et sa pastille de couleur — et un administrateur qui gère les personnes ;

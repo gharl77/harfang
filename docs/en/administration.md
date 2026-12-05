@@ -150,6 +150,7 @@ Everything is set through environment variables.
 | `TASKS` | `off` so that Harfang does not deal with [tasks](guide.md#tasks): the module then shows only if the JMAP server offers them itself. Otherwise, Harfang goes through the calendar server (CalDAV) if it keeps tasks, or keeps them itself. | — |
 | `RULES` | `off` so that Harfang does not apply rules, blocked and safe senders and the out-of-office reply itself when the mail server offers none. | — |
 | `FEEDS` | `off` to forbid subscribing to a calendar by its address (`.ics`). | — |
+| `HOME_ASSISTANT` | `off` to keep Home Assistant from reading people's day ([Home Assistant](#home-assistant)). Local accounts only. | — |
 | `FEEDS_PRIVATE` | `on` to allow subscribing to an address on the local network (a home server, for instance). By default, Harfang refuses to fetch a calendar on its own network, redirections included: a booby-trapped address must not let it knock there. | — |
 | `OFFLINE` | `off` not to offer the [offline mode](guide.md#offline): no device keeps messages then, and what a device kept is erased the next time it opens. | — |
 | `IMAGE_PROXY` | `off` to let each device fetch email images itself, instead of having them go through the Harfang server (see [Security](#security)). The sender then sees the device's address and browser. | — |
@@ -274,6 +275,16 @@ API key). What people write would then leave your home: prefer your own.
 Only the text being written goes to the checker, without the quoted message or the signature; nothing is kept, and the log
 only notes the number of characters and mistakes, the language and the time. Everyone can turn it off in
 **Settings → Writing**.
+
+### Home Assistant
+
+With local accounts, each person can create, in **Settings → Home Assistant**, a token that only allows reading, at
+`GET /api/maison` (header `Authorization: Bearer hf_…`), a summary of their day: unread per account, unread from a few chosen
+senders, today's events and tasks, “To do” messages, follow-ups. Numbers only, unless the person allows senders, subjects
+and titles. Only a hash of the token is kept (database settings); eight refused tokens in a row from one address block it
+for ten minutes (log: `maison.refus`). The figures come from listened-to accounts (closed-app notifications); a day read
+more than ten minutes ago is read again for the next time. `HOME_ASSISTANT=off` closes this door. Behind a reverse proxy,
+`/api/maison` must pass like the rest of `/api/`.
 
 ### Assistant (summaries and drafts)
 

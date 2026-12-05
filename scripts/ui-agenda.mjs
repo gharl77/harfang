@@ -175,7 +175,32 @@ try {
   ok(r && /-01-15T14:00:00$/.test(r.due || '') && r.tz === r.TZ && r.icone && /Rapport trimestriel/.test(r.rouvert || ''), '… enregistrée, la tâche le dit d’une icône, et « Ouvrir le message » le rouvre', r);
   await step('retour à l’agenda', `go('Agenda'); await until(() => $('.cal'));`);
   // ----- sur un téléphone -----
+  // ----- Ma journée -----
+  r = await step('ma journée', `go('Courriel'); await until(() => rows() > 2, 6000);
+    const cree = !!(await mk({ title: 'Dîner du jour', start: day(0) + 'T12:00:00' }))?.created?.n;
+    go('Ma journée'); await until(() => $('.day')?.offsetParent && $('.day-list'), 8000);
+    if (!/Dîner du jour/.test($('.day').textContent)) { $('.day-refresh').click(); await until(() => /Dîner du jour/.test($('.day').textContent), 8000); }
+    const d = $('.day'), larg = $('.main').clientWidth, feuille = d.classList.contains('is-sheet'), col = getComputedStyle(d).gridColumnStart, texte = d.textContent, presse = $('.top-day').getAttribute('aria-pressed');
+    // Un message glissé sur « Tâches » : le formulaire d'une tâche, son objet pour titre.
+    const dt = new DataTransfer(), sujet = $('.rows .row .subject, .rows .row [class*=subj]')?.textContent || '';
+    $('.rows .row').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+    const z = d.querySelector('[data-kind=tasks]');
+    z.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    z.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    const f = await form(), titre = f?.value || '';
+    press('Annuler'); await until(() => !dlg(), 4000);
+    go('Ma journée'); await wait(400);
+    const ferme = !$('.day').offsetParent, apres = $('.top-day').getAttribute('aria-pressed');
+    go('Agenda'); await until(() => $('.cal'));
+    return { cree, texte: texte.slice(0, 400), ferme, apres, col, larg, feuille, presse, diner: /Dîner du jour/.test(texte), plombier: /Rappeler le plombier/.test(texte), retard: /En retard/.test(texte), titre, sujet };`);
+  ok(r && r.col === '4' && !r.feuille && r.presse === 'true' && r.diner && r.plombier && r.retard && r.titre && r.ferme && r.apres === 'false',
+    'Ma journée : à droite, les événements et les tâches du jour ; un message déposé devient une tâche ; le bouton la referme', r);
   await browser.viewport(390, 844, true); await sleep(600);
+  r = await step('ma journée au téléphone', `go('Ma journée'); await until(() => $('.day')?.offsetParent, 6000); await wait(300);
+    const d = $('.day'), b = d.getBoundingClientRect(), feuille = d.classList.contains('is-sheet'), dedans = b.left >= 0 && b.right <= innerWidth + 1;
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(300);
+    const ferme = !d.classList.contains('is-sheet'); go('Agenda'); await until(() => $('.cal')); return { feuille, dedans, ferme, reglage: JSON.parse(localStorage.getItem('harfang-prefs') || '{}').dayPanel || '' };`);
+  ok(r?.feuille && r.dedans && r.ferme, 'Ma journée au téléphone : par-dessus, sans déborder, Échap la referme', r);
   r = await step('téléphone', `const w = () => document.documentElement.scrollWidth <= innerWidth; await modes(2); const jour = [!!$('.cal-time').offsetParent, !!$('.cal-agenda').offsetParent, w()]; await modes(1); const semaine = [!!$('.cal-time').offsetParent, !!$('.cal-agenda').offsetParent, w()]; await modes(0); const mois = [!!$('.cal-grid').offsetParent, !!$('.cal-agenda').offsetParent, w()]; const barre = $('.mod-bar').offsetHeight; go('Nouvel événement'); await form(); const s = dlg().querySelector('select[aria-label="Répéter"]'); s.value = 'weekly'; s.dispatchEvent(new Event('change')); await wait(200); const large = dlg().scrollWidth <= dlg().clientWidth + 1; await closeAll(); return { jour, semaine, mois, barre, large };`);
   ok(r && r.jour.join() === 'true,false,true' && r.semaine.join() === 'false,true,true' && r.mois.join() === 'false,true,true' && r.barre < 130 && r.large, 'téléphone : la journée en heures, la semaine et le mois en liste, rien ne déborde', r);
   r = await step('tâches au téléphone', `go('Afficher ou masquer les dossiers'); await wait(300); go('Tâches'); await until(() => $('.tk-panel')?.offsetParent, 6000); await wait(300); const b = $('.tk .mod-bar').getBoundingClientRect(); const out = { large: document.documentElement.scrollWidth <= innerWidth, ajout: !!$('.tk-add input')?.offsetParent, barre: Math.round(b.height), nouveau: !!$('.tk .mod-bar .btn.primary')?.offsetParent }; go('Afficher ou masquer les dossiers'); await wait(300); go('Agenda'); await until(() => $('.cal')); return out;`);

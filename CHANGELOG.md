@@ -2,6 +2,39 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+Trois nouveautés : Ma journée, le résumé du matin et Home Assistant.
+
+- **Ma journée** : le bouton soleil, en haut (ou la touche `D`), ouvre à droite de la boîte de réception les événements du
+  jour (tous les comptes, agendas abonnés et anniversaires, sans les calendriers cachés), les tâches dues ou en retard et
+  les messages « À faire » du jour. Un message glissé sur « Agenda » ou « Tâches » ouvre le formulaire d'un événement ou
+  d'une tâche, rempli d'après lui. Une colonne sur un écran large (le choix reste sur l'appareil) ; par-dessus, à la
+  demande, sur un téléphone ou une fenêtre étroite.
+- **Résumé du matin** (comptes locaux) : à l'heure choisie dans **Paramètres → Notifications** (de 6 h à 10 h), une
+  notification par jour dit les événements du jour, les tâches dues ou en retard, les « À faire », les relances sans
+  réponse et les non-lus ; un toucher ouvre Ma journée. Pour les comptes à l'écoute, même pendant les heures calmes ; un
+  appareil qui ne montre que l'expéditeur, ou rien, ne reçoit que des nombres.
+- **Home Assistant** (comptes locaux) : dans **Paramètres → Home Assistant**, un jeton qui ne permet que de lire, à
+  `/api/maison`, les non-lus par compte, ceux de quelques expéditeurs suivis, les événements et les tâches du jour, les
+  « À faire » et les relances ; Harfang donne la configuration à copier. Des nombres seulement, sauf si la personne permet
+  de qui, l'objet et les titres. Seule l'empreinte du jeton est gardée ; `HOME_ASSISTANT=off` ferme la porte.
+
+Three new features: My day, the morning summary and Home Assistant.
+
+- **My day**: the sun button at the top (or the `D` key) opens, to the right of the inbox, today's events (all accounts,
+  subscribed calendars and birthdays, without hidden calendars), tasks due or overdue and today's “To do” messages. A
+  message dragged onto “Calendar” or “Tasks” opens the form of an event or a task, filled in from it. A column on a wide
+  screen (the choice stays on the device); on top, on demand, on a phone or a narrow window.
+- **Morning summary** (local accounts): at the time chosen in **Settings → Notifications** (6 to 10 a.m.), one notification
+  a day says today's events, tasks due or overdue, “To do” messages, follow-ups without a reply and unread email; a tap opens
+  My day. For listened-to accounts, even during quiet hours; a device that shows only the sender, or nothing, gets numbers
+  only.
+- **Home Assistant** (local accounts): in **Settings → Home Assistant**, a token that only allows reading, at `/api/maison`,
+  unread email per account, that of a few followed senders, today's events and tasks, “To do” messages and follow-ups;
+  Harfang gives the configuration to copy. Numbers only, unless the person allows senders, subjects and titles. Only a hash
+  of the token is kept; `HOME_ASSISTANT=off` closes the door.
+
 ## 2026.12.9 — 5 décembre 2026
 
 Dix nouveautés : la mémoire des dossiers IMAP gardée d'un démarrage à l'autre, une ouverture instantanée, la vitesse

@@ -508,7 +508,7 @@ function msgMenu(e, anchor, card, redraw) {
 }
 // Un événement d'après ce message : son objet, la date dont il parle, la réunion en ligne s'il y en a une. Tout se change avant
 // d'enregistrer.
-async function eventFrom(e) {
+export async function eventFrom(e) {
   const doc = new DOMParser().parseFromString(bodyOf(e, { edit: true }).html.slice(0, 400000), 'text/html');
   for (const n of doc.querySelectorAll('style, script, blockquote, .gmail_quote')) n.remove();
   const text = plainText(doc.body).replace(/\n{3,}/g, '\n\n').trim(), said = findMoment(`${e.subject || ''}\n${text}`, new Date(e.receivedAt), lang() === 'en'), soon = new Date(Date.now() + 3600e3), from = e.from?.[0];
@@ -520,7 +520,7 @@ async function eventFrom(e) {
   } catch (err) { fail(err); }
 }
 // Une tâche d'après ce message (voir taches.js) : la date dont il parle est cherchée dans son texte, sans les citations.
-function taskFrom(e) {
+export function taskFrom(e) {
   const doc = new DOMParser().parseFromString(bodyOf(e, { edit: true }).html.slice(0, 400000), 'text/html');
   for (const n of doc.querySelectorAll('style, script, blockquote, .gmail_quote')) n.remove();
   return taskFromMail(e, { text: plainText(doc.body), link: mailLink(e), accountId: homeAcc(), fail, open: () => setView('tasks') });

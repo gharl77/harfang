@@ -154,6 +154,7 @@ Tout se règle par des variables d'environnement.
 | `TASKS` | `off` pour que Harfang ne s'occupe pas des [tâches](guide.md#tâches) : le module ne paraît alors que si le serveur JMAP les offre lui-même. Sinon, Harfang passe par le serveur d'agenda (CalDAV) s'il en garde, ou les garde lui-même. | — |
 | `RULES` | `off` pour que Harfang n'applique pas lui-même les règles, les expéditeurs bloqués et approuvés et la réponse d'absence quand le serveur de courriel n'en offre pas. | — |
 | `FEEDS` | `off` pour ne pas permettre de s'abonner à un agenda par son adresse (`.ics`). | — |
+| `HOME_ASSISTANT` | `off` pour ne pas permettre à Home Assistant de lire la journée des personnes ([Home Assistant](#home-assistant)). Comptes locaux seulement. | — |
 | `FEEDS_PRIVATE` | `on` pour permettre de s'abonner à une adresse du réseau local (un serveur de la maison, par exemple). Par défaut, Harfang refuse d'aller chercher un agenda sur son propre réseau, redirections comprises : une adresse piégée ne doit pas lui servir à y frapper. | — |
 | `OFFLINE` | `off` pour ne pas offrir le [mode hors ligne](guide.md#hors-ligne) : aucun appareil ne garde alors de messages, et ce qu'un appareil gardait s'efface à sa prochaine ouverture. | — |
 | `IMAGE_PROXY` | `off` pour que chaque appareil aille chercher lui-même les images des courriels, au lieu de les faire passer par le serveur Harfang (voir [Sécurité](#sécurité)). L'expéditeur voit alors l'adresse et le navigateur de l'appareil. | — |
@@ -278,6 +279,17 @@ clé d'API). Ce qu'on écrit sortirait alors de chez vous : préférez le vôtre
 
 Seul le texte qu'on écrit part au correcteur, sans le message cité ni la signature ; rien n'est gardé, et le journal ne note
 que le nombre de caractères et de fautes, la langue et le temps. Chacun peut l'éteindre dans **Paramètres → Rédaction**.
+
+### Home Assistant
+
+Avec des comptes locaux, chaque personne peut créer, dans **Paramètres → Home Assistant**, un jeton qui ne permet que de
+lire, à `GET /api/maison` (en-tête `Authorization: Bearer hf_…`), le résumé de sa journée : non-lus par compte, non-lus de
+quelques expéditeurs choisis, événements et tâches du jour, messages « À faire », relances. Des nombres seulement, sauf si la
+personne permet de qui, l'objet et les titres. Seule l'empreinte du jeton est gardée (réglages de la base) ; huit jetons
+refusés de suite depuis une même adresse bloquent celle-ci dix minutes (journal : `maison.refus`). Les chiffres viennent
+des comptes à l'écoute (notifications application fermée) ; une journée lue il y a plus de dix minutes est relue pour la
+fois suivante. `HOME_ASSISTANT=off` ferme cette porte. Derrière un proxy inverse, `/api/maison` doit passer comme le reste
+de `/api/`.
 
 ### Assistant (résumés et brouillons)
 

@@ -34,6 +34,9 @@ const DEFAULTS = {
   searches: [], // recherches enregistrées, montrées comme des dossiers : { id, name, q, all, box }
   steps: [], // étapes rapides (voir etapes.js) : { id, name, acts: [{ do, box?, cat?, to? }], key }
   ignored: [], // conversations ignorées (voir ignore.js)
+  dayPanel: 'off', // « Ma journée » à droite de la boîte de réception (voir journee.js) : « on » ou « off », sur cet appareil
+  morning: 'off', // le résumé du matin (voir public/matin.js, lib/watch.js) : « off » ou l'heure, « 07:00 »
+  haSenders: '', // Home Assistant (voir maison.js) : les expéditeurs suivis, des adresses ou des domaines
   notifQuiet: false, notifFrom: '22:00', notifTo: '07:00', notifPeople: 'all', notifList: [], notifBoxes: {}, remind: 'own', zone: '', weekStart: 'auto', hiddenCals: [], agendasOff: [], todoOn: false, calMode: 'month',
   offline: '', // ce que cet appareil garde pour s'ouvrir sans réseau : rien, « mail » ou « all » (voir horsligne.js)
   // Accessibilité (voir acces.js) : taille du texte en %, police (« style », « legible », « dyslexia »), mouvement (« auto »,
@@ -41,7 +44,7 @@ const DEFAULTS = {
   textSize: '100', uiFont: 'style', motion: 'auto', contrast: 'auto', announce: 'on',
 };
 // Ceux-ci tiennent à l'appareil, quelle que soit la personne ; le reste est à elle.
-const DEVICE = ['theme', 'skin', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look', 'notifDetail', 'notifBadge', 'notifQuiet', 'notifFrom', 'notifTo', 'calMode', 'textSize'];
+const DEVICE = ['dayPanel', 'theme', 'skin', 'density', 'pane', 'lang', 'listWidth', 'navOpen', 'keys', 'look', 'notifDetail', 'notifBadge', 'notifQuiet', 'notifFrom', 'notifTo', 'calMode', 'textSize'];
 export const prefs = (() => {
   try { return { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem('harfang.prefs') || '{}') }; } catch { return structuredClone(DEFAULTS); }
 })();
@@ -85,7 +88,7 @@ export function forgetPerson() {
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
-const SYNCED = ['cleanLinks', 'bimi', 'translateOffer', 'translateTo', 'translateNever', 'assistant', 'spell', 'spellWords', 'uiFont', 'motion', 'contrast', 'announce', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'swipeRight', 'swipeLeft', 'signinAlert', 'sendArchive', 'availLength', 'availSpan', 'availFrom', 'availTo', 'sort', 'threads', 'gmailCats', 'newsSeen', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
+const SYNCED = ['morning', 'haSenders', 'cleanLinks', 'bimi', 'translateOffer', 'translateTo', 'translateNever', 'assistant', 'spell', 'spellWords', 'uiFont', 'motion', 'contrast', 'announce', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'swipeRight', 'swipeLeft', 'signinAlert', 'sendArchive', 'availLength', 'availSpan', 'availFrom', 'availTo', 'sort', 'threads', 'gmailCats', 'newsSeen', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
 // Un réglage qui n'est pas dans cette liste reste sur cet appareil : la fenêtre Paramètres le dit.
 export const deviceOnly = (key) => !SYNCED.includes(key);
 // Où en est l'enregistrement sur le serveur : « saving », « saved », ou « waiting » (il réessaiera, au retour du réseau).
@@ -313,6 +316,7 @@ const ICONS = {
   sparkle: P('M11 3c.6 4.3 2.7 6.4 7 7-4.3.6-6.4 2.7-7 7-.6-4.3-2.7-6.4-7-7 4.3-.6 6.4-2.7 7-7z') + P('M19 15c.2 1.6.9 2.3 2.5 2.5-1.6.2-2.3.9-2.5 2.5-.2-1.6-.9-2.3-2.5-2.5 1.6-.2 2.3-.9 2.5-2.5z'),
   access: '<circle cx="12" cy="12" r="9.500"/><circle cx="12" cy="7.200" r="1.400"/>' + P('M7.500 10.300 12 11l4.500-.700M12 11v3.300l-2.400 4.200M12 14.300l2.400 4.200'),
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/>' + P('M3 10h18M8 3v4M16 3v4'),
+  sun: '<circle cx="12" cy="12" r="4"/>' + P('M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'),
   cake: P('M4 21v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7M3 21h18') + P('M4 16.500c2 1.500 3.300 1.500 5.300 0s3.400-1.500 5.400 0 3.300 1.500 5.300 0') + P('M12 12V8M12 5.500c-.900-.800-.900-1.700 0-2.800.900 1.100.900 2 0 2.800z'),
   plus: P('M12 5v14M5 12h14'),
   todo: '<circle cx="12" cy="12" r="9"/>' + P('m8 12.500 3 3 5.500-6.500'),

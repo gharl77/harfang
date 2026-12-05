@@ -2,11 +2,17 @@
 // Montré une fois après une mise à jour (une notification « Voir »), et toujours dans Paramètres → À propos. Une nouveauté peut
 // avoir un bouton « Essayer ».
 // « for » : à qui elle parle — admin (l'administrateur, comptes locaux), gmail (un compte Gmail ouvert), imap (un serveur IMAP),
-// offline (le mode hors ligne est offert), agenda (l'agenda ou les tâches), spell (le serveur a un correcteur). « go » : ce que fait « Essayer » (voir « newsAct » dans app.js). Les textes sont des
+// offline (le mode hors ligne est offert), agenda (l'agenda ou les tâches), spell (le serveur a un correcteur), local (comptes locaux),
+// home (Home Assistant permis). « go » : ce que fait « Essayer » (voir « newsAct » dans app.js). Les textes sont des
 // clés de traduction (public/i18n.js).
 import { h, t, toast, dialog, prefs, savePrefs } from './ui.js';
 
 export const NEWS = [
+  { version: '2026.12.10', items: [
+    { title: 'Ma journée', text: 'Le bouton soleil, en haut, ou la touche D : à droite de la boîte de réception, les événements, les tâches et les messages « À faire » du jour. Glissez-y un message pour en faire un événement ou une tâche.', go: 'journee' },
+    { title: 'Le résumé du matin', text: 'Chaque matin, à l’heure que vous choisissez, une notification dit ce qui vous attend : événements, tâches, relances, non-lus. Un toucher ouvre « Ma journée ».', for: 'local', go: 'settings:notif' },
+    { title: 'Home Assistant', text: 'Home Assistant peut afficher vos non-lus, vos événements et vos tâches du jour, ou réagir quand un courriel arrive de quelqu’un que vous suivez. Harfang vous donne un jeton et la configuration à copier.', for: 'home', go: 'settings:maison' },
+  ] },
   { version: '2026.12.9', items: [
     { title: 'Les onglets de Gmail', text: 'Dans la boîte de réception, des onglets — Principale, Promotions, Réseaux sociaux, Notifications, Forums — montrent ce que Gmail a rangé dans chacun. Le bouton de tri les masque.', for: 'gmail', go: 'gmail' },
     { title: 'Ajouter en mots simples', text: 'Dans l’agenda et les tâches, écrivez « Dentiste mardi 14 h 30 » ou « Payer le loyer le 1er du mois » : Harfang comprend le jour, l’heure et la répétition, et vous les montre avant d’enregistrer.', for: 'agenda', go: 'agenda' },

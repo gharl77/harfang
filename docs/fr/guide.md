@@ -34,6 +34,7 @@ Deux autres dispositions se choisissent dans **Paramètres → Apparence → Dis
 - [Contacts](#contacts)
 - [Agenda](#agenda)
 - [Tâches](#tâches)
+- [Ma journée](#ma-journée)
 - [Boîtes partagées](#boîtes-partagées)
 - [Plusieurs comptes de courriel](#plusieurs-comptes-de-courriel)
 - [Sur téléphone](#sur-téléphone)
@@ -41,6 +42,7 @@ Deux autres dispositions se choisissent dans **Paramètres → Apparence → Dis
 - [Appareils connectés](#appareils-connectés)
 - [Hors ligne](#hors-ligne)
 - [Notifications](#notifications)
+- [Home Assistant](#home-assistant)
 - [Paramètres](#paramètres)
 - [Accessibilité](#accessibilité)
 - [Raccourcis clavier](#raccourcis-clavier)
@@ -610,6 +612,22 @@ Des choses à faire qui ne viennent pas d'un courriel : payer une facture, rappe
 - Une répétition ou un rappel faits ailleurs, que Harfang ne sait pas lire, restent tels quels (« Personnalisé (inchangé) »), de
   même que les sous-tâches et les catégories qu'une autre application y a mis.
 
+## Ma journée
+
+Le bouton **soleil**, en haut à droite (ou la touche `D`), ouvre **Ma journée** à droite de la boîte de réception : ce qui
+vous attend aujourd'hui, sans quitter le courriel.
+
+- **Agenda** : les événements du jour, de tous vos comptes, des agendas abonnés et les anniversaires — ceux que vous avez
+  cachés dans l'agenda le restent ici. Ce qui est passé pâlit ; ce qui a lieu maintenant est mis en avant.
+- **Tâches** : celles dont l'échéance est aujourd'hui, et celles en retard. Un clic en ouvre une.
+- **À faire** : les messages « À faire » du jour ou en retard.
+
+Glissez un message de la liste sur **Agenda** pour en faire un événement, ou sur **Tâches** pour en faire une tâche : le
+formulaire s'ouvre, rempli d'après le message (son objet, la date dont il parle), et rien n'est gardé avant « Enregistrer ».
+
+Sur un écran assez large, Ma journée est une colonne qui reste ouverte d'une visite à l'autre (sur cet appareil). Sur un
+téléphone ou dans une fenêtre étroite, elle s'ouvre par-dessus, le temps d'y jeter un œil ; `Échap` la referme.
+
 ## Boîtes partagées
 
 Une boîte que d'autres vous ont ouverte sur le serveur — « info@… », « ventes@… », un dossier public —
@@ -852,6 +870,44 @@ n'est pas envoyé à l'appareil.
 - **Sur iPhone et iPad**, le système ajoute de lui-même « from » et le nom de l'icône sous le titre. Aucun site ne peut
   l'enlever ; ce nom se choisit en ajoutant Harfang à l'écran d'accueil (« Courriel », par exemple).
 
+### Le résumé du matin
+
+Avec des comptes locaux, **Paramètres → Notifications → Résumé du matin** choisit une heure (de 6 h à 10 h) : chaque jour à
+cette heure, une seule notification dit ce qui vous attend — les événements du jour (les premiers avec leur heure), les
+tâches dues ou en retard, les messages « À faire », les relances sans réponse et le nombre de non-lus. Un toucher ouvre
+**Ma journée**. Elle arrive sur les appareils abonnés aux notifications, pour les comptes à l'écoute (« Me prévenir des
+nouveaux courriels de ce compte quand Harfang est fermé »), même pendant les heures calmes : c'est vous qui avez choisi
+l'heure. Un appareil réglé pour ne montrer que l'expéditeur, ou rien, ne reçoit que des nombres.
+
+## Home Assistant
+
+Avec des comptes locaux, **Paramètres → Home Assistant** permet à [Home Assistant](https://www.home-assistant.io) d'afficher
+vos courriels non lus, les événements et les tâches du jour, ou de réagir quand un courriel arrive de quelqu'un que vous
+suivez — un avis de colis, une facture.
+
+1. Cliquez sur **Créer un jeton**. Il n'est montré qu'une fois : copiez-le, ou copiez directement **la configuration**.
+2. Collez la configuration dans `configuration.yaml` de Home Assistant, puis redémarrez-le. Elle ressemble à ceci :
+
+```yaml
+rest:
+  - resource: https://harfang.example.com/api/maison
+    headers:
+      Authorization: "Bearer hf_…"
+    scan_interval: 60
+    timeout: 30
+    sensor:
+      - name: "Harfang non lus"
+        value_template: "{{ value_json.unread }}"
+        json_attributes: [accounts, followed_unread, latest, followed_latest, events_today, next_event, tasks_due, tasks_late, todos_due, nudges, updated]
+```
+
+Ce jeton ne permet que de lire ces nombres, rien d'autre ; **Remplacer le jeton** en crée un nouveau (l'ancien cesse
+aussitôt de valoir), **Retirer le jeton** coupe l'accès. D'ordinaire, Home Assistant ne reçoit que des nombres ;
+**Montrer qui écrit, les objets et les titres** ajoute l'expéditeur et l'objet du dernier non-lu, et le titre du prochain
+événement. Dans **Expéditeurs suivis**, une adresse ou un domaine par ligne (`postescanada.ca`) : leurs non-lus sont comptés à
+part (`followed_unread`), parmi les quarante derniers non-lus de chaque boîte de réception — de quoi lancer une automatisation
+quand le nombre augmente. Seuls les comptes à l'écoute comptent.
+
 ## Paramètres
 
 Le bouton **Paramètres** (la roue dentée) est en haut à droite (sur téléphone : dans le menu du compte).
@@ -972,6 +1028,7 @@ clavier (voir [Raccourcis clavier](#raccourcis-clavier)).
 | `S` | Indicateur |
 | `T` | À faire |
 | `X` | Sélectionner |
+| `D` | Ma journée |
 | `/` | Rechercher |
 | `Ctrl` + `K` (`⌘` + `K` sur Mac) | Palette de commandes |
 | `Ctrl` + `Maj` + `1` à `9` | Étapes rapides |

@@ -45,7 +45,10 @@ database.
   reminder when due; taken from a message in one click; those of your calendar server, which your other devices see, or else a
   list kept by Harfang
 - **Live**: new mail appears without reloading; notifications even when the app is closed, showing as much of the
-  message as you choose, when you choose, from whom you choose ¹
+  message as you choose, when you choose, from whom you choose ¹; every morning, at the time you choose, a summary of
+  your day
+- **My day**: to the right of the inbox, today's events, tasks and “To do” messages; a message dragged onto it becomes an
+  event or a task
 - **Offline**: nothing you write is lost, and everything picks up by itself; if you choose, the device keeps your latest
   messages: Harfang opens without a network — or at once when the server is slow —, and what you send leaves when it is
   back, only once
@@ -57,6 +60,8 @@ database.
   LanguageTool you host; a personal dictionary
 - **Assistant**, if you want it: a long conversation summarized, a reply draft from what you want to say, by a language model
   you host (Ollama…) or by Claude, from Anthropic
+- **Home Assistant**: your unread email, today's events and tasks, and the emails of a few followed senders, readable with a
+  token that allows nothing else
 - Settings that follow you from one device to another; “What's new” after each update
 - **Several accounts**: optional local sign-in, with as many mail accounts per person as you like — each
   with its own title and colored badge — and an administrator who manages the people; a backup every night, copied if you

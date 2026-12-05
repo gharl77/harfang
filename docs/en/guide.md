@@ -32,6 +32,7 @@ newsstand** (messages as cards, the open message beside them). The choice applie
 - [Contacts](#contacts)
 - [Calendar](#calendar)
 - [Tasks](#tasks)
+- [My day](#my-day)
 - [Shared mailboxes](#shared-mailboxes)
 - [Several mail accounts](#several-mail-accounts)
 - [On a phone](#on-a-phone)
@@ -39,6 +40,7 @@ newsstand** (messages as cards, the open message beside them). The choice applie
 - [Connected devices](#connected-devices)
 - [Offline](#offline)
 - [Notifications](#notifications)
+- [Home Assistant](#home-assistant)
 - [Settings](#settings)
 - [Accessibility](#accessibility)
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -571,6 +573,22 @@ to the calendar. (For a message to deal with, see [To do](#to-do).)
 - A repetition or a reminder made elsewhere that Harfang cannot read stays as it is (“Custom (unchanged)”), as do the subtasks
   and categories another app put there.
 
+## My day
+
+The **sun** button at the top right (or the `D` key) opens **My day** to the right of the inbox: what awaits you today,
+without leaving your email.
+
+- **Calendar**: today's events, from all your accounts, subscribed calendars and birthdays — those you hid in the calendar
+  stay hidden here. What is over fades; what is happening now stands out.
+- **Tasks**: those due today, and those overdue. A click opens one.
+- **To do**: “To do” messages due today or overdue.
+
+Drag a message from the list onto **Calendar** to make it an event, or onto **Tasks** to make it a task: the form opens,
+filled in from the message (its subject, the date it mentions), and nothing is kept before “Save”.
+
+On a wide enough screen, My day is a column that stays open from one visit to the next (on this device). On a phone or in
+a narrow window, it opens on top, for a quick look; `Esc` closes it.
+
 ## Shared mailboxes
 
 A mailbox others opened to you on the server — “info@…”, “sales@…”, a public folder — appears in the
@@ -802,6 +820,41 @@ What you choose can be read on the lock screen. With local accounts, what must n
 - **On iPhone and iPad**, the system adds “from” and the icon's name below the title by itself. No site can remove it;
   that name is chosen when adding Harfang to the Home Screen (“Mail”, for example).
 
+### The morning summary
+
+With local accounts, **Settings → Notifications → Morning summary** picks a time (6 a.m. to 10 a.m.): every day at that time,
+one notification says what awaits you — today's events (the first ones with their time), tasks due or overdue, “To do”
+messages, follow-ups without a reply and the number of unread emails. A tap opens **My day**. It reaches the devices
+subscribed to notifications, for listened-to accounts (“Notify me of new mail on this account while Harfang is closed”),
+even during quiet hours: you chose the time. A device set to show only the sender, or nothing, gets numbers only.
+
+## Home Assistant
+
+With local accounts, **Settings → Home Assistant** lets [Home Assistant](https://www.home-assistant.io) show your unread
+email, today's events and tasks, or react when an email arrives from someone you follow — a parcel notice, a bill.
+
+1. Click **Create a token**. It is shown only once: copy it, or copy **the configuration** directly.
+2. Paste the configuration into Home Assistant's `configuration.yaml`, then restart it. It looks like this:
+
+```yaml
+rest:
+  - resource: https://harfang.example.com/api/maison
+    headers:
+      Authorization: "Bearer hf_…"
+    scan_interval: 60
+    timeout: 30
+    sensor:
+      - name: "Harfang non lus"
+        value_template: "{{ value_json.unread }}"
+        json_attributes: [accounts, followed_unread, latest, followed_latest, events_today, next_event, tasks_due, tasks_late, todos_due, nudges, updated]
+```
+
+This token only allows reading these numbers, nothing else; **Replace the token** makes a new one (the old one stops working
+at once), **Remove the token** cuts access. By default Home Assistant only gets numbers; **Show senders, subjects and
+titles** adds the sender and subject of the latest unread email and the title of the next event. In **Followed senders**,
+one address or domain per line (`canadapost.ca`): their unread email is counted apart (`followed_unread`), among the latest
+forty unread in each inbox — enough to start an automation when the number goes up. Only listened-to accounts count.
+
 ## Settings
 
 The **Settings** button (the gear) is at the top right (on a phone: in the account menu).
@@ -920,6 +973,7 @@ can be done from the keyboard (see [Keyboard shortcuts](#keyboard-shortcuts)).
 | `S` | Flag |
 | `T` | To do |
 | `X` | Select |
+| `D` | My day |
 | `/` | Search |
 | `Ctrl` + `K` (`⌘` + `K` on a Mac) | Command palette |
 | `Ctrl` + `Shift` + `1` to `9` | Quick steps |

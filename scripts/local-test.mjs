@@ -57,7 +57,7 @@ http.createServer((q, s) => { const chunks = []; q.on('data', (c) => chunks.push
   s.writeHead(200, { 'Content-Type': 'text/event-stream' });
   s.end(`data: ${JSON.stringify({ choices: [{ delta: { content: '- ' + (/^Subject: (.*)$/m.exec(said)?.[1] || '?') } }] })}\n\ndata: [DONE]\n\n`);
 }); }).listen(IAP, '127.0.0.1');
-start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error', PUSH_TEST_ENDPOINT: `http://127.0.0.1:${PUSH}/`,
+start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error', PUSH_TEST_ENDPOINT: `http://127.0.0.1:${PUSH}/`, MORNING_TICK_TEST: '1000',
   ASSISTANT_URL: `http://127.0.0.1:${IAP}/v1`, ASSISTANT_MODEL: 'essai-local',
   PUBLIC_URL: BASE, OAUTH_TEST_AUTH: `http://127.0.0.1:${OAUTH}/authorize`, OAUTH_TEST_TOKEN: `http://127.0.0.1:${OAUTH}/token`, OAUTH_TEST_IMAP_PORT: String(IMAP), OAUTH_TEST_SMTP_PORT: '11025', OAUTH_TEST_DAV: DAVURL });
 for (let i = 0; i < 60 && !(await reachable(PORT) && await reachable(MOCK)); i++) await new Promise((r) => setTimeout(r, 100));
@@ -426,7 +426,7 @@ try {
       return JSON.parse(plain.subarray(0, plain.length - 1).toString());
     };
     await admin('POST', '/api/push/subscribe', { ...device, rules: { zone: 'UTC', quiet: { from: '00:00', to: '23:59' } } });
-    await admin('PATCH', '/api/prefs', { ops: [['set', ['remind'], 'own'], ['set', ['zone'], 'America/Toronto']] });
+    await admin('PATCH', '/api/prefs', { ops: [['set', 'remind', 'own'], ['set', 'zone', 'America/Toronto']] });
     const start = new Date(Date.now() + 4 * 60e3).toISOString().slice(0, 19);
     [st, r] = await admin('POST', `/api/a/${jm.id}/jmap`, { using: [], methodCalls: [['CalendarEvent/set', { accountId: 'a1', create: { n: { '@type': 'Event', uid: 'rdv-1', title: 'Rendez-vous', calendarIds: { cal1: true }, start, timeZone: 'Etc/UTC', duration: 'PT1H', locations: { l1: { name: 'Clinique' } }, alerts: { a1: { '@type': 'Alert', action: 'display', trigger: { '@type': 'OffsetTrigger', offset: '-PT4M', relativeTo: 'start' } } } } } }, 's']] });
     received.length = 0;
@@ -456,8 +456,43 @@ try {
     const school = received.map((x) => { try { return read(x); } catch { return null; } }).filter((x) => x?.remind && x.title === 'Rencontre de parents');
     const stored = fs.readFileSync(path.join(fdir, 'liste.json'), 'utf8');
     ok(school.length === 1 && !/agenda\.exemple\.test/.test(stored), '… et ceux d’un agenda abonné où on les a demandés ; son adresse est gardée chiffrée', JSON.stringify([school, stored.slice(0, 120)]));
+    // Home Assistant : un jeton, qui ne permet que de lire la journée de la personne.
+    {
+      const { wallNow } = await import('../public/afaire.js');
+      const home = (token) => fetch(BASE + '/api/maison', { headers: token ? { Authorization: 'Bearer ' + token } : {} });
+      // (Tout près de minuit à Toronto, les événements d'ici quelques minutes sont de demain : on ne les compte pas.)
+      const today = wallNow('America/Toronto', Date.now() + 10 * 60e3).slice(0, 10) === wallNow('America/Toronto').slice(0, 10);
+      ok((await home('')).status === 401 && (await home('hf_' + 'x'.repeat(43))).status === 401, 'Home Assistant : sans jeton valable, rien');
+      [st, r] = await admin('POST', '/api/maison/jeton', {});
+      const token = r.token;
+      ok(st === 200 && /^hf_[\w-]{43}$/.test(token || '') && (await admin('GET', '/api/maison/jeton'))[1].on === true, 'Home Assistant : un jeton créé', JSON.stringify(r));
+      let res = await home(token), body = await res.json();
+      ok(res.status === 200 && res.headers.get('cache-control') === 'no-store' && Number.isInteger(body.unread) && body.accounts.length === 1 && !('latest' in body) && !body.next_event?.title && (!today || body.events_today >= 2),
+        'Home Assistant : des nombres seulement (les événements du jour, l’agenda abonné compris)', JSON.stringify(body));
+      await admin('PATCH', '/api/maison/jeton', { detail: true });
+      body = await (await home(token)).json();
+      ok('latest' in body && (!today || body.next_event?.title), '… et, permis, de qui, quoi et les titres', JSON.stringify(body));
+      if (body.latest?.address) {
+        await admin('PATCH', '/api/prefs', { ops: [['set', 'haSenders', 'personne@ailleurs.test, ' + body.latest.address.split('@')[1]]] });
+        const b2 = await (await home(token)).json();
+        ok(b2.followed_unread >= 1 && b2.followed_latest?.address === body.latest.address, '… les expéditeurs suivis comptés à part', JSON.stringify(b2));
+      }
+      [st, r] = await admin('POST', '/api/maison/jeton', {});
+      ok(st === 200 && (await home(token)).status === 401 && (await home(r.token)).status === 200, 'Home Assistant : un nouveau jeton remplace l’ancien');
+      await admin('DELETE', '/api/maison/jeton');
+      ok((await home(r.token)).status === 401 && (await admin('GET', '/api/maison/jeton'))[1].on === false, '… et retiré, il ne vaut plus rien');
+      // Le résumé du matin : à l'heure choisie, une fois par jour, même pendant les heures calmes de l'appareil.
+      const matin = () => received.map((x) => { try { return read(x); } catch { return null; } }).filter((x) => x?.tag === 'harfang-matin');
+      received.length = 0;
+      await admin('PATCH', '/api/prefs', { ops: [['set', 'zone', 'America/Toronto'], ['set', 'morning', wallNow('America/Toronto').slice(11, 16)]] });
+      for (let i = 0; i < 80 && !matin().length; i++) await new Promise((res2) => setTimeout(res2, 100));
+      await new Promise((res2) => setTimeout(res2, 2500));
+      const said = matin();
+      ok(said.length === 1 && said[0].open === 'journee' && /^Votre journée · /.test(said[0].title) && (!today || /événements/.test(said[0].body)), 'résumé du matin envoyé, une seule fois', JSON.stringify(said));
+      await admin('PATCH', '/api/prefs', { ops: [['set', 'morning', 'off'], ['set', 'haSenders', '']] });
+    }
     await admin('DELETE', '/api/feeds/f0123456789abcdef');
-    await admin('PATCH', '/api/prefs', { ops: [['set', ['remind'], 'off']] });
+    await admin('PATCH', '/api/prefs', { ops: [['set', 'remind', 'off']] });
     await admin('PATCH', `/api/accounts/${jm.id}`, { watch: false });
     await admin('POST', '/api/push/unsubscribe', { endpoint: device.endpoint });
   }

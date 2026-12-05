@@ -12,6 +12,7 @@ import { isAway, readAway, writeAway } from './absence.js';
 import { catKw } from './ruleset.js';
 import { openSettings as openSettingsDialog, settingsTabs } from './settings.js';
 import { openPalette } from './palette.js';
+import { dayButton, dayPanel, toggleDay } from './journee.js';
 import { newStep, runStep, stepByKey, stepItems, stepKeyHint, stepsHere, stepsMenu } from './etapes.js';
 import { mountContacts } from './contacts.js';
 import { cardName, isGroup, peopleOf } from './fiches.js';
@@ -1469,9 +1470,11 @@ function badgeNow() {
 }
 // Une notification cliquée : le message lui-même, dans le compte qui l'a reçu.
 let clicked = null; // … avant que la page soit prête
-async function openNotified({ compte = '', message = '', agenda = false, taches = false, ecrire = null, partage = '', brouillon = '', reglages = '' }) {
-  if (!S.started) { clicked = { compte, message, agenda, taches, ecrire, partage, brouillon, reglages }; return; }
+async function openNotified({ compte = '', message = '', agenda = false, taches = false, ecrire = null, partage = '', brouillon = '', reglages = '', journee = false }) {
+  if (!S.started) { clicked = { compte, message, agenda, taches, ecrire, partage, brouillon, reglages, journee }; return; }
   if (reglages === 'appareils') return showDevices();
+  // Le résumé du matin : « Ma journée ».
+  if (journee) { document.querySelectorAll('dialog[open]').forEach((d) => { if (!d.classList.contains('relogin')) d.close(); }); return toggleDay(true); }
   // La fenêtre de rédaction : son brouillon. S'il n'est plus là, elle devient Harfang, le temps de le dire.
   if (brouillon) { if (S.view !== 'mail') await setView('mail'); await openDraft(brouillon); if (!composer.isActive()) setTimeout(() => location.replace('/'), 2500); return; }
   if (ecrire || partage) history.replaceState(null, '', '/');
@@ -1512,6 +1515,7 @@ navigator.serviceWorker?.addEventListener('message', (e) => {
   if (e.data?.arrivee) arrived(e.data.arrivee);
   else if (typeof e.data?.copie === 'string') copyNotified(e.data.copie);
   else if (e.data?.reglages) openNotified({ reglages: e.data.reglages });
+  else if (e.data?.journee) openNotified({ journee: true });
   else if (e.data?.compte != null || e.data?.message || e.data?.agenda || e.data?.taches) openNotified(e.data);
 });
 // Une mise à jour du serveur doit atteindre les pages déjà ouvertes : on compare la version servie
@@ -1703,7 +1707,7 @@ export async function openById(id) {
 }
 export function settingsCtx(section) {
   return {
-    section, session: S.session, identities: S.identities, setIdentities: (list) => { S.identities = list; }, extraSections: L.on ? localSections() : null, person: L.on ? L.user.display || L.user.name : '',
+    section, session: S.session, identities: S.identities, setIdentities: (list) => { S.identities = list; }, extraSections: L.on ? localSections(S.session) : null, person: L.on ? L.user.display || L.user.name : '',
     account: accountName(), accountId: L.on ? L.active?.id || '' : '', noKeywords: S.noKeywords, calendars: has(CAP.calendars) || !!S.session.feeds, alarms: readAlarms, badgeNow, pushElsewhere: false, applyLayout, flatBoxes, boxName, box: (id) => S.boxes.get(id), CATS, catName,
     refresh: () => { applyLayout(); renderNav(); renderRows(); if (S.thread && !composer.isOpen()) renderReader(); },
     reload: () => { closeReader(); loadList(); }, boxes: S.boxes, role, sync, away: refreshAway, goHome: () => openShared(null), makeRoom, setScreening, shortcuts: showShortcuts,
@@ -1712,10 +1716,11 @@ export function settingsCtx(section) {
 export const openSettings = (section) => { if (S.started) openSettingsDialog(settingsCtx(section)); };
 // « Quoi de neuf » (voir nouveautes.js) : à qui parle chaque nouveauté, et ce que fait « Essayer ».
 Object.assign(newsHooks, {
-  fits: (k) => (k === 'admin' ? L.on && L.user?.role === 'admin' : k === 'gmail' ? !!S.session?.gmail : k === 'imap' ? S.session?.backend === 'imap' : k === 'offline' ? !!S.session?.offline : k === 'agenda' ? agendaHere() || tasksHere() : k === 'spell' ? !!S.session?.spellcheck : true),
+  fits: (k) => (k === 'admin' ? L.on && L.user?.role === 'admin' : k === 'gmail' ? !!S.session?.gmail : k === 'imap' ? S.session?.backend === 'imap' : k === 'offline' ? !!S.session?.offline : k === 'agenda' ? agendaHere() || tasksHere() : k === 'spell' ? !!S.session?.spellcheck : k === 'local' ? L.on : k === 'home' ? L.on && !!S.session?.home : true),
   act(go) {
     for (const d of document.querySelectorAll('dialog[open]')) d.close();
     if (go.startsWith('settings:')) return openSettings(go.slice(9));
+    if (go === 'journee') return toggleDay(true);
     // L'ajout rapide : dans l'agenda, sinon dans les tâches ; le curseur dans son champ.
     if (go === 'agenda') {
       const view = agendaHere() ? 'calendar' : 'tasks';
@@ -1803,7 +1808,7 @@ async function advancedSearch({ ask: said = false } = {}) {
 }
 function showShortcuts() {
   const rows = [['J / ↓', t('Message suivant')], ['K / ↑', t('Message précédent')], ['N', t('Nouveau message')], ['R', t('Répondre')], ['A', t('Répondre à tous')], ['F', t('Transférer')],
-    ['E', t('Archiver')], [t('Suppr'), t('Supprimer')], ['V', t('Déplacer')], ['U', t('Lu / non lu')], ['S', t('Indicateur')], ['T', t('À faire')], ['X', t('Sélectionner')],
+    ['E', t('Archiver')], [t('Suppr'), t('Supprimer')], ['V', t('Déplacer')], ['U', t('Lu / non lu')], ['S', t('Indicateur')], ['T', t('À faire')], ['X', t('Sélectionner')], ['D', t('Ma journée')],
     ['/', t('Rechercher')], [t('Ctrl + K'), t('Palette de commandes')], [t('Ctrl + Maj + 1…9'), t('Étapes rapides')], [t('Ctrl + Entrée'), t('Envoyer le message')], [t('Ctrl + Maj + Entrée'), t('Envoyer et archiver (en réponse)')],
     ...(S.session?.spellcheck ? [['F7', t('La faute suivante, dans la rédaction')]] : []), [t('Échap'), t('Fermer ou annuler')], ['?', t('Afficher cette aide')]];
   dialog({ title: t('Raccourcis clavier'), ok: t('Fermer'), cancel: null, body: h('dl.keys', rows.map(([k, l]) => [h('dt', h('kbd', k)), h('dd', l)])) });
@@ -1841,8 +1846,8 @@ function onKey(e) {
     u: () => tg.length && toggleRead(), s: () => tg.length && toggleFlag(),
     t: () => tg.length && todoable() && !S.whole && todoMenu(els.cmd.querySelector('[data-k=todo]') || els.cmd, tg.map((r) => r.email), tg.flatMap(scope)),
     x: () => rowById(S.openId) && toggleSel(rowById(S.openId)),
-    '/': () => els.search.focus(), '?': showShortcuts,
-    Escape: () => { if (S.sel.size) { S.sel.clear(); afterSelect(); } else if (navOpen()) closeNav(); else if (S.openId && !composer.isOpen()) closeReader(); },
+    '/': () => els.search.focus(), '?': showShortcuts, d: () => { toggleDay(); },
+    Escape: () => { if (document.body.classList.contains('day-sheet')) toggleDay(false); else if (S.sel.size) { S.sel.clear(); afterSelect(); } else if (navOpen()) closeNav(); else if (S.openId && !composer.isOpen()) closeReader(); },
   };
   const fn = map[key];
   if (!fn) return;
@@ -1937,6 +1942,7 @@ function buildShell() {
       h('div.top-actions',
         ibtn('refresh', t('Actualiser'), refreshNow),
         ibtn('settings', t('Paramètres'), () => openSettings()),
+        dayButton(),
         account)),
     els.net = h('div.netbar', { role: 'status' }),
     h('div.body', { class: L.on ? 'has-rail' : '' },
@@ -1946,7 +1952,7 @@ function buildShell() {
       els.nav,
       h('div.scrim', { onclick: () => closeNav() }),
       h('main.main', els.cmd,
-        h('div.panes', h('section.list', { 'aria-label': t('Liste des messages') }, els.listHead, els.pull, els.rows), split, els.reader, els.compose)),
+        h('div.panes', h('section.list', { 'aria-label': t('Liste des messages') }, els.listHead, els.pull, els.rows), split, els.reader, els.compose, dayPanel())),
       els.alt,
       h('button.fab', { type: 'button', 'aria-label': t('Nouveau message'), onclick: () => compose('new') }, icon('compose', 22))));
   app.removeAttribute('aria-busy');
@@ -2183,6 +2189,7 @@ function askedView() {
   // L'adresse reste telle quelle jusqu'à ce que la page démarre : se connecter à Harfang (comptes locaux) la recharge.
   if (mail != null || share != null) { clicked = mail != null ? { ecrire: parseMailto(mail) } : { partage: share || 'non' }; return; }
   const vue = q.get('vue');
+  if (vue === 'journee') { clicked = { journee: true }; history.replaceState(null, '', '/'); return; }
   if (vue !== 'agenda' && vue !== 'taches') return;
   clicked = { compte: q.get('compte') || '', agenda: vue === 'agenda', taches: vue === 'taches' };
   if (!q.get('compte')) history.replaceState(null, '', '/');
@@ -2271,6 +2278,7 @@ function openCommands() {
   const unread = tg.some(rowUnread), emails = () => targets().flatMap(scope);
   const items = [
     it(t('Nouveau message'), 'compose', () => compose('new'), { hint: 'N', top: true, group: t('Courriel'), words: t('écrire') }),
+    it(t('Ma journée'), 'sun', () => toggleDay(true), { hint: 'D', group: t('Courriel'), words: t('aujourd’hui agenda tâches') }),
     ...(some ? [
       one && it(t('Répondre'), 'reply', () => compose('reply'), { hint: 'R', top: true, group: G.msg }),
       one && it(t('Répondre à tous'), 'replyAll', () => compose('replyAll'), { hint: 'A', top: true, group: G.msg }),
