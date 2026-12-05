@@ -2,7 +2,7 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.10 — 5 décembre 2026
 
 Trois nouveautés : Ma journée, le résumé du matin et Home Assistant.
 
