@@ -243,5 +243,51 @@ try {
       '… vers la gauche, d’usine, on supprime (et « Annuler » le défait) ; un geste trop court ne fait rien', r);
     ok(r?.cancel === true && r.cancelStays, '… et un geste que le système interrompt ne fait rien non plus', r && [r.cancel, r.cancelStays]);
   }
+  // « Quoi de neuf » : une fois après une mise à jour, une notification « Voir », puis les nouveautés et leur bouton « Essayer ».
+  r = await step('quoi de neuf', `const news = await module('nouveautes.js'), ui = await module('ui.js'), went = [];
+    await closeAll(); clearToasts(); ui.prefs.newsSeen = '2026.12.8';
+    const out = { shown: news.tellNews('2026.12.9', () => true, (go) => went.push(go)) };
+    const note = await until(() => byText('.toast', 'Du nouveau dans Harfang 2026.12.9'));
+    byText('button', 'Voir', note).click();
+    const d = await until(() => $('dialog.news[open]'));
+    Object.assign(out, { titres: $$('.news-item b', d).map((b) => b.textContent), essayer: $$('.news-item button', d).length, vu: ui.prefs.newsSeen, version: $('.news-version h3', d)?.textContent });
+    $('.news-item button', d).click(); await until(() => !$('dialog.news[open]'));
+    Object.assign(out, { went: went.join(), again: news.tellNews('2026.12.9', () => true, () => {}), older: news.tellNews('2026.12.7', () => true, () => {}) });
+    clearToasts(); ui.prefs.newsSeen = '';
+    Object.assign(out, { first: news.tellNews('2026.12.9', (k) => k !== 'admin', () => {}), pour: news.newsFor('', '2026.12.9', (k) => k !== 'admin')[0]?.items.length, avant: news.newsFor('', '2026.12.8').length });
+    clearToasts(); ui.prefs.newsSeen = '2026.12.9'; ui.savePrefs(); return out;`);
+  ok(r?.shown && r.titres.length === 9 && r.titres[0] === 'Les onglets de Gmail' && r.essayer === 8 && r.vu === '2026.12.9' && r.version === 'Version 2026.12.9' && r.went === 'gmail'
+    && r.again === false && r.older === false && r.first === true && r.pour === 7 && r.avant === 0,
+  'quoi de neuf : une fois par version, « Voir » montre les nouveautés qui parlent à la personne, et « Essayer » y mène', r);
+
+  // ----- les autres adresses d'envoi (mode IMAP) : ajoutées ici, « De » les propose ; elles se retirent -----
+  r = await step('autres adresses d’envoi', `const app = await module('app.js'); await closeAll(); clearToasts();
+    const was = app.S.session.backend; app.S.session.backend = 'imap';
+    try {
+      await open(); tab('account').click(); const box = await until(() => $('.other-senders', dlg()));
+      const [name, mail] = $$('.add-row input', box), btn = byText('button', 'Ajouter', box);
+      const out = { vide: box.querySelector('.fold').hidden, nom: name.placeholder, etiquettes: [name, mail].map((x) => x.getAttribute('aria-label')).join() };
+      type(mail, 'pas une adresse'); btn.click(); await wait(150); out.refus = toasts(); clearToasts();
+      type(mail, 'DEMO@exemple.test'); btn.click(); await wait(150); out.sienne = toasts(); clearToasts();
+      type(mail, 'alias@exemple.test'); mail.focus(); key('Enter'); await until(() => /Adresse ajoutée/.test(toasts()), 5000);
+      out.ajout = toasts(); out.liste = $$('.item-name', box).map((x) => x.textContent); out.champ = mail.value; out.ids = app.S.identities.map((i) => i.email).join();
+      await closeAll(); clearToasts();
+      $('.compose-btn').click(); await until(() => $('.comp-editor')); out.de = $$('.comp-from option').map((o) => o.textContent);
+      $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor'));
+      await open(); tab('account').click(); const box2 = await until(() => $('.other-senders', dlg()));
+      out.relu = $$('.item-name', box2).map((x) => x.textContent);
+      box2.querySelector('.item .ibtn').click(); await until(() => /Adresse retirée/.test(toasts()), 5000);
+      Object.assign(out, { retrait: toasts(), apres: box2.querySelector('.fold').hidden, ids2: app.S.identities.map((i) => i.email).join() });
+      await closeAll(); clearToasts();
+      $('.compose-btn').click(); await until(() => $('.comp-editor')); out.de2 = !!$('.comp-from');
+      $('.comp-bar .ibtn.not-mobile').click(); await until(() => !$('.comp-editor'));
+      return out;
+    } finally { app.S.session.backend = was; await closeAll(); clearToasts(); }`);
+  ok(r?.vide && r.nom === 'Camille Tremblay' && r.etiquettes === 'Nom affiché,Autre adresse d’envoi' && /Adresse invalide/.test(r.refus) && /déjà la vôtre/.test(r.sienne)
+    && /Adresse ajoutée : alias@exemple.test/.test(r.ajout) && r.liste.join() === 'Camille Tremblay <alias@exemple.test>' && r.champ === '' && r.ids === 'demo@exemple.test,alias@exemple.test',
+  'autres adresses d’envoi : une adresse invalide ou déjà la vôtre est refusée ; ajoutée, elle prend le nom de l’identité principale', r);
+  ok(r?.de?.length === 2 && r.de.some((x) => x.includes('alias@exemple.test')) && r.relu?.join() === 'Camille Tremblay <alias@exemple.test>' && /Adresse retirée : alias@exemple.test/.test(r.retrait) && r.apres
+    && r.ids2 === 'demo@exemple.test' && !r.de2,
+  '… « De » la propose aussitôt ; retirée, elle n’y est plus', r);
 } catch (e) { crash(e); }
 await finish();

@@ -2,6 +2,56 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+- **Mémoire des dossiers gardée sur le disque** (serveurs IMAP, Gmail compris) : après un redémarrage — une mise à
+  jour —, Harfang ne demande au serveur que ce qui a changé depuis, au lieu de relire tous les dossiers (une boîte Gmail
+  de 118 000 messages demandait deux minutes et demie). Sur un banc d'essai (20 000 messages derrière un serveur lent), la
+  première liste après un redémarrage s'affiche en 1,8 s au lieu de 3,4 s, et une seule demande des changements remplace
+  la relecture des 20 000 marques. Elle est chiffrée d'une clé tirée de celle du serveur et du mot
+  de passe du compte (pour un compte relié par OAuth, de la clé personnelle qui protège déjà son jeton) ; elle ne garde
+  jamais le texte entier d'un message, s'efface avec le compte ou après trente jours sans visite, et n'entre pas dans les
+  sauvegardes. `MAIL_MEMORY=off` n'en garde aucune.
+- **Vitesse** dans **Paramètres → Administration** : pour chaque serveur de courriel, le temps habituel et le temps lent
+  pour ouvrir Harfang, afficher une liste, ouvrir un courriel, chercher et envoyer, mesurés dans le navigateur (réseau
+  compris), avec entre parenthèses la part de Harfang et du serveur. Ni qui ni quoi : une sorte de demande et un temps.
+  Le même résumé s'écrit dans le journal toutes les six heures (`vitesse.jour`).
+- **Ouverture instantanée** sur un appareil où le mode hors ligne est activé : si le serveur tarde (après une mise à jour,
+  sur un réseau lent), Harfang s'ouvre aussitôt sur ce que garde l'appareil — dossiers et liste —, le dit au-dessus de la
+  liste, et la réponse du serveur prend sa place dès qu'elle arrive.
+- **Catégories de Gmail** : dans la boîte de réception d'un compte Gmail, des onglets au-dessus des filtres — Toutes,
+  Principale, Promotions, Réseaux sociaux, Notifications, Forums — montrent ce que Gmail a rangé dans chacune. C'est
+  Gmail qui range (Harfang le lui demande, sans rien déplacer) ; les onglets se combinent avec les filtres, et le bouton
+  de tri les masque.
+- **Copie des sauvegardes ailleurs** : chaque nuit, la sauvegarde part aussi vers un autre disque, un partage du réseau ou un
+  serveur WebDAV (Nextcloud, un NAS), en une archive `.tar.gz` qui s'ouvre sans Harfang — chiffrée au besoin d'une phrase de
+  passe, et alors lisible avec `openssl`. Réglée dans **Paramètres → Administration** (votre mot de passe est redemandé) ou par
+  `BACKUP_COPY` ; la destination est essayée avant d'être gardée ; quatorze jours et huit dimanches y restent. Un échec est dit
+  dans Administration, à l'administrateur à l'ouverture de Harfang et dans le journal, et la copie est réessayée toutes les heures.
+- **Ajouter en mots simples** : dans l'agenda et les tâches, « Dentiste mardi 14 h 30 », « Souper vendredi 18 h @ Chez Paul »,
+  « Payer le loyer le 1er du mois » ou « Gym every monday 7pm » : le jour, l'heure, la fin ou la durée, la répétition et le lieu se
+  lisent, en français ou en anglais, et se montrent sous le champ avant Entrée ; « Annuler » retire ce qui vient d'être ajouté,
+  « Plus de détails… » ouvre le formulaire rempli, « Garder le texte tel quel » refuse la lecture. Tout se lit dans la page :
+  rien ne part ailleurs.
+- **Faire le ménage** : au clic droit sur un message (ou « ⋯ »), « Faire le ménage… » range tout ce qu'un expéditeur a dans ce
+  dossier — une fois, ou aussi ce qui viendra —, ou n'y garde que son message le plus récent, ou ceux des derniers jours. Le reste
+  va aux éléments supprimés, aux archives ou dans un dossier ; « Annuler » remet tout ; un message marqué d'un indicateur reste.
+  Harfang le fait lui-même, pour tous les comptes (une fois par minute au plus quand du courrier arrive, et en tout temps si le
+  compte est à l'écoute). Les ménages gardés : **Paramètres → Règles → Ménage automatique**.
+- **Correcteur** : avec un LanguageTool installé à côté de Harfang (`SPELLCHECK_URL`), les fautes d'orthographe, de
+  grammaire et de style sont soulignées pendant qu'on écrit, sans que le texte change. Un clic, ou `F7`, dit ce qui ne va
+  pas et par quoi le remplacer ; « Ignorer » et « Ajouter au dictionnaire » (un dictionnaire personnel, sur tous les
+  appareils). Le message cité et la signature ne partent pas ; rien n'est gardé. **Paramètres → Rédaction** l'éteint ; sans
+  correcteur, ou s'il ne répond pas, celui du navigateur reste en place.
+- **Plusieurs adresses d'envoi** (serveur IMAP) : **Paramètres → Compte → Autres adresses d'envoi** ajoute un alias ou une
+  autre adresse à vous (vingt au plus) ; « De » les propose, chacune a sa signature, et une réponse part de l'adresse qui a
+  reçu le message. Avec Gmail, l'adresse doit d'abord être dans « Envoyer des e-mails en tant que ».
+- **Quoi de neuf** : après une mise à jour, une notification paraît une fois ; **Voir** montre les nouveautés en mots
+  simples, seulement celles qui vous concernent, chacune avec un bouton **Essayer** qui y mène. Elles restent dans
+  **Paramètres → À propos → Quoi de neuf**.
+- **Corrigé** : avec un serveur IMAP, un message lu ailleurs (sur le téléphone, par exemple) pouvait rester « non lu »
+  dans Harfang quand un autre message arrivait avant la vérification suivante.
+
 ## 2026.12.8 — 4 décembre 2026
 
 Avec Gmail et les autres serveurs IMAP, la liste et les messages s'ouvrent plus vite. Rien ne change à l'écran, et le

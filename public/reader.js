@@ -17,7 +17,9 @@ import { taskFromMail } from './taches.js';
 import { inviteOf, replyIcs, replyMime } from './rsvp.js';
 import { parseMailto } from './compose.js';
 import { passOne } from './passage.js';
+import { tidyDialog, tidyFor } from './menage.js';
 import { CAP, bind, blobText, blobUrl, has, jmap, mailPath, ref, setEmails } from './jmap.js';
+import { stopwatch } from './vitesse.js';
 import { keepRead, notKept, offline } from './horsligne.js';
 import { netDown } from './net.js';
 import { attName, bodyOf, filesOf, isBlank, mailFrame } from './mailview.js';
@@ -92,12 +94,14 @@ export async function openRow(row) {
       if (!r.e.list[0]) throw new Error('Message introuvable');
       return composer.open({ mode: 'draft', email: r.e.list[0] });
     }
-    const emails = await readThread(row);
+    const stop = stopwatch('ouverture'), how = {};
+    const emails = await readThread(row, how);
     if (token !== S.readToken) return;
     const keep = S.thread?.row.id === row.id ? S.thread.expanded : null;
     const last = newest(shownOf(emails)); // pas une réaction (voir reagir.js)
     S.thread = { row, emails, key: memberKey(row), expanded: keep || new Set(emails.filter((e) => e === last || !e.keywords.$seen).map((e) => e.id)) };
     renderReader(); renderCmd();
+    stop(how.asked && !how.spared);
     const unseen = emails.filter((e) => !e.keywords.$seen);
     const mark = () => { if (token === S.readToken && unseen.length) setKeyword(unseen, '$seen', true, { quiet: true }); };
     if (prefs.markRead === 'now') mark(); else if (prefs.markRead === 'delay') setTimeout(mark, 3000);
@@ -110,11 +114,12 @@ export async function openRow(row) {
 export const newest = (emails) => (prefs.convOrder === 'oldest' ? emails[emails.length - 1] : emails[0]);
 // Hors ligne, ce qu'on a déjà lu depuis l'ouverture de la page se relit.
 const REREAD = 40;
-async function readThread(row) {
+// « how » : ce que la page en apprend pour la mesure de vitesse (voir vitesse.js) : demandé au serveur, ou pris dans ce que l'appareil garde.
+async function readThread(row, how = {}) {
   const key = `${S.acc} ${prefs.threads} ${row.id}`;
   if (netDown() && S.read.has(key)) return S.read.get(key); // tout entière : l'appareil n'en garde peut-être qu'une partie
   try {
-    const emails = await fetchThread(row);
+    const emails = await fetchThread(row, how);
     S.read.delete(key);
     // (Pas les très longs : ils prendraient trop de mémoire.)
     if (emails.reduce((n, e) => n + Object.values(e.bodyValues || {}).reduce((m, v) => m + (v?.value?.length || 0), 0), 0) < 8e5) S.read.set(key, emails);
@@ -123,15 +128,17 @@ async function readThread(row) {
   } catch (e) { if (e.net && S.read.has(key)) return S.read.get(key); if (e.net && offline()) throw notKept(e); throw e; }
 }
 const LONG = 100; // conversation plus longue que ce que le serveur rend d'un coup : ses messages les plus récents
-async function fetchThread(row) {
+async function fetchThread(row, how = {}) {
   const base = mailPath(''); // on peut changer de compte pendant que la conversation arrive
   let only = prefs.threads === 'on' ? null : [row.id];
   const run = (properties) => {
     const body = { properties, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 };
+    const first = !how.asked;
+    how.asked = true;
     return !only ? jmap([
       ['Thread/get', { accountId: S.acc, ids: [row.email.threadId] }, 't'],
       ['Email/get', { accountId: S.acc, '#ids': ref('t', 'Thread/get', '/list/*/emailIds'), ...body }, 'e'],
-    ], [], { spare: true }) : jmap([['Email/get', { accountId: S.acc, ids: only, ...body }, 'e']], [], { spare: true });
+    ], [], { spare: true, measure: first ? 'ouverture' : '' }) : jmap([['Email/get', { accountId: S.acc, ids: only, ...body }, 'e']], [], { spare: true, measure: first ? 'ouverture' : '' });
   };
   const read = () => withHeads(run);
   let r;
@@ -147,6 +154,7 @@ async function fetchThread(row) {
   // Si la conversation n'est plus connue du serveur (index reconstruit), on lit au moins le message demandé.
   if (!r.e.list.length && prefs.threads === 'on') r = await jmap([['Email/get', { accountId: S.acc, ids: [row.id], properties: FULL_PROPS, fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 3000000 }, 'e']], [], { spare: true });
   const spared = r.spared;
+  how.spared = !!spared;
   let emails = r.e.list.filter((e) => !e.keywords.$draft && (inTrash || !trash || !e.mailboxIds[trash.id] || e.id === row.id));
   if (!emails.length) emails = r.e.list;
   if (!emails.length) throw new Error('Message introuvable');
@@ -485,6 +493,7 @@ function msgMenu(e, anchor, card, redraw) {
     sender && rulesAvailable() && (isBlocked(sender) ? null : { label: t('Bloquer {0}', sender), icon: 'junk', fn: () => blockSender(e) }),
     sender && rulesAvailable() && !isSafe(sender) && { label: t('Approuver {0}', sender), icon: 'shield', fn: () => senderRule('safe', sender) },
     sender && rulesAvailable() && { label: t('Créer une règle…'), icon: 'move', fn: () => editRule(settingsCtx(), { id: newId(), name: who(e.from[0]), enabled: true, match: 'all', conds: [{ field: 'from', op: 'is', value: sender }], stop: true }, true) },
+    tidyFor(e) && { label: t('Faire le ménage…'), icon: 'broom', fn: () => tidyDialog(e) },
     '-',
     e.blobId && { label: t('Transférer en pièce jointe'), icon: 'forward', fn: () => composer.open({ mode: 'forward', email: e, attach: true }) },
     mineOf(e) && { label: t('Renvoyer ce message'), icon: 'send', fn: () => composer.open({ mode: 'again', email: e }) },

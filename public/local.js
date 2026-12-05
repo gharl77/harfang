@@ -600,6 +600,7 @@ function adminSection() {
       h('div.btn-row', h('a.btn', { href: '/api/admin/backup', download: '' }, icon('download', 16), t('Télécharger la sauvegarde')),
         h('button.btn', { type: 'button', onclick: restoreDialog }, t('Restaurer une sauvegarde…')))),
     backupList(),
+    copySetting(),
     loginLog(),
   ];
 }
@@ -616,9 +617,23 @@ function statusPanel() {
       h('details', h('summary', t('Dernières notifications envoyées ({0})', s.pushes.length)),
         h('div.log-list', s.pushes.length ? s.pushes.map((p) => h('div.log-row', h('time', fullDate(new Date(p.at).toISOString())), h('b', p.who), h('span', t('{0} appareil(s)', p.devices)), h('small', ''))) : h('p.muted', t('Aucune depuis le démarrage.')))),
       h('details', { open: s.issues.length > 0 && s.issues.length < 6 ? '' : null }, h('summary', t('Avertissements récents ({0})', s.issues.length)),
-        h('div.log-list', s.issues.length ? s.issues.map((i) => h('div.log-row', { class: i.level === 'error' ? 'is-bad' : '' }, h('time', fullDate(new Date(i.at).toISOString())), h('b', i.event), h('span', i.detail), h('small', i.who))) : h('p.muted', t('Aucun depuis le démarrage.')))));
+        h('div.log-list', s.issues.length ? s.issues.map((i) => h('div.log-row', { class: i.level === 'error' ? 'is-bad' : '' }, h('time', fullDate(new Date(i.at).toISOString())), h('b', i.event), h('span', i.detail), h('small', i.who))) : h('p.muted', t('Aucun depuis le démarrage.')))),
+      speedBlock(s.speed || []));
   }).catch((e) => box.replaceChildren(h('p.form-error', t(e.message)))));
   return box;
+}
+// La vitesse que vivent les personnes, par serveur de courriel (voir lib/vitesse.js) : le temps habituel, et celui des mauvais
+// jours ; entre parenthèses, la part de Harfang et du serveur de courriel.
+const SPEED_NAMES = { demarrage: 'Ouvrir Harfang', liste: 'Afficher une liste', ouverture: 'Ouvrir un courriel', recherche: 'Chercher', envoi: 'Envoyer' };
+function speedBlock(list) {
+  const sec = (ms) => t('{0} s', new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(ms / 1000));
+  const cell = (k, q) => h('td', k.page ? sec(k.page[q]) : '', k.server ? h('small', (k.page ? ' ' : '') + '(' + sec(k.server[q]) + ')') : '');
+  return h('details.speed', { open: list.length ? '' : null }, h('summary', t('Vitesse, dernières 24 heures')),
+    list.length ? h('p.muted', t('Ce que les personnes attendent, mesuré dans leur navigateur ; entre parenthèses, la part de Harfang et du serveur de courriel. « Lent » : neuf fois sur dix, on attend moins que cela.')) : h('p.muted', t('Rien de mesuré encore.')),
+    ...list.map((x) => h('div.speed-host', h('b', x.host),
+      x.kinds.length ? h('table.speed-table', h('thead', h('tr', h('th', { scope: 'col' }, h('span.sr', t('Demande'))), h('th', { scope: 'col' }, t('Habituel')), h('th', { scope: 'col' }, t('Lent')), h('th', { scope: 'col' }, t('Fois')))),
+        h('tbody', x.kinds.map((k) => h('tr', h('th', { scope: 'row' }, t(SPEED_NAMES[k.kind] || k.kind)), cell(k, 'med'), cell(k, 'p90'), h('td', String((k.page || k.server).n)))))) : null,
+      x.cold ? h('p.muted', t('Première liste après le démarrage de Harfang : {0}, le {1}.', sec(x.cold.ms), fullDate(new Date(x.cold.at).toISOString()))) : null)));
 }
 // Restauration : remplace toute la base. On redemande le mot de passe, et tout le monde devra se reconnecter.
 function restoreDialog() {
@@ -648,7 +663,57 @@ function backupList() {
   const ask = (method = 'GET') => api('/api/admin/backups', { method }).then(paint);
   whenShown(box, () => ask().catch((e) => box.replaceChildren(h('p.form-error', t(e.message)))));
   const now = h('button.btn', { type: 'button', onclick: async () => { now.disabled = true; try { await ask('POST'); toast(t('Sauvegarde faite')); } catch (e) { fail(e); } now.disabled = false; } }, icon('plus', 16), t('Sauvegarder maintenant'));
-  return h('div.setting.col', h('span.setting-label', t('Sauvegardes automatiques'), h('small', t('Chaque nuit, dans le dossier de données (« sauvegardes ») : la base et les réglages de chacun. Les sept derniers jours et quatre dimanches sont gardés. Copiez ce dossier sur un autre appareil pour survivre à une panne de disque.'))), box, h('div', now));
+  return h('div.setting.col', h('span.setting-label', t('Sauvegardes automatiques'), h('small', t('Chaque nuit, dans le dossier de données (« sauvegardes ») : la base et les réglages de chacun. Les sept derniers jours et quatre dimanches sont gardés. Pour survivre à une panne de disque, faites-les copier ailleurs (ci-dessous).'))), box, h('div', now));
+}
+// La copie des sauvegardes ailleurs : un dossier (un autre disque, un partage du réseau monté dans le conteneur) ou un serveur
+// WebDAV, chiffrée au besoin d'une phrase de passe (voir lib/backup.js). Ni le mot de passe WebDAV ni la phrase ne reviennent ici.
+function copySetting() {
+  const box = h('div.setting.col', h('span.setting-label', t('Copie ailleurs')), h('p.muted', t('Chargement…')));
+  const paint = (c) => {
+    const to = h('input.field', { type: 'text', value: c.to, maxlength: '500', spellcheck: 'false', autocomplete: 'off', 'aria-label': t('Où copier'), placeholder: t('/copies, ou https://… pour un serveur WebDAV') });
+    const user = h('input.field', { type: 'text', value: c.user, maxlength: '200', autocomplete: 'off', 'aria-label': t('Nom d’utilisateur WebDAV'), placeholder: t('Nom d’utilisateur WebDAV') });
+    const pass = h('input.field', { type: 'password', autocomplete: 'new-password', 'aria-label': t('Mot de passe WebDAV'), placeholder: c.hasPassword ? t('Mot de passe WebDAV (inchangé)') : t('Mot de passe WebDAV') });
+    const phrase = h('input.field', { type: 'password', autocomplete: 'new-password', 'aria-label': t('Phrase de passe'), placeholder: c.encrypted ? t('Phrase de passe (inchangée)') : t('Phrase de passe, 12 caractères ou plus (facultative)') });
+    const drop = c.encrypted ? h('input.check', { type: 'checkbox' }) : null;
+    const confirm = h('input.field', { type: 'password', autocomplete: 'current-password', 'aria-label': t('Votre mot de passe Harfang'), placeholder: t('Votre mot de passe Harfang, pour confirmer') });
+    const dav = h('div.two', user, pass);
+    const sync = () => { dav.hidden = !/^https?:\/\//i.test(to.value.trim()); };
+    to.addEventListener('input', sync); sync();
+    const send = async (btn, body) => {
+      btn.disabled = true;
+      try { paint(await api('/api/admin/backup-copy', { method: 'PUT', body: JSON.stringify({ ...body, confirm: confirm.value }) })); toast(t('Réglage enregistré')); } catch (e) { fail(e); btn.disabled = false; }
+    };
+    const save = h('button.btn.primary', { type: 'button', onclick: () => send(save, { to: to.value, user: user.value, ...(pass.value ? { password: pass.value } : {}), ...(phrase.value ? { passphrase: phrase.value } : {}), ...(drop?.checked ? { dropPassphrase: true } : {}) }) }, t('Enregistrer'));
+    const stop = c.set && c.editable ? h('button.btn', { type: 'button', onclick: () => send(stop, { to: '' }) }, t('Ne plus copier')) : null;
+    const now = c.set ? h('button.btn', { type: 'button', onclick: async () => {
+      now.disabled = true;
+      try { const r = await api('/api/admin/backup-copy', { method: 'POST' }); paint(r); if (r.last?.error) toast(t('La copie a échoué : {0}.', t(r.last.error)), { error: true }); else toast(t('Copie faite')); } catch (e) { fail(e); now.disabled = false; }
+    } }, t('Copier maintenant')) : null;
+    const last = c.last || {};
+    box.replaceChildren(...[
+      h('span.setting-label', t('Copie ailleurs'), h('small', t('Chaque nuit, la sauvegarde part aussi ailleurs — un autre disque, un partage du réseau ou un autre serveur — et survit ainsi à la perte de celui-ci. Un chemin (/copies) est un dossier monté dans le conteneur (voir la documentation) ; une adresse https:// est un serveur WebDAV (Nextcloud, un NAS…). Avec une phrase de passe, les copies sont chiffrées et ne s’ouvrent pas sans elle : gardez-la ailleurs.'))),
+      c.env ? h('p.muted', t('Réglée par l’environnement (BACKUP_COPY) : {0}.', c.where || c.to)) : null,
+      c.broken ? h('p.form-error', t('Ce réglage ne s’ouvre plus (la clé du serveur a changé) : refaites-le.')) : null,
+      last.error ? h('p.form-error', t('La dernière copie a échoué : {0}. Harfang réessaie toutes les heures.', t(last.error)))
+        : last.at ? h('p.muted', t('Dernière copie : {0}, {1}, vers {2}.', fullDate(new Date(last.at).toISOString()), fmtSize(last.size), last.where) + (last.encrypted ? ' ' + t('Chiffrée.') : ''))
+          : c.set ? h('p.muted', t('Aucune copie encore.')) : null,
+      ...(c.editable ? [to, dav, phrase, drop && h('label.inline', drop, h('span', t('Ne plus chiffrer les copies'))), confirm, h('div.btn-row', save, now, stop)] : [now && h('div.btn-row', now)]),
+    ].filter(Boolean));
+  };
+  whenShown(box, () => api('/api/admin/backup-copy').then(paint).catch((e) => box.replaceChildren(h('p.form-error', t(e.message)))));
+  return box;
+}
+// L'administrateur apprend, en ouvrant Harfang, qu'une copie ailleurs a échoué : une fois par jour d'échec.
+export async function copyAlert(open) {
+  let c;
+  try { c = await api('/api/admin/backup-copy'); } catch { return; }
+  const last = c?.last || {};
+  if (!last.error || !last.failed) return;
+  let seen = '';
+  try { seen = localStorage.getItem('harfang.copie-vue') || ''; } catch { /* sans mémoire : on le redira */ }
+  if (seen === last.failed) return;
+  try { localStorage.setItem('harfang.copie-vue', last.failed); } catch { /* idem */ }
+  toast(t('La copie des sauvegardes a échoué : {0}.', t(last.error)), { error: true, timeout: 15000, action: { label: t('Voir'), fn: open } });
 }
 function restoreKept(x, label) {
   const pass = h('input.field', { type: 'password', autocomplete: 'current-password', required: true });

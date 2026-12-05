@@ -203,6 +203,13 @@ body.nav-closed .main { padding-inline-start: 12px; }
 .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 /* À la souris, rien ne doit se cacher hors du cadre : les filtres passent à la ligne. */
 @media (min-width: 861px) and (hover: hover) { .chips { flex-wrap: wrap; overflow: visible; } }
+/* « Quoi de neuf » : une version, puis ses nouveautés, chacune avec son bouton « Essayer ». */
+.news .news-version h3 { font-size: 12.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 6px 0 2px; }
+.news .news-item { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--border); }
+.news .news-item p { margin: 0; }
+.news .news-item .btn { justify-self: start; margin-top: 2px; }
+/* Les onglets de Gmail, juste au-dessus des filtres. */
+.list-head > .gm-tabs { margin-bottom: -4px; }
 .chipbtn { flex: none; height: 28px; padding: 0 11px; border-radius: 99px; border: 1px solid var(--border); background: none; font-size: 13px; color: var(--muted); }
 .chipbtn:hover { background: var(--hover); color: var(--text); }
 .chipbtn[aria-pressed="true"] { background: var(--selected); border-color: transparent; color: var(--accent-strong); font-weight: 650; }
@@ -465,6 +472,12 @@ body.reading .main[data-pane="off"] .list { display: none; }
 .item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add-row { display: flex; gap: 8px; }
 .add-row .field { flex: 1; }
+/* Faire le ménage : les choix, le nombre de jours dans sa ligne ; la liste des ménages gardés, sur deux lignes au besoin. */
+.tidy-choices .tidy-days { width: auto; min-width: 0; padding-block: 2px; }
+.tidy-list .item-name { white-space: normal; }
+/* Le nom et l'adresse côte à côte ; au téléphone, l'un sous l'autre. */
+.other-senders .add-row .field[type=text] { flex: 0 1 38%; min-width: 0; }
+@media (max-width: 560px) { .other-senders .add-row { flex-wrap: wrap; } .other-senders .add-row .field { flex: 1 1 100%; } }
 /* Longue liste repliée derrière un bouton qui dit combien elle compte (voir foldList, settings.js). */
 .fold { display: grid; gap: 8px; }
 .fold-btn { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 0 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
@@ -495,6 +508,23 @@ body.reading .main[data-pane="off"] .list { display: none; }
 .tk-add { flex: none; display: flex; align-items: center; gap: 8px; max-width: 760px; padding: 2px 12px; border: 1.5px dashed var(--border); border-radius: 10px; color: var(--muted); }
 .tk-add:focus-within { border-style: solid; border-color: var(--accent); color: var(--accent); }
 .tk-add .field { flex: 1; min-width: 0; border: 0; background: none; box-shadow: none; padding-inline: 0; }
+/* L'ajout rapide, en mots simples : le champ, et juste sous lui ce qu'il a compris (seulement pendant qu'on y écrit). */
+.qa { position: relative; }
+.qa.is-busy { opacity: .7; }
+.qa-said { position: absolute; inset-inline: 0; top: calc(100% + 6px); z-index: 30; display: grid; gap: 4px; padding: 10px 12px; min-width: 260px; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+.qa:not(:focus-within) .qa-said { display: none; }
+.qa-said p { margin: 0; display: flex; gap: 6px; align-items: baseline; overflow-wrap: anywhere; }
+.qa-said .ico { flex: none; color: var(--accent); translate: 0 2px; }
+.qa-what { padding-inline-start: 21px; }
+.qa-what, .qa-none { color: var(--muted); }
+.qa-need { color: var(--danger); font-weight: 600; }
+.qa-acts { display: flex; flex-wrap: wrap; gap: 4px 14px; padding-inline-start: 21px; }
+.qa-acts .linkbtn { padding-inline: 0; font-size: 12.5px; }
+/* Dans la barre de l'agenda : un champ discret, qui s'allonge quand on y écrit. */
+.cal-quick { flex: 0 1 260px; min-width: 150px; display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border: 1.5px dashed var(--border); border-radius: 10px; color: var(--muted); transition: flex-basis .15s; }
+.cal-quick:focus-within { flex-basis: 380px; border-style: solid; border-color: var(--accent); color: var(--accent); }
+.cal-quick .field { flex: 1; min-width: 0; height: 30px; padding: 0; border: 0; background: none; box-shadow: none; }
+.cal-quick .qa-said { inset-inline-end: auto; width: max(100%, 340px); }
 .tk-body { flex: 1; display: flex; flex-direction: column; gap: 4px; max-width: 760px; }
 .tk-group h3 { display: flex; align-items: center; gap: 8px; margin: 12px 6px 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
 .tk-group.is-late h3 { color: var(--danger); }
@@ -823,6 +853,9 @@ body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .cal .cal-nav > .btn { order: 4; margin-inline-start: auto; padding-inline: 10px; }
   .cal .mod-bar > .btn.primary { order: 5; min-width: 44px; justify-content: center; padding-inline: 10px; }
   .cal .mod-bar > .btn.primary > span:not(.ico) { display: none; }
+  .cal .cal-quick, .cal .cal-quick:focus-within { order: 6; flex: 1 1 100%; }
+  .cal .cal-quick.is-auto { display: none; }
+  .cal .cal-quick .qa-said { width: auto; inset-inline-end: 0; }
   .c-row { padding: 12px 16px; }
 }
 @keyframes sheet { from { translate: 0 40px; opacity: 0; } }
@@ -1062,6 +1095,11 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; gap: 6
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
 .stat { display: grid; gap: 2px; padding: 10px 12px; border: 2px solid var(--ink, var(--border)); border-radius: 10px; background: var(--surface-2); }
 .stat small { color: var(--muted); font-size: 12px; }
+.speed-host { display: grid; gap: 4px; margin-top: 10px; overflow-x: auto; }
+.speed-table { border-collapse: collapse; font-size: 13px; min-width: 300px; }
+.speed-table th, .speed-table td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--border); font-weight: normal; }
+.speed-table thead th { color: var(--muted); font-size: 12px; }
+.speed-table td small { color: var(--muted); }
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .about-head { display: flex; align-items: center; gap: 16px; }
 .about-head img { flex: none; }
@@ -1396,6 +1434,19 @@ body.alone .composer { display: flex !important; }
 .mention-item { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
 .mention-item small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .mention-item[aria-selected="true"], .mention-item:hover { background: var(--selected); }
+/* Le correcteur (voir correcteur.js) : des vagues sous les fautes, sans rien changer au texte ; la carte d'une faute. */
+::highlight(ortho-spell) { text-decoration: underline wavy light-dark(#d1242f, #ff7b72) 1.5px; text-decoration-skip-ink: none; }
+::highlight(ortho-grammar) { text-decoration: underline wavy light-dark(#1f6feb, #79a8ff) 1.5px; text-decoration-skip-ink: none; }
+::highlight(ortho-style) { text-decoration: underline wavy light-dark(#a8650b, #e3b341) 1.5px; text-decoration-skip-ink: none; }
+.spell-card { position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--border); border-top: 3px solid light-dark(#a8650b, #e3b341); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.spell-card[data-kind="spell"] { border-top-color: light-dark(#d1242f, #ff7b72); }
+.spell-card[data-kind="grammar"] { border-top-color: light-dark(#1f6feb, #79a8ff); }
+.spell-say { margin: 0; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+.spell-say span { color: var(--muted); font-size: 13px; }
+.spell-fixes, .spell-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.spell-acts { justify-content: flex-end; }
+.spell-fix { font-weight: 650; }
+.spell-words .add-row .field { flex: 1 1 auto; min-width: 0; }
 /* Un code à usage unique : lisible d'un coup d'œil, chiffre par chiffre. */
 .banner.is-code { color: var(--text); }
 .banner.is-code > .ico { color: var(--accent); }

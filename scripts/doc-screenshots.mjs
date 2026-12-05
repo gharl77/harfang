@@ -130,7 +130,8 @@ async function capture(lang, browser) {
   const port = en ? 18782 : 18781, mockPort = en ? 18792 : 18791;
   const base = `http://127.0.0.1:${port}`;
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-doc-'));
-  const env = { ...process.env, MOCK_LANG: lang, MOCK_PORT: String(mockPort), PORT: String(port), JMAP_URL: `http://127.0.0.1:${mockPort}`, DATA_DIR: data, LOG_LEVEL: 'warn' };
+  const env = { ...process.env, MOCK_LANG: lang, MOCK_PORT: String(mockPort), PORT: String(port), JMAP_URL: `http://127.0.0.1:${mockPort}`, DATA_DIR: data, LOG_LEVEL: 'warn',
+    SPELLCHECK_URL: `http://127.0.0.1:${mockPort}/gr` };
   const kids = [spawn(process.execPath, ['scripts/mock-jmap.mjs'], { cwd: ROOT, env, stdio: 'ignore' }), spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: 'inherit' })];
   for (let i = 0; i < 50; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch {} await sleep(100); }
   console.log(`\nCaptures — ${lang}`);
@@ -193,6 +194,15 @@ async function capture(lang, browser) {
     await browser.run(`document.querySelector('.comp-avail').click(); ${WAIT(1800)}`);
     await browser.shot(file('disponibilites'));
     await browser.run(`[...document.querySelectorAll('dialog[open]')].pop().close(); ${WAIT(500)}`);
+    // Le correcteur (le faux LanguageTool du serveur de démonstration) : les fautes soulignées, et la carte de l'une d'elles.
+    browser.at(`${lang} correcteur`);
+    await browser.run(`const ed = document.querySelector('.comp-editor'), find = (word) => { const w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { const i = n.data.indexOf(word); if (i >= 0) return [n, i]; } return null; };
+      const caret = (n, i) => { const r = document.createRange(); r.setStart(n, i); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); };
+      const [n0, i0] = find(${JSON.stringify(en ? 'Saturday!' : 'samedi !')}); ed.focus(); caret(n0, i0 + ${en ? 9 : 8});
+      document.execCommand('insertText', false, ${JSON.stringify(en ? ' I’ll bring the the dessert , and I did recieve Lise’s note.' : ' J’apporte le le dessert , et le mesage de Lise.')}); ${WAIT(2800)}
+      const [n1, i1] = find(${JSON.stringify(en ? 'recieve' : 'mesage')}); caret(n1, i1 + 3); ed.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); ${WAIT(600)}`);
+    await browser.shot(file('correcteur'));
+    await browser.run(`document.querySelector('.comp-editor').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); ${WAIT(300)}`);
     await browser.run(`document.querySelector('.comp-bar .btn.primary').click(); ${WAIT(2200)}`);
 
     browser.at(`${lang} lire en écrivant`);
@@ -213,6 +223,16 @@ async function capture(lang, browser) {
     await browser.run(ACCOUNT(en ? 'Newsletters' : 'Infolettres'));
     await browser.run(WAIT(1200));
     await browser.shot(file('infolettres'));
+    await browser.run(CLOSE);
+    // Faire le ménage : la boutique qui écrit chaque semaine, dont on ne garde que le plus récent (fermé sans rien faire).
+    browser.at(`${lang} ménage`);
+    await browser.run(`${CALL(`[['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { 'm-inbox': true }, keywords: {}, from: [{ name: ${JSON.stringify(en ? 'Northern Shop' : 'Boutique du Nord')}, email: 'info@boutique.test' }], to: [{ email: 'demo@exemple.test' }], subject: ${JSON.stringify(en ? 'This week’s sale' : 'Les soldes de la semaine')}, receivedAt: new Date().toISOString(), 'header:List-Unsubscribe:asURLs': ['https://x'], bodyValues: { t: { value: 'x' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's']]`)}
+      document.querySelector('.top-actions .ibtn').click(); ${WAIT(1500)}
+      const r = [...document.querySelectorAll('.rows .row')].find((x) => x.textContent.includes(${JSON.stringify(en ? 'This week’s sale' : 'Les soldes de la semaine')}));
+      r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 360, clientY: 260 })); ${WAIT(400)}
+      [...document.querySelectorAll('.menu-item')].find((x) => x.textContent.includes(${JSON.stringify(en ? 'Sweep…' : 'Faire le ménage…')})).click(); ${WAIT(700)}
+      [...document.querySelectorAll('dialog[open]')].pop().querySelector('input[value=latest]').click(); ${WAIT(300)}`);
+    await browser.shot(file('menage'));
     await browser.run(CLOSE);
     await browser.run(`const ids = (await (await fetch('/api/jmap', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harfang': '1' }, body: JSON.stringify({ using: [], methodCalls: [['Email/query', { accountId: 'a1', filter: { operator: 'OR', conditions: [{ from: 'boutique.test' }, { from: 'techno.test' }, { hasKeyword: 'harfang-relance' }] }, limit: 60 }, 'q']] }) })).json()).methodResponses[0][1].ids; ${CALL("[['Email/set', { accountId: 'a1', destroy: ids }, 's']]")} document.querySelector('.top-actions .ibtn').click(); ${WAIT(1200)} (await import(document.querySelector('script[type=module]').src.replace('app.js', 'nudge.js'))).checkNudges(true); ${WAIT(900)}`);
 

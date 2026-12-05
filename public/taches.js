@@ -4,7 +4,8 @@
 import { CAP, bind, has, ref } from './jmap.js';
 import { durationMs } from './ical.js';
 import { repeatField } from './event.js';
-import { LOCAL_TZ, addDays, describeRule, spanOf, upFirst } from './caltime.js';
+import { LOCAL_TZ, addDays, describeRule, hm, spanOf, upFirst, whenText, ymd } from './caltime.js';
+import { quickField } from './ajout.js';
 import { dueGroup, wallNow } from './afaire.js';
 import { OPEN, PRIORITY, dueHere, isDone, nextTime, priorityName, repeats, sortTasks } from './tache.js';
 import { dueLabel } from './todo.js';
@@ -152,14 +153,14 @@ export async function mountTasks(host, ctx) {
   const listOf = (x) => st.lists.find((l) => x.taskListIds?.[l.id]);
   const shown = (x) => !prefs.taskList || x.taskListIds?.[prefs.taskList];
   const pick = h('select.field.tk-pick', { 'aria-label': t('Liste'), hidden: true, onchange: () => { prefs.taskList = pick.value; savePrefs(); paint(); } });
-  const input = h('input.field', { type: 'text', placeholder: t('Ajouter une tâche…'), 'aria-label': t('Ajouter une tâche'), maxlength: '1000', autocomplete: 'off', enterkeyhint: 'done' });
+  // « Payer le loyer vendredi », « Sortir les poubelles chaque jeudi soir » : l'échéance et la répétition se lisent (voir ajout.js).
+  const add = quickField({ kind: 'task', cls: 'tk-add', placeholder: t('Ajouter une tâche…'), label: t('Ajouter une tâche'), submit: (r) => quick(r) });
   const body = h('div.tk-body', { 'aria-live': 'polite' }), where = h('p.muted.tk-where');
-  const add = h('form.tk-add', { onsubmit: (e) => { e.preventDefault(); quick(); } }, icon('plus', 18), input);
   host.replaceChildren(h('div.mod.tk',
     h('div.mod-bar', h('h1', t('Tâches')), pick,
       ibtn('more', t('Options des tâches'), (e) => menu(e.currentTarget, [{ label: t('Montrer les tâches faites'), checked: prefs.tasksDone === 'on', fn: () => { prefs.tasksDone = prefs.tasksDone === 'on' ? 'off' : 'on'; savePrefs(); load(); } }, { label: t('Actualiser'), icon: 'refresh', fn: () => load() }])),
       h('button.btn.primary', { type: 'button', onclick: () => open(null) }, icon('plus', 16), h('span', t('Nouvelle tâche')))),
-    h('div.tk-panel', add, body, where)));
+    h('div.tk-panel', add.el, body, where)));
   document.title = `${t('Tâches')} — Harfang`;
 
   async function load() {
@@ -172,14 +173,19 @@ export async function mountTasks(host, ctx) {
     if (!st.loaded) return;
     if (await editTask({ run, accountId, lists: st.lists, x, list: prefs.taskList, fail: ctx.fail, openMail: ctx.openMessage })) load();
   }
-  // Une ligne écrite, une tâche : dans la liste choisie, sans échéance.
-  async function quick() {
-    const title = input.value.trim();
-    if (!title || !st.loaded) return;
+  // Une ligne écrite, une tâche : dans la liste choisie, avec l'échéance et la répétition qu'elle dit ; sinon, sans échéance.
+  async function quick(r) {
+    if (!st.loaded) return false;
     const list = st.lists.find((l) => l.id === prefs.taskList && writable(l)) || st.lists.find((l) => l.isDefault && writable(l)) || st.lists.find(writable);
-    if (!list) return void toast(t('Aucune liste de tâches où écrire'), { error: true });
-    input.value = '';
-    try { await setTasks(run, accountId, { create: { n: { '@type': 'Task', title, progress: 'needs-action', taskListIds: { [list.id]: true } } } }); await load(); input.focus(); } catch (e) { input.value = title; ctx.fail(e); }
+    if (!list) { toast(t('Aucune liste de tâches où écrire'), { error: true }); return false; }
+    const due = !r.start ? {} : r.allDay ? { due: `${ymd(r.start)}T00:00:00`, showWithoutTime: true, timeZone: null } : { due: `${ymd(r.start)}T${hm(r.start)}:00`, showWithoutTime: false, timeZone: LOCAL_TZ };
+    try {
+      const s = await setTasks(run, accountId, { create: { n: { '@type': 'Task', title: r.title, progress: 'needs-action', taskListIds: { [list.id]: true }, ...due, ...(r.start && r.rule ? { recurrenceRules: [r.rule] } : {}) } } });
+      const id = s.created?.n?.id;
+      if (r.start && id) toast(t('Tâche ajoutée : {0}', upFirst(whenText({ start: r.start, end: r.start, allDay: r.allDay }))), { timeout: 10000, action: { label: undoLabel(), fn: async () => { try { await setTasks(run, accountId, { destroy: [id] }); toast(t('Tâche supprimée')); } catch (e) { ctx.fail(e); } load(); } } });
+      await load();
+      return true;
+    } catch (e) { ctx.fail(e); return false; }
   }
   async function check(x) {
     const was = isDone(x);
@@ -211,7 +217,7 @@ export async function mountTasks(host, ctx) {
     const lists = st.lists, open = sortTasks(st.open.filter(shown), LOCAL_TZ), done = st.done.filter(shown);
     pick.hidden = lists.length < 2;
     if (lists.length > 1) pick.replaceChildren(h('option', { value: '', selected: !prefs.taskList }, t('Toutes les listes')), ...lists.map((l) => h('option', { value: l.id, selected: l.id === prefs.taskList }, l.name)));
-    add.hidden = !lists.some(writable);
+    add.el.hidden = !lists.some(writable);
     const groups = GROUPS.map((g) => [g, open.filter((x) => dueGroup(dueHere(x, LOCAL_TZ), here()) === g)]).filter(([, l]) => l.length);
     body.replaceChildren(...(!st.loaded ? [h('p.muted.pad', t('Chargement…'))]
       : st.failed && !lists.length ? [h('div.empty', icon('tasks', 44), h('p', t('Les tâches n’ont pas pu être lues.')), h('button.btn', { type: 'button', onclick: () => { st.loaded = false; paint(); load(); } }, t('Réessayer')))]

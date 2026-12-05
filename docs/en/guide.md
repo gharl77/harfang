@@ -177,6 +177,10 @@ time. They follow the person from one device to another, account by account.
 - **Filters**: All, Unread, Flagged, Attachments, People, Newsletters, above the list (and in the sort button, under “Show”).
   “Newsletters” keeps what comes from a mailing list or a bulk sender (messages with a `List-Id` or `List-Unsubscribe`
   header); “People”, everything else.
+- **Gmail categories**: in the inbox of a Gmail account, a row of tabs above the filters — All, Primary, Promotions,
+  Social, Updates, Forums — shows the messages Gmail sorted into each category, like Gmail's own tabs. Gmail does the
+  sorting: Harfang asks it, and moves nothing. The tabs combine with the filters (unread Promotions, for instance). The
+  sort button hides or shows them (“Gmail categories”), and that choice follows the person across devices.
 - **Sorting**: the button to the right of the folder name sorts by date, sender, subject or size, turns
   conversation grouping on or off, and filters by category.
 - **Newsletters** (account menu, top right): who writes to you in numbers, how many messages, what share of them you read. From there
@@ -322,6 +326,16 @@ the message you send keeps their original address.
 - **Mention someone**: in the text, type “@” then the first letters of a name, and pick from the list (arrows, Enter).
   The person is written (“@Léa Fortin”, a link to their address) and added to the recipients if they were not there.
   Escape leaves the “@” as it is.
+- **Spelling and grammar** (if your administrator installed a checker): as you write, spelling mistakes are underlined in
+  red, grammar mistakes in blue, and style or typography issues in ochre. Click an underlined passage, or press `F7`, to see
+  what the checker says about it and what to put instead; `F7` again moves to the next mistake, and `Escape` takes you back
+  to the text. **Ignore** leaves that passage alone in this message; **Add to dictionary** (a name, a term from your work)
+  makes it accepted everywhere, on all your devices. The checker recognises the language you write in by itself; the quoted
+  message and the signature are not checked. **Settings → Writing** turns it off and shows your dictionary. If it does not
+  answer, or if your browser cannot underline this way, the browser's own spellchecker stays on.
+
+  ![A mistake underlined as you write, and what the checker says about it](../images/en/correcteur.jpg)
+
 - **Offering times** (with a calendar): the editor's **Availability** button looks in your calendar for free times on weekdays.
   Choose the length (30 minutes to 2 hours), the period (the next 3 or 7 days, the next 2 weeks) and the hours (9 am to 5 pm, at
   first); tick those to offer, then **Insert**: the list is written into the message, with the time zone. An event marked
@@ -353,6 +367,12 @@ Ctrl + Enter sends the message.
 
 With an IMAP server, the name that goes with your messages is the one you enter in **Settings → Account**:
 Harfang reminds you once if it is missing.
+
+**Other sending addresses** (IMAP server): in the same place, add an alias or another address of yours (up to twenty).
+“From” offers them, each can have its own signature (**Settings → Writing**), and a reply goes from the address that
+received the message. The sending server must accept them: with Gmail, first add the address under **Settings → Accounts
+and Import → Send mail as**; otherwise, Gmail sends from your main address. With no name, an added address takes the one
+of your main identity.
 
 ## Follow-ups
 
@@ -422,6 +442,21 @@ site: at the bottom of **Settings → Rules**, type its name, copy the address, 
 the condition already filled in. A message received at a sub-address says so under its header (“Received at you+shop@…”), with
 the same buttons. If it starts getting spam, you will know who let it slip, and a rule can throw it all away.
 
+**Sweep** (as in Outlook): right-click a message, or open its “⋯” menu, and “Sweep…” deals with everything this sender has in this
+folder:
+
+- **Move everything, now**: once, keeping nothing for later;
+- **Move everything, now and from now on**: what arrives later goes the same way;
+- **Keep only the latest**: this week's newsletter replaces last week's;
+- **Keep only those from the last days** (3, 7, 10, 30 or 90): offers older than ten days go away on their own.
+
+What is moved goes to deleted items, the archive or the folder you choose; “Undo” puts everything back, and removes the kept
+sweep. A flagged message stays where it is. Harfang does the sweeping, for every account: while Harfang is open and mail arrives
+(at most once a minute), and at all times if the account is set to listen. Kept sweeps are listed, and can be removed, at the
+bottom of **Settings → Rules** (“Automatic sweep”).
+
+![Sweep: from a shop that writes every week, keep only the latest](../images/en/menage.jpg)
+
 ## Out-of-office reply
 
 In **Settings → Account**: a subject, a text, and dates if any. As long as it answers, a banner above the inbox reminds you, and lets
@@ -462,6 +497,13 @@ If your mail server offers no address book (Gmail, Outlook…), **Harfang keeps 
 - **Month, week or day**: the week and the day read hour by hour, all-day events at the top. Clicking a slot offers an event at that
   time; clicking a day's number shows that day. On a phone, the month and the week are lists. The options button chooses the
   **calendars shown** and the day the **week starts** on.
+- **Add in plain words**: in the field of the bar, type “Dentist tuesday 2:30pm”, “Dinner friday 6pm @ Paul's”, “Gym every monday
+  7pm” or “Holidays Dec 21-28”. Under the field, Harfang shows what it understood — the day, the time, the end or the length
+  (“from 9 to 10:30am”, “for 2 hours”), the repetition (“every day”, “monthly on the 1st”, “every other monday”, “until Dec 20”),
+  the place after “@” — before you press Enter; the event then goes into your default calendar, and “Undo” removes it. “More
+  details…” opens the form instead, filled in; “Keep the text as is” refuses the reading. French and English are both understood
+  (« Dentiste mardi 14 h 30 »). A time from 1 to 6 with no “am”/“pm” is read as the afternoon. What is between quotes is not
+  read. With no time understood, Enter opens the form. On a phone, the options button shows the field.
 - **An event**: click to open it. Changing its start also moves its end: its duration is kept. Its **reminder** is chosen in the same
   place; Harfang tells you when the time comes (see [Notifications](#notifications)).
 - **Repeat**: every day, some days of the week, every two weeks, every month (on day 12, or the second Tuesday), every year; with no
@@ -501,7 +543,9 @@ to the calendar. (For a message to deal with, see [To do](#to-do).)
 
 ![Tasks, sorted by due date](../images/en/taches.jpg)
 
-- **Adding**: type a line at the top of the list, then Enter. “New task” also gives a due date (a day, and a time if you like), a
+- **Adding**: type a line at the top of the list, then Enter. It is read in plain words, as in the calendar: “Pay rent friday”,
+  “Call the plumber tomorrow 9am”, “Take out the recycling every thursday evening”, “Finish the report by the 20th” give the due
+  date and the repetition, shown under the field before Enter (“Keep the text as is” ignores them). “New task” also gives a
   priority and notes.
 - **Sorted by due date**: overdue, today, tomorrow, this week, later, no due date. A “!” marks a high priority. Clicking a task opens
   its card.
@@ -687,7 +731,9 @@ goes back to the way it was; once the network is back, everything updates by its
 restarts, Harfang waits and opens as soon as it can.
 
 To go further, **Settings → Offline** offers to keep messages on this device: “Messages”, or “Messages and attachments”. Harfang
-then opens even without a network — on a plane, in the subway — with your latest messages.
+then opens even without a network — on a plane, in the subway — with your latest messages. And when the server is slow to
+answer (after an update, on a slow network), it opens at once on what the device keeps; “What this device keeps; updating…”
+shows above the list until the server's answer takes its place.
 
 ![Offline: the messages kept on the device, and a message waiting for the network](../images/en/hors-ligne.jpg)
 
@@ -811,6 +857,11 @@ templates share a limited room (a few images): Harfang says so when it is full.
 The **About** section shows the installed version. Its **Copy this information** button prepares what to
 attach to a problem report: version, mode, account type and browser — never an address or a name.
 
+**What’s new.** After Harfang is updated, a **New in Harfang** notification appears once; **Show** lists the new features in
+plain words — only those that concern you (the Gmail tabs for a Gmail account, what touches administration for the
+administrator) — each with a **Try it** button that takes you there. You see it only once, on one device or another. The
+**What’s new** button of the About section shows them again whenever you want.
+
 ![The About section](../images/en/a-propos.jpg)
 
 **Addresses on other sites** (Settings → Writing, where the browser allows it): clicking an email address elsewhere on the Web then
@@ -874,6 +925,7 @@ can be done from the keyboard (see [Keyboard shortcuts](#keyboard-shortcuts)).
 | `Ctrl` + `Shift` + `1` to `9` | Quick steps |
 | `Ctrl` + `Enter` | Send |
 | `Ctrl` + `Shift` + `Enter` | Send and archive (when replying) |
+| `F7` | While writing, with a checker: the next mistake |
 | `Esc` | Close or cancel |
 | `?` | Show this list |
 

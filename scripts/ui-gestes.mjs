@@ -237,6 +237,33 @@ try {
   r = await step('encore', `clearToasts(); $('.comp-bar .btn.primary').click(); await until(() => dlg()); byText('dialog button', 'Envoyer encore').click(); await until(() => /Message envoyé/.test(toasts()), 12000); return toasts();`);
   ok(/Message envoyé/.test(r || '') && sent === 2 && imap.box('Sent').rows.length === 1, '… puis il part', [r, sent, imap.box('Sent').rows.length]);
   smtp.close(); imap.close();
+
+  // Les catégories de Gmail : des onglets au-dessus des filtres de la boîte de réception, que l'on peut masquer.
+  const gm = await fauxImap({ gmail: true, boxes: [['INBOX'], ['[Gmail]/Messages envoyés', '\\Sent'], ['[Gmail]/Brouillons', '\\Drafts'], ['[Gmail]/Corbeille', '\\Trash'], ['[Gmail]/Tous les messages', '\\All']] });
+  gm.add('INBOX', { subject: 'Lettre d’une amie', text: 'x', date: new Date(Date.now() - 1e6) });
+  gm.add('INBOX', { subject: 'Soldes d’hiver', text: 'x', date: new Date(Date.now() - 2e6), category: 'promotions' });
+  gm.add('INBOX', { subject: 'Nouvel abonné', text: 'x', date: new Date(Date.now() - 3e6), category: 'social' });
+  start('server.js', { PORT: '18893', JMAP_URL: '', IMAP_HOST: '127.0.0.1', IMAP_PORT: String(gm.port), IMAP_SECURITY: 'none', SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', SMTP_SECURITY: 'none', SMTP_AUTH: 'none', SIEVE_HOST: 'off', DATA_DIR: tmp('harfang-gestes-gmail-'), LOG_LEVEL: 'off' });
+  await up(18893);
+  await browser.open('http://127.0.0.1:18893/', 900);
+  await browser.run(PREFS + `await fetch('/api/login', { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'demo@exemple.test', password: 'demo', remember: true }) });`);
+  await browser.open('http://127.0.0.1:18893/', 2500);
+  r = await step('catégories de Gmail', `await until(() => rows() >= 3 && $('.gm-tabs'), 9000);
+    const tabs = () => $$('.gm-tabs .chipbtn').map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join();
+    const subjects = () => $$('.rows .row:not(.skel)').map((r) => (r.textContent.match(/Lettre d’une amie|Soldes d’hiver|Nouvel abonné/) || [''])[0]).join();
+    const toggle = async () => { $('.lh-sort').click(); const item = await until(() => byText('[role=menu] [role^=menuitem]', 'Catégories de Gmail')); item.click(); };
+    const out = { avant: tabs(), toutes: subjects() };
+    $('.gm-tabs [data-f="gm:promotions"]').click(); await until(() => rows() === 1 && subjects() === 'Soldes d’hiver');
+    out.promo = subjects(); out.choisi = tabs();
+    $('.gm-tabs [data-f="gm:primary"]').click(); await until(() => rows() === 1 && subjects() === 'Lettre d’une amie');
+    out.principale = subjects();
+    await toggle(); await until(() => !$('.gm-tabs') && rows() === 3); out.masquees = { onglets: !!$('.gm-tabs'), lignes: rows() };
+    await toggle(); await until(() => $('.gm-tabs')); out.revenues = tabs();
+    return out;`);
+  const TABS = 'Toutes*,Principale,Promotions,Réseaux sociaux,Notifications,Forums';
+  ok(r?.avant === TABS && r.toutes.split(',').length === 3 && r.promo === 'Soldes d’hiver' && /Promotions\*/.test(r.choisi) && r.principale === 'Lettre d’une amie'
+    && !r.masquees?.onglets && r.masquees?.lignes === 3 && r.revenues === TABS, 'Gmail : les onglets de catégories trient la boîte de réception, et se masquent depuis « Trier et filtrer »', r);
+  gm.close();
 } catch (e) { crash(e); }
 
 await finish();

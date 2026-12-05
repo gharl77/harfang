@@ -143,6 +143,9 @@ Everything is set through environment variables.
 | `DATA_DIR` | Data folder inside the container. | `/data` |
 | `UPDATE_CHECK` | `off`: do not ask GitHub, once a day, whether a new version of Harfang is out. Nothing is sent but the running version. The page says so once per version, then in “About”; with local accounts, to administrators only. | `on` in the Docker image |
 | `BACKUP` | `off` to make no backup at night (see [Data and backup](#data-and-backup)). | — |
+| `BACKUP_COPY` | Also copy each nightly backup elsewhere: the path of a folder mounted in the container (another disk, a network share), or the `https://` address of a WebDAV folder (Nextcloud, a NAS…). See **Copy elsewhere** in [Data and backup](#data-and-backup). With local accounts, it can also be set in **Settings → Administration**. | — |
+| `BACKUP_COPY_USER`, `BACKUP_COPY_PASSWORD` | The user name and password of the `BACKUP_COPY` WebDAV folder. | — |
+| `BACKUP_PASSPHRASE` | A passphrase (12 characters or more) that encrypts the `BACKUP_COPY` copies. Without it they do not open: keep it somewhere else. | — |
 | `ADDRESS_BOOK` | `off` so that Harfang does not keep an address book itself when the mail server offers none. | — |
 | `TASKS` | `off` so that Harfang does not deal with [tasks](guide.md#tasks): the module then shows only if the JMAP server offers them itself. Otherwise, Harfang goes through the calendar server (CalDAV) if it keeps tasks, or keeps them itself. | — |
 | `RULES` | `off` so that Harfang does not apply rules, blocked and safe senders and the out-of-office reply itself when the mail server offers none. | — |
@@ -153,6 +156,8 @@ Everything is set through environment variables.
 | `BIMI` | `off` not to look up verified senders' logos (see [Security](#security)). | — |
 | `TRANSLATE_URL` | Address of a [LibreTranslate](#translation-libretranslate) that will translate messages on request: `http://libretranslate:5000`. Without it, Harfang does not offer to translate. | — |
 | `TRANSLATE_KEY` | The API key, if that LibreTranslate asks for one (`LT_API_KEYS`). | — |
+| `SPELLCHECK_URL` | Address of a [LanguageTool](#spelling-and-grammar-languagetool) that will underline mistakes as people write: `http://languagetool:8010`. Without it, the browser's own spellchecker does the work. | — |
+| `SPELLCHECK_USER`, `SPELLCHECK_KEY` | The account and API key, for a LanguageTool that asks for them (LanguageTool Premium). | — |
 | `ASSISTANT_URL` | Address of a language model server that follows the “chat completions” API (Ollama, llama.cpp, LM Studio, vLLM…) for [the assistant](#assistant-summaries-and-drafts): `http://ollama:11434/v1`. Without it (and without `ASSISTANT=claude`), Harfang offers no assistant. | — |
 | `ASSISTANT_MODEL` | The model: `llama3.2`, for instance (required with `ASSISTANT_URL`). With Claude, `claude-opus-5-5` unless set. | — |
 | `ASSISTANT_KEY` | That server's key, if it asks for one. | — |
@@ -190,6 +195,7 @@ sign in to Harfang and attach several mail accounts (see
 | `SIEVE_HOST`, `SIEVE_PORT`, `SIEVE_SECURITY` | Rules service (ManageSieve). Defaults: the IMAP server, port `4190`, `starttls`. The password is only sent over an encrypted connection: a service that offers none is refused, except with `SIEVE_SECURITY=none`. `SIEVE_HOST=off` never offers rules. | 
 | `CARDDAV_URL`, `CALDAV_URL` | Addresses of the contacts and calendar service of the same provider, signed in with the same credentials. Without the first one, Harfang keeps the address book itself (see `ADDRESS_BOOK`); without the second one, the calendar is hidden. | —
 | `MAIL_INDEX_LIMIT` | Upper limit, in messages, of the in-memory index of one account. Beyond it, the folders visited longest ago are forgotten and read again when needed. | `600000`
+| `MAIL_MEMORY` | `off` to keep no memory of each account's folders on disk (see `memoire/` in [Data and backup](#data-and-backup)): after each start, everything is then read again from the server. | — |
 | `MAIL_DOMAIN` | Domain added to build the sending address when people sign in with a bare user name (`alex` → `alex@example.com`). | — |
 
 If both `JMAP_URL` and `IMAP_HOST` are set, JMAP is used. If neither is set, Harfang runs with local
@@ -234,6 +240,40 @@ Harfang then sends less at a time, and what still goes beyond stays in the origi
 Only the text of the message being read goes to the translator, in pieces: neither link and image addresses, nor styles, nor
 recipients. Nothing is kept, by Harfang or by LibreTranslate. An address elsewhere (a public service) would send that text
 out of your home: prefer your own.
+
+### Spelling and grammar (LanguageTool)
+
+Harfang can underline spelling, grammar and style mistakes as people write, through a
+[LanguageTool](https://dev.languagetool.org/http-server) installed next to it: a free checker that knows French, English and
+many other languages. Add it to the same Compose file, then give Harfang its address:
+
+```yaml
+services:
+  harfang:
+    # … as above, with:
+    environment:
+      SPELLCHECK_URL: http://languagetool:8010
+
+  languagetool:
+    image: erikvl87/languagetool:latest
+    container_name: languagetool
+    restart: unless-stopped
+    environment:
+      Java_Xms: 512m
+      Java_Xmx: 1g       # the memory it may take
+```
+
+LanguageTool does not need to be published on the Internet, nor an open port: Harfang talks to it on the Compose network. It
+starts in about a minute and takes up to a gigabyte of memory; the first check in a language is a little slower. This image
+comes from the community; any other that serves LanguageTool's `/v2/check` API will do.
+
+LanguageTool's public service (`https://api.languagetool.org`) works too, within its limits; LanguageTool Premium
+(`https://api.languagetoolplus.com`) needs its account: `SPELLCHECK_USER` (the account's address) and `SPELLCHECK_KEY` (the
+API key). What people write would then leave your home: prefer your own.
+
+Only the text being written goes to the checker, without the quoted message or the signature; nothing is kept, and the log
+only notes the number of characters and mistakes, the language and the time. Everyone can turn it off in
+**Settings → Writing**.
 
 ### Assistant (summaries and drafts)
 
@@ -448,6 +488,12 @@ and switches between them from a bar of colored badges.
 - **Service status**: the top of **Settings → Administration** shows the version, uptime, memory used, the
   number of listening accounts and subscribed devices, the latest notifications sent and the recent warnings
   — the first place to look when something seems wrong.
+- **Speed**: below it, **Speed, last 24 hours** tells, for each mail server, how long people wait to open Harfang,
+  show a list, open an email, search and send: the usual time (the median) and the “slow” time (nine times out of ten,
+  the wait is shorter). The first figure is measured in the browser, network included; in brackets, the share of
+  Harfang and the mail server. A wait during which the page was hidden does not count. Nothing in it says who or what:
+  a kind of request and a time. The first list after a start is noted apart. The same figures go to the log every six
+  hours (`vitesse.jour`), with or without local accounts, and are kept from one start to the next in `vitesse.json`.
 - **Backup and restore**: the same page downloads a consistent copy of the database, and restores one. A
   restore asks for your password, replaces everything — people, mail accounts, security settings — and closes
   every session, including those opened before the backup; the previous database is kept in the volume as `harfang.db.avant-restauration`.
@@ -612,9 +658,11 @@ The `/data` volume holds:
 |---|---|
 | `session.key` | The key that encrypts sessions. If it disappears, everyone must sign in again. |
 | `sessions-fermees.json` | The sessions closed by signing out, until they expire: a sign-in cookie copied before opens nothing any more. |
+| `vitesse.json` | The waiting times of the last 24 hours, per mail server (see **Speed** above): a kind of request and a time, no person and no content. |
 | `appareils.json` | Everyone's connected devices (Settings → Account, or Profile and security): the kind of device and browser, when each session started and was last active. No name (the person is a number in it) and no IP address. |
 | `prefs/` | One file per person: signatures and templates (images included), favorite folders, category names, reading preferences. |
 | `identities/` | IMAP accounts only. One file per person: display name and sending address. |
+| `memoire/` | IMAP accounts only. One file per account: what Harfang knows of its folders (numbers, dates, sizes and flags of the messages; for the most recent ones, senders, recipients, subject and the start of the text), so that after a restart — an update — it asks the server only for what changed, instead of reading everything again. Never the whole text of a message. Encrypted with a key drawn from `session.key` (or `SESSION_SECRET`) and the account's mail password; for an account linked through OAuth (Gmail, Microsoft), from the personal key that already protects its token: without both, unreadable. The file name does not tell the address. Erased when the account is removed, or after thirty days without a visit; a changed password makes it unreadable, and it is made again. The nightly backups leave it out. `MAIL_MEMORY=off` keeps none. |
 | `carnets/` | One file per person: the address book Harfang keeps for accounts that have none, in plain text (the names, addresses and phone numbers they put in it). Readable by the container's user only. |
 | `taches/` | One file per person: the tasks Harfang keeps for accounts whose mail server and calendar server keep none, in plain text. Readable by the container's user only. |
 | `liens/` | Files sent as links (see `FILE_LINKS`), and each one's record: name, size, expiry, number of downloads; the person is not named in it. Erased when they expire, or when the person removes them. Readable by the container's user only. Nightly backups leave them out. |
@@ -626,17 +674,51 @@ The `/data` volume holds:
 | `harfang.db` | Local accounts only. People, their mail accounts and the encrypted mail passwords. Back up its companion files `harfang.db-wal` and `harfang.db-shm` with it. |
 | `sauvegardes/` | The backups made every night (see below). |
 
-No email is written there, and no password in a readable form; only the files sent as links (`liens/`) come from people.
-With local accounts, removing a mail account or deleting a person also erases their files in `prefs/`, `identities/`,
-`carnets/`, `taches/` and `regles/`, and deleting a person, their files sent as links. To back up, copy the volume; to start over, delete it.
+No email is written there in the clear (the folder memory, `memoire/`, is encrypted), and no password in a readable form; only
+the files sent as links (`liens/`) come from people. With local accounts, removing a mail account or deleting a person also
+erases their files in `prefs/`, `identities/`, `memoire/`, `carnets/`, `taches/` and `regles/`, and deleting a person, their files sent as links. To back up, copy the volume; to start over, delete it.
 
 **Automatic backup.** Every night, after 3 am (container time), Harfang puts a consistent copy of the database and of everyone's
 settings, address books, tasks and rules in `/data/sauvegardes/harfang-YYYY-MM-DD` (not the files sent as links, which expire
-by themselves). The last seven days and four Sundays are kept. The `session.key` file is not
+by themselves, nor the folder memory, which is made again). The last seven days and four Sundays are kept. The `session.key` file is not
 in it: a lost copy opens no session and cannot be used to read the passwords kept for watching accounts. (To keep them after a
-failure, store `session.key` or `SESSION_SECRET` separately.) Copy that folder to another device: it would disappear with the disk.
+failure, store `session.key` or `SESSION_SECRET` separately.) Copy that folder to another device, or let Harfang do it (below): it
+would disappear with the disk.
 With local accounts, **Settings → Administration** lists them, makes one on demand, downloads them, and lets you go back to one.
 `BACKUP=off` turns them off.
+
+**Copy elsewhere.** A backup kept on the same disk disappears with it. Every night, Harfang can put a copy of it elsewhere: in a
+folder you mount in the container — another disk, or a network share (a NAS, another server) mounted on the host — or in a WebDAV
+folder (Nextcloud, most NAS). With local accounts, set it in **Settings → Administration → Copy elsewhere** (your Harfang password
+is asked again); otherwise, with `BACKUP_COPY`. Harfang tries the destination before keeping it, puts `harfang-YYYY-MM-DD.tar.gz`
+there (`.tar.gz.enc` when encrypted), keeps fourteen days and eight Sundays there, and touches nothing else. A missing folder is not
+created: it means the mount is missing. If a copy fails, Harfang says so in **Administration**, once to the administrator when they
+open Harfang, and in the log (`sauvegarde.copie-echec`), then tries again every hour. For instance, with a second disk mounted on
+the host at `/mnt/disk2`:
+
+```yaml
+    environment:
+      BACKUP_COPY: /copies
+    volumes:
+      - harfang-data:/data
+      - /mnt/disk2/harfang:/copies
+```
+
+The host folder must be writable by the container's user (`node`, number 1000):
+`sudo mkdir -p /mnt/disk2/harfang && sudo chown 1000:1000 /mnt/disk2/harfang`.
+
+With a passphrase (`BACKUP_PASSPHRASE`, or in **Administration**), the copies are encrypted (AES-256, the way `openssl enc` does
+it): they open without Harfang, with the passphrase.
+
+```bash
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in harfang-2026-12-05.tar.gz.enc -out harfang-2026-12-05.tar.gz
+tar -xzf harfang-2026-12-05.tar.gz
+```
+
+To go back to a copy, put the `harfang-YYYY-MM-DD` folder it contains in the volume's `sauvegardes/`, then **Administration →
+Automatic backups → Go back…**. On a new server, rather put its `harfang.db` and folders (`prefs/`, `carnets/`, `taches/`…) in the
+volume before the first start: everyone signs in again with their password. If `session.key` is no longer the same, set the copy
+again too.
 
 **Full disk, damaged database.** Harfang says so in the interface and in its logs. With a full disk you can still sign in and read;
 nothing is saved. If the database is damaged or `/data` is not writable, it refuses to start and says why
@@ -669,12 +751,16 @@ Event names are in French. The main ones:
 | `deconnexion` | Sign-out |
 | `demarrage.impossible` | Damaged database, or `/data` not writable: Harfang does not start, and says why |
 | `sauvegarde.faite`, `sauvegarde.echec` | The nightly backup was made, or could not be made |
+| `sauvegarde.copiee`, `sauvegarde.copie-echec` | The copy elsewhere was made (size, `dossier` or `webdav`, encrypted or not), or could not be made (the reason); Harfang tries again every hour |
+| `sauvegarde.copie-menage` | The copy was made, but the old ones could not be removed from the destination; it will be done again the next night |
 | `base.ecriture` | Local accounts: the database could not be written (full disk, for instance); the sign-in went through anyway |
 | `session.fermeture` | The list of closed sessions could not be written to `/data`: it will last only until the restart |
 | `direct.interrompu` | The live update stream to the mail server was cut |
 | `amont`, `jmap.refus` | The mail server was unreachable or refused a request |
 | `relais.refus` | `debug` level: the relay refused an image (not an image, too big, too slow, an address on the local network…); it simply does not show |
 | `imap.erreur` | IMAP mode: the mail server refused an operation (the line names it) |
+| `imap.memoire-ecriture` | IMAP mode: an account's memory could not be written to `memoire/` (full disk, for instance); it will be later, and nothing else suffers. At `debug` level, `imap.memoire-lue`, `imap.memoire-gardee` and `imap.memoire-illisible` tell when it is used, how many messages it keeps, and why a memory could not be read back (another key: a changed password) |
+| `vitesse.jour` | Every six hours: the usual and the slow time of each kind of request, per mail server, and the first list after the start (`froid`) |
 | `envoi.ok`, `envoi.partiel`, `envoi.echec` | IMAP mode: a message was handed to the sending server, handed over except to some recipients it refuses, or refused by it |
 | `envoi.retenu-echec` | A message sent at the end of the undo delay was refused; the person is told in the interface |
 | `envoi.incertain` | IMAP mode: the sending server received the whole message, then the connection dropped before it answered |
@@ -781,6 +867,12 @@ to the server log as `client.erreur-js`.
   plain-text piece where it changes an address stays as it was too: a link in the translation always leads where the
   original's did. Two translations at a time per person, four in all; nothing is kept on the server, and the log only notes
   the languages and the number of pieces.
+- **Spelling and grammar** (with `SPELLCHECK_URL`): as people write, a little over a second after the last key. What leaves
+  is the text being written, without the quoted message, the signature, the subject or the recipients, with Harfang's
+  language (for false friends) and the browser's language variants (“fr-CA”, “en-CA”). Nothing is kept on the server, and
+  the log only notes the number of characters and mistakes, the language and the time. Two checks at a time per person, six
+  in all, 20,000 characters at most. What comes back is never written into the text: mistakes are underlined on top of it,
+  and only what the person chooses to replace changes, as if they had typed it.
 - **Assistant** (with `ASSISTANT_URL`, or `ASSISTANT=claude`): only when the person asks for a summary or a draft, for the
   conversation they are reading. What leaves is the text of its messages (without the quoted history), their senders' names,
   their dates and the subject, and, for a draft, what the person wants to answer and their name; neither the recipients, nor

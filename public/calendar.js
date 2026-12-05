@@ -1,16 +1,17 @@
 // Agenda : le mois, la semaine et la journée, en grille ou en liste (JMAP pour les calendriers, format JSCalendar). Il réunit plusieurs
 // sources (voir agendas.js).
-import { debounce, h, icon, ibtn, t, dialog, locale, menu, prefs, savePrefs, toast } from './ui.js';
+import { debounce, h, icon, ibtn, t, dialog, locale, menu, prefs, savePrefs, toast, undoLabel } from './ui.js';
 import { birthSource, feedSource, mainSource, otherAccounts, otherSource } from './agendas.js';
 import { attachDrag } from './caldrag.js';
 import { CAP, bind } from './jmap.js';
 import { tidyLine } from './parts.js';
 import { durationMs, icsParam, icsStamp, icsText, readInvite, ruleOf, utcToWall, wallToUtc, zoneOf } from './ical.js';
 import { isSeries, occurrences } from './recur.js';
-import { movable, moveEvent, newEvent, openEvent, writable } from './event.js';
+import { movable, moveEvent, newEvent, openEvent, quickEvent, writable } from './event.js';
+import { quickField } from './ajout.js';
 import { feedsDialog, subscribe } from './feeds.js';
 import { guestsOf } from './guests.js';
-import { LOCAL_TZ, addDays, dayOf, describeRule, durationIso, spanOf, upFirst, weekOf, ymd, zoned } from './caltime.js';
+import { LOCAL_TZ, addDays, dayOf, describeRule, durationIso, spanOf, upFirst, weekOf, whenText, ymd, zoned } from './caltime.js';
 import { plain } from './vcard.js';
 export { describeRule };
 // Un nouvel événement, sans ouvrir l'agenda : dans un calendrier du compte ouvert, ou d'un autre. Rend faux s'il n'y en a aucun.
@@ -99,9 +100,17 @@ export async function mountCalendar(host, ctx) {
   const modes = h('div.cal-modes', { role: 'group', 'aria-label': t('Affichage') });
   const paintModes = () => modes.replaceChildren(...[['month', t('Mois')], ['week', t('Semaine')], ['day', t('Jour')]].map(([key, label]) => h('button.chipbtn', { type: 'button', 'aria-pressed': String(st.mode === key), onclick: () => { if (key !== st.mode) setMode(key); } }, label)));
   paintModes();
+  // L'ajout rapide : « Dentiste mardi 14 h 30 » (voir ajout.js). Ce qu'il a compris se lit sous le champ avant Entrée.
+  const quick = quickField({ kind: 'event', cls: 'cal-quick', placeholder: t('Ajouter : Dentiste mardi 14 h 30'), label: t('Ajouter un événement en mots simples'),
+    submit: (r) => quickAdd(r), more: (r) => create(r.start, { title: r.title, place: r.place, allDay: r.allDay, end: r.end, rule: r.rule }) });
+  // Sur un téléphone, la barre reste sur deux lignes : le champ n'y paraît que si on le demande (options de l'agenda ; « is-auto » :
+  // personne n'a choisi, la largeur décide).
+  const quickOn = () => (prefs.calQuick ? prefs.calQuick !== 'off' : !matchMedia('(max-width: 860px)').matches);
+  const paintQuick = () => { quick.el.hidden = prefs.calQuick === 'off'; quick.el.classList.toggle('is-auto', !prefs.calQuick); };
+  paintQuick();
   const make = h('button.btn.primary', { type: 'button', title: t('Nouvel événement'), 'aria-label': t('Nouvel événement'), onclick: () => create(soon(st.mode === 'month' ? new Date() : st.day)) }, icon('plus', 16), h('span', t('Nouvel événement')));
   const root = h('div.mod.cal',
-    h('div.mod-bar', title, modes,
+    h('div.mod-bar', title, quick.el, modes,
       h('div.cal-nav', h('button.btn', { type: 'button', onclick: () => go(0) }, t('Aujourd’hui')), ibtn('chevLeft', t('Précédent'), () => go(-1)), ibtn('chevRight', t('Suivant'), () => go(1)), ibtn('search', t('Chercher dans l’agenda'), () => search()), ibtn('settings', t('Options de l’agenda'), (ev) => options(ev.currentTarget))),
       make),
     note, grid, hours, agenda);
@@ -137,6 +146,20 @@ export async function mountCalendar(host, ctx) {
     if (!spots().length) return void toast(t('Aucun calendrier sur le serveur'), { error: true });
     newEvent(calFor(sources.find((s) => s.ctx)), at, { fill });
   }
+  // Ce que dit la ligne s'enregistre tel quel (on l'a vu sous le champ), puis l'agenda montre ce jour-là ; « Annuler » le retire.
+  // Sans moment compris, le formulaire s'ouvre, rempli de ce qui est écrit.
+  async function quickAdd(r) {
+    if (!r.start) { create(soon(st.mode === 'month' ? new Date() : st.day), { title: r.title, place: r.place }); return true; }
+    if (!spots().length) { await (st.waiting.size ? st.loading : load()); if (!root.isConnected) return false; }
+    if (!spots().length) { toast(t('Aucun calendrier sur le serveur'), { error: true }); return false; }
+    try {
+      const made = await quickEvent(calFor(sources.find((s) => s.ctx)), r);
+      toast(t('Ajouté à l’agenda : {0}', upFirst(whenText(r))), { timeout: 10000, action: { label: undoLabel(), fn: async () => { try { await made.undo(); toast(t('Événement supprimé')); } catch (e) { ctx.fail(e); } } } });
+      const from = first();
+      if (root.isConnected && (r.start < from || r.start >= addDays(from, span()))) { st.day = dayOf(r.start); load(); }
+      return true;
+    } catch (e) { ctx.fail(e); return false; }
+  }
   function options(anchor) {
     const pick = (v) => { prefs.weekStart = v; savePrefs(); load(); }, cur = String(prefs.weekStart ?? 'auto');
     const line = (s) => (c) => ({ label: c.name, swatch: c.color || '#4353d6', checked: !off(s, c.id), fn: () => toggle(s, c.id) });
@@ -152,6 +175,8 @@ export async function mountCalendar(host, ctx) {
       feeds?.cals.length > 0 && { label: t('Agendas abonnés…'), icon: 'settings', fn: () => feedsDialog(() => { tries = 0; if (root.isConnected) loadOne(feeds); }) },
       feeds && '-',
       ...(shares.length ? [{ title: t('Partager un calendrier') }, ...shares, '-'] : []),
+      { label: t('Ajout rapide en mots simples'), checked: quickOn(), fn: () => { prefs.calQuick = quickOn() ? 'off' : 'on'; savePrefs(); paintQuick(); if (quickOn()) quick.focus(); } },
+      '-',
       { title: t('La semaine commence') },
       ...[['auto', t('Selon la région')], ['0', t('Le dimanche')], ['1', t('Le lundi')], ['6', t('Le samedi')]].map(([v, label]) => ({ label, checked: cur === v, fn: () => pick(v) })),
     ]);

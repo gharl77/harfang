@@ -1,6 +1,7 @@
 // Essais du mode IMAP/SMTP contre un vrai serveur IMAP (Dovecot local, voir scripts/dev/dovecot.sh).
 // Usage : scripts/dev/dovecot.sh &   puis   npm run test:imap
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import net from 'node:net';
 import os from 'node:os';
 import fs from 'node:fs';
@@ -235,6 +236,30 @@ try {
   r = await jmap([['Email/set', { create: { d: draft({ to: [{ name: null, email: 'refuse@exemple.test' }], bcc: undefined, attachments: undefined }) } }, 's']]);
   r = await jmap([['EmailSubmission/set', { create: { sub: { identityId: me.id, emailId: r.s.created.d.id } } }, 'x']]);
   ok(r.x.notCreated?.sub?.description, 'refus d’envoi signalé', JSON.stringify(r.x));
+
+  // Une autre adresse d'envoi (un alias, « Envoyer en tant que » de Gmail) : ajoutée après la principale, utilisée pour envoyer,
+  // gardée quand la principale change, puis retirée.
+  {
+    r = await jmap([['Identity/set', { create: { a: { name: 'Camille Alias', email: 'alias@exemple.test' }, b: { email: 'pas-une-adresse' }, c: { email: 'DEMO@exemple.test' }, d: { email: 'x@exemple.test, y@exemple.test' } } }, 's'], ['Identity/get', {}, 'i']]);
+    const alias = r.i.list.find((i) => i.email === 'alias@exemple.test');
+    ok(alias?.mayDelete && r.s.created?.a?.id === alias.id && r.s.notCreated?.b?.type === 'invalidProperties' && r.s.notCreated?.d?.type === 'invalidProperties' && r.s.created?.c?.id === me.id
+      && r.i.list[0].id === me.id && r.i.list[1].id === alias.id && !r.i.list[0].mayDelete, 'autre adresse d’envoi : ajoutée après la principale ; une adresse invalide (ou deux) refusée ; la sienne reste la principale', JSON.stringify(r.s));
+    r = await jmap([['Identity/set', { create: { e: { email: 'Alias@Exemple.test' } }, update: { [alias.id]: { name: 'Camille (alias)' }, [me.id]: { name: 'Camille Démo' } }, destroy: [me.id] }, 's'], ['Identity/get', {}, 'i']]);
+    ok(r.s.notCreated?.e?.description === 'Cette adresse est déjà la vôtre' && r.s.updated?.[alias.id] === null && r.s.notDestroyed?.[me.id]?.type === 'forbidden'
+      && r.i.list.find((i) => i.id === alias.id)?.name === 'Camille (alias)' && r.i.list[0].name === 'Camille Démo', '… en double, refusée ; son nom se change ; la principale change sans la perdre, et ne se retire pas', JSON.stringify(r.s));
+    r = await jmap([['Email/set', { create: { d: draft({ subject: 'Depuis mon alias', from: [{ name: 'Camille (alias)', email: 'alias@exemple.test' }], bcc: undefined, attachments: undefined }) } }, 's']]);
+    r = await jmap([['EmailSubmission/set', { create: { sub: { identityId: alias.id, emailId: r.s.created.d.id } }, onSuccessUpdateEmail: { '#sub': { mailboxIds: { [role('sent').id]: true }, keywords: { $seen: true } } } }, 'x']]);
+    ok(r.x.created?.sub?.id, '… un message part de cette adresse', JSON.stringify(r.x));
+    const back = cookie;
+    await login('maude@exemple.test', 'demo');
+    boxes = (await jmap([['Mailbox/get', {}, 'm']])).m.list;
+    r = await jmap([['Email/query', { filter: { inMailbox: role('inbox').id, subject: 'Depuis mon alias' } }, 'q'], ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: ['from', 'subject'] }, 'e']]);
+    ok(r.e.list[0]?.from?.[0]?.email === 'alias@exemple.test' && r.e.list[0].from[0].name === 'Camille (alias)', '… et arrive de cette adresse', JSON.stringify(r.e.list));
+    cookie = back;
+    boxes = (await jmap([['Mailbox/get', {}, 'm']])).m.list;
+    r = await jmap([['Identity/set', { destroy: [alias.id, 'autre-inconnue'] }, 's'], ['Identity/get', {}, 'i']]);
+    ok(r.s.destroyed?.join() === alias.id && r.s.notDestroyed?.['autre-inconnue']?.type === 'notFound' && r.i.list.filter((i) => !i.shared).length === 1 && r.i.list[0].name === 'Camille Démo', '… puis se retire (et une inconnue ne se retire pas)', JSON.stringify(r.s));
+  }
 
   // Suppression définitive et vidage
   r = await jmap([['Email/query', { filter: { inMailbox: role('junk').id } }, 'q']]);
@@ -519,6 +544,92 @@ try {
   await new Promise((res) => setTimeout(res, 2500));
   ok(await there('Retenu deux', sentBox) === 0 && await there('Retenu deux', role('drafts').id) === 1 && (await holdOf(B1, '', call('x')))[0] === 409 && (await holdOf(A1, '/cancel'))[1].cancelled === false, '… annulé, il ne part pas ; parti, il ne s’annule plus');
   ok((await holdOf(C1, '', { seconds: 2, methodCalls: [['Email/set', { destroy: ['x'] }, 's']] }))[0] === 400 && (await holdOf(C1, '/now'))[0] === 404, '… et rien d’autre qu’un envoi ne peut être retenu');
+  }
+  // ----- La mémoire gardée sur le disque (lib/memoire.js) : un second Harfang, arrêté puis relancé sur le même dossier de données, comme
+  // lors d'une mise à jour. Ce qui a changé sur le serveur pendant l'arrêt se voit ; le reste n'est pas relu. -----
+  {
+    const { ImapFlow } = await import('imapflow');
+    const WHO = 'memoire@exemple.test', MP = PORT + 7, MB = `http://127.0.0.1:${MP}`;
+    const direct = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: WHO, pass: 'demo' }, logger: false });
+    await direct.connect();
+    if ((await direct.mailboxOpen('INBOX')).exists) await direct.messageDelete('1:*');
+    const at = (i) => new Date(Date.now() - (50 - i) * 3600e3);
+    const mail = (i) => Buffer.from([`From: Expediteur ${i} <e${i}@exemple.test>`, `To: ${WHO}`, `Subject: Memoire ${String(i).padStart(2, '0')}`, `Message-ID: <mem${i}@exemple.test>`, `Date: ${at(i).toUTCString()}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', `Texte du message ${i}.`, ''].join('\r\n'));
+    for (let i = 1; i <= 30; i++) await direct.append('INBOX', mail(i), i % 3 ? ['\\Seen'] : [], at(i));
+    const data2 = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-memoire-')), data3 = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-memoire-'));
+    const base = { PORT: String(MP), DATA_DIR: data2, JMAP_URL: '', IMAP_HOST: '127.0.0.1', IMAP_PORT: String(IMAP), IMAP_SECURITY: 'none', SMTP_PORT: String(SINK), SMTP_SECURITY: 'none', SIEVE_PORT: String(IMAP + 3047), LOG_LEVEL: 'debug' };
+    const launch = async (more = {}) => {
+      const k = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: { ...process.env, ...base, ...more }, stdio: ['ignore', 'pipe', 'pipe'] });
+      kids.push(k); k.out = '';
+      k.stdout.on('data', (d) => { k.out += d; }); k.stderr.on('data', (d) => { k.out += d; });
+      for (let i = 0; i < 80 && !(await reachable(MP)); i++) await new Promise((r) => setTimeout(r, 100));
+      return k;
+    };
+    const halt = (k) => new Promise((done) => { k.once('exit', done); k.kill('SIGTERM'); });
+    let mc = '';
+    const post = async (p, body) => {
+      const r = await fetch(MB + p, { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json', ...(mc ? { Cookie: mc } : {}) }, body: JSON.stringify(body) });
+      if (p === '/api/login' && r.ok) mc = r.headers.get('set-cookie').split(';')[0];
+      return [r.status, await r.json().catch(() => null)];
+    };
+    const inbox = async () => {
+      const [, m] = await post('/api/jmap', { methodCalls: [['Mailbox/get', {}, 'm']] });
+      const box = m.methodResponses[0][1].list.find((b) => b.role === 'inbox');
+      const [, r] = await post('/api/jmap', { methodCalls: [['Email/query', { filter: { inMailbox: box.id }, sort: [{ property: 'receivedAt', isAscending: false }], limit: 100 }, 'q'], ['Email/get', { '#ids': ref('q', 'Email/query', '/ids'), properties: ['subject', 'keywords', 'preview'] }, 'e']] });
+      return Object.fromEntries(r.methodResponses[1][1].list.map((e) => [e.subject, e]));
+    };
+    const files = () => { try { return fs.readdirSync(path.join(data2, 'memoire')).filter((f) => f.endsWith('.bin')).map((f) => path.join(data2, 'memoire', f)); } catch { return []; } };
+    const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+    const lines = (k) => k.out.split('\n').filter((l) => /imap\.(memoire|index)/.test(l)).map((l) => l.slice(25, 160));
+
+    let k = await launch();
+    ok((await post('/api/login', { username: WHO, password: 'demo' }))[0] === 200, 'mémoire : connexion à un second Harfang');
+    const before = await inbox();
+    await halt(k);
+    const [file] = files(), raw = file ? fs.readFileSync(file) : Buffer.alloc(0);
+    ok(Object.keys(before).length === 30 && files().length === 1 && (fs.statSync(file).mode & 0o777) === 0o600 && raw.subarray(0, 4).toString() === 'HFM1' && !raw.includes('Memoire') && !raw.includes('exemple.test')
+      && /imap\.memoire-gardee/.test(k.out) && /imap\.index /.test(k.out), 'mémoire : gardée à l’arrêt, chiffrée, dans un fichier à soi', [Object.keys(before).length, files(), lines(k)]);
+    // Pendant l'arrêt, un autre logiciel lit un message, en efface un autre ; un nouveau arrive.
+    await direct.mailboxOpen('INBOX');
+    const uidOf = async (s) => (await direct.search({ subject: s }, { uid: true }))[0];
+    await direct.messageFlagsAdd(String(await uidOf('Memoire 03')), ['\\Seen'], { uid: true });
+    await direct.messageDelete(String(await uidOf('Memoire 05')), { uid: true });
+    await direct.append('INBOX', mail(31), [], at(31));
+    k = await launch();
+    const after = await inbox(); // la même session, comme après une mise à jour : sans se reconnecter
+    ok(/imap\.memoire-lue/.test(k.out) && !/imap\.index /.test(k.out), 'mémoire : relue au redémarrage ; le dossier n’est pas relu en entier', lines(k));
+    ok(Object.keys(after).length === 30 && after['Memoire 31'] && !after['Memoire 05'] && after['Memoire 03']?.keywords?.$seen && !after['Memoire 06']?.keywords?.$seen && after['Memoire 07']?.keywords?.$seen
+      && /Texte du message 10/.test(after['Memoire 10']?.preview || ''), 'mémoire : ce qui a changé pendant l’arrêt se voit (arrivé, effacé, lu)', ['03', '06', '07', '10', '31'].map((n) => [n, Object.keys(after['Memoire ' + n]?.keywords || {}).join('+'), after['Memoire ' + n]?.preview]));
+    // Harfang en marche : une marque posée ailleurs, puis un message qui arrive ; les deux se voient.
+    await direct.messageFlagsAdd(String(await uidOf('Memoire 06')), ['\\Seen'], { uid: true });
+    await direct.append('INBOX', mail(32), [], at(32));
+    const live = await inbox();
+    ok(Object.keys(live).length === 31 && live['Memoire 06']?.keywords?.$seen && live['Memoire 32'], 'IMAP : un message lu ailleurs se voit lu, même si un autre arrive ensuite', Object.keys(live['Memoire 06']?.keywords || {}));
+    // Un mauvais mot de passe ne la lit pas, et n'y touche pas.
+    const kept = sha(file), mine = mc;
+    mc = '';
+    ok((await post('/api/login', { username: WHO, password: 'mauvais' }))[0] === 401 && sha(file) === kept && files().length === 1, 'mémoire : un mauvais mot de passe n’y touche pas');
+    mc = mine;
+    await halt(k);
+    ok(files().length === 1 && sha(file) !== kept && /imap\.memoire-illisible[^\n]*autre clé/.test(k.out), 'mémoire : réécrite à l’arrêt ; illisible avec un mauvais mot de passe', lines(k));
+    // La clé d'un autre serveur ne la lit pas : tout est relu, comme avant.
+    const was = sha(file);
+    k = await launch({ SESSION_SECRET: 'une autre clé de serveur' });
+    mc = '';
+    await post('/api/login', { username: WHO, password: 'demo' });
+    const other = await inbox();
+    await halt(k);
+    // (Le nom même du fichier dépend de la clé : l'autre serveur ne le trouve pas, et le laisse.)
+    ok(Object.keys(other).length === 31 && !/imap\.memoire-lue/.test(k.out) && /imap\.index /.test(k.out) && files().length === 2 && files().includes(file) && sha(file) === was, 'mémoire : la clé d’un autre serveur ne la trouve pas ; tout est relu, et la sienne reste', lines(k));
+    // MAIL_MEMORY=off : aucune.
+    k = await launch({ DATA_DIR: data3, MAIL_MEMORY: 'off' });
+    mc = '';
+    await post('/api/login', { username: WHO, password: 'demo' });
+    const none = await inbox();
+    await halt(k);
+    ok(Object.keys(none).length === 31 && !fs.existsSync(path.join(data3, 'memoire')), 'mémoire : MAIL_MEMORY=off n’en garde aucune');
+    await direct.logout();
+    for (const d of [data2, data3]) fs.rmSync(d, { recursive: true, force: true });
   }
 } catch (e) { failed++; console.error('ERREUR', e); }
 console.log(`${passed} réussis, ${failed} échoués`);

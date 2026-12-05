@@ -2,6 +2,7 @@
 import { h, icon, ibtn, t, toast, menu, dialog, confirmDialog, promptDialog, prefs, savePrefs, who, fullDate, fmtSize, escapeHtml, debounce, lang, locale, signatureFor, fontCss, undoLabel, prefsRoom } from './ui.js';
 import { FIELD, FIELD_NAMES, fieldOf, fillFields, firstName } from './champs.js';
 import { mentions } from './mention.js';
+import { checker } from './correcteur.js';
 import { textZoom } from './acces.js';
 import { bind, upload, blobOf, blobUrl, mailPath, ref } from './jmap.js';
 import { attName, bodyOf, filesOf, relaying, sanitize } from './mailview.js';
@@ -237,6 +238,7 @@ export function createComposer(ctx) {
   function leave() {
     const docked = c.dock;
     c.mentionsOff?.();
+    c.spellOff?.();
     c = null;
     document.body.classList.remove('comp-float', 'comp-mini');
     ctx.closed(docked);
@@ -376,6 +378,8 @@ export function createComposer(ctx) {
       if (![...c.to, ...c.cc, ...c.bcc].some((x) => x.email.toLowerCase() === k)) { c.to.push({ name: p.name || '', email: p.email }); c.fields.to.paint(); }
       touch();
     } });
+    // Les fautes, soulignées par le correcteur du serveur s'il en a un (voir correcteur.js).
+    c.spellOff = checker(editor, { on: () => !!ctx.spellcheck?.() && prefs.spell !== 'off' });
     const tplMenu = (e) => menu(e.currentTarget, [
       ...prefs.templates.map((tp) => ({ label: tp.name, icon: 'template', fn: () => useTemplate(tp) })),
       prefs.templates.length ? { title: t('Champs remplis à l’insertion : {0}', FIELD_NAMES[lang() === 'fr' ? 'fr' : 'en'].map((x) => `{${x}}`).join(' ')) } : null,

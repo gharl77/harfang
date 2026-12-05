@@ -26,6 +26,8 @@ const DEFAULTS = {
   // pour lesquelles on ne le propose plus.
   translateOffer: 'on', translateTo: '', translateNever: [],
   assistant: 'on', // l'assistant (voir assistant.js), si l'administrateur en a installé un : le proposer (« on ») ou non (« off »)
+  // Le correcteur (voir correcteur.js), si l'administrateur en a installé un : « on » ou « off » ; les mots qu'il ne souligne plus.
+  spell: 'on', spellWords: [],
   taskList: '', tasksDone: 'off', // tâches (voir taches.js) : la liste montrée (« » : toutes) ; montrer celles qui sont faites
   // Nouveaux expéditeurs à trier (voir trier.js) : « on » ou « off », depuis quand, le dossier, les adresses acceptées et refusées.
   screen: 'off', screenSince: '', screenBox: '', screenOk: [], screenNo: [],
@@ -83,7 +85,7 @@ export function forgetPerson() {
 
 // Ces réglages sont aussi gardés sur le serveur, pour suivre la personne d'un appareil à l'autre. Chaque appareil
 // n'envoie que ce qu'il a changé (voir merge.js) : il n'efface pas ce qu'un autre a changé entre-temps.
-const SYNCED = ['cleanLinks', 'bimi', 'translateOffer', 'translateTo', 'translateNever', 'assistant', 'uiFont', 'motion', 'contrast', 'announce', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'swipeRight', 'swipeLeft', 'signinAlert', 'sendArchive', 'availLength', 'availSpan', 'availFrom', 'availTo', 'sort', 'threads', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
+const SYNCED = ['cleanLinks', 'bimi', 'translateOffer', 'translateTo', 'translateNever', 'assistant', 'spell', 'spellWords', 'uiFont', 'motion', 'contrast', 'announce', 'screen', 'screenSince', 'screenBox', 'screenOk', 'screenNo', 'signatures', 'templates', 'favs', 'catNames', 'quick', 'swipeRight', 'swipeLeft', 'signinAlert', 'sendArchive', 'availLength', 'availSpan', 'availFrom', 'availTo', 'sort', 'threads', 'gmailCats', 'newsSeen', 'convOrder', 'markRead', 'afterDelete', 'images', 'imagesFrom', 'imagesV', 'quotes', 'font', 'fontSize', 'undoSend', 'replyAll', 'preview', 'avatars', 'snoozeBox', 'attachCheck', 'remind', 'zone', 'trusted', 'weekStart', 'hiddenCals', 'agendasOff', 'todoOn', 'receipts', 'searches', 'ignored', 'steps'];
 // Un réglage qui n'est pas dans cette liste reste sur cet appareil : la fenêtre Paramètres le dit.
 export const deviceOnly = (key) => !SYNCED.includes(key);
 // Où en est l'enregistrement sur le serveur : « saving », « saved », ou « waiting » (il réessaiera, au retour du réseau).
@@ -346,6 +348,7 @@ const ICONS = {
   table: '<rect x="3" y="4" width="18" height="16" rx="2"/>' + P('M3 10h18M3 15h18M9 10v10M15 10v10'),
   bolt: P('M13 3 5 13.5h6.5L10.5 21 19 10.5h-6.5z'),
   merge: P('M6 3v4c0 3 6 4 6 8v6M18 3v4c0 3-6 4-6 8') + P('m8 17 4 4 4-4'),
+  broom: P('m20 4-7.5 7.5') + P('m10.5 9.5 4 4-4 6-6-6z') + P('m7.5 12.5 4 4'),
   org: P('M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16') + P('M15 9h3a2 2 0 0 1 2 2v10M2 21h20M8 7h3M8 11h3M8 15h3'),
 };
 export function icon(name, size = 18) {
@@ -425,6 +428,7 @@ export function menu(anchor, items, head = null) {
   el.style.top = (r.bottom + ht + 8 > innerHeight && r.top - ht > 8 ? r.top - ht - 4 : Math.min(r.bottom + 4, Math.max(8, innerHeight - ht - 8))) + 'px';
   const btns = () => [...el.querySelectorAll('.menu-item:not(:disabled)')];
   const onKey = (e) => {
+    if (!el.isConnected) { done(); return; } // retiré de la page sans être fermé : il ne garde plus le clavier
     const list = btns();
     const i = list.indexOf(document.activeElement);
     if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); done(true); }
@@ -439,7 +443,7 @@ export function menu(anchor, items, head = null) {
     document.removeEventListener('pointerdown', onDown, true);
     document.removeEventListener('keydown', onKey, true);
     removeEventListener('blur', done);
-    openMenu = null;
+    if (openMenu === done) openMenu = null;
     if (refocus && prevFocus?.isConnected) prevFocus.focus();
   }
   document.addEventListener('pointerdown', onDown, true);

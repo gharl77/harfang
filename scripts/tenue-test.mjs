@@ -3,7 +3,7 @@
 // d'un inconnu, des clés d'accès (Face ID, Touch ID) imitées. Les serveurs sont factices : on en règle la lenteur, les coupures
 // et les refus.
 // Usage : npm run test:tenue   (VERBOSE=1 pour le détail)
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -36,6 +36,11 @@ import { REACTION, audience, gather, oneEmoji, parseReaction, reactable, reactio
 import { reactionMime } from '../public/rsvp.js';
 import { ORDER, aclName, fromAcl, levelOf, rightsOf, shareDiff, shareMap, toAcl } from '../public/droits.js';
 import { scaleCss, zoomOf } from '../public/acces.js';
+import { createSpeed, measuredKind, statsOf } from '../lib/vitesse.js';
+import { createMemory } from '../lib/memoire.js';
+import { createBackup, decrypt } from '../lib/backup.js';
+import { createSweeps } from '../lib/menage.js';
+import { createSpellcheck } from '../lib/correcteur.js';
 import { FLIGHT, PARCEL, PARCEL_HTML, TRIP_HTML, ld } from './dev/resa.mjs';
 import { tnef as makeTnef, RTF_PLAIN, RTF_SAMPLE } from './dev/tnef.mjs';
 import { icsToJs, jsToIcs } from '../lib/dav.js';
@@ -64,6 +69,7 @@ import { cardToJs, jsToCard, jsToTodo, todoToJs } from '../lib/dav.js';
 import { cardKey, photoMedia, readCards, writeCards } from '../public/vcard.js';
 import { duplicates, holds, keeperOf, membersOf, mergeCards, newUid, peopleOf, photoOf, regroup, withPhoto } from '../public/fiches.js';
 import { findMoment } from '../public/moment.js';
+import { readLine } from '../public/enmots.js';
 import { mboxEntry, splitter, tidyMessage } from '../public/mbox.js';
 import { dueGroup, dueNow, dueOf, todoWords } from '../public/afaire.js';
 import { dueHere, isDone, nextTime, priorityName, sortTasks } from '../public/tache.js';
@@ -149,6 +155,360 @@ function passage(to, port) {
 }
 
 try {
+  // ===================================================================================================
+  // Vitesse : ce que les personnes attendent, par serveur de courriel (lib/vitesse.js)
+  // ===================================================================================================
+  {
+    let clock = 1e12;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-vitesse-')), said = [];
+    const sp = createSpeed({ dataDir: dir, now: () => clock, timers: false, log: (level, event, fields) => said.push({ event, ...fields }) });
+    for (const ms of [100, 200, 300, 400, 500, 600, 700, 800, 900, 5000]) sp.note('IMAP.Gmail.com', 'liste', ms, { side: 'page' });
+    sp.note('imap.gmail.com', 'liste', 2500, { who: 'p1:a1' }); sp.note('imap.gmail.com', 'liste', 300, { who: 'p1:a1' }); sp.note('imap.gmail.com', 'envoi', 1200);
+    for (const [kind, ms, side] of [['inconnue', 10, 'page'], ['liste', -1, 'page'], ['liste', NaN, 'page'], ['liste', 11 * 60e3, 'page'], ['liste', 10, 'ailleurs']]) sp.note('imap.gmail.com', kind, ms, { side });
+    let rep = sp.report(), g = rep[0], k = (name) => g.kinds.find((x) => x.kind === name);
+    ok(rep.length === 1 && g.host === 'imap.gmail.com' && k('liste').page.n === 10 && k('liste').page.med === 500 && k('liste').page.p90 === 900 && k('liste').server.n === 2 && k('envoi').server.med === 1200 && !k('envoi').page && g.cold?.ms === 2500,
+      'vitesse : le temps habituel et celui des mauvais jours, la part du serveur, la première liste depuis le démarrage ; le reste ignoré', rep);
+    ok(JSON.stringify(statsOf([[1, 30], [2, 10], [3, 20]])) === JSON.stringify({ n: 3, med: 20, p90: 30 }) && statsOf([]) === null && statsOf([[1, 5]], 2) === null, 'vitesse : médiane et neuf fois sur dix');
+    sp.tell();
+    ok(said.length === 1 && said[0].event === 'vitesse.jour' && said[0].serveur === 'imap.gmail.com' && said[0].liste === '500/900(300/2500) n=10' && said[0].envoi === '(1200/1200) n=1' && said[0].froid === 2500, 'vitesse : une ligne au journal par serveur', said);
+    sp.save(); clock += 3600e3;
+    const again = createSpeed({ dataDir: dir, now: () => clock, timers: false });
+    again.note('imap.gmail.com', 'liste', 50, { who: 'p1:a1' });
+    rep = again.report(); g = rep[0];
+    ok(k('liste').page.n === 10 && k('liste').server.n === 3 && g.cold.ms === 50 && (fs.statSync(path.join(dir, 'vitesse.json')).mode & 0o777) === 0o600,
+      'vitesse : gardée d’un démarrage à l’autre (lisible du seul service) ; la première liste du nouveau démarrage est la nouvelle « à froid »', rep);
+    clock += 25 * 3600e3;
+    ok(again.report().length === 0, 'vitesse : seules les dernières 24 heures comptent');
+    const many = createSpeed({ timers: false });
+    for (let i = 0; i < 60; i++) many.note('serveur' + i + '.example', 'liste', 10, { side: 'page' });
+    fs.writeFileSync(path.join(dir, 'vitesse.json'), '{ pas du json');
+    ok(many.report().length === 50 && createSpeed({ dataDir: dir, timers: false }).report().length === 0, 'vitesse : cinquante serveurs au plus ; un fichier abîmé est oublié');
+    ok(measuredKind('liste') === 'liste' && measuredKind('ouverture') === 'ouverture' && measuredKind('envoi') === '' && measuredKind('<script>') === '' && measuredKind(undefined) === '', 'vitesse : la page ne dit que des sortes connues');
+  }
+
+  // ===================================================================================================
+  // Mémoire des comptes IMAP gardée sur le disque (lib/memoire.js)
+  // ===================================================================================================
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-memoire-')), said = [];
+    const key = Buffer.alloc(32, 7), mem = createMemory({ dataDir: dir, key, log: (level, event, fields) => said.push({ event, ...fields }) });
+    const SRV = 'imap.exemple.test:993', file = mem.fileOf(SRV, 'Lea@Exemple.test'), k1 = mem.keyOf(SRV, 'lea@exemple.test', 'secret');
+    const data = { user: 'lea@exemple.test', kws: [[]], boxes: [{ path: 'INBOX', msgs: [[1, 1700000000, 1234, 0, 0]], rich: [[1, { subject: 'Rendez-vous chez le dentiste' }, 0, 'Bonjour Léa']] }] };
+    const bytes = await mem.write(file, k1, data), raw = fs.readFileSync(file);
+    ok(path.dirname(file) === path.join(dir, 'memoire') && /^[0-9a-f]{40}\.bin$/.test(path.basename(file)) && file === mem.fileOf('IMAP.exemple.test:993', ' lea@exemple.test ')
+      && (fs.statSync(file).mode & 0o777) === 0o600 && (fs.statSync(path.dirname(file)).mode & 0o777) === 0o700 && bytes === raw.length && raw.subarray(0, 4).toString() === 'HFM1'
+      && !raw.includes('dentiste') && !raw.includes('lea') && !raw.includes('INBOX'), 'mémoire : chiffrée, dans un fichier à soi (0600), dont le nom ne dit pas l’adresse');
+    const again = await mem.read(file, k1);
+    ok(again?.boxes?.[0]?.rich?.[0]?.[1]?.subject === 'Rendez-vous chez le dentiste' && again.v === 1, 'mémoire : relue telle quelle avec la bonne clé', again);
+    ok(await mem.read(file, mem.keyOf(SRV, 'lea@exemple.test', 'autre')) === null && await mem.read(file, createMemory({ dataDir: dir, key: Buffer.alloc(32, 8) }).keyOf(SRV, 'lea@exemple.test', 'secret')) === null
+      && said.some((x) => x.event === 'imap.memoire-illisible' && x.raison === 'autre clé'), 'mémoire : illisible avec un autre mot de passe, ou la clé d’un autre serveur', said);
+    const bad = Buffer.from(raw); bad[bad.length - 3] ^= 1; fs.writeFileSync(file, bad);
+    ok(await mem.read(file, k1) === null, 'mémoire : un fichier abîmé est ignoré');
+    fs.writeFileSync(file, 'HFM1court');
+    ok(await mem.read(file, k1) === null && await mem.read(path.join(dir, 'memoire', 'absent.bin'), k1) === null, 'mémoire : un fichier trop court, ou absent, ne dit rien');
+    // Les restes : la mémoire d'un compte qu'on n'ouvre plus depuis trente jours, une écriture interrompue.
+    await mem.write(file, k1, data);
+    const old = path.join(dir, 'memoire', 'a'.repeat(40) + '.bin'), tmp = file + '.1.abcd.tmp', young = path.join(dir, 'memoire', 'b'.repeat(40) + '.bin'), now = Date.now();
+    const age = (p, ms) => { fs.writeFileSync(p, 'x'); fs.utimesSync(p, new Date(now - ms), new Date(now - ms)); };
+    age(old, 31 * 86400e3); age(tmp, 2 * 3600e3); age(young, 29 * 86400e3);
+    mem.sweep(now);
+    ok(!fs.existsSync(old) && !fs.existsSync(tmp) && fs.existsSync(young) && fs.existsSync(file), 'mémoire : celle d’un compte qu’on n’ouvre plus depuis trente jours s’en va, et les restes d’une écriture');
+    fs.utimesSync(file, new Date(now - 20 * 86400e3), new Date(now - 20 * 86400e3));
+    await mem.read(file, k1); await new Promise((go) => setTimeout(go, 50));
+    ok(Date.now() - fs.statSync(file).mtimeMs < 60e3, 'mémoire : relue, elle compte comme servie (sa date avance)');
+    // Le compte retiré : sa mémoire s'en va avec lui, et rien d'autre.
+    class Refus extends Error { constructor(s, m) { super(m); this.status = s; } }
+    const back = createImapBackend({ env: { IMAP_HOST: 'imap.exemple.test', IMAP_PORT: '993', SMTP_HOST: 'smtp.exemple.test' }, log: () => {}, mask: (v) => v, HttpError: Refus, dataDir: dir, version: 'essai', track: () => {}, key });
+    back.dropIdentity('Lea@exemple.test', false);
+    ok(!fs.existsSync(file) && fs.existsSync(young), 'mémoire : le compte retiré, elle s’en va avec lui (et rien d’autre)');
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // ===================================================================================================
+  // Le correcteur (lib/correcteur.js) : LanguageTool, ses variantes de langue, ses refus ; une demande à la fois par personne
+  // ===================================================================================================
+  {
+    class Refus extends Error { constructor(s, m) { super(m); this.status = s; } }
+    const asked = [], logged = [], TEXT = 'Bonjuor le le , merci.';
+    // Le faux LanguageTool : « known » : les variantes qu'il connaît (« blind » : il ne les dit pas) ; « status » : son refus ;
+    // « down », « slow », « gate » ; « user », « key » : le compte qu'il exige ; « picky » : une variante le fait refuser.
+    const fake = ({ known = ['fr', 'fr-CA', 'en-US', 'en-CA', 'de-DE'], blind = false, status = 0, down = false, slow = false, gate = null, user = '', key = '', picky = false } = {}) => async (url, opts) => {
+      const where = new URL(url).pathname, b = opts.body ? Object.fromEntries(new URLSearchParams(opts.body)) : null;
+      asked.push({ where, b, type: opts.headers?.['Content-Type'] || '' });
+      const r = (s, o) => ({ ok: s < 300, status: s, json: async () => o });
+      if (down) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+      if (where === '/gr/v2/languages') return blind ? r(500, null) : r(200, known.map((c) => ({ name: c, code: c.slice(0, 2), longCode: c })));
+      if (slow) return new Promise((res, no) => opts.signal.addEventListener('abort', () => no(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+      if (gate) await gate;
+      if (user && (b.username !== user || b.apiKey !== key)) return r(403, null);
+      if (status) return r(status, null);
+      if (picky && (b.preferredVariants || b.motherTongue)) return r(400, null);
+      return r(200, { language: { code: 'fr', detectedLanguage: { code: 'fr-CA' } }, matches: [
+        { offset: 0, length: 7, message: 'Faute de frappe possible.', shortMessage: 'Faute de frappe', replacements: ['Bonjour', 'Bonsoir', 'Bon jour', 'Bonjours', 'Bonheur', 'Donjon', 'Bourbon'].map((value) => ({ value })), rule: { id: 'X_SPELL', issueType: 'misspelling' } },
+        { offset: 8, length: 5, message: 'Mot répété.', replacements: [{ value: 'le' }], rule: { id: 'X_REPEAT', issueType: 'grammar' } },
+        { offset: 13, length: 2, message: 'Espace en trop.', replacements: [{ value: ',' }], rule: { id: 'X_SPACE', issueType: 'whitespace' } },
+        { offset: 90, length: 4, message: 'Au-delà du texte' }, { offset: -1, length: 2, message: 'Avant le texte' }, { offset: 3, length: 0, message: 'Vide' },
+      ] });
+    };
+    const make = (env, o) => createSpellcheck({ env: { SPELLCHECK_URL: 'http://lt.test/gr/v2/check', ...env }, HttpError: Refus, get: fake(o), wait: 80, log: (level, ev, x) => logged.push([ev, x]) });
+    const checks = () => asked.filter((a) => a.where === '/gr/v2/check');
+    const warned = [], offs = [createSpellcheck({ env: {}, HttpError: Refus }), ...['ftp://lt.test', 'pas une adresse'].map((u) => createSpellcheck({ env: { SPELLCHECK_URL: u }, HttpError: Refus, log: (...a) => warned.push(a) }))];
+    ok(offs.every((s) => s.off) && warned.length === 2 && warned.every((w) => w[1] === 'correcteur.adresse'), 'correcteur : fermé sans SPELLCHECK_URL, ou avec une adresse qui n’est pas http(s) (et c’est dit)', warned);
+
+    // Ce qu'il trouve, réduit à ce que la page montre ; la langue de la personne et ses variantes, celles que LanguageTool connaît.
+    let sp = make({}, {});
+    let got = await sp.check({ text: TEXT, mother: 'fr', variant: 'fr-CA,en-CA,de-DE,xx-YY,en-US' });
+    const first = checks()[0];
+    ok(got.found.length === 3 && got.found.map((f) => f.kind).join() === 'spell,grammar,style' && got.found[0].fix.length === 6 && got.found[0].fix[0] === 'Bonjour'
+      && got.found[0].short === 'Faute de frappe' && got.found[1].at === 8 && got.found[1].n === 5 && got.lang === 'fr-CA',
+      'correcteur : ses fautes en trois sortes (orthographe, grammaire, style), six remplacements au plus, rien hors du texte ; la langue reconnue', got);
+    ok(first?.b.text === TEXT && first.b.language === 'auto' && first.b.motherTongue === 'fr' && first.b.preferredVariants === 'fr-CA,en-CA,de-DE' && !first.b.username
+      && /x-www-form-urlencoded/.test(first.type) && new URL('http://lt.test/gr/v2/check').pathname === first.where,
+      '… la demande : le texte, la langue reconnue d’elle-même, la langue de la personne, une variante par langue et seulement celles qu’il connaît', first);
+    await sp.check({ text: TEXT, variant: 'fr-CA' });
+    ok(asked.filter((a) => a.where === '/gr/v2/languages').length === 1 && !checks()[1].b.motherTongue, '… ses langues ne sont demandées qu’une fois', asked.map((a) => a.where));
+    asked.length = 0;
+    await make({}, { blind: true }).check({ text: TEXT, variant: 'fr-CA,xx-YY' });
+    await make({}, {}).check({ text: TEXT, lang: 'en-CA', variant: 'fr-CA' });
+    ok(checks()[0].b.preferredVariants === 'fr-CA,xx-YY' && checks()[1].b.language === 'en-CA' && !checks()[1].b.preferredVariants && asked.filter((a) => a.where === '/gr/v2/languages').length === 1,
+      '… sans la liste de ses langues, les variantes passent telles quelles ; une langue choisie n’en a pas besoin', asked);
+
+    // Son compte ; une variante qu'il refuse ; ses refus, en phrases qu'on peut montrer.
+    asked.length = 0;
+    got = await make({ SPELLCHECK_USER: 'moi', SPELLCHECK_KEY: 'k1' }, { user: 'moi', key: 'k1' }).check({ text: TEXT });
+    const half = await make({ SPELLCHECK_USER: 'moi' }, {}).check({ text: TEXT });
+    ok(got.found.length === 3 && checks()[0].b.username === 'moi' && checks()[0].b.apiKey === 'k1' && half.found.length === 3 && !checks()[1].b.username,
+      'correcteur : son compte (SPELLCHECK_USER et SPELLCHECK_KEY) accompagne chaque demande ; l’un sans l’autre, rien', checks().map((c) => c.b));
+    asked.length = 0;
+    got = await make({}, { picky: true }).check({ text: TEXT, mother: 'fr', variant: 'fr-CA' });
+    ok(got.found.length === 3 && checks().length === 2 && !checks()[1].b.preferredVariants && !checks()[1].b.motherTongue, '… une variante ou une langue qu’il refuse : on redemande sans elles', checks().map((c) => c.b));
+    const refusal = async (o) => { try { await make({}, o).check({ text: TEXT }); return 'rien'; } catch (e) { return `${e.status} ${e.message}`; } };
+    const said = [await refusal({ status: 401 }), await refusal({ status: 413 }), await refusal({ status: 429 }), await refusal({ status: 500 }), await refusal({ slow: true }), await refusal({ down: true }), await refusal({ user: 'x', key: 'y' })];
+    ok(said[0] === '502 Le correcteur refuse le compte de Harfang (SPELLCHECK_USER, SPELLCHECK_KEY)' && said[1] === '413 Ce texte est trop long pour le correcteur' && said[2] === '503 Le correcteur est occupé : réessayez dans un moment'
+      && said[3] === '502 Le correcteur a répondu 500' && said[4] === '504 Le correcteur ne répond pas' && said[5] === '502 Le correcteur est injoignable' && said[6].startsWith('502 Le correcteur refuse')
+      && logged.some(([ev, x]) => ev === 'correcteur.injoignable' && x.raison === 'ECONNREFUSED') && logged.some(([ev, x]) => ev === 'correcteur.refus' && x.statut === 429),
+      'correcteur : ses refus se disent (compte refusé, trop long, occupé, une autre erreur, trop lent, injoignable)', said);
+
+    // L'adresse de la page : ce qu'elle accepte ; deux vérifications à la fois par personne, six en tout ; rien du texte au journal.
+    const readJson = async (req) => req.body, json = (res, s, o) => Object.assign(res, { s, o });
+    const ask = (s, who, body, p = '/api/orthographe', method = 'POST') => s.serve({ method, body }, {}, p, who, { readJson, json }).then((r) => `${r.s}`, (e) => `${e.status} ${e.message}`);
+    const shut = await ask(offs[0], 'a', { text: TEXT });
+    sp = make({}, {});
+    const wrong = [await ask(sp, 'a', { text: TEXT }, '/api/orthographe/x'), await ask(sp, 'a', { text: TEXT }, '/api/orthographe', 'GET'), await ask(sp, 'a', {}), await ask(sp, 'a', { text: '   ' }), await ask(sp, 'a', { text: 'x'.repeat(20001) })];
+    ok(shut === '404 Aucun correcteur n’est configuré' && wrong.join('|') === '404 Introuvable|404 Introuvable|400 Requête invalide|400 Requête invalide|413 Ce texte est trop long pour le correcteur',
+      '… sans correcteur, 404 ; seulement POST /api/orthographe, avec un texte, de 20 000 caractères au plus', { shut, wrong });
+    let open;
+    const gate = new Promise((r) => { open = r; });
+    logged.length = 0;
+    sp = make({}, { gate });
+    const runs = [ask(sp, 'a', { text: TEXT }), ask(sp, 'a', { text: TEXT })];
+    const third = await ask(sp, 'a', { text: TEXT });
+    runs.push(ask(sp, 'b', { text: TEXT }), ask(sp, 'b', { text: TEXT }), ask(sp, 'c', { text: TEXT }), ask(sp, 'd', { text: TEXT }));
+    const seventh = await ask(sp, 'e', { text: TEXT });
+    open();
+    const done = await Promise.all(runs), after = await ask(sp, 'a', { text: TEXT });
+    ok(third === '429 Une vérification est déjà en cours' && seventh === '503 Le correcteur est occupé : réessayez dans un moment' && done.every((x) => x === '200') && after === '200',
+      '… deux vérifications à la fois par personne, six en tout ; ensuite, la place se libère', { third, seventh, done, after });
+    const notes = logged.filter(([ev]) => ev === 'correcteur');
+    ok(notes.length === 7 && notes.every(([, x]) => x.caracteres === TEXT.length && x.trouvees === 3 && x.langue === 'fr-CA' && Number.isFinite(x.ms)) && !JSON.stringify(logged).includes('Bonjuor'),
+      '… le journal dit combien de caractères, de fautes, la langue et le temps ; jamais le texte', notes);
+  }
+
+  // ===================================================================================================
+  // Faire le ménage (lib/menage.js) : garder le plus récent, ou les derniers jours ; tout ranger ; une fois ; Annuler
+  // ===================================================================================================
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-menage-')), said = [], log = (level, event, fields) => said.push({ level, event, ...fields });
+    class Refus extends Error { constructor(s, m) { super(m); this.status = s; } }
+    const sw = createSweeps({ dataDir: dir, log, HttpError: Refus }), K = 'local:1:a';
+    const DAY = 86400e3, now = Date.now(), at = (d) => new Date(now - d * DAY).toISOString();
+    // Un petit serveur JMAP : des dossiers, des messages, et ce qu'on lui demande.
+    const boxes = [{ id: 'in', role: 'inbox' }, { id: 'tr', role: 'trash' }, { id: 'ar', role: 'archive' }, { id: 'pr', role: null }];
+    let mail = [], asked = [];
+    const msg = (id, from, d, box = 'in', kw = {}) => ({ id, from: [{ email: from }], receivedAt: at(d), keywords: kw, mailboxIds: { [box]: true } });
+    const call = async (calls) => {
+      asked.push(calls.map((c) => c[0]).join());
+      const out = [], found = {};
+      for (const [name, a, tag] of calls) {
+        if (name === 'Mailbox/get') out.push([name, { list: boxes }, tag]);
+        else if (name === 'Email/query') {
+          const [inBox, from] = a.filter.conditions;
+          found[tag] = mail.filter((m) => m.mailboxIds[inBox.inMailbox] && m.from[0].email.toLowerCase().includes(from.from.toLowerCase())).sort((x, y) => (x.receivedAt < y.receivedAt ? 1 : -1)).map((m) => m.id);
+          out.push([name, { ids: found[tag] }, tag]);
+        } else if (name === 'Email/get') out.push([name, { list: found[a['#ids'].resultOf].map((id) => structuredClone(mail.find((m) => m.id === id))) }, tag]);
+        else if (name === 'Email/set') {
+          for (const [id, p] of Object.entries(a.update)) Object.assign(mail.find((m) => m.id === id), p);
+          out.push([name, { updated: Object.fromEntries(Object.keys(a.update).map((id) => [id, null])) }, tag]);
+        }
+      }
+      return out;
+    };
+    const tools = { call, accountId: 'a1', who: 'essai' };
+    const where = () => Object.fromEntries(mail.map((m) => [m.id, Object.keys(m.mailboxIds).join()]));
+    // Ce que la page envoie est vérifié : une adresse, un dossier, une destination ailleurs, une façon de faire connue.
+    let r = sw.save(K, [
+      { from: 'Promo@Boutique.test', name: 'Boutique', box: 'in', keep: 'latest', to: 'trash' },
+      { from: 'promo@boutique.test', box: 'in', keep: 'all', to: 'ar' }, // en double : le premier l'emporte
+      { from: 'pas une adresse', box: 'in', keep: 'latest', to: 'trash' }, { from: 'a@b.test', box: 'in', keep: 'latest', to: 'in' },
+      { from: 'a@b.test', box: 'in', keep: 'tout', to: 'trash' }, { from: 'journal@nouvelles.test', box: 'in', keep: 'days', days: 12, to: 'archive' },
+    ], 0);
+    ok(r.rev === 1 && r.list.length === 2 && r.list[0].from === 'promo@boutique.test' && r.list[0].keep === 'latest' && r.list[1].days === 10 && sw.count(K) === 2,
+      'ménage : seul ce qui a du sens est gardé (une adresse, un dossier, une destination ailleurs) ; en double, le premier ; un nombre de jours inconnu devient 10', r);
+    let refused = null;
+    try { sw.save(K, [], 0); } catch (e) { refused = e.status; }
+    ok(refused === 409 && sw.count(K) === 2, '… enregistré ailleurs entre-temps : refusé, rien n’est perdu', refused);
+    // Le plus récent reste ; le reste va à la corbeille, sauf ce qui est marqué d'un indicateur ; seule l'adresse exacte compte.
+    mail = [msg('p1', 'promo@boutique.test', 0.1), msg('p2', 'promo@boutique.test', 2), msg('p3', 'promo@boutique.test', 5, 'in', { $flagged: true }), msg('p4', 'PROMO@boutique.test', 9),
+      msg('x1', 'nopromo@boutique.test', 3), msg('j1', 'journal@nouvelles.test', 1), msg('j2', 'journal@nouvelles.test', 9), msg('j3', 'journal@nouvelles.test', 30)];
+    let out = await sw.run(K, tools, { force: true });
+    const w = where();
+    ok(out.changed === 3 && w.p1 === 'in' && w.p2 === 'tr' && w.p3 === 'in' && w.p4 === 'tr' && w.x1 === 'in' && w.j1 === 'in' && w.j2 === 'in' && w.j3 === 'ar' && out.undo.p2?.mailboxIds?.in === true,
+      'ménage : le plus récent reste, le reste à la corbeille (un message marqué reste, une autre adresse aussi) ; plus vieux que dix jours, aux archives', { out, w });
+    // Pas plus d'une fois par minute, sans qu'on le demande.
+    asked = [];
+    mail.push(msg('p5', 'promo@boutique.test', 0));
+    out = await sw.run(K, tools);
+    ok(out.changed === 0 && asked.length === 0 && where().p1 === 'in', '… pas plus d’une fois par minute, sauf demandé', { out, asked });
+    out = await sw.run(K, tools, { force: true });
+    ok(out.changed === 1 && where().p1 === 'tr' && where().p5 === 'in', '… le plus récent change : l’ancien part à son tour', out);
+    // Annuler : chaque message retourne dans ses dossiers d'avant.
+    const back = out.undo;
+    for (const [id, p] of Object.entries(back)) Object.assign(mail.find((m) => m.id === id), p);
+    ok(where().p1 === 'in', '… « Annuler » remet chaque message où il était', where());
+    // Une fois, sans rien garder : tout ce que l'expéditeur a dans ce dossier, vers un dossier de la personne.
+    out = await sw.run(K, tools, { once: { from: 'nopromo@boutique.test', box: 'in', to: 'pr' } });
+    ok(out.changed === 1 && where().x1 === 'pr' && sw.count(K) === 2, 'ménage fait une fois : tout ce que l’expéditeur a dans ce dossier, sans rien garder', out);
+    let bad = null;
+    try { await sw.run(K, tools, { once: { from: 'nopromo@boutique.test', box: 'in', to: 'in' } }); } catch (e) { bad = e.status; }
+    ok(bad === 400, '… vers le même dossier : refusé', bad);
+    // Un dossier disparu : ce ménage attend, sans rien toucher.
+    sw.save(K, [{ from: 'promo@boutique.test', box: 'disparu', keep: 'all', to: 'trash' }], 1);
+    asked = [];
+    out = await sw.run(K, tools, { force: true });
+    ok(out.changed === 0 && asked.join('|') === 'Mailbox/get', '… un dossier disparu : rien n’est touché', asked);
+    // Abîmé : dit, et rien ne se fait ; retiré avec le compte.
+    const file = path.join(dir, 'menage', fs.readdirSync(path.join(dir, 'menage'))[0]);
+    fs.writeFileSync(file, '{abîmé');
+    let broken = null;
+    try { await sw.run(K, tools, { force: true }); } catch (e) { broken = e.status; }
+    ok(broken === 500 && sw.count(K) === 0 && said.some((x) => x.event === 'menage.illisible'), 'ménage : un fichier abîmé se dit, et rien ne se fait', broken);
+    sw.forget(K);
+    ok(!fs.existsSync(file) && sw.get(K).list.length === 0, '… retiré avec le compte');
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // ===================================================================================================
+  // Copie des sauvegardes ailleurs (lib/backup.js) : un dossier ou un serveur WebDAV, chiffrée ou non
+  // ===================================================================================================
+  {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-copie-')), said = [], log = (level, event, fields) => said.push({ level, event, ...fields });
+    const PHRASE = 'une phrase de passe assez longue', DAY = '2026-12-05', NAME = 'harfang-' + DAY, PREF = 'a'.repeat(64) + '.json', AG = path.join('agendas', 'c'.repeat(64), 'liste-des-agendas.json');
+    const dataDir = (n) => { const d = path.join(root, n); fs.mkdirSync(path.join(d, 'prefs'), { recursive: true }); fs.mkdirSync(path.join(d, path.dirname(AG)), { recursive: true }); fs.writeFileSync(path.join(d, 'prefs', PREF), JSON.stringify({ signature: 'Léa Tremblay' })); fs.writeFileSync(path.join(d, AG), '[]'); return d; };
+    const spot = (n) => { const d = path.join(root, n); fs.mkdirSync(d); return d; };
+    // Ce que contient une copie : ouverte avec « tar », comme le ferait l'administrateur.
+    const opened = (file) => { const out = fs.mkdtempSync(path.join(root, 'ouverte-')); fs.writeFileSync(path.join(out, 'c.tar.gz'), file); execFileSync('tar', ['-xzf', path.join(out, 'c.tar.gz'), '-C', out]); const at = (rel) => { try { return fs.readFileSync(path.join(out, NAME, rel), 'utf8'); } catch { return null; } }; return { pref: at(path.join('prefs', PREF)), ag: at(AG) }; };
+    const days = (dir) => fs.readdirSync(dir).filter((f) => /^harfang-\d{4}-\d{2}-\d{2}\.tar\.gz(\.enc)?$/.test(f)).sort();
+    // 1. Un dossier, réglé dans l'environnement : l'archive s'ouvre avec tar ; ailleurs, on garde quatorze jours et huit dimanches.
+    let there = spot('ailleurs');
+    const ago = (n) => { const d = new Date(DAY + 'T12:00:00'); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    for (let n = 1; n <= 60; n++) fs.writeFileSync(path.join(there, `harfang-${ago(n)}.tar.gz`), 'vieille');
+    fs.writeFileSync(path.join(there, 'notes.txt'), 'à moi'); fs.writeFileSync(path.join(there, 'harfang-2026-01-01.tar.gz.bak'), 'à moi');
+    let b = createBackup({ dataDir: dataDir('d1'), store: null, log, env: { BACKUP_COPY: there } });
+    b.run(DAY);
+    let st = await b.copy();
+    const left = days(there), olds = left.filter((f) => f !== NAME + '.tar.gz').map((f) => f.slice(8, 18)), sunday = (d) => new Date(d + 'T12:00:00').getDay() === 0;
+    const got = opened(fs.readFileSync(path.join(there, NAME + '.tar.gz')));
+    ok(st.day === DAY && !st.error && st.kind === 'dossier' && st.where === there && !st.encrypted && got.pref?.includes('Léa Tremblay') && got.ag === '[]'
+      && (fs.statSync(path.join(there, NAME + '.tar.gz')).mode & 0o777) === 0o600 && said.some((x) => x.event === 'sauvegarde.copiee' && x.vers === 'dossier'),
+    'copie ailleurs : dans un dossier, une archive .tar.gz que « tar » ouvre (les chemins longs compris)', { st, got });
+    const recentSundays = [DAY, ...Array.from({ length: 13 }, (_, i) => ago(i + 1))].filter(sunday).length, older = olds.filter((d) => d < ago(13));
+    ok(olds.length === 13 + older.length && older.every(sunday) && older.length === 8 - recentSundays
+      && [1, 2, 13].every((n) => left.includes(`harfang-${ago(n)}.tar.gz`)) && fs.existsSync(path.join(there, 'notes.txt')) && fs.existsSync(path.join(there, 'harfang-2026-01-01.tar.gz.bak'))
+      && !fs.readdirSync(there).some((f) => f.endsWith('.tmp') || f.startsWith('.harfang')),
+    'copie ailleurs : quatorze jours et huit dimanches y restent ; ce qui n’est pas à Harfang n’est pas touché', left);
+    // 2. Chiffrée d'une phrase de passe : « openssl enc -d » l'ouvre ; la même journée en clair est remplacée.
+    there = spot('chiffree');
+    fs.writeFileSync(path.join(there, NAME + '.tar.gz'), 'en clair');
+    b = createBackup({ dataDir: dataDir('d2'), store: null, log, env: { BACKUP_COPY: there, BACKUP_PASSPHRASE: PHRASE } });
+    b.run(DAY);
+    st = await b.copy();
+    const enc = fs.readFileSync(path.join(there, NAME + '.tar.gz.enc'));
+    let viaSsl = 'absent';
+    if (spawnSync('openssl', ['version']).status === 0) {
+      fs.writeFileSync(path.join(root, 'c.enc'), enc);
+      const r = spawnSync('openssl', ['enc', '-d', '-aes-256-cbc', '-pbkdf2', '-iter', '600000', '-md', 'sha256', '-in', path.join(root, 'c.enc'), '-out', path.join(root, 'c.tar.gz'), '-pass', 'pass:' + PHRASE]);
+      viaSsl = r.status === 0 && opened(fs.readFileSync(path.join(root, 'c.tar.gz'))).pref?.includes('Léa Tremblay');
+    }
+    ok(st.encrypted && enc.subarray(0, 8).toString() === 'Salted__' && opened(await decrypt(enc, PHRASE)).pref?.includes('Léa Tremblay') && viaSsl !== false
+      && !fs.existsSync(path.join(there, NAME + '.tar.gz')) && await decrypt(enc, 'une autre phrase de passe').then(() => false, () => true),
+    'copie ailleurs : chiffrée, elle s’ouvre avec la phrase de passe (et « openssl enc -d ») ; la même journée en clair est remplacée', { st, viaSsl });
+    // 3. Ce qui ne va pas : un dossier absent (le montage manque), un chemin relatif, le dossier de données lui-même.
+    said.length = 0;
+    b = createBackup({ dataDir: dataDir('d3'), store: null, log, env: { BACKUP_COPY: path.join(root, 'pas-monte') } });
+    b.run(DAY);
+    st = await b.copy();
+    ok(st.error === 'dossier introuvable dans le conteneur' && st.failed === DAY && !fs.existsSync(path.join(root, 'pas-monte')) && said.some((x) => x.event === 'sauvegarde.copie-echec' && x.level === 'warn'),
+      'copie ailleurs : un dossier absent n’est pas créé ; l’échec est dit (avertissement)', { st, said });
+    b = createBackup({ dataDir: dataDir('d4'), store: null, log, env: { BACKUP_COPY: 'copies/relatif' } }); b.run(DAY);
+    const relative = (await b.copy()).error;
+    b = createBackup({ dataDir: dataDir('d5'), store: null, log, env: { BACKUP_COPY: path.join(root, 'd5', 'sauvegardes', 'copies') } }); b.run(DAY);
+    ok(relative === 'Donnez le chemin en entier : il commence par /.' && (await b.copy()).error === 'Choisissez un dossier hors du dossier de données : la copie disparaîtrait avec lui.',
+      'copie ailleurs : un chemin relatif, ou dans le dossier de données, est refusé');
+    // 4. Réglée par l'administrateur : le mot de passe et la phrase sont chiffrés dans la base et ne reviennent jamais à la page ;
+    // la clé du serveur changée, on ne copie pas en clair à la place.
+    const settings = new Map(), store = { getSetting: (k, d) => (settings.has(k) ? JSON.parse(settings.get(k)) : d), setSetting: (k, v) => settings.set(k, JSON.stringify(v)), userCount: () => 1, backupTo: (p) => fs.writeFileSync(p, 'la base') };
+    there = spot('admin');
+    b = createBackup({ dataDir: dataDir('d6'), store, log, key: Buffer.alloc(32, 3), env: {} });
+    b.run(DAY);
+    const short = await b.setCopy({ to: there, passphrase: 'trop court' }).then(() => '', (e) => e.message);
+    const info = await b.setCopy({ to: there, passphrase: PHRASE });
+    st = await b.copy();
+    ok(short === 'La phrase de passe doit avoir au moins 12 caractères.' && info.set && info.editable && info.encrypted && !settings.get('backupCopy').includes(PHRASE)
+      && !JSON.stringify(info).includes(PHRASE) && st.encrypted && fs.existsSync(path.join(there, NAME + '.tar.gz.enc')),
+    'copie ailleurs : réglée par l’administrateur, la phrase de passe est chiffrée dans la base et ne revient pas à la page', { short, info, st });
+    const kept = await b.setCopy({ to: there, user: '' });
+    await b.copy();
+    const other = createBackup({ dataDir: path.join(root, 'd6'), store, log, key: Buffer.alloc(32, 4), env: {} });
+    fs.rmSync(path.join(there, NAME + '.tar.gz.enc'));
+    st = await other.copy();
+    ok(kept.encrypted && other.copyInfo().broken && st.error === 'réglage à refaire (clé du serveur changée)' && days(there).length === 0,
+      'copie ailleurs : un champ secret laissé vide garde sa valeur ; la clé du serveur changée, rien ne part en clair', { kept, st });
+    const none = await b.setCopy({ to: '' });
+    ok(!none.set && settings.get('backupCopy') === 'null' && await b.setCopy({ to: 'https://moi:secret@nas.exemple.test/dav' }).then(() => '', (e) => e.message) === 'Le nom et le mot de passe vont dans leurs propres champs, pas dans l’adresse.'
+      && await createBackup({ dataDir: path.join(root, 'd6'), store, log, key: Buffer.alloc(32, 3), env: { BACKUP_COPY: there } }).setCopy({ to: '/ailleurs' }).then(() => '', (e) => e.message) === 'La copie est réglée par l’environnement (BACKUP_COPY).',
+    'copie ailleurs : « Ne plus copier » ; pas d’identifiants dans l’adresse ; réglée par l’environnement, on n’y touche pas d’ici');
+    // 5. Un serveur WebDAV : déposée sous un nom provisoire puis renommée ; un fichier d'essai qui ne reste pas ; mauvais mot de passe.
+    const files = new Map(), asked = [], OK = 'Basic ' + Buffer.from('moi:secret').toString('base64');
+    const dav = http.createServer((q, r) => {
+      const body = []; q.on('data', (d) => body.push(d)); q.on('end', () => {
+        const u = new URL(q.url, 'http://x'), name = decodeURIComponent(u.pathname.replace(/^\/dav\/Harfang\/?/, ''));
+        asked.push(`${q.method} ${name}`);
+        if (q.headers.authorization !== OK) { r.writeHead(401); return r.end(); }
+        if (!u.pathname.startsWith('/dav/Harfang/')) { r.writeHead(404); return r.end(); }
+        if (q.method === 'PROPFIND') { r.writeHead(207, { 'Content-Type': 'application/xml' }); return r.end(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/Harfang/</d:href></d:response>${(q.headers.depth === '1' ? [...files.keys()] : []).map((f) => `<d:response><d:href>/dav/Harfang/${encodeURIComponent(f)}</d:href></d:response>`).join('')}</d:multistatus>`); }
+        if (q.method === 'PUT') { files.set(name, Buffer.concat(body)); r.writeHead(201); return r.end(); }
+        if (q.method === 'MOVE') { const to = decodeURIComponent(new URL(q.headers.destination).pathname.replace(/^\/dav\/Harfang\//, '')); files.set(to, files.get(name)); files.delete(name); r.writeHead(201); return r.end(); }
+        if (q.method === 'DELETE') { r.writeHead(files.delete(name) ? 204 : 404); return r.end(); }
+        r.writeHead(405); r.end();
+      });
+    });
+    await new Promise((go) => dav.listen(0, '127.0.0.1', go));
+    const URL_DAV = `http://127.0.0.1:${dav.address().port}/dav/Harfang`;
+    files.set(NAME + '.tar.gz.enc', Buffer.from('la même journée, chiffrée'));
+    b = createBackup({ dataDir: dataDir('d7'), store: null, log, env: { BACKUP_COPY: URL_DAV, BACKUP_COPY_USER: 'moi', BACKUP_COPY_PASSWORD: 'secret' } });
+    b.run(DAY);
+    st = await b.copy();
+    ok(!st.error && st.kind === 'webdav' && st.where === `127.0.0.1:${dav.address().port}/dav/Harfang` && opened(files.get(NAME + '.tar.gz')).pref?.includes('Léa Tremblay')
+      && [...files.keys()].join() === NAME + '.tar.gz' && asked.includes(`PUT .${NAME}.tar.gz.tmp`) && asked.includes(`MOVE .${NAME}.tar.gz.tmp`) && asked.includes('DELETE .harfang-essai'),
+    'copie ailleurs : sur un serveur WebDAV, déposée puis renommée ; l’essai et l’autre forme du jour ne restent pas', { st, files: [...files.keys()], asked });
+    b = createBackup({ dataDir: dataDir('d8'), store: null, log, env: { BACKUP_COPY: URL_DAV, BACKUP_COPY_USER: 'moi', BACKUP_COPY_PASSWORD: 'pas-le-bon' } });
+    b.run(DAY);
+    st = await b.copy();
+    ok(st.error === 'identifiants refusés' && b.copyInfo().hasPassword && !JSON.stringify(b.copyInfo()).includes('pas-le-bon'), 'copie ailleurs : un mot de passe WebDAV refusé est dit, et ne revient jamais à la page', st);
+    dav.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+
   // ===================================================================================================
   // Courriels piégés : aucune lecture de texte ne s'emballe
   // ===================================================================================================
@@ -651,6 +1011,30 @@ try {
     const said = [['Rendez-vous mardi 8 décembre à 14 h 30', '12-8 14:30'], ['on se voit demain à midi ?', '12-2 12:00'], ['Meeting on December 8th at 2:30 pm', '12-8 14:30'], ['Facture de 14 h de travail', 'rien'], ['Merci !\n\nLe lun. 30 nov. 2026 à 10:12, Léa a écrit :\n> réunion le 8 décembre à 14 h', 'rien'], ['Réunion le 1er février 2027', '2-1 jour']].map(([t, want]) => [at(t), want]);
     let slow = performance.now(); findMoment('le 1 '.repeat(20000), base); findMoment('mardi '.repeat(20000), base); slow = performance.now() - slow;
     ok(said.every(([g, w]) => g === w) && slow < 1500, 'une date se lit dans un message (français et anglais), pas dans un message cité, ni dans « 14 h de travail » ; un long texte ne s’emballe pas', [said, Math.round(slow)]);
+    // L'ajout rapide, en mots simples (vendredi 4 décembre 2026, 10 h)
+    {
+      const now = new Date(2026, 11, 4, 10, 0), p2 = (n) => String(n).padStart(2, '0'), d = (x, all) => (x ? `${x.getMonth() + 1}-${x.getDate()}${all ? '' : ' ' + x.getHours() + ':' + p2(x.getMinutes())}` : '-');
+      const read = (text, o = {}) => { const r = readLine(text, now, o), rr = r.rule; return `${r.title}|${d(r.start, r.allDay)}|${d(r.end, r.allDay)}${rr ? `|${rr.frequency}${rr.interval ? '/' + rr.interval : ''}${rr.byDay ? ' ' + rr.byDay.map((x) => (x.nthOfPeriod || '') + x.day).join(',') : ''}${rr.byMonthDay ? ' ' + rr.byMonthDay : ''}${rr.count ? ' x' + rr.count : ''}${rr.until ? ' ≤' + rr.until.slice(0, 10) : ''}` : ''}${r.place ? '|@' + r.place : ''}`; };
+      const lines = [
+        ['Dentiste mardi 14 h 30', 'Dentiste|12-8 14:30|12-8 15:30'], ['Souper vendredi 18 h @ Chez Paul', 'Souper|12-11 18:00|12-11 19:00|@Chez Paul'],
+        ['Réunion demain de 9 h à 10 h 30', 'Réunion|12-5 9:00|12-5 10:30'], ['Appeler Paul 9 h', 'Appeler Paul|12-5 9:00|12-5 10:00'], ['Dentiste 2 h', 'Dentiste|12-4 14:00|12-4 15:00'],
+        ['Vol 6 h du matin le 12 décembre', 'Vol|12-12 6:00|12-12 7:00'], ['Party 22 h à 1 h', 'Party|12-4 22:00|12-5 1:00'], ['Vacances du 30 décembre au 2 janvier', 'Vacances|12-30|1-2'],
+        ['Yoga tous les lundis et mercredis à 18 h', 'Yoga|12-7 18:00|12-7 19:00|weekly mo,we'], ['Payer le loyer le 1er du mois', 'Payer le loyer|1-1|1-1|monthly 1'],
+        ['Réunion le premier lundi du mois 9 h', 'Réunion|12-7 9:00|12-7 10:00|monthly 1mo'], ['Lecture un lundi sur deux 19 h', 'Lecture|12-7 19:00|12-7 20:00|weekly/2 mo'],
+        ['Yoga chaque lundi jusqu’au 21 décembre', 'Yoga|12-7|12-7|weekly mo ≤2026-12-21'], ['Pilule tous les jours 8 h 10 fois', 'Pilule|12-5 8:00|12-5 9:00|daily x10'],
+        ['Réunion lundi 10 h pendant 2 h', 'Réunion|12-7 10:00|12-7 12:00'], ['Rappeler le client dans 2 heures', 'Rappeler le client|12-4 12:00|12-4 13:00'],
+        ['Chalet en fin de semaine', 'Chalet|12-5|12-6'], ['Hockey jeudi soir', 'Hockey|12-10 19:00|12-10 20:00'], ['Demain : appeler maman', 'Appeler maman|12-5|12-5'],
+        ['Gym every monday 7pm', 'Gym|12-7 19:00|12-7 20:00|weekly mo', { en: true }], ['Lunch 12/15 noon', 'Lunch|12-15 12:00|12-15 13:00', { en: true }], ['Conference 2-3pm', 'Conference|12-4 14:00|12-4 15:00', { en: true }],
+        ['Payer Hydro avant le 20', 'Payer Hydro|12-20|12-20', { task: true }], ['Étudier demain pendant 2 h', 'Étudier pendant 2 h|12-5|12-5', { task: true }],
+        // Ce qui ne dit pas quand reste le titre, tel quel.
+        ['Lire « Vendredi ou la vie sauvage »', 'Lire « Vendredi ou la vie sauvage »|-|-'], ['Facture du 2 décembre', 'Facture du 2 décembre|-|-'], ["Le 5 à 7 de l'équipe", "Le 5 à 7 de l'équipe|-|-"],
+        ['Rapport mensuel vendredi', 'Rapport mensuel|12-11|12-11'], ['Weekly report friday', 'Weekly report|12-11|12-11', { en: true }], ['Après-midi au spa demain', 'Après-midi au spa|12-5|12-5'],
+        ['Écrire à paul@exemple.com demain', 'Écrire à paul@exemple.com|12-5|12-5'], ['Visite https://exemple.com/2026/12/04 demain', 'Visite https://exemple.com/2026/12/04|12-5|12-5'],
+        ['Réserver pour 4 personnes', 'Réserver pour 4 personnes|-|-'], ['Le Mans 24 h', 'Le Mans 24 h|-|-'], ['Souper @ Chez Paul', 'Souper|-|-|@Chez Paul'],
+      ].map(([text, want, o]) => [read(text, o), want]);
+      let slow = performance.now(); for (let i = 0; i < 40; i++) readLine('le 1 mardi 2 h à '.repeat(80), now); slow = performance.now() - slow;
+      ok(lines.every(([g, w]) => g === w) && slow < 1500, 'ajout rapide : le jour, l’heure, la fin ou la durée, la répétition et le lieu se lisent dans une ligne (français et anglais) ; ce qui ne dit pas quand reste le titre', [lines.filter(([g, w]) => g !== w), Math.round(slow)]);
+    }
     // .mbox
     const B = (s) => Buffer.from(s, 'latin1'), T = (u) => Buffer.from(u).toString('latin1');
     const msgs = ['From: a@x\r\nSubject: un\r\nMessage-ID: <1@x>\r\n\r\nBonjour\r\nFrom ici à là\r\n>From déjà\r\n', 'Subject: deux\r\nMessage-ID: <2@x>\r\n\r\nsans retour à la fin'];

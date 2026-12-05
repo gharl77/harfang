@@ -18,17 +18,20 @@ import { stepsSetting } from './etapes.js';
 import { keysSetting } from './cles.js';
 import { devicesSetting } from './appareils.js';
 import { newerLine } from './nouvelle.js';
+import { newsFor, newsHooks, showNews } from './nouveautes.js';
 import { makeSub, subRule, tagOf } from './sousadresse.js';
 import { SIZES, px } from './acces.js';
 import { langName, languagesNow } from './traduction.js';
 import { baseLang } from './langue.js';
 import { dropLink, linkUrl, readLinks } from './gros.js';
+import { tidyList } from './menage.js';
+import { WORDS_MAX, spellWords, spellable } from './correcteur.js';
 
 // Les sections des paramètres, pour la palette de commandes (Ctrl+K) : les mêmes que dans la fenêtre, et à la même condition.
 export function settingsTabs(ctx) {
   return [['look', t('Apparence'), 'image'], ['access', t('Accessibilité'), 'access'], ['list', t('Liste des messages'), 'list'], ['notif', t('Notifications'), 'bell'], ['read', t('Lecture'), 'mailOpen'], ['write', t('Rédaction'), 'compose'],
     !ctx.session.viewing && ctx.session.offline && ['offline', t('Hors ligne'), 'cloudOff'], !ctx.session.viewing && rulesAvailable() && ['junk', t('Indésirables'), 'shield'],
-    !ctx.session.viewing && rulesAvailable() && ['rules', t('Règles'), 'move'],
+    !ctx.session.viewing && ['rules', t('Règles'), 'move'],
     !ctx.noKeywords && ['cats', t('Catégories'), 'tag'], ['account', ctx.extraSections ? t('Ce compte de courriel') : t('Compte'), 'users'],
     ...Object.entries(ctx.extraSections || {}).map(([key, [label, ic]]) => [key, label, ic]), ['about', t('À propos'), 'info']].filter(Boolean);
 }
@@ -237,6 +240,7 @@ export function openSettings(ctx) {
         field(t('Annuler l’envoi'), select('undoSend', [['0', t('Désactivé')], ['5', t('5 secondes')], ['10', t('10 secondes')], ['20', t('20 secondes')], ['30', t('30 secondes')]]),
           t('Délai pendant lequel vous pouvez rattraper un message. Il part ensuite même si vous fermez Harfang.')),
         field(t('Vérifier les pièces jointes oubliées'), toggle('attachCheck'), t('Harfang demande avant d’envoyer un message qui parle d’une pièce jointe et n’en a pas.')),
+        ...(ctx.session?.spellcheck ? spellFields() : []),
         field(t('Bouton « Envoyer et archiver »'), toggle('sendArchive'), t('Dans une réponse ou un transfert : le message part, et sa conversation quitte la boîte de réception pour les archives. Raccourci : Ctrl + Maj + Entrée.')),
         field(t('Répondre à tous par défaut'), toggle('replyAll'), t('S’applique à la touche R.')),
         // Les liens « mailto: » des autres sites : le navigateur demande lui-même son accord.
@@ -249,7 +253,8 @@ export function openSettings(ctx) {
     }],
     offline: [t('Hors ligne'), 'cloudOff', () => away()],
     junk: [t('Indésirables'), 'shield', () => senders()],
-    rules: [t('Règles'), 'move', () => moveRules()],
+    // Les règles, quand le serveur en a (ou Harfang pour lui) ; le ménage automatique, toujours (voir menage.js).
+    rules: [t('Règles'), 'move', () => [...(rulesAvailable() ? moveRules() : []), tidyList(ctx)]],
     cats: [t('Catégories'), 'tag', () => [
       h('p.muted', t('Donnez un nom à chaque couleur. Les catégories s’appliquent depuis le clic droit ou le bouton « Catégoriser ».')),
       ...ctx.CATS.map(([key, def, color]) => h('label.setting', h('span.setting-label.inline', h('i.dot', { style: `--c:${color}` }), t(def)),
@@ -502,6 +507,8 @@ export function openSettings(ctx) {
       // Avec les comptes locaux, seuls les administrateurs peuvent y faire quelque chose.
       s.newer && (!ctx.extraSections || ctx.extraSections.admin) ? newerLine(s.newer) : null,
       h('dl.about-list', rows.flatMap(([k, v]) => [h('dt', k), h('dd', v || '—')])),
+      // Les nouveautés des dernières versions, en mots simples (voir nouveautes.js).
+      newsFor('', s.version, newsHooks.fits).length ? h('div.btn-row', h('button.btn', { type: 'button', 'data-f': 'quoi-de-neuf', onclick: () => showNews(newsFor('', s.version, newsHooks.fits).slice(0, 3)) }, icon('star', 16), h('span', t('Quoi de neuf')))) : null,
       h('div.btn-row', h('button.btn', { type: 'button', onclick: copy }, icon('clip', 16), h('span', t('Copier ces informations')))),
       field(t('Mode débogage'), h('input.switch', { type: 'checkbox', role: 'switch', 'data-pref': 'debug', checked: debugOn(), onchange: (e) => setDebug(e.target.checked) }),
         t('Écrit le détail de chaque opération dans la console du navigateur. Utile pour chercher une panne.')),
@@ -509,6 +516,80 @@ export function openSettings(ctx) {
         h('div.about-links', link(t('Guide d’utilisation'), `${REPO}/blob/main/docs/${lang()}/guide.md`), link(t('Nouveautés de chaque version'), `${REPO}/blob/main/CHANGELOG.md`),
           link(t('Code source'), REPO), link(t('Signaler un problème'), `${REPO}/issues`))),
       h('p.muted.about', t('Logiciel libre sous licence MIT. Harfang ne conserve aucun message : votre courriel reste sur votre serveur.')),
+    ];
+  }
+
+  // ----- les autres adresses d'envoi (mode IMAP) : un alias, « Envoyer en tant que » de Gmail -----
+  // « De » les propose aussitôt, et une réponse part de l'adresse qui a reçu le message (voir compose.js).
+  function otherSenders(me) {
+    const acc = ctx.session.accountId, mine = () => ctx.identities.filter((i) => i.mayDelete && !i.shared);
+    // Ce que le serveur sait maintenant, pour tout Harfang.
+    const reread = async () => {
+      const r = await jmap([['Identity/get', { accountId: acc }, 'i']]);
+      if (r.i?.list?.length) { ctx.identities.splice(0, ctx.identities.length, ...r.i.list); ctx.setIdentities?.(ctx.identities); }
+    };
+    const list = foldList(() => mine().map((i) => ({ key: i.email, icon: 'mail', name: i.name ? `${i.name} <${i.email}>` : i.email, drop: t('Retirer {0}', i.email),
+      remove: async () => {
+        try {
+          const r = await jmap([['Identity/set', { accountId: acc, destroy: [i.id] }, 's']]), no = r.s?.notDestroyed?.[i.id];
+          if (no && no.type !== 'notFound') throw new Error(no.description || 'Impossible de retirer cette adresse');
+          await reread();
+          toast(t('Adresse retirée : {0}', i.email));
+          return true;
+        } catch (e) { fail(e); return false; }
+      } })), (n) => t('{0} adresses', n), (n) => { list.el.hidden = !n; });
+    const name = h('input.field', { type: 'text', maxlength: '200', autocomplete: 'off', placeholder: me.name || t('Nom affiché'), 'aria-label': t('Nom affiché') });
+    const email = h('input.field', { type: 'email', maxlength: '320', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: t('alias@exemple.com'), 'aria-label': t('Autre adresse d’envoi') });
+    const add = async () => {
+      const v = email.value.trim();
+      if (!/^[^\s@<>,;:"()[\]\\]+@[^\s@<>,;:"()[\]\\]+\.[^\s@<>,;:"()[\]\\]+$/.test(v)) { toast(t('Adresse invalide'), { error: true }); email.focus(); return; }
+      if (ctx.identities.some((i) => String(i.email || '').toLowerCase() === v.toLowerCase())) { toast(t('Cette adresse est déjà la vôtre'), { error: true }); email.focus(); return; }
+      btn.disabled = true;
+      try {
+        // Sans nom, celui de l'identité principale : c'est le plus souvent le même.
+        const r = await jmap([['Identity/set', { accountId: acc, create: { n: { name: name.value.trim() || me.name || '', email: v } } }, 's']]), no = r.s?.notCreated?.n;
+        if (no) throw new Error(no.description || 'Impossible d’ajouter cette adresse');
+        await reread();
+        name.value = ''; email.value = '';
+        list.added(v);
+        toast(t('Adresse ajoutée : {0}', v));
+      } catch (e) { fail(e); }
+      btn.disabled = false;
+    };
+    for (const f of [name, email]) f.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+    const btn = h('button.btn', { type: 'button', onclick: add }, t('Ajouter'));
+    list.paint();
+    return h('div.setting.col.other-senders', h('span.setting-label', t('Autres adresses d’envoi'),
+      h('small', t('Un alias, ou une autre adresse à vous : « De » la propose, et une réponse part de l’adresse qui a reçu le message. Le serveur d’envoi doit l’accepter : dans Gmail, ajoutez-la d’abord dans Paramètres → Comptes et importation → « Envoyer des e-mails en tant que » ; sinon, c’est votre adresse principale qui part.'))),
+      h('div.add-row', name, email, btn), list.el);
+  }
+
+  // ----- le correcteur (voir correcteur.js) : l'allumer ou non ; les mots qu'il ne souligne plus -----
+  function spellFields() {
+    const list = foldList(() => spellWords().map((w) => ({ key: w, icon: 'check', name: w, drop: t('Retirer {0}', w),
+      remove: () => { prefs.spellWords = spellWords().filter((x) => x !== w); savePrefs(); toast(t('Mot retiré : {0}', w)); return true; } })),
+    (n) => (n === 1 ? t('1 mot') : t('{0} mots', n)), (n) => { list.el.hidden = !n; });
+    const word = h('input.field', { type: 'text', maxlength: '60', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: t('Un mot'), 'aria-label': t('Mot à ajouter au dictionnaire') });
+    const add = () => {
+      const w = word.value.trim();
+      if (!w) return;
+      if (/\s/.test(w)) { toast(t('Un seul mot à la fois'), { error: true }); word.focus(); return; }
+      if (!spellWords().includes(w) && w.length + 4 > prefsRoom()) { toast(t(FULL), { error: true }); return; }
+      prefs.spellWords = [...spellWords().filter((x) => x !== w), w].slice(-WORDS_MAX);
+      savePrefs();
+      word.value = '';
+      list.added(w);
+      toast(t('Mot ajouté : {0}', w));
+    };
+    word.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+    list.paint();
+    return [
+      field(t('Correcteur (LanguageTool)'), toggle('spell'), spellable()
+        ? t('Souligne, pendant que vous écrivez, les fautes d’orthographe (en rouge), de grammaire (en bleu) et de style (en ocre). Cliquez sur un passage souligné, ou appuyez sur F7, pour voir quoi corriger. Ce que vous écrivez passe par le correcteur de ce serveur ; rien n’en est gardé.')
+        : t('Votre navigateur ne sait pas encore souligner ainsi : son propre correcteur reste en place.')),
+      h('div.setting.col.spell-words', h('span.setting-label', t('Dictionnaire personnel'),
+        h('small', t('Les mots que le correcteur ne souligne plus : un nom, un terme de votre métier. « Ajouter au dictionnaire », sur un mot souligné, en ajoute un.'))),
+      h('div.add-row', word, h('button.btn', { type: 'button', onclick: add }, t('Ajouter'))), list.el),
     ];
   }
 
@@ -539,6 +620,7 @@ export function openSettings(ctx) {
       } }, t('Enregistrer'));
       out.push(h('div.setting.col', { 'data-save': '' }, h('span.setting-label', t('Identité d’envoi'), h('small', t('Le nom et l’adresse qui accompagnent les messages que vous envoyez.'))),
         h('div.two', h('label.stack', h('span', t('Nom affiché')), name), h('label.stack', h('span', t('Adresse')), email)), h('div', save)));
+      out.push(otherSenders(me));
     }
     // « Faire de la place » : les messages les plus lourds, la corbeille et les indésirables, les infolettres (voir place.js).
     const room = ctx.makeRoom && h('div', h('button.btn', { type: 'button', onclick: () => ctx.makeRoom() }, icon('trash', 16), h('span', t('Faire de la place…'))));

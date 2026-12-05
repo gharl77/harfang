@@ -152,6 +152,7 @@ Object.assign(EN, { 'Une nouvelle version de Harfang est prête.': 'A new versio
 // Débuts de messages du serveur suivis d'un détail variable.
 export const EN_PREFIX = [
   ['Sauvegarde impossible : ', 'Backup failed: '],
+  ['Copie impossible : ', 'Copy impossible: '],
   ['Le traducteur a répondu ', 'The translator answered '],
   ['L’assistant a répondu ', 'The assistant answered '],
   ['Le serveur d’envoi a refusé ces adresses. Les autres destinataires ont reçu le message. ', 'The sending server refused these addresses. The other recipients received the message. '],
@@ -954,7 +955,7 @@ Object.assign(EN, {
   'Sauvegarde faite': 'Backup made',
   'Sauvegarder maintenant': 'Back up now',
   'Sauvegardes automatiques': 'Automatic backups',
-  'Chaque nuit, dans le dossier de données (« sauvegardes ») : la base et les réglages de chacun. Les sept derniers jours et quatre dimanches sont gardés. Copiez ce dossier sur un autre appareil pour survivre à une panne de disque.': 'Every night, in the data folder (“sauvegardes”): the database and everyone’s settings. The last seven days and four Sundays are kept. Copy that folder to another device to survive a disk failure.',
+  'Chaque nuit, dans le dossier de données (« sauvegardes ») : la base et les réglages de chacun. Les sept derniers jours et quatre dimanches sont gardés. Pour survivre à une panne de disque, faites-les copier ailleurs (ci-dessous).': 'Every night, in the data folder (“sauvegardes”): the database and everyone’s settings. The last seven days and four Sundays are kept. To survive a disk failure, have them copied elsewhere (below).',
   'Revenir à cette sauvegarde': 'Go back to this backup',
   'La base actuelle sera remplacée par celle du {0}. Tout le monde devra se reconnecter. L’ancienne base est gardée dans le volume, sous le nom harfang.db.avant-restauration.': 'The current database will be replaced by the one from {0}. Everyone will have to sign in again. The old database is kept in the volume as harfang.db.avant-restauration.',
   'Y revenir': 'Go back',
@@ -1392,4 +1393,125 @@ Object.assign(EN, {
   'La planche': 'The comic page', 'Le fil': 'The scroll', 'Le kiosque': 'The newsstand',
   'La planche : la liste et le message côte à côte. Le fil : une seule colonne, les messages en bulles, chacun s’ouvre à sa place. Le kiosque : les messages en cartes, le message ouvert à côté. Toutes les fonctions restent les mêmes.':
     'The comic page: the list and the message side by side. The scroll: a single column, messages in speech bubbles, each opening in its place. The newsstand: messages as cards, the open message beside them. Every feature stays the same.',
+  // Vitesse (Administration)
+  'Vitesse, dernières 24 heures': 'Speed, last 24 hours', 'Rien de mesuré encore.': 'Nothing measured yet.', 'Demande': 'Request', 'Habituel': 'Usual', 'Lent': 'Slow', 'Fois': 'Times',
+  'Ce que les personnes attendent, mesuré dans leur navigateur ; entre parenthèses, la part de Harfang et du serveur de courriel. « Lent » : neuf fois sur dix, on attend moins que cela.':
+    'What people wait for, measured in their browser; in brackets, the share of Harfang and the mail server. “Slow”: nine times out of ten, the wait is shorter than this.',
+  'Ouvrir Harfang': 'Open Harfang', 'Afficher une liste': 'Show a list', 'Ouvrir un courriel': 'Open an email', '{0} s': '{0} s',
+  'Première liste après le démarrage de Harfang : {0}, le {1}.': 'First list after Harfang started: {0}, on {1}.',
+  // Ouverture instantanée
+  'Ce que garde cet appareil ; mise à jour…': 'What this device keeps; updating…',
+  // Catégories de Gmail
+  'Catégories de Gmail': 'Gmail categories', 'Principale': 'Primary', 'Promotions': 'Promotions', 'Réseaux sociaux': 'Social', 'Forums': 'Forums',
+  // Copie des sauvegardes ailleurs
+  'Copie ailleurs': 'Copy elsewhere', 'Où copier': 'Where to copy', '/copies, ou https://… pour un serveur WebDAV': '/copies, or https://… for a WebDAV server',
+  'Nom d’utilisateur WebDAV': 'WebDAV user name', 'Mot de passe WebDAV': 'WebDAV password', 'Mot de passe WebDAV (inchangé)': 'WebDAV password (unchanged)',
+  'Phrase de passe': 'Passphrase', 'Phrase de passe (inchangée)': 'Passphrase (unchanged)', 'Phrase de passe, 12 caractères ou plus (facultative)': 'Passphrase, 12 characters or more (optional)',
+  'Votre mot de passe Harfang, pour confirmer': 'Your Harfang password, to confirm', 'Ne plus copier': 'Stop copying', 'La copie a échoué : {0}.': 'The copy failed: {0}.',
+  'Copie faite': 'Copy done', 'Copier maintenant': 'Copy now',
+  'Chaque nuit, la sauvegarde part aussi ailleurs — un autre disque, un partage du réseau ou un autre serveur — et survit ainsi à la perte de celui-ci. Un chemin (/copies) est un dossier monté dans le conteneur (voir la documentation) ; une adresse https:// est un serveur WebDAV (Nextcloud, un NAS…). Avec une phrase de passe, les copies sont chiffrées et ne s’ouvrent pas sans elle : gardez-la ailleurs.':
+    'Every night, the backup also goes elsewhere — another disk, a network share or another server — and so survives the loss of this one. A path (/copies) is a folder mounted in the container (see the documentation); an https:// address is a WebDAV server (Nextcloud, a NAS…). With a passphrase, the copies are encrypted and do not open without it: keep it somewhere else.',
+  'Réglée par l’environnement (BACKUP_COPY) : {0}.': 'Set by the environment (BACKUP_COPY): {0}.',
+  'Ce réglage ne s’ouvre plus (la clé du serveur a changé) : refaites-le.': 'This setting can no longer be opened (the server key changed): set it again.',
+  'La dernière copie a échoué : {0}. Harfang réessaie toutes les heures.': 'The last copy failed: {0}. Harfang tries again every hour.',
+  'Dernière copie : {0}, {1}, vers {2}.': 'Last copy: {0}, {1}, to {2}.', 'Chiffrée.': 'Encrypted.', 'Aucune copie encore.': 'No copy yet.',
+  'Ne plus chiffrer les copies': 'Stop encrypting the copies', 'La copie des sauvegardes a échoué : {0}.': 'Copying the backups failed: {0}.',
+  'identifiants refusés': 'credentials refused', 'dossier WebDAV introuvable': 'WebDAV folder not found', 'disque plein': 'disk full',
+  'réponse inattendue du serveur': 'unexpected answer from the server', 'dossier introuvable dans le conteneur': 'folder not found in the container',
+  'écriture refusée': 'writing refused', 'pas de réponse du serveur': 'no answer from the server', 'serveur injoignable': 'server unreachable',
+  'réglage à refaire (clé du serveur changée)': 'setting to redo (server key changed)', 'erreur inattendue': 'unexpected error',
+  'Adresse WebDAV illisible.': 'Unreadable WebDAV address.', 'Le nom et le mot de passe vont dans leurs propres champs, pas dans l’adresse.': 'The name and password go in their own fields, not in the address.',
+  'Donnez le chemin en entier : il commence par /.': 'Give the full path: it starts with /.',
+  'Choisissez un dossier hors du dossier de données : la copie disparaîtrait avec lui.': 'Choose a folder outside the data folder: the copy would disappear with it.',
+  'La phrase de passe doit avoir au moins 12 caractères.': 'The passphrase must have at least 12 characters.',
+  'La copie est réglée par l’environnement (BACKUP_COPY).': 'The copy is set by the environment (BACKUP_COPY).', 'Réglage impossible ici.': 'Cannot be set here.',
+  'Aucune copie ailleurs n’est réglée.': 'No copy elsewhere is set.',
+  // Quoi de neuf
+  'Quoi de neuf': 'What’s new', 'Essayer': 'Try it', 'Du nouveau dans Harfang {0}.': 'New in Harfang {0}.',
+  'Les onglets de Gmail': 'Gmail tabs',
+  'Dans la boîte de réception, des onglets — Principale, Promotions, Réseaux sociaux, Notifications, Forums — montrent ce que Gmail a rangé dans chacun. Le bouton de tri les masque.':
+    'In the inbox, tabs — Primary, Promotions, Social, Updates, Forums — show what Gmail sorted into each. The sort button hides them.',
+  'Ouverture instantanée': 'Instant opening',
+  'Sur un appareil qui garde le courrier pour le mode hors ligne, Harfang s’ouvre aussitôt sur ce qu’il garde, puis se met à jour.':
+    'On a device that keeps mail for offline mode, Harfang opens at once on what it keeps, then updates.',
+  'Plus rapide après une mise à jour': 'Faster after an update',
+  'Harfang se souvient de vos dossiers d’un démarrage à l’autre : après une mise à jour, il ne relit que ce qui a changé.':
+    'Harfang remembers your folders from one start to the next: after an update, it reads again only what changed.',
+  'La vitesse, mesurée': 'Speed, measured',
+  'Administration dit combien de temps chacun attend pour ouvrir Harfang, une liste ou un courriel, chercher et envoyer.':
+    'Administration tells how long everyone waits to open Harfang, a list or an email, to search and to send.',
+  'Les sauvegardes, copiées ailleurs': 'Backups, copied elsewhere',
+  'Chaque nuit, la sauvegarde peut partir vers un autre disque, un partage du réseau ou un serveur WebDAV, chiffrée si vous le voulez.':
+    'Every night, the backup can go to another disk, a network share or a WebDAV server, encrypted if you wish.',
+  // Ajout rapide, en mots simples
+  'Lire le moment': 'Read the time', 'Garder le texte tel quel': 'Keep the text as is', 'Le texte reste tel quel.': 'The text stays as is.',
+  'Aucun moment compris : Entrée ouvre le formulaire. Écrivez par exemple « mardi 14 h 30 », « demain » ou « chaque lundi 9 h ».':
+    'No time understood: Enter opens the form. Write, for example, “tuesday 2:30pm”, “tomorrow” or “every monday 9am”.',
+  'Sans échéance. Écrivez par exemple « vendredi », « demain 9 h » ou « chaque lundi ».': 'No due date. Write, for example, “friday”, “tomorrow 9am” or “every monday”.',
+  'Titre : {0}': 'Title: {0}', 'Ajoutez un titre.': 'Add a title.', 'Plus de détails…': 'More details…',
+  'Ajouter : Dentiste mardi 14 h 30': 'Add: Dentist tuesday 2:30pm', 'Ajouter un événement en mots simples': 'Add an event in plain words',
+  'Ajouté à l’agenda : {0}': 'Added to the calendar: {0}', 'Ajout rapide en mots simples': 'Quick add in plain words', 'Tâche ajoutée : {0}': 'Task added: {0}',
+  'Ajouter en mots simples': 'Add in plain words',
+  'Dans l’agenda et les tâches, écrivez « Dentiste mardi 14 h 30 » ou « Payer le loyer le 1er du mois » : Harfang comprend le jour, l’heure et la répétition, et vous les montre avant d’enregistrer.':
+    'In the calendar and tasks, write “Dentist tuesday 2:30pm” or “Pay rent monthly on the 1st”: Harfang understands the day, the time and the repetition, and shows them to you before saving.',
+  // Autres adresses d'envoi (mode IMAP)
+  'Autres adresses d’envoi': 'Other sending addresses', 'Autre adresse d’envoi': 'Other sending address', 'alias@exemple.com': 'alias@example.com',
+  'Un alias, ou une autre adresse à vous : « De » la propose, et une réponse part de l’adresse qui a reçu le message. Le serveur d’envoi doit l’accepter : dans Gmail, ajoutez-la d’abord dans Paramètres → Comptes et importation → « Envoyer des e-mails en tant que » ; sinon, c’est votre adresse principale qui part.':
+    'An alias, or another address of yours: “From” offers it, and a reply goes from the address that received the message. The sending server must accept it: in Gmail, first add it under Settings → Accounts and Import → “Send mail as”; otherwise, your main address is the one that goes out.',
+  'Cette adresse est déjà la vôtre': 'This address is already yours', 'Cette adresse est déjà proposée : c’est celle d’une boîte partagée': 'This address is already offered: it belongs to a shared mailbox',
+  'Vingt autres adresses au plus': 'Twenty other addresses at most', 'Impossible d’ajouter cette adresse': 'Could not add this address', 'Impossible de retirer cette adresse': 'Could not remove this address',
+  'L’adresse principale ne se retire pas': 'The main address cannot be removed', 'Cette identité vient d’une boîte partagée : elle ne se retire pas': 'This identity comes from a shared mailbox: it cannot be removed',
+  'Adresse introuvable': 'Address not found', 'Adresse ajoutée : {0}': 'Address added: {0}', 'Adresse retirée : {0}': 'Address removed: {0}', '{0} adresses': '{0} addresses',
+  'Plusieurs adresses d’envoi': 'Several sending addresses',
+  'Pour un compte IMAP, ajoutez vos autres adresses — un alias de Gmail, par exemple — dans les réglages du compte : « De » les propose, et une réponse part de l’adresse qui a reçu le message.':
+    'For an IMAP account, add your other addresses — a Gmail alias, for example — in the account settings: “From” offers them, and a reply goes from the address that received the message.',
+  // Faire le ménage
+  'Faire le ménage…': 'Sweep…', 'Faire le ménage': 'Sweep', '(dossier disparu)': '(folder gone)', 'tout ranger dans « {0} »': 'move everything to “{0}”',
+  'garder le plus récent ; le reste dans « {0} »': 'keep the latest; the rest to “{0}”', 'garder les {0} derniers jours ; le reste dans « {1} »': 'keep the last {0} days; the rest to “{1}”',
+  'Nombre de jours': 'Number of days', 'Vers': 'To', 'Que faire': 'What to do', 'Tout ranger, maintenant': 'Move everything, now',
+  'Tout ranger, maintenant et à l’avenir': 'Move everything, now and from now on', 'Garder seulement le plus récent': 'Keep only the latest',
+  'Garder seulement ceux des derniers': 'Keep only those from the last', 'Les messages de {0} dans « {1} » :': 'Messages from {0} in “{1}”:', 'Ce qui part va dans': 'What is moved goes to',
+  'Un message marqué d’un indicateur reste où il est. Un ménage gardé se fait aussi pour ce qui arrive ensuite, et se retire dans Paramètres → Règles.':
+    'A flagged message stays where it is. A kept sweep also applies to what arrives later, and can be removed in Settings → Rules.',
+  'Ménage fait : {0} messages rangés dans « {1} »': 'Sweep done: {0} messages moved to “{1}”', 'Ménage fait : 1 message rangé dans « {0} »': 'Sweep done: 1 message moved to “{0}”',
+  'Rien à ranger': 'Nothing to move', 'Ménage gardé : rien à ranger pour l’instant': 'Sweep kept: nothing to move for now', 'Ménage annulé': 'Sweep undone',
+  'Retirer le ménage de {0}': 'Remove the sweep for {0}', 'Ménage retiré : {0}': 'Sweep removed: {0}', 'Ménage automatique': 'Automatic sweep',
+  'Aucun ménage gardé. Depuis un message, « Faire le ménage… » range ce que vous envoie un expéditeur.': 'No sweep kept. From a message, “Sweep…” tidies up what a sender sends you.',
+  'Pour un expéditeur, dans un dossier : Harfang garde le plus récent, ou les derniers jours, et range le reste. Il le fait quand Harfang est ouvert, et en tout temps si le compte est à l’écoute.':
+    'For a sender, in a folder: Harfang keeps the latest, or the last days, and moves the rest. It does so while Harfang is open, and at all times if the account is listening.',
+  'Le ménage ne peut pas être lu sur le serveur': 'The sweep cannot be read on the server', 'Le ménage n’a pas pu être enregistré sur le serveur': 'The sweep could not be saved on the server',
+  'Ménage invalide': 'Invalid sweep', 'Le ménage a été modifié sur un autre appareil': 'The sweep was changed on another device',
+  'Depuis un message, « Faire le ménage… » range tout ce que vous envoie un expéditeur, ou ne garde que son message le plus récent, ou ceux des derniers jours ; Harfang continue pour ce qui arrive ensuite.':
+    'From a message, “Sweep…” moves everything a sender sends you, or keeps only their latest message, or those from the last days; Harfang keeps doing it for what arrives later.',
+  // Le correcteur (correcteur.js, lib/correcteur.js)
+  'Une espace': 'A space',
+  'Remplacer par « {0} »': 'Replace with “{0}”',
+  'Ignorer': 'Ignore',
+  'Ajouter au dictionnaire': 'Add to dictionary',
+  'Le correcteur ne répond pas : celui du navigateur prend le relais.': 'The spelling checker is not answering: your browser’s own takes over.',
+  '« {0} » est dans votre dictionnaire': '“{0}” is in your dictionary',
+  'Vérification en cours…': 'Checking…',
+  'Aucune faute trouvée.': 'No mistakes found.',
+  'Mot retiré : {0}': 'Word removed: {0}',
+  '1 mot': '1 word',
+  '{0} mots': '{0} words',
+  'Un mot': 'A word',
+  'Mot à ajouter au dictionnaire': 'Word to add to the dictionary',
+  'Un seul mot à la fois': 'One word at a time',
+  'Mot ajouté : {0}': 'Word added: {0}',
+  'Correcteur (LanguageTool)': 'Spelling and grammar (LanguageTool)',
+  'Souligne, pendant que vous écrivez, les fautes d’orthographe (en rouge), de grammaire (en bleu) et de style (en ocre). Cliquez sur un passage souligné, ou appuyez sur F7, pour voir quoi corriger. Ce que vous écrivez passe par le correcteur de ce serveur ; rien n’en est gardé.': 'Underlines, as you write, spelling mistakes (in red), grammar mistakes (in blue) and style issues (in ochre). Click an underlined passage, or press F7, to see what to fix. What you write goes through this server’s checker; nothing of it is kept.',
+  'Votre navigateur ne sait pas encore souligner ainsi : son propre correcteur reste en place.': 'Your browser cannot underline this way yet: its own spelling checker stays on.',
+  'Dictionnaire personnel': 'Personal dictionary',
+  'Les mots que le correcteur ne souligne plus : un nom, un terme de votre métier. « Ajouter au dictionnaire », sur un mot souligné, en ajoute un.': 'Words the checker no longer underlines: a name, a term from your work. “Add to dictionary”, on an underlined word, adds one.',
+  'Aucun correcteur n’est configuré': 'No spelling checker is set up',
+  'Le correcteur ne répond pas': 'The spelling checker is not answering',
+  'Le correcteur est injoignable': 'The spelling checker cannot be reached',
+  'Ce texte est trop long pour le correcteur': 'This text is too long for the spelling checker',
+  'Le correcteur refuse le compte de Harfang (SPELLCHECK_USER, SPELLCHECK_KEY)': 'The spelling checker refuses Harfang’s account (SPELLCHECK_USER, SPELLCHECK_KEY)',
+  'Le correcteur est occupé : réessayez dans un moment': 'The spelling checker is busy: try again in a moment',
+  'Une vérification est déjà en cours': 'A check is already running',
+  'La faute suivante, dans la rédaction': 'The next mistake, while writing',
+  'Le correcteur': 'Spelling and grammar checker',
+  'En écrivant, les fautes d’orthographe, de grammaire et de style sont soulignées ; un clic sur l’une d’elles, ou F7, propose quoi mettre à la place. C’est le correcteur LanguageTool de ce serveur.': 'As you write, spelling, grammar and style mistakes are underlined; click one, or press F7, to see what to put instead. It is this server’s LanguageTool checker.',
 });

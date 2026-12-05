@@ -186,6 +186,11 @@ personne d'un appareil à l'autre, compte par compte.
 - **Filtres** : Tous, Non lus, Avec indicateur, Pièces jointes, Personnes, Infolettres, au-dessus de la liste (et dans le bouton
   de tri, sous « Afficher »). « Infolettres » garde ce qui vient d'une liste de diffusion ou d'un envoi en nombre (les messages qui
   portent un en-tête `List-Id` ou `List-Unsubscribe`) ; « Personnes », tout le reste.
+- **Catégories de Gmail** : dans la boîte de réception d'un compte Gmail, une rangée d'onglets au-dessus des filtres —
+  Toutes, Principale, Promotions, Réseaux sociaux, Notifications, Forums — montre les messages que Gmail a rangés dans
+  chaque catégorie, comme les onglets de Gmail. C'est Gmail qui les range : Harfang le lui demande, sans rien déplacer.
+  Les onglets se combinent avec les filtres (les non lus des Promotions, par exemple). Le bouton de tri les masque ou les
+  remet (« Catégories de Gmail »), et ce choix suit la personne sur ses appareils.
 - **Tri** : le bouton à droite du nom du dossier trie par date, expéditeur, objet ou taille, active ou non
   le regroupement par conversation, et filtre par catégorie.
 - **Infolettres** (menu du compte, en haut à droite) : qui vous écrit en nombre, combien de messages, quelle part vous en lisez. De
@@ -344,6 +349,17 @@ passent par le serveur Harfang dans la rédaction aussi ; le message envoyé gar
 - **Mentionner quelqu'un** : dans le texte, tapez « @ » puis les premières lettres d'un nom, et choisissez dans la liste
   (flèches, Entrée). La personne est écrite (« @Léa Fortin », un lien vers son adresse) et ajoutée aux destinataires si
   elle n'y était pas. Échap laisse le « @ » tel quel.
+- **Correcteur** (si votre administrateur l'a installé) : pendant que vous écrivez, les fautes d'orthographe sont
+  soulignées en rouge, celles de grammaire en bleu, et ce qui tient du style ou de la typographie en ocre. Cliquez sur un
+  passage souligné, ou appuyez sur `F7`, pour voir ce que le correcteur en dit et par quoi le remplacer ; `F7` de nouveau
+  passe à la faute suivante, et `Échap` vous rend au texte. **Ignorer** laisse ce passage tranquille dans ce message ;
+  **Ajouter au dictionnaire** (un nom, un terme de votre métier) le fait accepter partout, sur tous vos appareils. Le
+  correcteur reconnaît de lui-même la langue de ce que vous écrivez ; le message cité et la signature ne sont pas vérifiés.
+  **Paramètres → Rédaction** l'éteint et montre votre dictionnaire. S'il ne répond pas, ou si votre navigateur ne sait pas
+  souligner ainsi, le correcteur du navigateur reste en place.
+
+  ![Une faute soulignée pendant qu'on écrit, et ce que le correcteur en dit](../images/fr/correcteur.jpg)
+
 - **Proposer des moments** (avec un agenda) : le bouton **Disponibilités** de la rédaction cherche dans votre agenda les moments
   libres des jours de semaine. Choisissez la durée (de 30 minutes à 2 heures), la période (les 3 ou 7 prochains jours, les 2
   prochaines semaines) et les heures (de 9 h à 17 h, au départ) ; cochez ceux à proposer, puis **Insérer** : la liste s'écrit
@@ -377,6 +393,12 @@ Ctrl + Entrée envoie le message.
 
 Avec un serveur IMAP, le nom qui accompagne vos messages est celui que vous indiquez dans **Paramètres →
 Compte** : Harfang vous le rappelle une fois s'il manque.
+
+**Autres adresses d'envoi** (serveur IMAP) : au même endroit, ajoutez un alias ou une autre adresse à vous (jusqu'à vingt).
+« De » les propose, chacune peut avoir sa signature (**Paramètres → Rédaction**), et une réponse part de l'adresse qui a
+reçu le message. Le serveur d'envoi doit les accepter : avec Gmail, ajoutez d'abord l'adresse dans **Paramètres → Comptes
+et importation → Envoyer des e-mails en tant que** ; sinon, Gmail envoie depuis votre adresse principale. Sans nom, une
+adresse ajoutée prend celui de votre identité principale.
 
 ## Relances
 
@@ -452,6 +474,21 @@ arrive… » ouvre l'éditeur avec la condition déjà remplie. Un message reçu
 vous+boutique@… »), avec les mêmes boutons. Si elle se met à recevoir des pourriels, vous saurez qui l'a laissée filer, et une
 règle peut tout jeter.
 
+**Faire le ménage** (ce qu'Outlook appelle « Balayer ») : au clic droit sur un message, ou dans son menu « ⋯ », « Faire le ménage… »
+s'occupe de tout ce que cet expéditeur a dans ce dossier :
+
+- **Tout ranger, maintenant** : une fois, sans rien garder pour la suite ;
+- **Tout ranger, maintenant et à l'avenir** : ce qui arrive ensuite suit le même chemin ;
+- **Garder seulement le plus récent** : l'infolettre de la semaine remplace celle de la semaine d'avant ;
+- **Garder seulement ceux des derniers jours** (3, 7, 10, 30 ou 90) : les offres de plus de dix jours s'en vont d'elles-mêmes.
+
+Ce qui part va dans les éléments supprimés, les archives ou le dossier choisi ; « Annuler » remet tout, et retire le ménage gardé.
+Un message marqué d'un indicateur reste où il est. C'est Harfang qui fait le ménage, pour tous les comptes : quand Harfang est
+ouvert et que du courrier arrive (une fois par minute au plus), et en tout temps si le compte est à l'écoute. Les ménages gardés se
+lisent, et se retirent, au bas de **Paramètres → Règles** (« Ménage automatique »).
+
+![Faire le ménage : d'une boutique qui écrit chaque semaine, garder seulement le plus récent](../images/fr/menage.jpg)
+
 ## Réponse d'absence
 
 Dans **Paramètres → Compte** : un objet, un texte, et les dates s'il y en a. Tant qu'elle répond, un bandeau au-dessus de la boîte de
@@ -494,6 +531,14 @@ ont pas.
 - **Mois, semaine ou journée** : la semaine et la journée se lisent heure par heure, les journées entières en haut. Un clic sur une
   case propose un événement à cette heure ; sur le numéro d'un jour, montre ce jour. Au téléphone, le mois et la semaine sont en
   liste. Le bouton d'options choisit les **calendriers affichés** et le jour où **commence la semaine**.
+- **Ajouter en mots simples** : dans le champ de la barre, écrivez « Dentiste mardi 14 h 30 », « Souper vendredi 18 h @ Chez
+  Paul », « Yoga chaque lundi 18 h » ou « Vacances du 21 au 28 décembre ». Sous le champ, Harfang montre ce qu'il a compris — le
+  jour, l'heure, la fin ou la durée (« de 9 h à 10 h 30 », « pendant 2 h »), la répétition (« tous les jours », « le 1er du mois »,
+  « un lundi sur deux », « jusqu'au 20 décembre »), le lieu après « @ » — avant que vous n'appuyiez sur Entrée ; l'événement va
+  alors dans votre calendrier par défaut, et « Annuler » le retire. « Plus de détails… » ouvre plutôt le formulaire, rempli ;
+  « Garder le texte tel quel » refuse la lecture. Le français et l'anglais se comprennent (« Gym every monday 7pm »). « 2 h », sans
+  plus, se lit 14 h ; écrivez « 2 h du matin » ou « 02 h » pour la nuit. Ce qui est entre guillemets ne se lit pas. Sans moment
+  compris, Entrée ouvre le formulaire. Au téléphone, le champ se montre par le bouton d'options.
 - **Un événement** : un clic l'ouvre. Changer son début déplace aussi sa fin : sa durée est gardée. Son **rappel** se choisit au même
   endroit ; Harfang prévient à l'heure dite (voir [Notifications](#notifications)).
 - **Répéter** : chaque jour, certains jours de la semaine, toutes les deux semaines, chaque mois (le 12, ou le deuxième mardi), chaque
@@ -536,8 +581,10 @@ Des choses à faire qui ne viennent pas d'un courriel : payer une facture, rappe
 
 ![Les tâches, rangées par échéance](../images/fr/taches.jpg)
 
-- **Ajouter** : écrivez une ligne en haut de la liste, puis Entrée. « Nouvelle tâche » donne aussi une échéance (un jour, et une heure
-  si vous voulez), une priorité et des notes.
+- **Ajouter** : écrivez une ligne en haut de la liste, puis Entrée. Elle se lit en mots simples, comme dans l'agenda : « Payer le
+  loyer vendredi », « Rappeler le plombier demain 9 h », « Sortir le recyclage chaque jeudi soir », « Remettre le rapport d'ici le
+  20 » donnent l'échéance et la répétition, montrées sous le champ avant Entrée (« Garder le texte tel quel » les ignore).
+  « Nouvelle tâche » donne aussi une priorité et des notes.
 - **Rangées par échéance** : en retard, aujourd'hui, demain, cette semaine, plus tard, sans échéance. Un « ! » marque une priorité
   haute. Un clic sur une tâche ouvre sa fiche.
 - **Cocher** une tâche la retire de la liste ; « Annuler » la remet. Une tâche qui **se répète** passe plutôt à sa prochaine date.
@@ -731,7 +778,9 @@ reprend son aspect d'avant ; le réseau revenu, tout se remet à jour de lui-mê
 redémarre, Harfang attend et s'ouvre dès que possible.
 
 Pour aller plus loin, **Paramètres → Hors ligne** propose de garder des messages sur cet appareil : « Les messages », ou « Messages et
-pièces jointes ». Harfang s'ouvre alors même sans réseau — dans l'avion, dans le métro — avec vos derniers messages.
+pièces jointes ». Harfang s'ouvre alors même sans réseau — dans l'avion, dans le métro — avec vos derniers messages. Et quand le
+serveur tarde à répondre (après une mise à jour, sur un réseau lent), il s'ouvre aussitôt sur ce que garde l'appareil ;
+« Ce que garde cet appareil ; mise à jour… » s'affiche au-dessus de la liste le temps que la réponse du serveur prenne sa place.
 
 ![Hors ligne : les messages gardés sur l'appareil, et un message qui attend le réseau](../images/fr/hors-ligne.jpg)
 
@@ -860,6 +909,11 @@ La section **À propos** indique la version installée. Son bouton **Copier ces 
 qu'il faut joindre à un signalement de problème : version, mode, type de compte et navigateur — jamais
 d'adresse ni de nom.
 
+**Quoi de neuf.** Après une mise à jour de Harfang, une notification **Du nouveau dans Harfang** paraît une fois ; **Voir**
+montre les nouveautés en mots simples — seulement celles qui vous concernent (les onglets de Gmail pour un compte Gmail, ce
+qui touche l'administration pour l'administrateur) —, chacune avec un bouton **Essayer** qui y mène. Vous ne la voyez qu'une
+fois, sur un appareil ou un autre. Le bouton **Quoi de neuf** de la section À propos les remontre quand vous voulez.
+
 ![La section À propos](../images/fr/a-propos.jpg)
 
 **Adresses des autres sites** (Paramètres → Rédaction, là où le navigateur le permet) : cliquer une adresse de courriel ailleurs sur le
@@ -923,6 +977,7 @@ clavier (voir [Raccourcis clavier](#raccourcis-clavier)).
 | `Ctrl` + `Maj` + `1` à `9` | Étapes rapides |
 | `Ctrl` + `Entrée` | Envoyer |
 | `Ctrl` + `Maj` + `Entrée` | Envoyer et archiver (en réponse) |
+| `F7` | Dans la rédaction, avec un correcteur : la faute suivante |
 | `Échap` | Fermer ou annuler |
 | `?` | Afficher cette liste |
 

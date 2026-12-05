@@ -11,7 +11,7 @@ setTimeout clearTimeout setInterval clearInterval setImmediate clearImmediate qu
 getComputedStyle getSelection innerWidth innerHeight devicePixelRatio visualViewport scrollTo open close alert print origin isSecureContext addEventListener removeEventListener
 dispatchEvent Event CustomEvent KeyboardEvent MouseEvent PointerEvent DragEvent ClipboardEvent InputEvent TouchEvent WheelEvent PopStateEvent StorageEvent Node Element
 HTMLElement HTMLInputElement HTMLImageElement Document Text Range Selection DOMParser XMLSerializer NodeFilter MutationObserver ResizeObserver IntersectionObserver CSS
-CSSStyleSheet Blob File FileReader FormData DataTransfer URL URLSearchParams Headers Request Response AbortController AbortSignal TextEncoder TextDecoder Intl JSON Math Number
+CSSStyleSheet Highlight Blob File FileReader FormData DataTransfer URL URLSearchParams Headers Request Response AbortController AbortSignal TextEncoder TextDecoder Intl JSON Math Number
 String Boolean Array Object Map Set WeakMap WeakSet WeakRef Symbol Promise Proxy Reflect RegExp Date Error TypeError RangeError SyntaxError DOMException BigInt Uint8Array
 Uint16Array Uint32Array Int8Array Int32Array Float32Array Float64Array ArrayBuffer DataView parseInt parseFloat isNaN isFinite encodeURIComponent decodeURIComponent encodeURI
 decodeURI escape unescape structuredClone atob btoa undefined NaN Infinity arguments process Buffer global XMLHttpRequest EventSource WebSocket Worker SharedWorker SharedWorkerGlobalScope

@@ -189,7 +189,7 @@ function guestField(arr, contacts, changed) {
   return { box, commit };
 }
 // « mode » : « new », « one » (un événement simple), « date » (une date d'une série), « series » (toute la série).
-// « fill » : de quoi remplir un nouvel événement (title, place, description, allDay, end).
+// « fill » : de quoi remplir un nouvel événement (title, place, description, allDay, end, rule : sa répétition).
 async function form(cal, { mode, e = null, x = null, base = null, start = null, guest = null, fill = null }) {
   const { ctx } = cal, at = start || new Date(), alone = mode === 'date';
   // Un nouvel événement va dans le calendrier qu'on veut, de n'importe quel compte ; un autre reste dans son compte.
@@ -229,7 +229,7 @@ async function form(cal, { mode, e = null, x = null, base = null, start = null, 
   for (const el of [d1, t1]) el.addEventListener('input', follow);
   for (const el of [d2, t2]) el.addEventListener('input', check);
   name.required = d1.required = true; name.placeholder = t('Ajouter un titre');
-  const repeats = repeatField(alone ? null : rulesOf(e)[0] || null, d1);
+  const repeats = repeatField(alone ? null : rulesOf(e)[0] || (!e && fill?.rule) || null, d1);
   // Les invités : ceux d'un événement qu'on organise.
   const canInvite = !alone && (e ? !!inviter(cal, e) : spots.some((s) => inviter(s.cal, null))), guests = e ? guestsOf(e).map((g) => ({ ...g })) : guest ? [guest] : [], before = JSON.stringify(guests.map((g) => g.email.toLowerCase()).sort());
   const tell = h('input.check', { type: 'checkbox', checked: true, onchange: () => name2() }), tellRow = h('label.inline', tell, h('span', t('Prévenir les invités par courriel')));
@@ -254,7 +254,7 @@ async function form(cal, { mode, e = null, x = null, base = null, start = null, 
     // Une répétition certains jours de la semaine commence le premier d'entre eux.
     const rule = alone ? undefined : repeats.value(), days = rule && repeats.changed() && rule.frequency === 'weekly' ? (rule.byDay || []).map((d) => DOW.indexOf(d.day)) : [];
     if (days.length && !days.includes(first.getDay())) { const n = [1, 2, 3, 4, 5, 6].find((k) => days.includes((first.getDay() + k) % 7)) || 0; first = addDays(first, n); end = addDays(end, n); }
-    const spot = placeText(e, place.value.trim()), newRule = rule !== undefined && repeats.changed();
+    const spot = placeText(e, place.value.trim()), newRule = rule !== undefined && (repeats.changed() || (!e && !!rule));
     const props = {
       title: name.value.trim(), start: `${ymd(first)}T${full ? '00:00' : hm(first)}:00`, timeZone: full ? null : LOCAL_TZ, showWithoutTime: full,
       duration: full ? `P${Math.round((dayOf(end) - dayOf(first)) / 86400e3)}D` : durationIso(end - first), description: desc.value.trim(), locations: spot.locations,
@@ -320,6 +320,21 @@ async function saveDate(cal, { e, base, props, tell: asked = null, quiet = false
   return () => tell && tellGuests(cal.ctx, clean(patched(base, all)), { kind: 'change', me, guests, all: guests }).then(() => toast(t('Invités prévenus')), unheard);
 }
 const unheard = (err) => toast(t('Agenda mis à jour, mais les invités n’ont pas pu être prévenus : {0}', t(err.message)), { error: true });
+// L'ajout rapide (voir enmots.js et ajout.js) : l'événement tel que la ligne le dit, dans le calendrier par défaut, sans invités ni
+// rappel. « r » : { title, place, start, end (le dernier jour, compris, de journées entières), allDay, rule }. Rend de quoi l'annuler.
+export async function quickEvent(cal, r) {
+  const spots = cal.spots(), spot = spots.find((s) => s.c.isDefault) || spots[0];
+  if (!spot) throw new Error(t('Aucun calendrier sur le serveur'));
+  const home = spot.cal, full = !!r.allDay, accountId = home.ctx.accountId();
+  const props = {
+    uid: randomUid(), title: r.title, start: `${ymd(r.start)}T${full ? '00:00' : hm(r.start)}:00`, timeZone: full ? null : LOCAL_TZ, showWithoutTime: full,
+    duration: full ? `P${Math.max(1, Math.round((addDays(dayOf(r.end), 1) - dayOf(r.start)) / 86400e3))}D` : durationIso(r.end - r.start), description: '',
+    locations: placeText(null, (r.place || '').trim()).locations, calendarIds: { [spot.c.id]: true }, ...(r.rule ? { recurrenceRules: [r.rule] } : {}),
+  };
+  const { id } = await put(home, null, props);
+  home.reload(); readAlarms(true);
+  return { id, undo: async () => { await home.ctx.run([['CalendarEvent/set', { accountId, destroy: [id] }, 's']], [CAP.calendars]); home.reload(); readAlarms(true); } };
+}
 const randomUid = () => { const x = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join(''); return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`; };
 async function saveWhole(cal, { mode, e, props, guests, me, changedPeople, tell, moved, quiet = false }) {
   const gone = e ? guestsOf(e).filter((g) => !guests.some((x) => x.email.toLowerCase() === g.email.toLowerCase())) : [], fresh = e ? guests.filter((g) => !guestsOf(e).some((x) => x.email.toLowerCase() === g.email.toLowerCase())) : guests;

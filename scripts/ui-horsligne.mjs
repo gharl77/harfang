@@ -69,6 +69,14 @@ try {
   r = await step('activer', `const btn = $$('.top-actions .ibtn')[1]; btn.click(); await until(() => $('.set-tab[data-key=offline]')); $('.set-tab[data-key=offline]').click(); await wait(300); const s = $('.set-pane select'), avant = s.value; s.value = 'all'; s.dispatchEvent(new Event('change', { bubbles: true })); await until(() => /messages/.test($('.push-state')?.textContent || '') && !$('.push-state .spin') && !s.disabled, 60000); await wait(300); const t = $('.push-state').textContent; await closeAll(); const db = await module('reserve.js'); return { avant, t, ...(await kept()), app: (await caches.keys()).filter((k) => /app/.test(k)).length, pieces: (await (await caches.open('harfang-pieces')).keys()).length };`);
   ok(r?.avant === '' && /\d+ messages/.test(r.t) && r.mails > 60 && r.app === 1 && r.pieces >= 3, 'on le choisit dans les réglages : messages, interface et pièces jointes sont gardés, et l’on voit combien', r);
 
+  // ----- le serveur tarde : ce que l'appareil garde se montre aussitôt, puis la réponse du serveur prend sa place -----
+  await fetch('http://127.0.0.1:18931/essai?lent=5000');
+  await browser.open(A, 300);
+  r = await step('ouverture instantanée', `await until(() => rows() > 20, 9000); const tot = { rows: rows(), note: note(), ms: Math.round(performance.now()) }; await until(() => !/mise à jour/.test(note()), 30000); await wait(300); return { tot, apres: { rows: rows(), note: note(), ms: Math.round(performance.now()) } };`);
+  await fetch('http://127.0.0.1:18931/essai?lent=0');
+  ok(r?.tot?.rows > 20 && /Ce que garde cet appareil ; mise à jour/.test(r.tot.note) && r.apres.rows > 20 && !/mise à jour/.test(r.apres.note) && r.apres.ms - r.tot.ms > 1500,
+    'le serveur tarde : Harfang s’ouvre aussitôt sur ce que garde l’appareil, et le dit ; la réponse du serveur prend ensuite sa place', r);
+
   // ----- Harfang ne répond plus -----
   way.cut(); await sleep(300);
   r = await load() && await step('ouvrir', `await wait(1800); return { rows: rows(), titre: document.title, bandeau: $('.netbar').textContent, visible: down(), non: folder('Boîte de réception').textContent };`);

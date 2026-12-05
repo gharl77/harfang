@@ -24,11 +24,14 @@ database.
 - **Organizing**: delete, archive, move (menu or drag and drop), junk, flag, pin, color categories, favorite
   folders — on one message, many, or a whole folder, with undo; “To do” with due dates and reminders; from one account to
   another; folder export and import (`.mbox`); making room (the largest messages, the trash to empty); if you want, new
-  senders wait in “To screen” until you accept them; share a folder or a calendar with someone on the same server
+  senders wait in “To screen” until you accept them; share a folder or a calendar with someone on the same server; sweep
+  (move everything a sender sent, or keep only their latest message or the last few days, now and from now on); Gmail's
+  category tabs (Primary, Promotions…)
 - **Writing**: reply, reply all, forward, formatting, images in the text, attachments, automatic drafts,
   signatures, templates with fields (`{first name}`, `{subject}`…), “@” to mention and add someone, undo send; read a
   message while writing another; quick reply under the conversation; the editor in its own window; emoji
-  reactions, in Gmail's format; “Send and archive”; large files sent as links; your availability, taken from the calendar
+  reactions, in Gmail's format; “Send and archive”; large files sent as links; your availability, taken from the calendar;
+  several sending addresses for an IMAP account (a Gmail alias…)
 - **Rules**: automatic filing with several conditions and actions, also of what is already there; blocked and safe senders;
   sub-addresses (you+shop@) to give to sites; out-of-office reply — by the server or, if it offers none, by Harfang
 - **Following up**: a reminder if nobody replies, snoozing, a newsletters page to get rid of them
@@ -36,23 +39,29 @@ database.
   everyday words, with the assistant
 - **Contacts**: the server's address book or, if it has none, one kept by Harfang; a person's card with one click
 - **Calendar**: month, week and day hour by hour, repetitions, guests, online meetings, reminders ¹; all your accounts'
-  together, subscribed calendars (`.ics`), birthdays, drag to move, an event taken from a message
+  together, subscribed calendars (`.ics`), birthdays, drag to move, an event taken from a message; added in plain words
+  (“Dentist Tuesday 2:30 pm”, “Gym every monday 7pm”)
 - **Tasks**: things to do apart from email, by due date, in several lists, also shown in the calendar; repeating, with a
   reminder when due; taken from a message in one click; those of your calendar server, which your other devices see, or else a
   list kept by Harfang
 - **Live**: new mail appears without reloading; notifications even when the app is closed, showing as much of the
   message as you choose, when you choose, from whom you choose ¹
 - **Offline**: nothing you write is lost, and everything picks up by itself; if you choose, the device keeps your latest
-  messages: Harfang opens without a network, and what you send leaves when it is back, only once
+  messages: Harfang opens without a network — or at once when the server is slow —, and what you send leaves when it is
+  back, only once
 - **On a phone**: full-screen layout, gestures (what a swipe does is your choice), installable on the Home Screen
 - **Accessibility**: text up to 200%, a more legible or dyslexia font, reduced motion, high contrast, screen reader
   announcements
 - **Translation**, if you want it: a message in another language translates in one click, through a LibreTranslate you host
+- **Spelling and grammar**, if you want it: mistakes underlined as you write, with what to put instead, through a
+  LanguageTool you host; a personal dictionary
 - **Assistant**, if you want it: a long conversation summarized, a reply draft from what you want to say, by a language model
   you host (Ollama…) or by Claude, from Anthropic
-- Settings that follow you from one device to another
+- Settings that follow you from one device to another; “What's new” after each update
 - **Several accounts**: optional local sign-in, with as many mail accounts per person as you like — each
-  with its own title and colored badge — and an administrator who manages the people; a backup every night
+  with its own title and colored badge — and an administrator who manages the people; a backup every night, copied if you
+  want to another disk, a network share or a WebDAV server (encrypted if you want); the speed people get, measured; IMAP
+  folders remembered (encrypted) from one start to the next, so an update does not mean rereading everything
 - Bilingual interface (English / French), light and dark styles, keyboard shortcuts
 
 ¹ When the mail server offers it — Stalwart offers all of it — or, for an IMAP server, when its calendar (CalDAV) is given; see

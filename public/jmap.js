@@ -121,16 +121,19 @@ const reasonOf = (x) => { const said = String(x.description || '').trim(); retur
 // l'appareil garde peut en tenir lieu ; la réponse le dit (« spared »).
 const envelope = (calls, extra, caps) => ({ using: [P + 'core', P + 'mail', ...(caps.size === 0 || caps.has(P + 'submission') ? [P + 'submission'] : []), ...extra], methodCalls: calls });
 const READING = /\/(get|query|changes|queryChanges)$/;
-export async function jmap(calls, extra = [], { base = mailBase, caps = serverCaps, soft = [], keep = false, spare: may = false } = {}) {
+// « measure » : la page chronomètre cette demande (voir vitesse.js) ; le serveur mesure alors sa part. « kept » : seulement ce que
+// l'appareil garde, sans rien demander au réseau (l'ouverture instantanée, voir « start » dans app.js) ; une erreur s'il n'en garde rien.
+export async function jmap(calls, extra = [], { base = mailBase, caps = serverCaps, soft = [], keep = false, spare: may = false, measure = '', kept = false } = {}) {
   trace.debug('JMAP →', calls.map((c) => c[0]).join(', '));
   const body = JSON.stringify(envelope(calls, extra, caps)), read = calls.every(([name]) => READING.test(name));
   const stand = async () => {
-    const list = may && spare?.has() ? await spare.jmap(base, calls) : null;
+    const list = (may || kept) && spare?.has() ? await spare.jmap(base, calls) : null;
     return list && Object.defineProperty(answers({ methodResponses: list }, soft), 'spared', { value: true });
   };
+  if (kept) { const out = await stand(); if (out) return out; throw Object.assign(new Error('Rien de gardé sur cet appareil'), { net: true, nothing: true }); }
   if (netDown()) { const kept = await stand(); if (kept) return kept; }
   let out;
-  try { out = await api(base + '/jmap', { method: 'POST', body, read, ...(read ? {} : { headers: numbered() }), ...(keep && body.length < 20000 ? { keepalive: true } : {}) }); } catch (e) {
+  try { out = await api(base + '/jmap', { method: 'POST', body, read, headers: { ...(read ? {} : numbered()), ...(measure ? { 'X-Harfang-Mesure': measure } : {}) }, ...(keep && body.length < 20000 ? { keepalive: true } : {}) }); } catch (e) {
     const kept = e.net ? await stand() : null;
     if (kept) return kept;
     throw e;

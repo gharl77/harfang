@@ -7,6 +7,7 @@ import { L, finishOauth, renderInvite, renderWelcome, setLocal, setupFields } fr
 import { disablePush, setPushLocal } from './push.js';
 import { confirmDialog, flushPrefs, forgetPerson, h, icon, scopePrefs, t, toast } from './ui.js';
 import { keyButton, keyName, keyOnDevice, keysHere, signInWithKey } from './cles.js';
+import { untimed } from './vitesse.js';
 
 // Se déconnecter : les derniers réglages partent, cet appareil n'annonce plus rien (même fermé) et n'en garde rien de
 // personnel. Un service qui tarde à répondre ne retient pas la personne.
@@ -30,6 +31,7 @@ export async function signedOut() {
 }
 // Une panne au démarrage : le message, un bouton, et un nouvel essai tout seul dès que c'est possible.
 export function renderProblem(message, retry, { logout = false, signed = true } = {}) {
+  untimed();
   document.title = 'Harfang';
   let timer = 0;
   const again = () => { clearInterval(timer); removeEventListener('online', again); btn.disabled = true; return retry(); };
@@ -44,6 +46,7 @@ export function renderProblem(message, retry, { logout = false, signed = true } 
   addEventListener('online', again);
 }
 export function renderLogin(about, message = '') {
+  untimed();
   document.title = 'Harfang';
   const err = h('p.form-error', { role: 'alert' }, message);
   const user = h('input.field', { type: 'text', name: 'username', autocomplete: 'username', required: true, autocapitalize: 'none', spellcheck: 'false', inputmode: 'email' });

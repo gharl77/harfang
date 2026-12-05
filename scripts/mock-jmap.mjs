@@ -44,6 +44,7 @@ let mailboxes = [
 ];
 const blobs = new Map();
 let emails = new Map();
+const senders = []; // les autres adresses d'envoi (Identity/set)
 let seq = 0;
 const nid = (p) => p + (++seq).toString(36);
 
@@ -292,6 +293,7 @@ function resolveRefs(args, done) {
 // expirer. Pour les essais (MOCK_CONTROL), « /essai » fait expirer les dépôts, oublie une pièce ou remplit la boîte.
 const uploads = new Set();
 let full = false;
+let slow = 0; // « /essai?lent=ms » : chaque demande JMAP attend autant avant sa réponse (l'ouverture instantanée)
 function createEmail(o) {
   const missing = (o.attachments || []).map((a) => a.blobId).filter((id) => !blobs.has(id) || ownerOf(id) !== cur);
   if (missing.length) throw Object.assign(new Error('blobNotFound'), { set: { type: 'blobNotFound', notFound: missing } });
@@ -338,7 +340,23 @@ const methods = {
     bump();
     return { accountId: ACC, created, updated, destroyed };
   },
-  'Identity/get': () => ({ accountId: ACC, state: '1', list: [{ id: 'i1', name: ME.name, email: ME.email }, ...(process.env.MOCK_TWO ? [{ id: 'i2', name: 'Boutique Boréale', email: 'boutique@exemple.test' }] : [])].map((i) => ({ replyTo: null, bcc: null, textSignature: '', htmlSignature: '', mayDelete: false, ...i, ...(process.env.MOCK_COPIES && i.id === 'i2' ? { replyTo: [{ email: 'contact@exemple.test' }], bcc: [{ email: 'archives@exemple.test' }] } : {}) })) }),
+  'Identity/get': () => ({ accountId: ACC, state: '1', list: [{ id: 'i1', name: ME.name, email: ME.email }, ...(process.env.MOCK_TWO ? [{ id: 'i2', name: 'Boutique Boréale', email: 'boutique@exemple.test' }] : []), ...senders].map((i) => ({ replyTo: null, bcc: null, textSignature: '', htmlSignature: '', mayDelete: false, ...i, ...(process.env.MOCK_COPIES && i.id === 'i2' ? { replyTo: [{ email: 'contact@exemple.test' }], bcc: [{ email: 'archives@exemple.test' }] } : {}) })) }),
+  // Les autres adresses d'envoi qu'on ajoute soi-même (comme le mode IMAP de Harfang) : elles se retirent.
+  'Identity/set': (a) => {
+    const created = {}, notCreated = {}, destroyed = [], notDestroyed = {};
+    for (const [cid, o] of Object.entries(a.create || {})) {
+      if (!o?.email || o.email.toLowerCase() === ME.email) { created[cid] = { id: 'i1' }; continue; }
+      if (senders.some((s) => s.email.toLowerCase() === o.email.toLowerCase())) { notCreated[cid] = { type: 'invalidProperties', description: 'Cette adresse est déjà la vôtre' }; continue; }
+      const id = 'autre-' + (senders.length + 1) + '-' + Date.now().toString(36);
+      senders.push({ id, name: o.name || '', email: o.email, mayDelete: true });
+      created[cid] = { id, mayDelete: true };
+    }
+    for (const id of a.destroy || []) {
+      const i = senders.findIndex((s) => s.id === id);
+      if (i < 0) notDestroyed[id] = { type: id === 'i1' ? 'forbidden' : 'notFound' }; else { senders.splice(i, 1); destroyed.push(id); }
+    }
+    return { accountId: ACC, created, notCreated, updated: {}, notUpdated: {}, destroyed, notDestroyed };
+  },
   'Email/query': (a) => {
     const key = a.sort?.[0]?.property || 'receivedAt', asc = !!a.sort?.[0]?.isAscending;
     const val = (e) => (key === 'from' ? (e.from?.[0]?.name || e.from?.[0]?.email || '').toLowerCase() : key === 'subject' ? e.subject.toLowerCase() : e[key]);
@@ -597,6 +615,50 @@ async function fakeTranslator(req, res, url) {
   const found = list.map((s) => ({ confidence: 90, language: ltDetect(s) }));
   return j({ translatedText: Array.isArray(b.q) ? out : out[0], ...(b.source === 'auto' ? { detectedLanguage: Array.isArray(b.q) ? found : found[0] } : {}) });
 }
+// Un faux LanguageTool (« /gr/v2/… ») pour éprouver le correcteur. Il connaît quelques fautes : des mots mal écrits
+// (orthographe), un mot répété (grammaire), une espace avant une virgule (style) ; il reconnaît la langue à quelques mots
+// courants (ses remarques sont dans la langue du texte, comme celles du vrai), et refuse comme le vrai une variante qu'il ne
+// connaît pas. MOCK_GR_USER, MOCK_GR_KEY : le compte qu'il exige.
+// « /essai?correcteur » rend ce qu'il a reçu ; « /essai?correcteur-vide » l'oublie ; « /essai?correcteur-panne=n » : les n
+// prochaines demandes échouent.
+const GR_WORDS = { bonjuor: ['bonjour'], mesage: ['message', 'ménage'], recieve: ['receive'] };
+const GR_LANGS = ['fr', 'fr-FR', 'fr-CA', 'en-US', 'en-GB', 'en-CA', 'de-DE', 'de-AT', 'pt-PT', 'pt-BR'];
+const GR_FR = /^(?:le|la|les|et|est|une?|pour|vous|nous|que|voici|merci|bonjour|bonjuor|mesage|de|du|avec|léa)$/;
+const grLog = [];
+let grDown = 0;
+async function fakeChecker(req, res, url) {
+  const j = (o, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  const no = (status, text) => { res.writeHead(status, { 'Content-Type': 'text/plain' }); res.end(text); };
+  const p = url.pathname.slice(3);
+  if (p === '/v2/languages' && req.method === 'GET') { grLog.push({ languages: true }); return j(GR_LANGS.map((c) => ({ name: c, code: c.slice(0, 2), longCode: c }))); }
+  if (p !== '/v2/check' || req.method !== 'POST') return j({ message: 'Not found' }, 404);
+  const q = Object.fromEntries(new URLSearchParams((await body(req)).toString('utf8')));
+  grLog.push(q);
+  if (grLog.length > 100) grLog.shift();
+  if (grDown > 0) { grDown--; return no(500, 'Error: Internal Error'); }
+  if (process.env.MOCK_GR_KEY && (q.username !== process.env.MOCK_GR_USER || q.apiKey !== process.env.MOCK_GR_KEY)) return no(403, 'Error: Access denied');
+  if (q.preferredVariants && q.language !== 'auto') return no(400, "Error: You specified 'preferredVariants' but you didn't specify 'language=auto'");
+  const text = String(q.text || ''), words = text.toLowerCase().match(/\p{L}+/gu) || [];
+  const code = q.language && q.language !== 'auto' ? q.language.slice(0, 2) : words.filter((w) => GR_FR.test(w)).length * 4 >= words.length ? 'fr' : 'en';
+  const want = String(q.preferredVariants || '').split(',').filter(Boolean);
+  const bad = want.find((v) => !GR_LANGS.includes(v) && v.slice(0, 2) === code);
+  if (bad) return no(400, `Error: Invalid 'preferredVariants', no such language/variant found: '${bad}'`);
+  const lang = q.language && q.language !== 'auto' ? q.language : want.find((v) => v.startsWith(code + '-')) || code;
+  const rule = (id, issueType, category) => ({ id, description: id, issueType, category: { id: category, name: category } });
+  const say = code === 'en'
+    ? { typo: ['Possible spelling mistake found.', 'Spelling mistake'], twice: ['Possible typo: you repeated a word.', 'Word repetition'], comma: ['Don’t put a space before the comma.', ''] }
+    : { typo: ['Faute de frappe possible trouvée.', 'Faute de frappe'], twice: ['Un mot est répété.', 'Mot répété'], comma: ['Pas d’espace avant une virgule.', ''] };
+  const matches = [];
+  for (const m of text.matchAll(/\p{L}+/gu)) {
+    const fix = GR_WORDS[m[0].toLowerCase()];
+    if (fix) matches.push({ message: say.typo[0], shortMessage: say.typo[1], offset: m.index, length: m[0].length,
+      replacements: fix.map((v) => ({ value: /^\p{Lu}/u.test(m[0]) ? v[0].toUpperCase() + v.slice(1) : v })), rule: rule('ESSAI_ORTHOGRAPHE', 'misspelling', 'TYPOS') });
+  }
+  for (const m of text.matchAll(/(?<![\p{L}])(\p{L}+) \1(?![\p{L}])/giu)) matches.push({ message: say.twice[0], shortMessage: say.twice[1], offset: m.index, length: m[0].length, replacements: [{ value: m[1] }], rule: rule('ESSAI_REPETE', 'grammar', 'GRAMMAR') });
+  for (const m of text.matchAll(/ ,/g)) matches.push({ message: say.comma[0], shortMessage: say.comma[1], offset: m.index, length: 2, replacements: [{ value: ',' }], rule: rule('ESSAI_VIRGULE', 'whitespace', 'TYPOGRAPHY') });
+  matches.sort((a, b) => a.offset - b.offset);
+  return j({ software: { name: 'LanguageTool', version: 'essai' }, language: { name: lang, code: lang, detectedLanguage: { name: lang, code: lang, confidence: 0.9 } }, matches });
+}
 // Un faux modèle de langue (« /ia/v1/chat/completions », l'API que suivent Ollama, llama.cpp, vLLM…) pour éprouver l'assistant.
 // Il ne comprend rien : il redit ce qu'on lui a donné (l'objet, combien de messages, de qui ; la consigne d'une réponse), au fil,
 // par petits morceaux, après une « réflexion » (<think>) qui ne doit pas se montrer. D'une recherche dite, il reconnaît quelques
@@ -642,12 +704,17 @@ const server = http.createServer(async (req, res) => {
     if (url.searchParams.has('envois')) return res.end(JSON.stringify(sentLog));
     if (url.searchParams.has('traductions')) return res.end(JSON.stringify(ltLog));
     if (url.searchParams.has('ia')) return res.end(JSON.stringify(iaLog));
+    if (url.searchParams.has('correcteur')) return res.end(JSON.stringify(grLog));
+    if (url.searchParams.has('correcteur-vide')) { grLog.length = 0; return res.end('ok'); }
+    if (url.searchParams.has('correcteur-panne')) { grDown = Number(url.searchParams.get('correcteur-panne')) || 1; return res.end('ok'); }
     if (url.searchParams.has('ia-occupe')) { iaBusy = true; return res.end('ok'); }
+    if (url.searchParams.has('lent')) { slow = Math.min(30e3, Number(url.searchParams.get('lent')) || 0); return res.end('ok'); }
     full = url.searchParams.has('plein');
     return res.end('ok');
   }
   if (url.pathname.startsWith('/lt/')) return fakeTranslator(req, res, url);
   if (url.pathname.startsWith('/ia/')) return fakeModel(req, res, url);
+  if (url.pathname.startsWith('/gr/')) return fakeChecker(req, res, url);
   // « Bearer jeton-demo » : pour éprouver la connexion par jeton d'accès (Fastmail et consorts).
   if (req.headers.authorization !== AUTH && req.headers.authorization !== 'Bearer jeton-demo') { res.writeHead(401, { 'WWW-Authenticate': 'Basic' }); return res.end(); }
   const j = (o, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
@@ -664,6 +731,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === '/jmap/' && req.method === 'POST') {
     const reqBody = JSON.parse((await body(req)).toString('utf8'));
+    if (slow) await new Promise((r) => setTimeout(r, slow));
     const done = [];
     const ctx = { created: {} };
     for (const [name, args, id] of reqBody.methodCalls) {

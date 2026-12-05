@@ -52,7 +52,8 @@ async function harfang(port, imap, more = {}) {
   const move = (id, name) => jmap(['Email/set', { update: { [id]: { mailboxIds: { [box(name).id]: true } } } }, 's']);
   // Annonces du flux en direct.
   const listen = () => { const ac = new AbortController(), heard = { n: 0, close: () => ac.abort() }; (async () => { const x = await fetch(base + '/api/events', { headers: H(), signal: ac.signal }); for await (const b of x.body) if (/event: state/.test(Buffer.from(b).toString())) heard.n++; })().catch(() => {}); return heard; };
-  return { jmap, raw, page, search, wide, box, read, move, listen };
+  const session = async () => (await fetch(base + '/api/session', { headers: H() })).json();
+  return { jmap, raw, page, search, wide, box, read, move, listen, session };
 }
 const hours = (n) => new Date(Date.now() - n * 3600e3);
 
@@ -121,6 +122,7 @@ try {
   ok(!pick('D2-20') && r.subjects.length === 8, 'un résultat supprimé disparaît', r.subjects);
   imap.add('INBOX', { subject: 'Tout neuf', text: 'Une aubergine fraîche.', date: new Date() });
   await h.page({ inMailbox: h.box('inbox').id });
+  ok((await h.page({ operator: 'AND', conditions: [{ inMailbox: h.box('inbox').id }, { gmailCategory: 'promotions' }] })).q.error?.type === 'unsupportedFilter' && !(await h.session()).gmail, 'les catégories de Gmail : refusées ailleurs que chez Gmail');
   r = await h.jmap(['Thread/get', { ids: [plan.threadId] }, 't'], ['Email/get', { ids: [plan.id], properties: ['threadId'] }, 'e'], ['Thread/get', { '#ids': { resultOf: 'e', name: 'Email/get', path: '/list/*/threadId' } }, 'u']);
   ok(r.u.list[0].emailIds.length === 3, 'ouvrir un résultat montre le reste de sa conversation', r.u);
 
@@ -207,6 +209,16 @@ try {
   const many = [];
   for (let position = 0; position < 3500; position += 250) { const p = await gh.search(gh.wide({ from: 'serie' }), { position, limit: 250 }); if (!p.subjects.length) break; many.push(...p.subjects); }
   ok(many.length === 2300 && new Set(many).size === 2300, 'Gmail : des milliers de résultats, chacun une seule fois', [many.length, new Set(many).size]);
+  // Les catégories de Gmail (Principale, Promotions…) : la boîte de réception, triée par le serveur.
+  gm.add('INBOX', { subject: 'Soldes', text: 'x', date: hours(0.5), category: 'promotions' });
+  gm.add('INBOX', { subject: 'Ami ajouté', text: 'x', date: hours(0.6), category: 'social' });
+  const cat = (c) => gh.page({ operator: 'AND', conditions: [{ inMailbox: gh.box('inbox').id }, { gmailCategory: c }] }, { collapse: false, limit: 300 });
+  const subj = (p) => (p.e?.list || []).map((e) => e.subject);
+  const [promo, social, primary] = [await cat('promotions'), await cat('social'), await cat('primary')], again = await cat('promotions');
+  ok((await gh.session()).gmail === true && subj(promo).join() === 'Soldes' && subj(social).join() === 'Ami ajouté' && subj(primary).length > 10 && !subj(primary).some((s) => ['Soldes', 'Ami ajouté'].includes(s)) && subj(again).join() === 'Soldes',
+    'Gmail : les catégories de la boîte de réception (Promotions, Réseaux sociaux, Principale)', [subj(promo), subj(social), subj(primary).length]);
+  gm.add('INBOX', { subject: 'Nouvelle promo', text: 'x', date: hours(0.1), category: 'promotions' });
+  ok(subj(await cat('promotions')).join() === 'Nouvelle promo,Soldes' && (await cat('inconnue')).q.error?.type === 'unsupportedFilter', '… un nouveau message y paraît ; une catégorie inconnue est refusée');
 
   // ===================================================================================================
   // Serveur capricieux : annonces au milieu d'une réponse, coupures, refus

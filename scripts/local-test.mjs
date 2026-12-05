@@ -482,6 +482,20 @@ try {
     for (let i = 1; i < 40; i++) { const d = new Date(Date.now() - i * 86400e3).toISOString().slice(0, 10); fs.mkdirSync(path.join(data, 'sauvegardes', 'harfang-' + d), { recursive: true }); }
     [st, r] = await admin('POST', '/api/admin/backups');
     ok(r.list.length >= 10 && r.list.length <= 11, '… les sept derniers jours et quatre dimanches sont gardés', r.list.map((x) => x.day).join());
+    // La copie ailleurs : la régler redemande le mot de passe ; la destination est essayée ; la page n'en voit aucun secret.
+    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'harfang-ailleurs-')), PHRASE = 'une phrase de passe assez longue';
+    const refused = (await admin('PUT', '/api/admin/backup-copy', { to: elsewhere, confirm: 'faux-mot-de-passe' }))[0];
+    const missing = await admin('PUT', '/api/admin/backup-copy', { to: path.join(elsewhere, 'pas-monte'), confirm: 'un-bon-mot-de-passe' });
+    ok(refused === 403 && missing[0] === 400 && missing[1].error === 'Copie impossible : dossier introuvable dans le conteneur' && !(await admin('GET', '/api/admin/backup-copy'))[1].set,
+      'copie ailleurs : la régler exige son mot de passe, et la destination est essayée d’abord', missing);
+    [st, r] = await admin('PUT', '/api/admin/backup-copy', { to: elsewhere, passphrase: PHRASE, confirm: 'un-bon-mot-de-passe' });
+    const info = r;
+    [st, r] = await admin('POST', '/api/admin/backup-copy');
+    ok(info.set && info.encrypted && info.kind === 'dossier' && st === 200 && r.last?.encrypted && !r.last.error && fs.readdirSync(elsewhere).some((f) => /^harfang-\d{4}-\d\d-\d\d\.tar\.gz\.enc$/.test(f))
+      && !JSON.stringify([info, r, (await admin('GET', '/api/admin/backup-copy'))[1]]).includes(PHRASE), 'copie ailleurs : chiffrée, faite tout de suite, sans que la phrase de passe revienne à la page', r);
+    [st, r] = await admin('PUT', '/api/admin/backup-copy', { to: '', confirm: 'un-bon-mot-de-passe' });
+    ok(st === 200 && !r.set && (await admin('POST', '/api/admin/backup-copy'))[0] === 400, '… « Ne plus copier »');
+    fs.rmSync(elsewhere, { recursive: true, force: true });
   }
   [st, r] = await admin('PATCH', `/api/accounts/${jm.id}`, { title: 'Stalwart maison', color: 'teal' });
   ok(st === 200 && r.account.title === 'Stalwart maison' && r.account.color === 'teal', 'titre et pastille modifiés');
@@ -490,7 +504,7 @@ try {
 
   // La base ne contient aucun mot de passe en clair
   const raw = Buffer.concat(fs.readdirSync(data).filter((f) => f.startsWith('harfang.db')).map((f) => fs.readFileSync(path.join(data, f)))).toString('latin1');
-  ok(raw.includes('Stalwart maison') && !raw.includes('un-bon-mot-de-passe') && !/"password"|"secret":"demo"/.test(raw) && !raw.includes('ZGVtb0BleGVtcGxlLnRlc3Q6ZGVtbw'), 'aucun mot de passe en clair dans la base');
+  ok(raw.includes('Stalwart maison') && !raw.includes('un-bon-mot-de-passe') && !raw.includes('une phrase de passe assez longue') && !/"password"|"secret":"demo"/.test(raw) && !raw.includes('ZGVtb0BleGVtcGxlLnRlc3Q6ZGVtbw'), 'aucun mot de passe en clair dans la base');
 
   // Personnes et droits
   [st, r] = await admin('POST', '/api/admin/users', { username: 'anna', display: 'Anna', password: 'mot-de-passe-anna' });
@@ -631,6 +645,16 @@ try {
   // État du service et restauration d'une sauvegarde
   [st, r] = await admin('GET', '/api/admin/status');
   ok(st === 200 && r.people >= 2 && r.memory > 1e6 && Array.isArray(r.issues), 'état du service', JSON.stringify(r).slice(0, 160));
+  // Vitesse : ce que la page a mesuré, et la part du serveur pour une liste qu'elle chronomètre (voir lib/vitesse.js).
+  {
+    const noted = await admin('POST', `/api/a/${jm.id}/vitesse`, { s: [['liste', 900], ['liste', 1100], ['ouverture', 400], ['inconnue', 5], ['liste', -3], ['demarrage', 1e9]] });
+    const timedList = await fetch(BASE + `/api/a/${jm.id}/jmap`, { method: 'POST', headers: { 'X-Harfang': '1', 'Content-Type': 'application/json', 'X-Harfang-Mesure': 'liste', Cookie: admin.cookie() },
+      body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'], methodCalls: [['Mailbox/get', { accountId: 'a1' }, 'm']] }) });
+    [st, r] = await admin('GET', '/api/admin/status');
+    const host = r.speed?.find((x) => x.host === `127.0.0.1:${MOCK}`), k = (name) => host?.kinds.find((x) => x.kind === name);
+    ok(noted[0] === 200 && timedList.status === 200 && k('liste')?.page?.n === 2 && k('liste').page.med === 900 && k('liste').server?.n === 1 && k('ouverture')?.page?.med === 400 && !k('demarrage') && host.cold?.ms >= 0,
+      'vitesse : la page et le serveur mesurent, l’administrateur voit par serveur de courriel', JSON.stringify(r.speed));
+  }
   const pw = (v) => Buffer.from(v).toString('base64url');
   const send = (body, password) => fetch(BASE + '/api/admin/restore', { method: 'POST', body, headers: { 'X-Harfang': '1', 'Content-Type': 'application/octet-stream', 'X-Harfang-Password': pw(password), Cookie: admin.cookie() } });
   ok((await send(copy, 'mauvais-mot-de-passe')).status === 403, 'restauration : le mot de passe est redemandé');

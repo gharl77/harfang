@@ -25,8 +25,8 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
   // Un message ; chez Gmail, ses étiquettes disent dans quels dossiers on le voit, en plus de « Tous les messages ».
   const all = () => [...store.values()].find((b) => b.special === '\\All');
   const label = (b) => ({ '\\Sent': '\\Sent', '\\Drafts': '\\Draft' }[b.special] || (b.name === 'INBOX' ? '\\Inbox' : b.name));
-  state.add = (names, { subject = '', from = 'x@exemple.test', name = '', to = 'demo@exemple.test', text = '', date = new Date(), id = `<f${nextMsg}@faux.test>`, reply = '', flags = [] } = {}) => {
-    const msg = { n: nextMsg++, subject, from, name, to, text, date, id, reply, flags: new Set(flags) };
+  state.add = (names, { subject = '', from = 'x@exemple.test', name = '', to = 'demo@exemple.test', text = '', date = new Date(), id = `<f${nextMsg}@faux.test>`, reply = '', flags = [], category = '' } = {}) => {
+    const msg = { n: nextMsg++, subject, from, name, to, text, date, id, reply, flags: new Set(flags), category };
     const list = [].concat(names).map((n) => store.get(n));
     for (const b of list) put(b, msg);
     for (const x of state.idlers) if (list.includes(x.box())) x.tell();
@@ -86,6 +86,8 @@ export async function fauxImap({ port = 0, gmail = false, boxes = [], maxConn = 
       if (k === 'BEFORE') return ({ msg }) => +msg.date < dayOf(v);
       if (k === 'KEYWORD') return ({ msg }) => msg.flags.has(v);
       if (k === 'UNKEYWORD') return ({ msg }) => !msg.flags.has(v);
+      // Gmail : ses catégories (« category:promotions »), d'après « category » du message ; « primary » par défaut.
+      if (k === 'X-GM-RAW' && state.gmail) { const m = /^category:(\w+)$/i.exec(String(v).trim()); if (m) return ({ msg }) => (msg.category || 'primary') === m[1].toLowerCase(); }
       throw new Error('recherche : ' + k);
     };
     while (i < args.length) tests.push(one());

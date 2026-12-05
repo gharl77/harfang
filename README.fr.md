@@ -26,12 +26,15 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
   épingler, catégories de couleur, dossiers favoris — sur un message, plusieurs ou tout un dossier, avec « Annuler » ;
   « À faire » avec échéance et rappel ; d'un compte à l'autre ; exporter et importer un dossier (`.mbox`) ; faire de la
   place (les plus gros messages, la corbeille à vider) ; si on le veut, les nouveaux expéditeurs attendent « À trier »
-  qu'on les accepte ; partager un dossier ou un calendrier avec quelqu'un du même serveur
+  qu'on les accepte ; partager un dossier ou un calendrier avec quelqu'un du même serveur ; faire le ménage (ranger
+  tout ce qu'envoie un expéditeur, ou n'en garder que le dernier message ou ceux des derniers jours, maintenant et à l'avenir) ;
+  les onglets de catégories de Gmail (Principale, Promotions…)
 - **Rédaction** : répondre, répondre à tous, transférer, mise en forme, images dans le texte, pièces
   jointes, brouillons automatiques, signatures, modèles à champs (`{prénom}`, `{objet}`…), « @ » pour mentionner et
   ajouter quelqu'un, annulation de l'envoi ; lire un message pendant qu'on écrit ; réponse rapide sous la conversation ;
   rédaction dans sa propre fenêtre ; réactions d'un emoji, au format de Gmail ; « Envoyer et archiver » ; les gros fichiers
-  envoyés en lien ; ses disponibilités, tirées de l'agenda
+  envoyés en lien ; ses disponibilités, tirées de l'agenda ; plusieurs adresses d'envoi pour un compte IMAP (un alias
+  de Gmail…)
 - **Règles** : classement automatique à plusieurs conditions et actions, aussi sur ce qui est déjà reçu ; expéditeurs bloqués et
   approuvés ; sous-adresses (vous+boutique@) à donner aux sites ; réponse d'absence — par le serveur ou, s'il n'en offre pas,
   par Harfang
@@ -40,25 +43,31 @@ volet de lecture — dans un seul petit conteneur, sans base de données.
   les jours, avec l'assistant
 - **Contacts** : le carnet d'adresses du serveur ou, s'il n'en a pas, celui que Harfang tient ; la fiche d'une personne d'un clic
 - **Agenda** : mois, semaine et journée heure par heure, répétitions, invités, réunions en ligne, rappels ¹ ; ceux de tous vos
-  comptes ensemble, agendas abonnés (`.ics`), anniversaires, glisser pour déplacer, un événement tiré d'un message
+  comptes ensemble, agendas abonnés (`.ics`), anniversaires, glisser pour déplacer, un événement tiré d'un message ; ajouté
+  en mots simples (« Dentiste mardi 14 h 30 », « Payer le loyer le 1er du mois »)
 - **Tâches** : des choses à faire en dehors des courriels, par échéance, en plusieurs listes, montrées aussi dans l'agenda ; qui se
   répètent et préviennent à l'échéance ; tirées d'un message d'un clic ; celles de votre serveur d'agenda, que vos autres
   appareils voient, ou sinon une liste tenue par Harfang
 - **En direct** : les nouveaux courriels arrivent sans recharger ; notifications même application fermée, qui
   montrent ce que vous voulez du message, quand vous voulez, de qui vous voulez ¹
 - **Hors ligne** : rien de ce que vous écrivez n'est perdu, et tout reprend de soi-même ; au choix, l'appareil garde vos derniers
-  messages : Harfang s'ouvre sans réseau, et ce que vous envoyez part au retour, une seule fois
+  messages : Harfang s'ouvre sans réseau — ou aussitôt quand le serveur tarde —, et ce que vous envoyez part au retour, une
+  seule fois
 - **Sur téléphone** : affichage plein écran, gestes (ce que fait un balayage, au choix), installation sur l'écran d'accueil
 - **Accessibilité** : texte jusqu'à 200 %, police plus lisible ou pour la dyslexie, mouvement réduit, contraste élevé,
   annonces pour le lecteur d'écran
 - **Traduction**, si on le veut : un message dans une autre langue se traduit d'un clic, par un LibreTranslate installé chez
   vous
+- **Correcteur**, si on le veut : les fautes soulignées pendant qu'on écrit, avec quoi mettre à la place, par un
+  LanguageTool installé chez vous ; un dictionnaire personnel
 - **Assistant**, si on le veut : le résumé d'une longue conversation, un brouillon de réponse d'après ce qu'on veut dire, par un
   modèle de langue qui tourne chez vous (Ollama…) ou par Claude, d'Anthropic
-- Des réglages qui vous suivent d'un appareil à l'autre
+- Des réglages qui vous suivent d'un appareil à l'autre ; « Quoi de neuf » après chaque mise à jour
 - **Plusieurs comptes** : connexion locale facultative, avec autant de comptes de courriel par personne
   qu'on veut — chacun avec son titre et sa pastille de couleur — et un administrateur qui gère les personnes ;
-  sauvegarde chaque nuit
+  sauvegarde chaque nuit, copiée si on le veut sur un autre disque, un partage du réseau ou un serveur WebDAV (chiffrée au
+  besoin) ; la vitesse qu'obtient chacun, mesurée ; les dossiers IMAP gardés en mémoire (chiffrée) d'un démarrage à
+  l'autre : une mise à jour ne fait pas tout relire
 - Interface bilingue (français / anglais), styles clair et sombre, raccourcis clavier
 
 ¹ Quand le serveur de courriel l'offre — Stalwart offre tout, ou, pour un serveur IMAP, quand on indique son agenda (CalDAV) ;

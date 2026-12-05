@@ -23,12 +23,15 @@ import { createDav } from './lib/dav.js';
 import { createHolds } from './lib/holds.js';
 import { exportBox } from './lib/passage.js';
 import { RULES, createRules } from './lib/regles.js';
+import { createSweeps } from './lib/menage.js';
+import { createSpellcheck } from './lib/correcteur.js';
 import { createOnce, numbered } from './lib/une-fois.js';
 import { createKeys, keyFile, keyRoutes } from './lib/cles.js';
 import { deviceRoutes, devicesFile } from './lib/appareils.js';
 import { clientIp, ipKey, langOf, putInInbox, room, seenIp, signInWords } from './lib/connexions.js';
 import { createVersions } from './lib/versions.js';
 import { createFileLinks } from './lib/liens.js';
+import { createSpeed, measuredKind } from './lib/vitesse.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -289,6 +292,8 @@ function davOfJmap(auth) {
 }
 // Les règles de qui n'en a pas (voir lib/regles.js).
 const rules = createRules({ dataDir: DATA_DIR, log, mask, HttpError });
+// « Faire le ménage », pour tous les comptes (voir lib/menage.js).
+const sweeps = createSweeps({ dataDir: DATA_DIR, log, HttpError });
 // Les agendas auxquels une personne s'abonne (voir lib/agendas.js).
 const feeds = createFeeds({ dataDir: DATA_DIR, log, mask, HttpError, key: KEY });
 // Les images des courriels passent par le serveur (voir lib/relais.js) ; IMAGE_PROXY=off les laisse aller directement à l'appareil.
@@ -296,6 +301,8 @@ const relay = createRelay({ log, HttpError });
 const bimi = createBimi({ fetchBytes: relay.fetchBytes, log });
 // Traduire un message par un LibreTranslate (TRANSLATE_URL), à la demande de la personne (voir lib/traduction.js).
 const translator = createTranslator({ log, HttpError });
+// Souligner les fautes de ce qu'on écrit, par un LanguageTool (SPELLCHECK_URL ; voir lib/correcteur.js).
+const spell = createSpellcheck({ log, HttpError });
 // Les gros fichiers envoyés en lien (FILE_LINKS, voir lib/liens.js).
 const fileLinks = createFileLinks({ dataDir: DATA_DIR, log, HttpError });
 // L'assistant (facultatif) : résumer une conversation, proposer une réponse, par le modèle que l'administrateur choisit
@@ -315,8 +322,9 @@ async function handleFeeds(req, res, url, p, person, allowed = null) {
 }
 const publicSession = (s, user) => ({
   username: user, accountId: s.accountId, accountName: s.accountName, backend: s.backend || 'jmap',
-  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : []), ...(tasks.serves(s.caps) ? [TASKS] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), ...(relay.off ? {} : { relay: true }), ...(bimi.off ? {} : { bimi: true }), ...(translator.off ? {} : { translate: true }), ...(fileLinks.off ? {} : { fileLinks: fileLinks.info() }), ...(assistant.off ? {} : { assistant: { model: assistant.model, where: assistant.where, max: assistant.most } }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
+  maxSizeUpload: s.maxSizeUpload, canSubmit: s.canSubmit, maxDelayedSend: s.maxDelayedSend || 0, caps: [...s.caps, ...(book.serves(s.caps) ? [CONTACTS] : []), ...(rules.serves(s.caps) ? [RULES] : []), ...(tasks.serves(s.caps) ? [TASKS] : [])], ...(book.serves(s.caps) ? { ownBook: true } : {}), ...(feeds.off ? {} : { feeds: true }), ...(OFFLINE ? { offline: true } : {}), ...(relay.off ? {} : { relay: true }), ...(bimi.off ? {} : { bimi: true }), ...(translator.off ? {} : { translate: true }), ...(spell.off ? {} : { spellcheck: true }), ...(fileLinks.off ? {} : { fileLinks: fileLinks.info() }), ...(assistant.off ? {} : { assistant: { model: assistant.model, where: assistant.where, max: assistant.most } }), vapidKey: s.vapidKey, push: !!s.eventSourceUrl, version: VERSION, build: BUILD,
   ...(s.shared?.length ? { shared: s.shared } : {}), ...(s.principals ? { principals: s.principals, me: s.me || '' } : {}), ...(versions.newer() ? { newer: versions.newer() } : {}),
+  ...(s.gmail ? { gmail: true } : {}),
 });
 
 // ---------- mode IMAP/SMTP ----------
@@ -330,7 +338,11 @@ const imapLib = IMAP_HOST && !JMAP_URL || LOCAL ? await import('./lib/imap.js') 
 const sends = new Set();
 const track = (job) => { sends.add(job); job.finally(() => sends.delete(job)); };
 const holds = createHolds({ HttpError, log, mask, track });
-const newImap = (env) => imapLib.createImapBackend({ env, log, mask, HttpError, dataDir: DATA_DIR, version: VERSION, track });
+// Ce que les personnes attendent, par serveur de courriel (voir lib/vitesse.js).
+const speed = createSpeed({ log, dataDir: DATA_DIR });
+// Le serveur de courriel d'une demande, pour la mesure de vitesse : son nom seulement.
+const mailHost = (ctx) => { if (ctx.imap) return ctx.imap.host || ''; try { return new URL(ctx.s?.apiUrl || '').host; } catch { return ''; } };
+const newImap = (env) => imapLib.createImapBackend({ env, log, mask, HttpError, dataDir: DATA_DIR, version: VERSION, track, key: KEY });
 const imap = IMAP_HOST && !JMAP_URL ? newImap(process.env) : null;
 // En mode comptes locaux : un traducteur IMAP par serveur distinct, créé à la demande.
 const imapPool = new Map();
@@ -601,6 +613,7 @@ async function handleApi(req, res, url) {
   if (p === '/api/liens' || p.startsWith('/api/liens/')) return fileLinks.serve(req, res, url, p, auth.u, { readJson, json });
   if (p === '/api/bimi') return bimi.serve(req, res, url);
   if (p === '/api/traduire' || p.startsWith('/api/traduire/')) return translator.serve(req, res, p, auth.u, { readJson, json });
+  if (p === '/api/orthographe') return spell.serve(req, res, p, auth.u, { readJson, json });
   if (p === '/api/assistant') return assistant.serve(req, res, p, auth.u, { readJson });
   const creds = imap ? credsOf(auth.a) : null;
   const s = imap ? await imap.session(...creds) : await jmapSession(auth.a);
@@ -644,7 +657,7 @@ async function handleMail(req, res, url, p, ctx) {
   const accOf = () => { const a = url.searchParams.get('acc'); return a && !imap && s.shared?.some((x) => x.id === a) ? a : s.accountId; };
   if (p === '/api/session') {
     const unsent = holds.unseen(userKey);
-    return json(res, 200, { ...publicSession(s, auth.u), ...(auth.r ? { lasting: true } : {}), ...(rules.serves(s.caps) ? { rulesActive: rules.active(userKey) } : {}), ...(unsent.length ? { unsent } : {}) }, LOCAL ? {} : device.welcome(req, auth.u, renewable(req, auth) && cookieHeader(req, seal({ ...auth, exp: Date.now() + 30 * DAY }), 30 * 86400)));
+    return json(res, 200, { ...publicSession(s, auth.u), ...(auth.r ? { lasting: true } : {}), ...(rules.serves(s.caps) ? { rulesActive: rules.active(userKey) } : {}), sweeps: sweeps.count(userKey), ...(unsent.length ? { unsent } : {}) }, LOCAL ? {} : device.welcome(req, auth.u, renewable(req, auth) && cookieHeader(req, seal({ ...auth, exp: Date.now() + 30 * DAY }), 30 * 86400)));
   }
 
   // Envoi retenu quelques secondes, le temps de pouvoir l'annuler (voir lib/holds.js).
@@ -655,7 +668,7 @@ async function handleMail(req, res, url, p, ctx) {
     if (what) return json(res, 200, await holds[what](userKey, id));
     const { seconds, ...request } = body, [call] = request.methodCalls || [];
     if (request.methodCalls?.length !== 1 || call?.[0] !== 'EmailSubmission/set') throw new HttpError(400, 'Requête invalide');
-    const run = async () => {
+    const send = async () => {
       if (imap) return imap.jmap(...creds, request);
       const done = await turn(s, auth, CALL, { on() {}, destroyed: false });
       const r = await whenRoom(() => upstream(s.apiUrl, { method: 'POST', body: JSON.stringify(request), headers: { Authorization: auth.a, 'Content-Type': 'application/json', Accept: 'application/json' } })).finally(done);
@@ -663,6 +676,7 @@ async function handleMail(req, res, url, p, ctx) {
       if (!r.ok) throw new HttpError(502, 'Le serveur de courriel a répondu ' + r.status);
       return r.json();
     };
+    const run = async () => { const t0 = Date.now(), out = await send(); speed.note(mailHost(ctx), 'envoi', Date.now() - t0, { who: userKey }); return out; };
     holds.add(userKey, id, { seconds, run, name: auth.u, emailId: String(Object.values(call[1]?.create || {})[0]?.emailId || '') });
     return json(res, 200, { ok: true });
   }
@@ -675,9 +689,28 @@ async function handleMail(req, res, url, p, ctx) {
     if (p === '/api/rules/run' && req.method === 'POST') { await readJson(req, 1000); return json(res, 200, { changed: await rules.run(userKey, { ...toolsOf(ctx), who: mask(auth.u) }) }); }
     throw new HttpError(405, 'Méthode non permise');
   }
+  // « Faire le ménage » : le lire, l'enregistrer, le faire. Après un enregistrement (« force ») ou un ménage fait une fois (« once »),
+  // la réponse dit de quoi tout remettre (« Annuler »).
+  if (p === '/api/menage' || p === '/api/menage/run') {
+    if (p === '/api/menage' && req.method === 'GET') return json(res, 200, sweeps.get(userKey));
+    if (p === '/api/menage' && req.method === 'PUT') { const b = await readJson(req, 1e6); return json(res, 200, sweeps.save(userKey, b?.list, b?.rev)); }
+    if (p === '/api/menage/run' && req.method === 'POST') {
+      const b = await readJson(req, 4000), now = !!b?.force || !!b?.once;
+      const out = await sweeps.run(userKey, { ...toolsOf(ctx), who: mask(auth.u) }, { force: !!b?.force, once: b?.once || null });
+      return json(res, 200, now ? out : { changed: out.changed });
+    }
+    throw new HttpError(405, 'Méthode non permise');
+  }
 
   // Journal de diagnostic : l'interface y note l'état des notifications (jamais de contenu de courriel),
   // pour qu'on puisse comprendre un problème en lisant les journaux du conteneur.
+  // Ce que la page a mesuré : une sorte de demande et un temps, jamais rien d'autre (voir public/vitesse.js).
+  if (p === '/api/vitesse' && req.method === 'POST') {
+    const b = await readJson(req, 4000), host = mailHost(ctx);
+    for (const x of (Array.isArray(b?.s) ? b.s : []).slice(0, 40)) if (Array.isArray(x)) speed.note(host, String(x[0]), Number(x[1]), { side: 'page' });
+    return json(res, 200, { ok: true });
+  }
+
   if (p === '/api/log' && req.method === 'POST') {
     const b = await readJson(req, 4000);
     const clean = (v, n) => String(v ?? '').replace(/[^\p{L}\p{N} .,:;()\/=+_'’-]/gu, '?').slice(0, n);
@@ -729,6 +762,9 @@ async function handleMail(req, res, url, p, ctx) {
   }
 
   if (p === '/api/jmap' && req.method === 'POST') {
+    // Une liste, un courriel, une recherche que la page chronomètre de son côté : la part de Harfang et du serveur de courriel.
+    const measured = measuredKind(req.headers['x-harfang-mesure']), t0 = Date.now();
+    if (measured) res.on('finish', () => { if (res.statusCode === 200) speed.note(mailHost(ctx), measured, Date.now() - t0, { who: userKey }); });
     if (imap) {
       const b = await readJson(req, 20e6);
       if (LOG_LEVEL >= LEVELS.debug) try { req.detail = b.methodCalls.map((c) => c[0]).join(','); } catch {}
@@ -925,7 +961,7 @@ function cannotStart(e) {
 const localModule = LOCAL ? await import('./lib/local.js') : null;
 const makeLocal = (deps) => { try { return localModule.createLocal(deps); } catch (e) { return cannotStart(e); } };
 const local = LOCAL ? makeLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, ipKey, takeTry, device, samePerson, renewable, devices, deviceApi, versions,
-  handleMail, handleFeeds, book, tasks, feeds, relay, bimi, translator, assistant, fileLinks, rules, once, toolsOf, signInAlert, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes }) : null;
+  handleMail, handleFeeds, book, tasks, feeds, relay, bimi, translator, spell, assistant, fileLinks, rules, sweeps, once, toolsOf, signInAlert, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes, speed }) : null;
 const store = local?.store ?? null;
 
 if (!LOCAL) (await import('./lib/backup.js')).createBackup({ dataDir: DATA_DIR, store: null, log });
@@ -1051,7 +1087,10 @@ async function stop(signal) {
   server.close();
   holds.flush(); // ceux qu'on pouvait encore annuler partent maintenant
   devices.flush();
+  speed.save();
   for (const res of live) res.end('retry: 5000\n\n');
+  // La mémoire des comptes IMAP (voir lib/memoire.js) : écrite avant de partir, quelques secondes au plus.
+  await Promise.race([Promise.all([imap, ...imapPool.values()].filter(Boolean).map((b) => b.flush())).catch(() => {}), new Promise((resolve) => setTimeout(resolve, 8000))]);
   const t0 = Date.now(), left = () => [...asked].filter((res) => !live.has(res)).length;
   while ((sends.size && Date.now() - t0 < 25e3) || (left() && Date.now() - t0 < 5e3)) await new Promise((resolve) => setTimeout(resolve, 40));
   process.exit(0);

@@ -1,6 +1,7 @@
 // Lire, chercher, trier : avertissements, réponses aux invitations, mots surlignés, sélection de tout un dossier, lecteur d'écran,
 // textes clairs, rappels d'agenda. Suite de scripts/ui-reseau.mjs.
 // Usage : npm run test:ui   (VERBOSE=1 pour le détail, UI_SLOW=6 pour imiter un poste lent)
+import fs from 'node:fs';
 import { pilot, HELP, PREFS, sleep } from './dev/pilote.mjs';
 
 const { browser, start, up, tmp, ok, chromeOnly, step: raw, crash, finish } = await pilot(9346);
@@ -315,5 +316,19 @@ try {
   await browser.open(B + '/', 3000);
   r = await step('sauvegardes', `await until(() => rows() > 3); $$('.top-actions .ibtn')[1].click(); await until(() => dlg()); byText('.set-tab', 'Administration').click(); await until(() => byText('.setting', 'Sauvegardes automatiques')); await wait(400); const bloc = byText('.setting.col', 'Sauvegardes automatiques'); const avant = bloc.textContent; $$('button', bloc).find((b) => /maintenant/.test(b.textContent)).click(); await until(() => bloc.querySelector('.acct-row'), 6000); const rang = bloc.querySelector('.acct-row').textContent, lien = bloc.querySelector('.acct-row a').getAttribute('href'); byText('button', 'Y revenir…', bloc).click(); await wait(400); const d = dlg(), champ = d.querySelector('input[type=password]'); champ.value = 'mauvais-mot-de-passe'; d.querySelector('form').requestSubmit(); await until(() => /incorrect/.test(d.textContent + toasts()), 8000); const refus = d.textContent + toasts(); await closeAll(); return { avant, rang, lien, refus };`);
   ok(/cette nuit/.test(r?.avant || '') && /20\d\d/.test(r.rang || '') && /^\/api\/admin\/backups\/harfang-/.test(r.lien || '') && /incorrect/.test(r.refus || ''), 'administration : sauvegardes automatiques, une tout de suite, et y revenir demande le mot de passe', r);
+  // La copie ailleurs : un dossier (ici, un dossier temporaire), le mot de passe Harfang pour confirmer ; elle se fait aussitôt.
+  const ailleurs = tmp('harfang-ailleurs-');
+  r = await step('copie ailleurs', `$$('.top-actions .ibtn')[1].click(); await until(() => dlg()); byText('.set-tab', 'Administration').click();
+    const bloc = await until(() => $$('.setting.col').find((x) => x.querySelector('.setting-label')?.firstChild?.textContent === 'Copie ailleurs' && x.querySelector('input')), 8000);
+    const [to] = bloc.querySelectorAll('input.field'), dav = bloc.querySelector('.two'), out = { cache: dav.hidden };
+    type(to, 'https://nas.exemple.test/dav'); out.webdav = !dav.hidden; to.value = ''; type(to, ${JSON.stringify(ailleurs)}); out.recache = dav.hidden;
+    type(bloc.querySelector('input[autocomplete=current-password]'), 'essais-interface-1');
+    byText('button', 'Enregistrer', bloc).click();
+    await until(() => /Dernière copie/.test(bloc.textContent), 12000);
+    out.etat = bloc.querySelector('p.muted')?.textContent || ''; out.boutons = $$('button', bloc).map((b) => b.textContent).join();
+    await closeAll(); return out;`);
+  const copies = fs.readdirSync(ailleurs);
+  ok(r?.cache && r.webdav && r.recache && /Dernière copie/.test(r.etat) && /Copier maintenant/.test(r.boutons) && /Ne plus copier/.test(r.boutons) && copies.some((f) => /^harfang-\d{4}-\d\d-\d\d\.tar\.gz$/.test(f)),
+    'administration : la copie ailleurs se règle, et se fait tout de suite', { r, copies });
 } catch (e) { crash(e); }
 await finish();

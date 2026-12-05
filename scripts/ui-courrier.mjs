@@ -25,9 +25,9 @@ const MORE = HELP + `
 const step = (label, body) => raw(label, body, MORE);
 
 try {
-  start('scripts/mock-jmap.mjs', { MOCK_PORT: '18971', MOCK_LANG: 'fr', MOCK_CONTROL: '1', MOCK_LT_KEY: 'cle-essai', MOCK_LT_BATCH: '3', MOCK_IA_KEY: 'cle-ia' });
+  start('scripts/mock-jmap.mjs', { MOCK_PORT: '18971', MOCK_LANG: 'fr', MOCK_CONTROL: '1', MOCK_LT_KEY: 'cle-essai', MOCK_LT_BATCH: '3', MOCK_IA_KEY: 'cle-ia', MOCK_GR_USER: 'essai', MOCK_GR_KEY: 'cle-correcteur' });
   start('server.js', { PORT: '18970', JMAP_URL: 'http://127.0.0.1:18971', IMAP_HOST: '', DATA_DIR: tmp('harfang-courrier-'), LOG_LEVEL: 'off',
-    TRANSLATE_URL: 'http://127.0.0.1:18971/lt', TRANSLATE_KEY: 'cle-essai', ASSISTANT_URL: 'http://127.0.0.1:18971/ia/v1', ASSISTANT_MODEL: 'essai-ia', ASSISTANT_KEY: 'cle-ia' });
+    TRANSLATE_URL: 'http://127.0.0.1:18971/lt', TRANSLATE_KEY: 'cle-essai', ASSISTANT_URL: 'http://127.0.0.1:18971/ia/v1', ASSISTANT_MODEL: 'essai-ia', SPELLCHECK_URL: 'http://127.0.0.1:18971/gr', SPELLCHECK_USER: 'essai', SPELLCHECK_KEY: 'cle-correcteur', ASSISTANT_KEY: 'cle-ia' });
   await up(18971); await up(18970);
   const A = 'http://127.0.0.1:18970';
   await browser.viewport(1360, 860); await browser.open(A + '/', 900);
@@ -721,6 +721,132 @@ try {
     'chercher en le disant : la phrase remplit la recherche avancée, qu’on relit avant de la lancer ; une demande incomprise se dit', r);
   ok(heard.length === 2 && heard.every((x) => /^You turn a request for emails/.test(x.system) && /Today is \d{4}-\d{2}-\d{2}/.test(x.system)) && heard[1].user === 'les factures de Paul depuis septembre avec pièces jointes',
     '… au modèle : la phrase seule, et la date du jour', heard.map((x) => x.user));
+
+  // ----- faire le ménage : pour un expéditeur, garder le plus récent ou les derniers jours ; « Annuler » ; la liste des réglages -----
+  r = await step('faire le ménage', `
+    clearToasts(); await closeAll();
+    const ago = (d) => new Date(Date.now() - d * 86400e3).toISOString(), promo = [{ name: 'Boutique Ménage', email: 'promo@menage.test' }];
+    for (const [s, d, kw] of [['Promo du jour', 0.01, {}], ['Promo d’hier', 1, {}], ['Promo marquée', 5, { $flagged: true }], ['Promo du mois', 20, {}]]) await make({ subject: s, from: promo, receivedAt: ago(d) }, 'm-inbox', kw);
+    refresh(); await until(() => row('Promo du jour'), 9000);
+    const where = async () => { const r = await jm([['Email/query', { accountId: 'a1', filter: { from: 'promo@menage.test' } }, 'q'], ['Email/get', { accountId: 'a1', '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['subject', 'mailboxIds'] }, 'e']]); return Object.fromEntries(r[1][1].list.map((m) => [m.subject, Object.keys(m.mailboxIds).join()])); };
+    const open = async (subject) => { row(subject).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 })); (await item('Faire le ménage…')).click(); return until(() => dlg()?.classList.contains('tidy-dlg') && dlg()); };
+    const out = {};
+    // 1. Garder seulement le plus récent, vers la corbeille ; puis « Annuler ».
+    let d = await open('Promo d’hier');
+    out.texte = d.querySelector('.dlg-body p').textContent; out.choix = $$('.tidy-choices label', d).map((l) => l.textContent.trim()); out.vers = $$('select:not(.tidy-days) option', d).map((o) => o.textContent.trim()).slice(0, 2);
+    d.querySelector('input[value=latest]').click(); byText('.dlg-actions button', 'Faire le ménage', d).click();
+    await until(() => /Ménage fait/.test(toasts()), 8000); out.avis = toasts(); out.apres = await where();
+    out.liste = await until(() => !row('Promo d’hier') && !row('Promo du mois') && rows(), 6000) && { jour: !!row('Promo du jour'), marquee: !!row('Promo marquée') };
+    byText('.toast button', 'Annuler').click(); await until(() => /Ménage annulé/.test(toasts()), 6000);
+    out.annule = await where(); out.garde = (await api('/api/menage', null, 'GET')).list.length;
+    // 2. Garder seulement les dix derniers jours, vers les archives : gardé, il se voit dans Paramètres → Règles, et s'y retire.
+    clearToasts(); d = await open('Promo du jour');
+    d.querySelector('.tidy-days').value = '10'; d.querySelector('.tidy-days').dispatchEvent(new Event('change', { bubbles: true }));
+    const to = d.querySelector('select:not(.tidy-days)'); to.value = [...to.options].find((o) => /Archives/.test(o.textContent)).value;
+    out.jours = d.querySelector('input[value=days]').checked; byText('.dlg-actions button', 'Faire le ménage', d).click();
+    await until(() => /Ménage fait/.test(toasts()), 8000); out.avis2 = toasts(); out.apres2 = await where(); clearToasts();
+    await settings('Règles'); const box = await until(() => $('.tidy-list .item', dlg()), 6000);
+    out.reglage = box?.textContent; box.querySelector('.ibtn').click(); await until(() => /Ménage retiré/.test(toasts()), 6000);
+    out.vide = $('.tidy-list', dlg()).textContent; out.garde2 = (await api('/api/menage', null, 'GET')).list.length; await closeAll();
+    // 3. Le menu « ⋯ » d'un message le propose aussi ; pas pour un message qu'on a envoyé.
+    await show('Promo du jour');
+    $$('.msg-actions .ibtn').find((b) => b.getAttribute('aria-label') === 'Autres actions').click(); out.lecteur = !!(await item('Faire le ménage…')); await closeAll();
+    byText('.nav [role=treeitem]', 'Éléments envoyés')?.click(); await until(() => rows(), 6000); await wait(300);
+    $('.rows .row:not(.skel)').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 })); await until(() => $('.menu'));
+    out.envoyes = !!$$('.menu button, .menu [role=menuitem]').find((x) => x.textContent.includes('Faire le ménage')); await closeAll();
+    $$('.folder').find((f) => /Boîte de réception/.test(f.textContent)).click(); await until(() => rows() > 3, 6000);
+    return out;`);
+  ok(r?.texte === 'Les messages de Boutique Ménage <promo@menage.test> dans « Boîte de réception » :' && r.choix.join('|').startsWith('Tout ranger, maintenant|Tout ranger, maintenant et à l’avenir|Garder seulement le plus récent|Garder seulement ceux des derniers')
+    && r.vers.join() === 'Éléments supprimés,Archives', 'faire le ménage : depuis le clic droit, pour l’expéditeur et ce dossier ; quatre choix ; la corbeille puis les archives d’abord', r);
+  ok(/Ménage fait : 2 messages rangés dans « Éléments supprimés »/.test(r?.avis) && r.apres['Promo du jour'] === 'm-inbox' && r.apres['Promo marquée'] === 'm-inbox' && r.apres['Promo d’hier'] === 'm-trash' && r.apres['Promo du mois'] === 'm-trash'
+    && r.liste?.jour && r.liste.marquee, '… garder le plus récent : le reste part à la corbeille, sauf le message marqué d’un indicateur ; la liste suit', r);
+  ok(Object.values(r?.annule || {}).every((x) => x === 'm-inbox') && r.garde === 0, '… « Annuler » remet tout, et le ménage n’est plus gardé', r);
+  ok(r?.jours && /Ménage fait : 1 message rangé dans « Archives »/.test(r.avis2) && r.apres2['Promo du mois'] === 'm-archive' && r.apres2['Promo d’hier'] === 'm-inbox'
+    && /promo@menage\.test/.test(r.reglage) && /garder les 10 derniers jours ; le reste dans « Archives »/.test(r.reglage) && /Aucun ménage gardé/.test(r.vide) && r.garde2 === 0,
+    '… garder les dix derniers jours, vers les archives : gardé, il se lit dans Paramètres → Règles, et s’y retire', r);
+  ok(r?.lecteur && !r.envoyes, '… le menu « ⋯ » d’un message le propose aussi ; pas dans les éléments envoyés', r);
+
+  // ----- le correcteur (le faux LanguageTool de mock-jmap.mjs) : souligner sans toucher au texte ; un clic, F7 ; remplacer,
+  // ignorer, le dictionnaire ; pas le message cité ; la panne ; l'éteindre -----
+  const grChecks = async () => (await (await fetch('http://127.0.0.1:18971/essai?correcteur')).json()).filter((q) => q.text != null);
+  await fetch('http://127.0.0.1:18971/essai?correcteur-vide');
+  r = await step('le correcteur', `
+    clearToasts(); await closeAll();
+    const ui = await module('ui.js'), hl = (k) => CSS.highlights.get('ortho-' + k)?.size || 0, out = {};
+    ui.prefs.spellWords = []; ui.prefs.spell = 'on'; ui.savePrefs();
+    const hit = (ed, word, k = 2) => {
+      const w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) { const i = n.data.indexOf(word); if (i < 0) continue; const r = document.createRange(); r.setStart(n, i + k); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; }
+      return false;
+    };
+    const click = (ed, word, k) => { hit(ed, word, k); ed.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); return until(() => $('.spell-card'), 3000); };
+    // 1. On écrit : orthographe, grammaire, style, soulignés ; le texte n'a pas bougé ; celui du navigateur se tait.
+    $('.compose-btn').click(); const ed = await until(() => $('.comp-editor')); ed.focus();
+    document.execCommand('insertText', false, 'Bonjuor Léa, voici le le mesage , merci.'); const before = ed.innerHTML;
+    out.marks = await until(() => hl('spell') === 2 && hl('grammar') === 1 && hl('style') === 1 && [hl('spell'), hl('grammar'), hl('style')], 9000);
+    out.same = ed.innerHTML === before; out.native = ed.spellcheck;
+    // 2. Un clic sur « mesage » : la carte ; « message » le remplace, comme tapé.
+    let card = await click(ed, 'mesage');
+    out.card = card && { kind: card.dataset.kind, say: $('.spell-say', card).textContent, fixes: $$('.spell-fix', card).map((b) => b.textContent), acts: $$('.spell-acts button', card).map((b) => b.textContent) };
+    byText('.spell-fix', 'message', card)?.click();
+    out.fixed = await until(() => !$('.spell-card') && /le le message ,/.test(editorText()) && editorText(), 3000); out.left = hl('spell');
+    // 3. F7 : la faute au curseur, le focus dans la carte ; encore F7, la suivante ; Échap rend le texte.
+    await wait(1600); ed.focus(); hit(ed, 'Bonjuor', 0); key('F7');
+    card = await until(() => $('.spell-card'), 3000);
+    out.f7 = card && { kind: card.dataset.kind, focus: document.activeElement?.textContent, inside: card.contains(document.activeElement) };
+    key('F7'); card = await until(() => $('.spell-card')?.dataset.kind === 'grammar' && $('.spell-card'), 3000); out.f7b = card?.dataset.kind;
+    key('Escape'); out.closed = !!(await until(() => !$('.spell-card'), 2000)); out.back = document.activeElement === ed;
+    // 4. « Ignorer » le mot répété ; « Ajouter au dictionnaire » le mot mal écrit : plus soulignés, même vérifiés de nouveau.
+    card = await click(ed, 'le le', 1); out.grammarActs = card && $$('.spell-acts button', card).map((b) => b.textContent);
+    byText('.spell-acts button', 'Ignorer', card)?.click(); out.ignored = !!(await until(() => hl('grammar') === 0, 2000));
+    card = await click(ed, 'Bonjuor'); byText('.spell-acts button', 'Ajouter au dictionnaire', card)?.click();
+    out.learned = !!(await until(() => hl('spell') === 0 && /« Bonjuor » est dans votre dictionnaire/.test(toasts()), 3000)); out.words = [...ui.prefs.spellWords];
+    hit(ed, 'merci.', 6); document.execCommand('insertText', false, ' Bonjuor le le , encore.');
+    out.again = await until(() => hl('style') === 2 && [hl('spell'), hl('grammar'), hl('style')], 9000);
+    await shut();
+    // 5. Une réponse : seul ce qu'on écrit part au correcteur, pas le message cité.
+    await receive('Question au correcteur', { ...text('Bonjuor, as-tu reçu le mesage ?'), from: [{ name: 'Lise', email: 'lise@exemple.test' }] });
+    $('.msg-actions .ibtn[aria-label="Répondre"]').click();
+    const ed2 = await until(() => $('.comp-editor .harfang-cite') && $('.comp-editor')); ed2.focus();
+    document.execCommand('insertText', false, 'Oui, merci pour le mesage reçu.');
+    out.reply = await until(() => hl('spell') === 1 && hl('spell'), 9000);
+    await shut();
+    return out;`);
+  const grSent = await grChecks();
+  // Le correcteur en panne (les trois prochaines demandes échouent), puis éteint.
+  await fetch('http://127.0.0.1:18971/essai?correcteur-panne=3');
+  const r2 = await step('le correcteur en panne, puis éteint', `
+    clearToasts(); await closeAll();
+    const ui = await module('ui.js'), hl = (k) => CSS.highlights.get('ortho-' + k)?.size || 0, out = {};
+    // 6. En panne : celui du navigateur reprend, et c'est dit (une fois).
+    $('.compose-btn').click(); const ed3 = await until(() => $('.comp-editor')); ed3.focus();
+    document.execCommand('insertText', false, 'Voici un autre mesage pour vous.');
+    out.down = await until(() => /Le correcteur ne répond pas/.test(toasts()) && ed3.spellcheck === true && hl('spell') === 0, 9000) && true;
+    await shut();
+    // 7. Paramètres → Rédaction : le correcteur et le dictionnaire ; éteint, il ne demande plus rien.
+    await settings('Rédaction');
+    const sw = $('input[data-pref=spell]', dlg()), words = $('.spell-words', dlg());
+    out.setting = { on: sw?.checked, words: words && $$('.item', words).map((x) => x.textContent) };
+    $('.spell-words .ibtn', dlg())?.click(); out.unlearned = !!(await until(() => !ui.prefs.spellWords.length && /Mot retiré : Bonjuor/.test(toasts()), 3000));
+    sw.click(); out.off = ui.prefs.spell; await closeAll();
+    $('.compose-btn').click(); const ed4 = await until(() => $('.comp-editor')); ed4.focus();
+    document.execCommand('insertText', false, 'Encore un mesage, merci.'); await wait(2500);
+    out.offState = { native: ed4.spellcheck, marks: hl('spell') + hl('grammar') + hl('style') };
+    await shut(); ui.prefs.spell = 'on'; ui.savePrefs();
+    return out;`);
+  const grAll = await grChecks();
+  ok(r?.marks?.join() === '2,1,1' && r.same && r.native === false, 'le correcteur : orthographe, grammaire et style soulignés pendant qu’on écrit, sans rien changer au texte ; celui du navigateur se tait', r);
+  ok(r?.card?.kind === 'spell' && /Faute de frappe/.test(r.card.say) && r.card.fixes.join() === 'message,ménage' && r.card.acts.join() === 'Ignorer,Ajouter au dictionnaire'
+    && r.fixed.startsWith('Bonjuor Léa, voici le le message , merci.') && r.left === 1, '… un clic sur une faute : ce qu’il en dit, par quoi la remplacer ; le remplacement se fait comme tapé', r);
+  ok(r?.f7?.kind === 'spell' && r.f7.inside && r.f7.focus === 'Bonjour' && r.f7b === 'grammar' && r.closed && r.back, '… F7 : la faute au curseur, le clavier dans la carte ; encore F7, la suivante ; Échap rend le texte', r);
+  ok(r?.grammarActs?.join() === 'Ignorer' && r.ignored && r.learned && r.words.join() === 'Bonjuor' && r.again?.join() === '0,0,2',
+    '… « Ignorer » et « Ajouter au dictionnaire » : plus soulignés, même vérifiés de nouveau', r);
+  const grFirst = grSent[0] || {}, grReply = grSent.find((q) => /Oui, merci pour le mesage reçu/.test(q.text));
+  ok(grFirst.text?.trim() === 'Bonjuor Léa, voici le le mesage , merci.' && grFirst.language === 'auto' && grFirst.motherTongue === 'fr' && /^[a-z]{2}-[A-Z]{2}(,[a-z]{2}-[A-Z]{2})*$/.test(grFirst.preferredVariants || '')
+    && grFirst.username === 'essai' && grFirst.apiKey === 'cle-correcteur' && r.reply === 1 && grReply && !/as-tu reçu|Lise|^--/m.test(grReply.text),
+    '… ce qui part au correcteur : le texte écrit, sans la signature ni le message cité, avec le compte du serveur', { grFirst, grReply });
+  ok(r2?.down && r2.setting?.on === true && r2.setting.words?.join() === 'Bonjuor' && r2.unlearned && r2.off === 'off' && r2.offState?.native === true && r2.offState.marks === 0
+    && !grAll.some((q) => /Encore un mesage/.test(q.text)), '… en panne, celui du navigateur reprend ; Paramètres → Rédaction l’éteint et montre le dictionnaire ; éteint, il ne demande plus rien', { r2, n: grAll.length });
 
   // ----- la rédaction dans sa propre fenêtre (en dernier : la page en change) -----
   r = await step('fenêtre de rédaction', `
