@@ -8,6 +8,9 @@
 import { h, t, toast, dialog, prefs, savePrefs } from './ui.js';
 
 export const NEWS = [
+  { version: '2026.12.12', items: [
+    { title: 'Plus de sécurité', text: 'Activer la validation en deux étapes, ou ajouter une clé d’accès sur une session ouverte depuis un moment, redemande maintenant votre mot de passe. Un courriel ne peut plus glisser d’image de pistage dans vos réponses, et le jeton Home Assistant se retire avec vos autres sessions quand vous changez de mot de passe.' },
+  ] },
   { version: '2026.12.11', items: [
     { title: 'L’intégration Home Assistant', text: 'Plus de YAML : dans Home Assistant, ajoutez l’intégration Harfang (par le Marketplace) avec l’adresse et le jeton que Harfang vous donne. Elle les vérifie, et redemande le jeton s’il est remplacé.', for: 'home', go: 'settings:maison' },
   ] },

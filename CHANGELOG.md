@@ -2,7 +2,7 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.12 — 9 décembre 2026
 
 Audit de sécurité et de fiabilité. · Security and reliability audit.
 
