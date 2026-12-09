@@ -21,7 +21,8 @@ import { pieces } from '../public/find.js';
 import { inviteOf } from '../public/rsvp.js';
 import { boxWanted, buttons, codeIn, excerpt, fromHtml, fromWanted, notice, quietNow } from '../public/notice.js';
 import { cleanLink } from '../public/liens.js';
-import { clientIp, ipKey, seenIp } from '../lib/connexions.js';
+import { clientIp, fromNearby, ipKey, seenIp } from '../lib/connexions.js';
+import { createHolds } from '../lib/holds.js';
 import { fieldOf, fillFields, firstName } from '../public/champs.js';
 import { rtfOf, unpackTnef } from '../public/tnef.js';
 import { makeSub, subIn, subOf, subRule, tagOf } from '../public/sousadresse.js';
@@ -1134,6 +1135,22 @@ try {
   const off = LINKS.filter(([a, b]) => cleanLink(a) !== b), moved = SAME.filter((a) => cleanLink(a) !== a);
   ok(!off.length, 'lien ouvert : sans paramètres de suivi (utm_, fbclid, gclid…), ni détour par Google, Facebook ou YouTube ; le reste tel qu’écrit', off.map(([a]) => a + ' → ' + cleanLink(a)));
   ok(!moved.length, '… mais un lien sans suivi ne bouge pas, ni les détours de sécurité (Safe Links), ni ce qui n’est pas une page web', moved.map((a) => a + ' → ' + cleanLink(a)));
+  { // Audit : un envoi annulé ne fait plus attendre sans fin ; les adresses de la maison ; les noms de fichiers qui se retournent.
+    class E extends Error { constructor(status, message) { super(message); this.status = status; } }
+    const hs = createHolds({ HttpError: E, log: () => {}, mask: (x) => x, track: () => {} });
+    let ran = false;
+    hs.add('p', 'aaaaaaaaaaaaaaaaaaaaaaaa', { seconds: 30, run: async () => { ran = true; return {}; } });
+    const waiting = hs.result('p', 'aaaaaaaaaaaaaaaaaaaaaaaa').then(() => 'envoyé', (e) => e.status);
+    ok(hs.cancel('p', 'aaaaaaaaaaaaaaaaaaaaaaaa') === true, 'envoi retenu : annulé');
+    const out = await Promise.race([waiting, new Promise((r) => setTimeout(() => r('toujours en attente'), 1500))]);
+    ok(out === 404 && !ran, '… et qui en attendait le résultat cesse d’attendre (il ne part pas)', out);
+    const { privateHost } = await import('../lib/agendas.js'), { cleanName } = await import('../lib/liens.js');
+    const homes = await Promise.all(['localhost', '127.0.0.1', '[::1]', '10.1.2.3', '169.254.169.254', '::ffff:172.16.1.1', '172.17.0.1'].map(privateHost));
+    ok(homes.every(Boolean) && !(await privateHost('203.0.113.300.invalid')) && !(await privateHost('8.8.8.8')), 'adresses de la maison, de ce serveur ou de Docker reconnues', homes);
+    ok(cleanName('photo\u202egpj.exe') === 'photogpj.exe' && cleanName('a\u2066b\u200f') === 'ab', 'un nom de fichier ne change plus de sens d’écriture');
+    const near = (peer, xff) => fromNearby({ socket: { remoteAddress: peer }, headers: xff ? { 'x-forwarded-for': xff } : {} });
+    ok(near('127.0.0.1') && near('10.9.8.7') && !near('203.0.113.9') && !near('127.0.0.1', '203.0.113.9') && near('127.0.0.1', '10.4.4.4'), 'premier lancement : d’où vient la demande (réseau de la maison ou Internet)');
+  }
   { // L'adresse IP de l'avis de nouvelle connexion : jamais un texte choisi par qui se connecte.
     const seen = (peer, xff) => seenIp({ socket: { remoteAddress: peer }, headers: xff === undefined ? {} : { 'x-forwarded-for': xff } });
     const CASES = [
@@ -1980,6 +1997,17 @@ try {
     const r = await signIn(lk, phone, LO), jar = cookieOf(r), sess = await (await lk.call('/api/session', { method: 'GET', cookie: false, headers: { Cookie: jar } })).json();
     const mail = await lk.call(`/api/a/${acc}/session`, { method: 'GET', cookie: false, headers: { Cookie: jar } });
     ok(r.status === 200 && /harfang-a-/.test(jar) && sess.user?.name === 'camille' && !sess.accounts?.[0]?.needsPassword && mail.status === 200, '… on entre avec elle, et les comptes de courriel s’ouvrent : elle a ouvert la clé de données de la personne', [r.status, mail.status]);
+    // Une session ouverte depuis un moment (ici, aussitôt) : une nouvelle clé redemande le mot de passe.
+    const late = launch(18942, { KEY_FRESH_TEST_MS: '1' }), LA = origin(18942);
+    await late.ready;
+    await late.call('/api/setup', { body: { username: 'camille', password: 'un-bon-mot-de-passe' } });
+    await new Promise((r) => setTimeout(r, 30));
+    const asks = (await (await late.call('/api/cles', { method: 'GET' })).json()).password, pc = fakeDevice({});
+    const offer = async () => (await late.call('/api/cles/creer', { body: {}, headers: LA })).json();
+    const bare = await late.call('/api/cles/enregistrer', { body: pc.create(await offer(), LA.Origin), headers: LA });
+    const given = await late.call('/api/cles/enregistrer', { body: { ...pc.create(await offer(), LA.Origin), password: 'un-bon-mot-de-passe' }, headers: LA });
+    ok(asks === true && bare.status === 403 && given.status === 200 && (await late.call('/api/session', { method: 'GET' })).status === 200,
+      '… sur une session plus vieille qu’un quart d’heure, une nouvelle clé redemande le mot de passe (sans fermer la session)', [asks, bare.status, given.status]);
     const viaIp = await lk.call('/api/cles/defi', { body: {}, headers: { Origin: 'http://127.0.0.1:18915' }, cookie: false });
     const wrongHandle = await signIn(lk, phone, LO, { userHandle: 'cXVlbHF1J3VuIGQnYXV0cmU' });
     await lk.call('/api/cles/retirer', { body: { id: [...tablet.creds.keys()][0] } });

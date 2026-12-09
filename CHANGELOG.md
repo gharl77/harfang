@@ -2,6 +2,50 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+Audit de sécurité et de fiabilité. · Security and reliability audit.
+
+- **Sécurité** :
+  - Une personne autre que l'administrateur ne peut plus donner, pour un compte de courriel, de contacts ou d'agenda, un
+    serveur du réseau de la maison ou ce serveur lui-même, sauf s'il est permis par son nom (ou avec `MAIL_PRIVATE=on`).
+    Les adresses annoncées par un serveur JMAP, ses redirections et celles d'un serveur CardDAV/CalDAV ne mènent plus au
+    réseau de la maison ni à un domaine étranger.
+  - Le premier lancement fait depuis Internet demande le code d'installation écrit au journal (ou `SETUP_CODE`).
+  - Activer la validation en deux étapes, et ajouter une clé d'accès sur une session ouverte depuis plus d'un quart
+    d'heure, redemandent le mot de passe.
+  - Le jeton Home Assistant est retiré avec les sessions (nouveau mot de passe, déconnexion des autres appareils,
+    réinitialisation).
+  - Un courriel ne peut plus glisser une image de pistage dans une réponse ou un transfert.
+  - Une invitation ne sert qu'une fois, même envoyée deux fois en même temps.
+  - Notifications : seuls les vrais services de notifications sont joints, sans suivre de redirection.
+  - Copie de sauvegarde WebDAV en `http` : seulement vers un serveur du réseau local.
+  - Les noms de fichiers envoyés en lien ne peuvent plus inverser leur sens d'affichage.
+  - Des limites contre les demandes démesurées : vérifications de mots de passe en file, logos BIMI, en-têtes d'un
+    courriel, lectures de messages en lot.
+- **Fiabilité** :
+  - Après « Annuler l'envoi », l'attente du résultat tournait sans fin et gardait les identifiants en mémoire.
+  - Un fuseau horaire invalide dans les réglages d'une personne bloquait le résumé du matin des suivantes.
+  - Transfert entre comptes : un message n'est jugé déjà copié que si sa taille concorde aussi.
+- **Security**:
+  - People other than the administrator can no longer give, for a mail, contacts or calendar account, a server on the
+    home network or this server itself, unless allowed by name (or with `MAIL_PRIVATE=on`). Addresses announced by a JMAP
+    server, its redirects and those of a CardDAV/CalDAV server no longer lead to the home network or a foreign domain.
+  - A first launch done from the Internet asks for the setup code written in the log (or `SETUP_CODE`).
+  - Turning on two-step verification, and adding a passkey on a session opened more than a quarter of an hour ago, ask
+    for the password again.
+  - The Home Assistant token is removed along with sessions (new password, signing out other devices, reset).
+  - An email can no longer slip a tracking image into a reply or forward.
+  - An invitation works only once, even when sent twice at the same time.
+  - Notifications: only real push services are reached, without following redirects.
+  - WebDAV backup copy over `http`: only to a server on the local network.
+  - Names of files sent as links can no longer reverse their display direction.
+  - Limits against oversized requests: queued password checks, BIMI logos, email headers, batch message reads.
+- **Reliability**:
+  - After "Undo send", waiting for the result looped forever and kept the credentials in memory.
+  - An invalid time zone in one person's settings blocked the morning summary of the following ones.
+  - Transfer between accounts: a message counts as already copied only if its size matches too.
+
 ## 2026.12.11 — 5 décembre 2026
 
 - **Intégration Home Assistant** : Harfang s'ajoute depuis l'interface de Home Assistant, sans YAML (dépôt

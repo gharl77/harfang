@@ -55,7 +55,7 @@ export function renderLogin(about, message = '') {
   const code = h('input.field', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '12' });
   const codeRow = h('label.stack', { hidden: true }, h('span', t('Code de validation (ou code de secours)')), code);
   const local = about.mode === 'local', setup = local && about.setup;
-  const first = setup ? setupFields() : null;
+  const first = setup ? setupFields(!!about.setupCode) : null;
   const btn = h('button.btn.primary.block', { type: 'submit' }, setup ? t('Créer le compte administrateur') : t('Se connecter'));
   // Une clé d'accès (Face ID, Touch ID…) : en évidence sur un appareil qui s'en est déjà servi ici, discrète ailleurs.
   const withKey = async () => {
@@ -75,7 +75,7 @@ export function renderLogin(about, message = '') {
     try {
       if (setup) {
         if (first.pass.value !== first.again.value) throw new Error('Les deux mots de passe ne sont pas identiques');
-        await api('/api/setup', { method: 'POST', body: JSON.stringify({ username: first.user.value, display: first.display.value, password: first.pass.value, remember: remember30.checked }) });
+        await api('/api/setup', { method: 'POST', body: JSON.stringify({ username: first.user.value, display: first.display.value, password: first.pass.value, remember: remember30.checked, ...(first.code ? { code: first.code.value } : {}) }) });
         return location.reload();
       }
       if (local) { await api('/api/login', { method: 'POST', body: JSON.stringify({ username: user.value, password: pass.value, remember: remember30.checked, ...(code.value ? { code: code.value.trim() } : {}) }) }); return location.reload(); }

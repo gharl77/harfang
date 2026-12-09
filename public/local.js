@@ -404,12 +404,15 @@ export function accountDialog(existing = null, after = () => location.reload()) 
 }
 
 // ---------- écrans hors boîte : installation, bienvenue, compte en panne ----------
-export function setupFields() {
+// « code » : Harfang demande son code d'installation (installation faite depuis Internet).
+export function setupFields(code = false) {
   const user = h('input.field', { type: 'text', name: 'username', autocomplete: 'username', required: true, autocapitalize: 'none', spellcheck: 'false', minlength: '2', maxlength: '64' });
   const display = h('input.field', { type: 'text', autocomplete: 'name', maxlength: '120' });
   const pass = h('input.field', { type: 'password', autocomplete: 'new-password', required: true, minlength: '10' });
   const again = h('input.field', { type: 'password', autocomplete: 'new-password', required: true, minlength: '10' });
-  return { user, display, pass, again, els: [
+  const setup = code ? h('input.field', { type: 'text', name: 'setup-code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', required: true, maxlength: '100' }) : null;
+  return { user, display, pass, again, code: setup, els: [
+    setup && h('label.stack', h('span', t('Code d’installation')), h('small.muted', t('Il est écrit dans le journal de Harfang (docker logs harfang), à la ligne « installation.code ».')), setup),
     h('label.stack', h('span', t('Nom d’utilisateur')), user), h('label.stack', h('span', t('Votre nom')), display),
     h('label.stack', h('span', t('Mot de passe (10 caractères ou plus)')), pass), h('label.stack', h('span', t('Confirmez le mot de passe')), again)] };
 }
@@ -544,9 +547,12 @@ function totpSetting() {
         try { await api('/api/me/totp', { method: 'POST', body: JSON.stringify({ action: 'disable', password: pw.value }) }); L.user.totp = false; paint(); toast(t('Validation en deux étapes retirée')); } catch (e) { fail(e); }
       } }, t('Retirer'))));
     }
-    box.replaceChildren(head, h('div', h('button.btn', { type: 'button', onclick: async () => {
+    // Le mot de passe est redemandé, comme pour retirer la protection.
+    const pw = h('input.field', { type: 'password', autocomplete: 'current-password', placeholder: t('Mot de passe actuel'), 'aria-label': t('Mot de passe actuel') });
+    box.replaceChildren(head, h('div.two', pw, h('button.btn', { type: 'button', onclick: async () => {
       try {
-        const r = await api('/api/me/totp', { method: 'POST', body: JSON.stringify({ action: 'start' }) });
+        if (!pw.value) { pw.focus(); return toast(t('Saisissez votre mot de passe actuel.'), { error: true }); }
+        const r = await api('/api/me/totp', { method: 'POST', body: JSON.stringify({ action: 'start', password: pw.value }) });
         const code = h('input.field', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: '000000' });
         box.replaceChildren(head,
           h('p', t('1. Dans votre application d’authentification, lisez ce code avec l’appareil photo, ou saisissez la clé :')),

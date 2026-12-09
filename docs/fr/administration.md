@@ -154,6 +154,8 @@ Tout se règle par des variables d'environnement.
 | `TASKS` | `off` pour que Harfang ne s'occupe pas des [tâches](guide.md#tâches) : le module ne paraît alors que si le serveur JMAP les offre lui-même. Sinon, Harfang passe par le serveur d'agenda (CalDAV) s'il en garde, ou les garde lui-même. | — |
 | `RULES` | `off` pour que Harfang n'applique pas lui-même les règles, les expéditeurs bloqués et approuvés et la réponse d'absence quand le serveur de courriel n'en offre pas. | — |
 | `FEEDS` | `off` pour ne pas permettre de s'abonner à un agenda par son adresse (`.ics`). | — |
+| `SETUP_CODE` | Le code d'installation demandé au premier lancement fait depuis Internet ([Comptes locaux](#comptes-locaux-et-plusieurs-boîtes)). Sans lui, Harfang en tire un au hasard et l'écrit au journal. | (au hasard) |
+| `MAIL_PRIVATE` | `on` pour permettre à tous d'ajouter un serveur de courriel, de contacts ou d'agenda du réseau de la maison. | — |
 | `HOME_ASSISTANT` | `off` pour ne pas permettre à Home Assistant de lire la journée des personnes ([Home Assistant](#home-assistant)). Comptes locaux seulement. | — |
 | `FEEDS_PRIVATE` | `on` pour permettre de s'abonner à une adresse du réseau local (un serveur de la maison, par exemple). Par défaut, Harfang refuse d'aller chercher un agenda sur son propre réseau, redirections comprises : une adresse piégée ne doit pas lui servir à y frapper. | — |
 | `OFFLINE` | `off` pour ne pas offrir le [mode hors ligne](guide.md#hors-ligne) : aucun appareil ne garde alors de messages, et ce qu'un appareil gardait s'efface à sa prochaine ouverture. | — |
@@ -288,7 +290,8 @@ quelques expéditeurs choisis, événements et tâches du jour, messages « À f
 personne permet de qui, l'objet et les titres. Seule l'empreinte du jeton est gardée (réglages de la base) ; huit jetons
 refusés de suite depuis une même adresse bloquent celle-ci dix minutes (journal : `maison.refus`). Les chiffres viennent
 des comptes à l'écoute (notifications application fermée) ; une journée lue il y a plus de dix minutes est relue pour la
-fois suivante. `HOME_ASSISTANT=off` ferme cette porte. Derrière un proxy inverse, `/api/maison` doit passer comme le reste
+fois suivante. Le jeton suit les sessions de la personne : changer son mot de passe, « Déconnecter les autres appareils »
+ou une réinitialisation par l'administrateur le retirent (Home Assistant demande alors le nouveau). `HOME_ASSISTANT=off` ferme cette porte. Derrière un proxy inverse, `/api/maison` doit passer comme le reste
 de `/api/`. Home Assistant le lit par l'[intégration Harfang](https://github.com/gharl77/harfang-homeassistant), installée
 depuis son Marketplace.
 
@@ -486,7 +489,10 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
 ![Premier lancement](../images/fr/premier-lancement.jpg)
 
 - **Premier lancement** : la première personne qui ouvre Harfang crée le compte **administrateur**. Faites-le
-  dès le démarrage du conteneur.
+  dès le démarrage du conteneur. Depuis le réseau de la maison, rien d'autre n'est demandé ; depuis Internet
+  (par le proxy inverse), Harfang demande aussi son **code d'installation**, écrit dans son journal tant
+  qu'aucun compte n'existe (`docker logs harfang`, ligne `installation.code`), ou celui que vous fixez par
+  `SETUP_CODE`. Ainsi, personne d'autre ne prend la place de l'administrateur d'un Harfang tout neuf.
 - **Personnes** : l'administrateur crée les autres dans **Paramètres → Administration**, et peut changer leur
   rôle, les désactiver, réinitialiser leur mot de passe ou les supprimer. Le dernier administrateur ne peut
   pas se retirer ses propres droits.
@@ -496,8 +502,11 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
   courriel des autres.
 - **Serveurs permis** : par défaut, chacun peut ajouter n'importe quel serveur. Dans **Paramètres →
   Administration**, l'administrateur peut limiter les autres à une liste de noms de serveurs. Rappelez-vous
-  que Harfang se connecte aux serveurs que les gens saisissent : sur une installation partagée, une liste
-  évite qu'on le dirige vers des machines de votre réseau interne.
+  que Harfang se connecte aux serveurs que les gens saisissent. Une adresse du réseau de la maison ou de ce
+  serveur lui-même (routeur, Home Assistant, Docker…) est de toute façon refusée aux personnes autres que
+  l'administrateur, sauf si son nom figure dans cette liste (une adresse IP s'y écrit aussi), ou avec
+  `MAIL_PRIVATE=on`. Les adresses qu'un serveur JMAP annonce, et ses redirections, ne mènent pas non plus
+  au réseau de la maison, à moins que ce serveur y soit lui-même.
 - **Invitations** : plutôt que de choisir vous-même le mot de passe de quelqu'un, créez un lien d'invitation
   dans **Paramètres → Administration**. La personne choisit son nom d'utilisateur et son mot de passe ; le lien
   sert une fois et expire après sept jours.

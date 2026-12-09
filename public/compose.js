@@ -177,7 +177,7 @@ export function createComposer(ctx) {
       // Copie de secours : ce qui n'avait pas pu être enregistré. Le brouillon d'alors a pu changer depuis : on le vérifiera.
       const own = new Set((rescue.pics || []).map((x) => x.blobId));
       for (const id of own) c.pics.set(id, { blobId: id });
-      Object.assign(c, { mode: rescue.mode, to: rescue.to || [], cc: rescue.cc || [], bcc: rescue.bcc || [], subject: rescue.subject || '', html: sanitize(rescue.html || '', { images: 'hold', own }), atts: rescue.atts || [],
+      Object.assign(c, { mode: rescue.mode, to: rescue.to || [], cc: rescue.cc || [], bcc: rescue.bcc || [], subject: rescue.subject || '', html: sanitize(rescue.html || '', { images: 'hold', own, held: true }), atts: rescue.atts || [],
         refs: rescue.refs || null, draftId: rescue.draftId || null, orig: rescue.origId ? { id: rescue.origId } : null, doubt: !!rescue.draftId, nudge: rescue.nudge > Date.now() ? rescue.nudge : 0, old: (rescue.old || []).filter(Boolean),
         importance: ['high', 'low'].includes(rescue.importance) ? rescue.importance : '', receipt: !!rescue.receipt });
       c.identityId = ids.find((i) => i.id === rescue.identityId)?.id || c.identityId;
@@ -388,7 +388,7 @@ export function createComposer(ctx) {
         const name = await promptDialog(t('Nouveau modèle'), t('Nom du modèle'));
         if (!name) return;
         // Ses images y sont écrites en entier : il s'insère ainsi sur tous les appareils, même dans un an.
-        const { html, lost } = await lasting(editor.innerHTML), clean = sanitize(html, { images: 'show' });
+        const { html, lost } = await lasting(editor.innerHTML), clean = sanitize(html, { images: 'show', held: true });
         if (clean.length > prefsRoom()) return toast(t(FULL), { error: true });
         prefs.templates = [...prefs.templates.filter((x) => x.name !== name), { name, html: clean }];
         savePrefs(); toast(t('Modèle « {0} » enregistré', name));
@@ -404,7 +404,7 @@ export function createComposer(ctx) {
       if (lost) toast(t('Une image du texte n’a pas pu être reprise.'), { error: true });
       const filled = fillFields(html, fieldValues());
       editor.focus();
-      document.execCommand('insertHTML', false, sanitize(filled.html, { images: 'show' }));
+      document.execCommand('insertHTML', false, sanitize(filled.html, { images: 'show', held: true }));
       touch();
       if (!filled.left.length) return;
       // Ce qui reste à remplir : le premier champ est choisi, on tape par-dessus.

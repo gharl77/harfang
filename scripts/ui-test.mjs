@@ -311,6 +311,8 @@ try {
     out.reordered = $$('.acct-list .acct-row b').map((b) => b.textContent);
     out.rail = $$('.rail .acct .acct-name').map((x) => x.textContent);
     $('.set-tab[data-key="profile"]').click(); await wait(400);
+    // L'activation redemande le mot de passe.
+    type(byText('.settings2 button', 'deux étapes').parentElement.querySelector('input[type=password]'), 'essais-interface-1');
     byText('.settings2 button', 'deux étapes').click();
     out.qr = !!(await until(() => $('.qr svg path')));
     out.key = $('.totp-key')?.textContent.replace(/\\s/g, '').length;

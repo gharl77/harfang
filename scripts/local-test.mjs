@@ -57,7 +57,7 @@ http.createServer((q, s) => { const chunks = []; q.on('data', (c) => chunks.push
   s.writeHead(200, { 'Content-Type': 'text/event-stream' });
   s.end(`data: ${JSON.stringify({ choices: [{ delta: { content: '- ' + (/^Subject: (.*)$/m.exec(said)?.[1] || '?') } }] })}\n\ndata: [DONE]\n\n`);
 }); }).listen(IAP, '127.0.0.1');
-start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error', PUSH_TEST_ENDPOINT: `http://127.0.0.1:${PUSH}/`, MORNING_TICK_TEST: '1000',
+start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error', SETUP_CODE: 'code-essai', PUSH_TEST_ENDPOINT: `http://127.0.0.1:${PUSH}/`, MORNING_TICK_TEST: '1000',
   ASSISTANT_URL: `http://127.0.0.1:${IAP}/v1`, ASSISTANT_MODEL: 'essai-local',
   PUBLIC_URL: BASE, OAUTH_TEST_AUTH: `http://127.0.0.1:${OAUTH}/authorize`, OAUTH_TEST_TOKEN: `http://127.0.0.1:${OAUTH}/token`, OAUTH_TEST_IMAP_PORT: String(IMAP), OAUTH_TEST_SMTP_PORT: '11025', OAUTH_TEST_DAV: DAVURL });
 for (let i = 0; i < 60 && !(await reachable(PORT) && await reachable(MOCK)); i++) await new Promise((r) => setTimeout(r, 100));
@@ -98,7 +98,12 @@ const pushDevice = async (name) => {
 try {
   const admin = client(), anna = client(), nobody = client();
   let [st, r] = await admin('GET', '/api/about');
-  ok(r.mode === 'local' && r.setup === true, 'premier lancement : installation proposée', JSON.stringify(r));
+  ok(r.mode === 'local' && r.setup === true && !r.setupCode, 'premier lancement : installation proposée', JSON.stringify(r));
+  // Depuis Internet (ici, derrière un mandataire local qui le dit), le code d'installation est demandé.
+  const far = { 'X-Harfang': '1', 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.9' }, farSetup = (body) => fetch(BASE + '/api/setup', { method: 'POST', headers: far, body: JSON.stringify(body) });
+  ok((await (await fetch(BASE + '/api/about', { headers: far })).json()).setupCode === true, 'premier lancement depuis Internet : le code est annoncé');
+  ok((await farSetup({ username: 'intrus', password: 'un-autre-mot-de-passe' })).status === 403 && (await farSetup({ username: 'intrus', password: 'un-autre-mot-de-passe', code: 'mauvais' })).status === 403,
+    'premier lancement depuis Internet : sans le bon code, refusé');
   [st] = await admin('POST', '/api/setup', { username: 'camille', password: 'court' });
   ok(st === 400, 'mot de passe trop court refusé', st);
   [st] = await admin('POST', '/api/setup', { username: 'camille', display: 'Camille', password: 'un-bon-mot-de-passe' });
@@ -549,6 +554,11 @@ try {
   ok((await anna('POST', '/api/login', { username: 'anna', password: 'mot-de-passe-anna' }))[0] === 200, 'connexion de la nouvelle personne');
   ok((await anna('GET', '/api/admin/users'))[0] === 403, 'administration réservée à l’administrateur');
   ok((await anna('GET', `/api/a/${jm.id}/session`))[0] === 404 && (await anna('DELETE', `/api/accounts/${jm.id}`))[0] === 404, 'les comptes de courriel d’autrui sont invisibles');
+  // Un serveur du réseau local (ou ce serveur lui-même) : seulement si l'administrateur le permet par son nom.
+  [st, r] = await anna('POST', '/api/accounts', { kind: 'jmap', title: 'Le mien', url: `http://localhost:${MOCK}`, username: 'demo@exemple.test', password: 'demo' });
+  ok(st === 403 && /réseau local/.test(r?.error || ''), 'adresse locale refusée aux autres personnes', JSON.stringify(r));
+  ok((await anna('POST', '/api/accounts', { kind: 'imap', title: 'Le mien', imapHost: '169.254.169.254', username: 'x', password: 'x' }))[0] === 403, 'adresse interne refusée aux autres personnes');
+  await admin('PUT', '/api/admin/settings', { servers: 'any', allowed: ['127.0.0.1'] });
   [st, r] = await anna('POST', '/api/accounts', { kind: 'jmap', title: 'Le mien', url: `http://127.0.0.1:${MOCK}`, username: 'demo@exemple.test', password: 'demo' });
   const hers = r?.account;
   ok(st === 201, 'chacun ajoute ses propres comptes');
@@ -644,7 +654,8 @@ try {
   // Validation en deux étapes
   const unb32 = (t) => { let bits = ''; for (const ch of t) bits += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(ch).toString(2).padStart(5, '0'); return Buffer.from(bits.match(/.{8}/g).map((x) => parseInt(x, 2))); };
   const codeFor = (secret, shift = 0) => { const m = Buffer.alloc(8); m.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + shift)); const mac = crypto.createHmac('sha1', unb32(secret)).update(m).digest(), o = mac[19] & 15; return String((mac.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0'); };
-  [st, r] = await anna('POST', '/api/me/totp', { action: 'start' });
+  ok((await anna('POST', '/api/me/totp', { action: 'start' }))[0] === 403, 'deux étapes : l’activation redemande le mot de passe');
+  [st, r] = await anna('POST', '/api/me/totp', { action: 'start', password: 'reinitialise-par-admin' });
   const secret = r.secret;
   ok(st === 200 && /^[A-Z2-7]{32}$/.test(secret) && r.uri.startsWith('otpauth://totp/Harfang:anna'), 'deux étapes : secret proposé', JSON.stringify(r));
   ok((await anna('POST', '/api/me/totp', { action: 'confirm', code: '000000' }))[0] === 422, 'deux étapes : mauvais code refusé');

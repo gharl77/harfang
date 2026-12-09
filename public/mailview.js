@@ -300,7 +300,7 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}${terms.length ? '::highlig
     for (const ev of ['load', 'error']) doc.addEventListener(ev, fit, true);
     // Le lien est nettoyé le temps qu'il s'ouvre (clic, clic du milieu, menu du lien), puis redevient celui du message.
     const clean = (ev) => {
-      const a = cleanLinks && ev.target.closest?.('a[href]'), href = a ? (a.getAttribute('href') || '').trim() : '';
+      const a = cleanLinks && ev.target.closest?.('a[href], area[href]'), href = a ? (a.getAttribute('href') || '').trim() : '';
       if (!/^https?:/i.test(href)) return;
       const to = cleanLink(href);
       if (to === href) return;
@@ -311,7 +311,8 @@ pre{white-space:pre-wrap}.plain{white-space:pre-wrap}${terms.length ? '::highlig
     doc.addEventListener('auxclick', clean);
     doc.addEventListener('contextmenu', clean);
     doc.addEventListener('click', (ev) => {
-      const a = ev.target.closest?.('a[href]');
+      // (Une zone d'image cliquable, « area », est un lien comme un autre.)
+      const a = ev.target.closest?.('a[href], area[href]');
       if (!a) return;
       const href = (a.getAttribute('href') || '').trim();
       if (/^mailto:/i.test(href)) { ev.preventDefault(); onMailto?.(href); }
@@ -417,8 +418,12 @@ const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAA
 // relais du serveur ; l'adresse d'origine reste notée, pour l'envoi). Une image déjà relayée le reste.
 // « own » : les pièces de ce message. Une image qui en désigne une autre n'est pas la sienne : un courriel malveillant
 // s'en servirait pour faire joindre à la réponse une pièce de la personne.
-export function sanitize(html, { images = 'drop', own = null } = {}) {
+// « held » : ce texte vient de l'éditeur de Harfang lui-même (sauvegarde de secours, modèle) ; ses images gardées sans être chargées y
+// portent leur adresse d'origine (« data-harfang-src »). Venue d'ailleurs, cette marque est retirée : un courriel s'en servirait pour
+// glisser dans la réponse ou le transfert l'image de son choix, chargée chez les destinataires.
+export function sanitize(html, { images = 'drop', own = null, held = false } = {}) {
   const doc = unnamed(new DOMParser().parseFromString(String(html || ''), 'text/html'));
+  if (!held) doc.querySelectorAll('[data-harfang-src]').forEach((n) => n.removeAttribute('data-harfang-src'));
   inlineRules(doc);
   doc.querySelectorAll(DROP).forEach((n) => n.remove());
   doc.querySelectorAll(UNWRAP).forEach((n) => n.replaceWith(...n.childNodes));

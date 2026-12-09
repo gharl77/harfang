@@ -151,8 +151,8 @@ async function drop(id) {
 
 // Activer une clé sur cet appareil. Rend { key } (prête), { pending: id } (il faut confirmer une seconde fois), { already: true } (cet
 // appareil a déjà une clé de la personne : on peut la remettre à jour), ou null si la personne a renoncé. « ready » : le défi, s'il
-// a été demandé d'avance.
-async function addKey(ready = null) {
+// a été demandé d'avance. « password » : le mot de passe, quand Harfang le redemande (session ouverte depuis un moment).
+async function addKey(ready = null, password = '') {
   const r = ready || await api('/api/cles/creer', { method: 'POST', body: '{}' });
   const cred = await ask(() => navigator.credentials.create({ publicKey: {
     challenge: bin(r.challenge), rp: r.rp, user: { id: bin(r.user.id), name: r.user.name, displayName: r.user.displayName },
@@ -169,7 +169,7 @@ async function addKey(ready = null) {
   let out;
   try {
     out = await api('/api/cles/enregistrer', { method: 'POST', body: JSON.stringify({ id: cred.id, clientDataJSON: b64(res.clientDataJSON), authenticatorData: b64(res.getAuthenticatorData()),
-      publicKey: b64(pk), publicKeyAlgorithm: res.getPublicKeyAlgorithm(), prf, label: deviceLabel() }) });
+      publicKey: b64(pk), publicKeyAlgorithm: res.getPublicKeyAlgorithm(), prf, label: deviceLabel(), ...(password ? { password } : {}) }) });
   } catch (e) { signal('signalUnknownCredential', { rpId: r.rp.id, credentialId: cred.id }); throw e; }
   remember(cred.id);
   return out.key ? { key: out.key } : { pending: out.id };
@@ -179,7 +179,9 @@ async function addKey(ready = null) {
 export function keysSetting() {
   const box = h('div.setting.col', { id: 'cles' });
   const head = h('span.setting-label', t('Clés d’accès'), h('small', t('Entrez dans Harfang sans mot de passe : {0} suffit, sur les appareils où vous l’activez. Votre visage ou votre empreinte ne quittent pas l’appareil, et le mot de passe reste toujours possible.', keyName())));
-  let keys = [], busy = false;
+  let keys = [], busy = false, needPw = false;
+  // Sur une session ouverte depuis un moment, Harfang redemande le mot de passe avant de garder une nouvelle clé.
+  const pw = h('input.field', { type: 'password', autocomplete: 'current-password', placeholder: t('Mot de passe actuel'), 'aria-label': t('Mot de passe actuel') });
   // Le défi d'une nouvelle clé, demandé d'avance (voir « ahead »).
   const make = ahead(() => api('/api/cles/creer', { method: 'POST', body: '{}' }));
   // Un bouton qui attend la fin de son action ; une erreur se dit.
@@ -213,8 +215,10 @@ export function keysSetting() {
         h('div.btn-row', keepWarm(act([icon('key', 16), h('span', t('Confirmer avec {0}', keyName()))], confirm, 'button.btn.primary'), next.early),
           act(t('Annuler'), async () => { if (next.pending) await drop(next.pending); next = null; await load(); })));
     } else {
-      here = h('div', keepWarm(act([icon('key', 16), h('span', t('Activer sur cet appareil'))], async () => {
-        const r = await addKey(make.take());
+      here = h('div.stackgap', needPw ? pw : null, keepWarm(act([icon('key', 16), h('span', t('Activer sur cet appareil'))], async () => {
+        if (needPw && !pw.value) { pw.focus(); throw new Error('Saisissez votre mot de passe actuel.'); }
+        const r = await addKey(make.take(), needPw ? pw.value : '');
+        pw.value = '';
         if (!r) return paint();
         if (r.key) { toast(t('Clé d’accès activée : {0} suffit désormais pour entrer sur cet appareil.', keyName()), { timeout: 8000 }); return load(); }
         next = { ...r, early: ahead(() => api('/api/cles/suite', { method: 'POST', body: JSON.stringify(r.pending ? { id: r.pending } : {}) })) };
@@ -235,7 +239,7 @@ export function keysSetting() {
   const load = async () => {
     try {
       const r = await api('/api/cles');
-      keys = r.keys;
+      keys = r.keys; needPw = !!r.password;
       // Le défi d'une nouvelle clé dit les clés que l'appareil a déjà : la liste a pu changer.
       make.reset();
       // L'appareil oublie les clés de la personne que Harfang ne connaît plus.

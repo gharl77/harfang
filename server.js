@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { applyOps } from './public/merge.js';
 import { tidyName } from './public/parts.js';
 import { unpackTnef } from './public/tnef.js';
-import { createFeeds } from './lib/agendas.js';
+import { createFeeds, privateHost } from './lib/agendas.js';
 import { createRelay } from './lib/relais.js';
 import { createBimi } from './lib/bimi.js';
 import { createTranslator } from './lib/traduction.js';
@@ -28,7 +28,7 @@ import { createSpellcheck } from './lib/correcteur.js';
 import { createOnce, numbered } from './lib/une-fois.js';
 import { createKeys, keyFile, keyRoutes } from './lib/cles.js';
 import { deviceRoutes, devicesFile } from './lib/appareils.js';
-import { clientIp, ipKey, langOf, putInInbox, room, seenIp, signInWords } from './lib/connexions.js';
+import { clientIp, fromNearby, ipKey, langOf, putInInbox, room, seenIp, signInWords } from './lib/connexions.js';
 import { createVersions } from './lib/versions.js';
 import { createFileLinks } from './lib/liens.js';
 import { createSpeed, measuredKind } from './lib/vitesse.js';
@@ -78,7 +78,7 @@ function loadKey() {
   } catch {}
   const k = crypto.randomBytes(32);
   try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 }); // (créé ici, hors Docker : à son seul propriétaire)
     fs.writeFileSync(file, k, { mode: 0o600 });
   } catch {
     log('warn', 'session.cle-volatile', { raison: 'le dossier de données n’est pas inscriptible ; les sessions seront perdues au redémarrage' });
@@ -224,6 +224,26 @@ const sessions = new Map(); // empreinte de l'autorisation → { at, s }
 const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
 const rebaser = (apiUrl, origin) => { const o = originOf(apiUrl); return (u) => (!o || originOf(u) === o || !originOf(u) ? origin + String(u).replace(/^https?:\/\/[^/]+/i, '') : String(u)); };
 
+// Les redirections d'un serveur de courriel, suivies ici plutôt que par fetch : aucune ne mène au réseau de la maison ou à ce serveur
+// lui-même, à moins que le serveur de départ y soit déjà (celui que l'administrateur a configuré, par exemple). L'autorisation n'est
+// présentée qu'à la même origine. Seules les lectures (GET, HEAD) se suivent : un envoi ne se rejoue pas.
+async function follow(url, init) {
+  const start = new URL(url);
+  let at = start, home = null, r = await fetch(at, { ...init, redirect: 'manual' });
+  for (let hop = 0; r.status >= 301 && r.status <= 308 && r.status !== 304 && r.headers.get('location') && hop < 5; hop++) {
+    const method = String(init.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') break;
+    const next = new URL(r.headers.get('location'), at);
+    if (!/^https?:$/.test(next.protocol) || next.username || next.password) break;
+    home ??= await privateHost(start.hostname);
+    if (!home && await privateHost(next.hostname)) { r.body?.cancel().catch(() => {}); throw new HttpError(502, 'Le serveur de courriel renvoie vers une adresse interne'); }
+    const headers = { ...(init.headers || {}) };
+    if (next.origin !== start.origin) for (const k of Object.keys(headers)) if (/^(authorization|cookie)$/i.test(k)) delete headers[k];
+    r.body?.cancel().catch(() => {});
+    at = next; r = await fetch(at, { ...init, headers, redirect: 'manual' });
+  }
+  return r;
+}
 async function jmapSession(authz, fresh = false, base = JMAP_URL) {
   const k = crypto.createHash('sha256').update(authz + '\0' + base).digest('hex');
   const sessionUrl = new URL(base).pathname.length > 1 ? base : base + '/.well-known/jmap';
@@ -231,11 +251,12 @@ async function jmapSession(authz, fresh = false, base = JMAP_URL) {
   if (hit && !fresh && Date.now() - hit.at < 5 * 60e3) return hit.s;
   let r;
   try {
-    r = await fetch(sessionUrl, {
+    r = await follow(sessionUrl, {
       headers: { Authorization: authz, Accept: 'application/json' },
       signal: AbortSignal.timeout(15000),
     });
   } catch (e) {
+    if (e instanceof HttpError) throw e;
     throw new HttpError(502, 'Serveur de courriel injoignable : ' + (e.cause?.code || e.cause?.message || e.message));
   }
   if (r.status === 401 || r.status === 403) { sessions.delete(k); throw new HttpError(401, 'Identifiants refusés'); }
@@ -244,6 +265,15 @@ async function jmapSession(authz, fresh = false, base = JMAP_URL) {
   const accountId = raw?.primaryAccounts?.['urn:ietf:params:jmap:mail'];
   if (!raw?.apiUrl || !accountId) throw new HttpError(502, 'Réponse JMAP inattendue (pas de compte courriel)');
   const rebase = rebaser(raw.apiUrl, new URL(base).origin);
+  // Les adresses annoncées ailleurs (Fastmail sert ainsi ses pièces jointes) sont gardées telles quelles : aucune ne doit mener au
+  // réseau de la maison ou à ce serveur, à moins que le serveur de courriel y soit lui-même. Sinon, un serveur choisi par une personne
+  // ferait lire à Harfang ce qui s'y trouve.
+  const elsewhere = [raw.apiUrl, raw.downloadUrl, raw.uploadUrl, raw.eventSourceUrl].filter((u) => u && rebase(u) === String(u));
+  if (elsewhere.length) {
+    const hosts = elsewhere.map((u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.hostname : null; } catch { return null; } });
+    if (hosts.includes(null)) throw new HttpError(502, 'Réponse JMAP inattendue (adresse invalide)');
+    if (!(await privateHost(new URL(base).hostname)) && (await Promise.all(hosts.map(privateHost))).some(Boolean)) throw new HttpError(502, 'Réponse JMAP inattendue (adresse interne)');
+  }
   const s = {
     accountId,
     username: raw.username,
@@ -336,7 +366,7 @@ const CONFIGURED = true;
 const imapLib = IMAP_HOST && !JMAP_URL || LOCAL ? await import('./lib/imap.js') : null;
 // Les envois en cours : un arrêt de Harfang attend qu'ils finissent.
 const sends = new Set();
-const track = (job) => { sends.add(job); job.finally(() => sends.delete(job)); };
+const track = (job) => { sends.add(job); job.finally(() => sends.delete(job)).catch(() => {}); };
 const holds = createHolds({ HttpError, log, mask, track });
 // Ce que les personnes attendent, par serveur de courriel (voir lib/vitesse.js).
 const speed = createSpeed({ log, dataDir: DATA_DIR });
@@ -435,7 +465,8 @@ async function upstream(url, opts, { ms = CALL_MS, gone = null, why = 'Le serveu
   const alive = () => { clearTimeout(timer); timer = setTimeout(() => { late = true; ac.abort(); }, ms); };
   alive();
   gone?.on('close', () => ac.abort());
-  try { return await fetch(url, { ...(typeof opts === 'function' ? opts(alive) : opts), signal: ac.signal }); } catch (e) {
+  try { return await follow(url, { ...(typeof opts === 'function' ? opts(alive) : opts), signal: ac.signal }); } catch (e) {
+    if (e instanceof HttpError) throw e;
     if (late) throw new HttpError(504, why);
     if (gone?.destroyed) throw new HttpError(499, 'Demande abandonnée');
     throw new HttpError(502, 'Serveur de courriel injoignable : ' + (e.cause?.code || e.cause?.message || e.message));
@@ -541,7 +572,7 @@ const fixedKeys = keyRoutes({ HttpError, json, readJson, log, mask, takeTry, cli
 
 async function handleApi(req, res, url) {
   const p = url.pathname;
-  if (p === '/api/about') return json(res, 200, { version: VERSION, build: BUILD, configured: CONFIGURED, backend: imap ? 'imap' : 'jmap', ...(LOCAL ? { mode: 'local', setup: store.userCount() === 0 } : {}) });
+  if (p === '/api/about') return json(res, 200, { version: VERSION, build: BUILD, configured: CONFIGURED, backend: imap ? 'imap' : 'jmap', ...(LOCAL ? { mode: 'local', setup: store.userCount() === 0, ...(store.userCount() === 0 && !fromNearby(req) ? { setupCode: true } : {}) } : {}) });
   // Protection contre les requêtes forgées depuis un autre site : en-tête maison obligatoire pour toute
   // écriture, et refus de tout appel que le navigateur signale comme venant d'ailleurs.
   if (req.method !== 'GET' && req.headers['x-harfang'] !== '1') throw new HttpError(403, 'Requête refusée');
@@ -717,7 +748,7 @@ async function handleMail(req, res, url, p, ctx) {
     const hour = Math.floor(Date.now() / 3600e3), k = userKey + hour;
     diagCount.set(k, (diagCount.get(k) || 0) + 1);
     if (diagCount.size > 2000) diagCount.clear();
-    if (diagCount.get(k) <= 200) log(b.level === 'error' ? 'warn' : 'info', 'client.' + (clean(b.event, 40) || 'note'), { utilisateur: mask(auth.u), detail: clean(b.detail, 400) });
+    if (diagCount.get(k) <= 200) log(b.level === 'error' ? 'warn' : 'info', 'client.' + (String(b.event ?? '').replace(/[^\w.-]/g, '').slice(0, 40) || 'note'), { utilisateur: mask(auth.u), detail: clean(b.detail, 400) });
     return json(res, 200, { ok: true });
   }
 
@@ -1058,6 +1089,8 @@ const server = http.createServer(async (req, res) => {
     // Une panne de la base ou du disque se dit clairement : la personne peut alors prévenir qui s'en occupe.
     const trouble = e instanceof HttpError ? '' : storeTrouble(e);
     if (trouble) { log('error', 'base', { chemin: shownPath(url?.pathname), raison: e.message }); return json(res, 507, { error: trouble }); }
+    // Trop de mots de passe à vérifier à la fois (voir lib/store.js) : une réponse claire, rien au journal.
+    if (e.busy) return json(res, 503, { error: e.message }, { 'Retry-After': '5' });
     const status = e.status || 500;
     if (!(e instanceof HttpError)) log('error', 'erreur-interne', { chemin: shownPath(url?.pathname), raison: e.stack || e.message });
     else if (status >= 500) log('warn', 'amont', { chemin: shownPath(url?.pathname), statut: status, raison: e.message });
