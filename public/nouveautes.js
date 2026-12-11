@@ -8,6 +8,9 @@
 import { h, t, toast, dialog, prefs, savePrefs } from './ui.js';
 
 export const NEWS = [
+  { version: '2026.12.13', items: [
+    { title: 'Des notifications plus fiables', text: 'Toucher une notification ouvre le message, même quand Harfang est déjà ouvert. Le nombre de non-lus dans le titre de la fenêtre suit ce que vous lisez ailleurs, et les rappels restent affichés jusqu’à ce que vous les traitiez.' },
+  ] },
   { version: '2026.12.12', items: [
     { title: 'Plus de sécurité', text: 'Activer la validation en deux étapes, ou ajouter une clé d’accès sur une session ouverte depuis un moment, redemande maintenant votre mot de passe. Un courriel ne peut plus glisser d’image de pistage dans vos réponses, et le jeton Home Assistant se retire avec vos autres sessions quand vous changez de mot de passe.' },
   ] },
