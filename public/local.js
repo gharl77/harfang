@@ -13,7 +13,7 @@ import { attachSwipe } from './gestures.js';
 
 export const COLORS = { gold: '#f0b840', coral: '#f0997b', teal: '#5dcaa5', purple: '#afa9ec', green: '#97c459', blue: '#85b7eb', pink: '#ed93b1', gray: '#b4b2a9' };
 const COLOR_NAMES = { gold: 'Or', coral: 'Corail', teal: 'Turquoise', purple: 'Violet', green: 'Vert', blue: 'Bleu', pink: 'Rose', gray: 'Gris' };
-export const L = { on: false, user: null, accounts: [], active: null, unread: new Map(), showAll: null, switch: null, allOn: false, drop: null, carrying: () => false };
+export const L = { on: false, user: null, accounts: [], active: null, unread: new Map(), showAll: null, switch: null, allOn: false, drop: null, carrying: () => false, onUnread: null, boxesChanged: null, unreadKnown: false };
 const OPEN = 'harfang.ouvrir';
 const KEY = 'harfang.account';
 
@@ -91,6 +91,8 @@ export async function refreshUnread(activeCount) {
     } catch {}
   }));
   repaintBars();
+  L.unreadKnown = true;
+  L.onUnread?.();
 }
 
 // ---------- toutes les boîtes ----------
@@ -105,13 +107,24 @@ export function takePendingOpen() {
 const NO_CAPS = new Set(['courriel']); // ni envoi ni autre capacité : seulement la lecture et le classement
 // Ce qu'il faut pour interroger un compte sans l'ouvrir : son adresse d'API, son identifiant, ses dossiers.
 // Un refus du serveur (message disparu, dossier absent…) lève une erreur, comme dans une boîte.
+// Parmi ces messages d'un autre compte, ceux qui restent non lus (pour retirer les notifications des autres). Rend null si l'on ne
+// peut pas le savoir.
+export async function unreadIn(id, ids) {
+  const a = L.accounts.find((x) => x.id === id);
+  if (!a || a.needsPassword || !ids.length) return null;
+  try {
+    const base = `/api/a/${a.id}`, s = await api(base + '/session');
+    const r = await jmap([['Email/get', { accountId: s.accountId, ids, properties: ['keywords'] }, 'e']], [], { base, caps: NO_CAPS });
+    return new Set(r.e.list.filter((e) => !e.keywords?.$seen).map((e) => e.id));
+  } catch { return null; }
+}
 async function reach(a) {
   const base = `/api/a/${a.id}`;
   const s = await api(base + '/session');
   const run = (calls, extra = [], opts = {}) => jmap(calls, extra, { base, caps: NO_CAPS, spare: true, ...opts });
   const boxes = (await run([['Mailbox/get', { accountId: s.accountId, properties: ['name', 'parentId', 'role', 'unreadEmails'] }, 'm']])).m.list;
   const role = (r) => boxes.find((b) => b.role === r);
-  if (role('inbox')) L.unread.set(a.id, role('inbox').unreadEmails || 0);
+  if (role('inbox')) { L.unread.set(a.id, role('inbox').unreadEmails || 0); L.onUnread?.(); }
   return { a, accountId: s.accountId, run, role, snooze: boxes.some((b) => !b.role && /^(reportés|snoozed)$/i.test(b.name)), archive: role('archive') || role('all') || boxes.find((b) => !b.role && /^archives?$/i.test(b.name) && (!b.parentId || b.parentId === role('inbox')?.id)) };
 }
 // « want » : combien de conversations. « part » reçoit les résultats déjà connus d'une recherche qui se poursuit ; « alive » dit si
@@ -189,8 +202,10 @@ export function mountUnified(host, openHere, parse = (q) => ({ text: q })) {
         if (mine?.rows) mine.rows = mine.rows.filter((y) => y !== x);
         paint();
         // Comme dans une boîte : quelques secondes pour revenir en arrière.
-        toast(gone, { action: { label: undoLabel(), fn: async () => { try { await setEmails(x.c.run, x.c.accountId, { update: before }); } catch (e) { fail(e); } load(true); } } });
+        toast(gone, { action: { label: undoLabel(), fn: async () => { try { await setEmails(x.c.run, x.c.accountId, { update: before }); } catch (e) { fail(e); } load(true); if (x.a.id === L.active?.id) L.boxesChanged?.(); } } });
       } else { for (const m of x.members) m.keywords = { ...m.keywords, $seen: patch['keywords/$seen'] || undefined }; paint(); }
+      // Le compte ouvert tient ses nombres de ses dossiers (le titre, sa pastille) : on les relit ; les autres, ici.
+      if (x.a.id === L.active?.id) L.boxesChanged?.();
       refreshUnread().catch(() => {});
     } catch (e) { fail(e); load(true); }
   };

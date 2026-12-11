@@ -129,8 +129,8 @@ export async function testNotification(account) {
 // travailleur de service ; un ordinateur, les deux.
 // « account » : le compte ouvert, avec des comptes locaux ; « mail » : un courriel, qu'on peut archiver de là ; « join » : une réunion ;
 // « code » : le code à usage unique qu'il donne.
-export async function showHere({ title, body }, email, open, { remind = false, account: from = '', mail = false, join = '', code = '', go = '' } = {}) {
-  const options = { ...LOOK, body, tag: 'harfang-page-' + email, lang: lang(), data: { account: from, email: remind ? '' : email, remind: remind ? email : '', join, code, open: go }, ...(remind ? { requireInteraction: true } : {}) };
+export async function showHere({ title, body }, email, open, { remind = false, account: from = '', mail = false, join = '', code = '', go = '', kind = '' } = {}) {
+  const options = { ...LOOK, body, tag: 'harfang-page-' + email, lang: lang(), data: { account: from, email: remind ? '' : email, remind: remind ? email : '', join, code, open: go, kind }, ...(remind ? { requireInteraction: true } : {}) };
   const actions = buttons({ mail, join, lang: lang(), room: globalThis.Notification?.maxActions || 0, code: !!code });
   const reg = await navigator.serviceWorker?.getRegistration('/').catch(() => null);
   if (reg?.active) return reg.showNotification(title, { ...options, ...(actions.length ? { actions } : {}) });

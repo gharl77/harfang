@@ -2,6 +2,39 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+Notifications et nombre de non-lus. · Notifications and unread count.
+
+- **Corrections** :
+  - Cliquer une notification alors que Harfang est déjà ouvert ouvre bien le message. Avant, si l'on avait cliqué dans le
+    corps d'un message, Chrome, Opera et Edge transmettaient la demande à ce cadre plutôt qu'à Harfang, et rien ne s'ouvrait.
+    Une mise à jour qui recharge la page à ce moment-là rouvre aussi le message demandé.
+  - Le nombre de non-lus dans le titre de la fenêtre se met à jour : une page restée en arrière-plan relit les nombres de
+    ses dossiers toutes les deux minutes, et en revenant au courrier depuis l'agenda, les tâches, les contacts ou
+    « Toutes les boîtes ». Les messages marqués « supprimés » par un autre logiciel, mais pas encore effacés, ne comptent
+    plus. Un message lu dans Harfang l'est aussitôt pour les autres appareils ouverts.
+  - Le titre garde le nom de la vue ouverte (Agenda, Tâches, Contacts) au lieu de repasser à « Boîte de réception ».
+  - Le nombre sur l'icône, avec plusieurs comptes, attend d'avoir relu tous les comptes ; celui qu'annonce une
+    notification tient compte des messages rangés par le tri des nouveaux expéditeurs.
+  - Les rappels (« Me rappeler si personne ne répond », « À faire ») ne disparaissent plus d'eux-mêmes quelques secondes
+    après leur arrivée ; les notifications des autres comptes se retirent quand leur message est lu.
+  - Une arrivée n'est plus perdue quand c'est une fenêtre de rédaction séparée qui a le focus.
+- **Fixes**:
+  - Clicking a notification while Harfang is already open does open the message. Before, if one had clicked inside a
+    message's body, Chrome, Opera and Edge handed the request to that frame instead of Harfang, and nothing opened. An
+    update that reloads the page at that moment also reopens the requested message.
+  - The unread count in the window title stays current: a page left in the background rereads its folder counts every
+    two minutes, and on coming back to mail from the calendar, tasks, contacts or "All inboxes". Messages marked
+    "deleted" by another program, but not yet erased, no longer count. A message read in Harfang is at once read for the
+    other open devices.
+  - The title keeps the name of the open view (Calendar, Tasks, Contacts) instead of going back to "Inbox".
+  - The number on the icon, with several accounts, waits until all accounts have been reread; the one a notification
+    announces takes into account messages moved by new-sender screening.
+  - Reminders ("Remind me if nobody replies", "To do") no longer vanish on their own a few seconds after arriving;
+    notifications of other accounts are removed once their message is read.
+  - An arrival is no longer lost when a separate compose window has the focus.
+
 ## 2026.12.12 — 9 décembre 2026
 
 Audit de sécurité et de fiabilité. · Security and reliability audit.

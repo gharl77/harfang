@@ -458,6 +458,18 @@ try {
   r = await list({ inMailbox: role('inbox').id });
   ok(r.e.list[0].subject === 'Arrivage', 'nouveau message visible sans recharger l’index', r.e.list[0].subject);
 
+  // Un autre logiciel marque des messages non lus « supprimés » sans les effacer : la liste ne les montre pas, le nombre de non lus
+  // (le titre de la fenêtre) ne les compte pas non plus.
+  const unreadNow = async () => (await jmap([['Mailbox/get', { properties: ['role', 'unreadEmails', 'totalEmails'] }, 'm']])).m.list.find((x) => x.role === 'inbox');
+  const u0 = await unreadNow();
+  const ghost = new ImapFlow({ host: '127.0.0.1', port: IMAP, secure: false, doSTARTTLS: false, auth: { user: 'demo@exemple.test', pass: 'demo' }, logger: false });
+  await ghost.connect();
+  for (const n of [1, 2]) await ghost.append('INBOX', `From: x@exemple.test\r\nSubject: Fantome ${n}\r\n\r\nBonjour\r\n`, ['\\Deleted']);
+  r = await list({ inMailbox: role('inbox').id });
+  const u1 = await unreadNow();
+  ok(!r.e.list.some((e) => /Fantome/.test(e.subject)) && u1.unreadEmails === u0.unreadEmails && u1.totalEmails === u0.totalEmails, 'messages marqués supprimés par un autre logiciel : ni montrés ni comptés comme non lus', { u0, u1 });
+  await ghost.mailboxOpen('INBOX'); const gone = await ghost.search({ deleted: true }, { uid: true }); if (gone.length) await ghost.messageDelete(gone, { uid: true }); await ghost.logout();
+
   // Courriels de vieux logiciels : alphabets absents, inconnus ou faux, octets bruts, lignes coupées, pièces sans nom.
   const L1 = (s) => Buffer.from(s, 'latin1'), U8 = (s) => Buffer.from(s, 'utf8'), mix = (...p) => Buffer.concat(p.map((x) => (typeof x === 'string' ? L1(x.replace(/\n/g, '\r\n')) : x)));
   const aged = (subject, head, body, from = 'X <x@exemple.test>') => mix('From: ', from, '\nTo: demo@exemple.test\nSubject: ', subject, `\nDate: Mon, 30 Nov 2026 10:00:00 -0500\nMIME-Version: 1.0\n${head}\n\n`, body, '\n');

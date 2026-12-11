@@ -113,13 +113,25 @@ const LOOK = { icon: '/harfang-180.png', badge: '/badge-96.png', dir: 'auto' };
 // Safari, et tout navigateur d'un iPhone, veut une notification pour chaque message reçu : sans elle, il finit par couper
 // l'abonnement. Ailleurs, on se tait quand la page est sous les yeux : elle montre elle-même ce qui arrive.
 const UA = self.navigator.userAgent, MUST = /iPhone|iPad|iPod/.test(UA) || (/AppleWebKit/.test(UA) && !/Chrome|Chromium|Android/.test(UA));
-const inFront = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((c) => c.visibilityState === 'visible' && c.focused);
+// Les pages de Harfang, et elles seules : ni le cadre qui montre le corps d'un message ou une pièce jointe (Chromium les
+// compte comme des fenêtres, la dernière qui a eu le focus en tête), ni une fenêtre de rédaction (« ?brouillon= »),
+// qui ne montre que son message.
+const pages = (list) => list.filter((c) => c.frameType !== 'nested' && /^https?:/.test(c.url || '') && !/[?&]brouillon=/.test(c.url || ''));
+const windows = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+// Harfang est sous les yeux : une de ses fenêtres a le focus (le cadre d'un message compte), et l'on parle à sa page.
+const inFront = async () => {
+  const all = await windows();
+  if (!all.some((c) => c.visibilityState === 'visible' && c.focused)) return undefined;
+  const list = pages(all);
+  return list.find((c) => c.focused) || list.find((c) => c.visibilityState === 'visible');
+};
 // « open » : ce que le clic ouvre, autre qu'un message (« appareils » : la liste des appareils connectés).
-async function show({ title, body = '' }, { account = '', email = '', tag, at, lang, remind = '', acts = 0, join = '', code = '', open = '' } = {}) {
+// « kind » : un rappel (« relance », « afaire ») parle d'un message déjà lu ; il ne se retire pas quand on le lit.
+async function show({ title, body = '' }, { account = '', email = '', tag, at, lang, remind = '', acts = 0, join = '', code = '', open = '', kind = '' } = {}) {
   const page = !MUST && await inFront();
   if (page) return page.postMessage({ arrivee: { title, body, compte: account, message: email, rappel: remind, reunion: join, code, ouvrir: open } });
   const list = buttons({ mail: !!(acts && email), join, lang, room: self.Notification?.maxActions || 0, code: !!code });
-  return self.registration.showNotification(title, { ...LOOK, body, tag: tag || 'harfang-courriel', data: { account, email, remind, join, code, open }, ...(list.length ? { actions: list } : {}), ...(remind ? { requireInteraction: true } : {}), ...(lang ? { lang } : {}), ...(at ? { timestamp: at } : {}) });
+  return self.registration.showNotification(title, { ...LOOK, body, tag: tag || 'harfang-courriel', data: { account, email, remind, join, code, open, kind }, ...(list.length ? { actions: list } : {}), ...(remind ? { requireInteraction: true } : {}), ...(lang ? { lang } : {}), ...(at ? { timestamp: at } : {}) });
 }
 // Rien de nouveau à dire : une notification muette, refermée aussitôt (voir plus haut).
 async function hush(set) {
@@ -135,7 +147,7 @@ async function count(n, on) {
 // Ce qui a été lu ailleurs depuis n'a plus à être annoncé. « unread » : les empreintes de ce qui reste non lu.
 async function prune(account, unread) {
   const left = new Set(unread);
-  for (const n of await self.registration.getNotifications().catch(() => [])) if (n.data && n.data.email && (n.data.account || '') === account && !left.has(brief(n.data.email))) n.close();
+  for (const n of await self.registration.getNotifications().catch(() => [])) if (n.data && n.data.email && !n.data.kind && (n.data.account || '') === account && !left.has(brief(n.data.email))) n.close();
 }
 
 // Un seul serveur de courriel (JMAP) : il dit seulement que quelque chose a changé ; on va voir quoi.
@@ -229,8 +241,8 @@ self.addEventListener('notificationclick', (event) => {
       // Si ça n'aboutit pas (session fermée, réseau absent), le message s'ouvre : rien n'est perdu.
       try { await act(event.action, account, email); return undefined; } catch (e) { diag('sw-bouton', e.message); }
     }
-    // Pas une fenêtre de rédaction (« ?brouillon= ») : elle ne montre que son message.
-    const list = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((c) => !/[?&]brouillon=/.test(c.url || ''));
+    // La page de Harfang qui a le focus, sinon une qui se voit, sinon la première (voir « pages »).
+    const list = pages(await windows());
     const page = list.find((c) => c.focused) || list.find((c) => c.visibilityState === 'visible') || list[0];
     // « Copier le code » : la page le copie, une fois au premier plan. Sans page ouverte, le message s'ouvre, et son code avec.
     if (event.action === 'copy' && code && page && 'focus' in page) { await page.focus().catch(() => {}); page.postMessage({ copie: code }); return undefined; }

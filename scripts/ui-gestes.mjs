@@ -119,11 +119,12 @@ try {
     const move = async (title, at) => { go('Aujourd’hui'); await until(() => byText('.cal-grid .cal-ev', title)); byText('.cal-grid .cal-ev', title).click(); const d = await until(() => dlg()); type($$('input[type=date]', d)[0], at); const shown = $$('input[type=date]', d)[1].value; d.querySelector('.btn.primary').click(); await until(() => !dlg()); await wait(500); return shown; };
     out.shown = await move('Long atelier', month(0) + '-20'); await move('Trois jours', month(0) + '-22'); out.long = (await get(long)).start + ' ' + (await get(long)).duration; out.days = (await get(days)).start + ' ' + (await get(days)).duration;
     byText('.cal-grid .cal-ev', 'Long atelier').click(); let d = await until(() => dlg()); type($$('input[type=time]', d)[1], '08:00'); d.querySelector('.btn.primary').click(); await wait(300); out.refused = !!dlg() && !$$('input[type=time]', d)[1].validity.valid; await closeAll();
-    $('.cal-more').click(); await until(() => dlg()); out.more = [$('.cal-more').textContent, $$('.cal-ev', dlg()).length]; byText('.cal-ev', 'Rendez-vous 4', dlg()).click(); await until(() => dlg()?.querySelector('input[type=text]')); out.opened = dlg().querySelector('input[type=text]').value; await closeAll(); go('Courriel'); await until(() => rows() > 3); return out;`);
+    $('.cal-more').click(); await until(() => dlg()); out.more = [$('.cal-more').textContent, $$('.cal-ev', dlg()).length, $$('.cal-ev', dlg()).filter((x) => /Rendez-vous/.test(x.textContent)).length]; byText('.cal-ev', 'Rendez-vous 4', dlg()).click(); await until(() => dlg()?.querySelector('input[type=text]')); out.opened = dlg().querySelector('input[type=text]').value; await closeAll(); go('Courriel'); await until(() => rows() > 3); return out;`);
   ok(/Dans deux mois/.test(r?.fast[1] || '') && !/Dans un mois/.test(r.fast[1]), 'agenda : une réponse en retard n’efface pas le mois affiché', r?.fast);
   ok(/T13:00:00 PT3H$/.test(r?.long || '') && r.shown.endsWith('-20') && /-22T00:00:00 P3D$/.test(r.days), '… déplacer le début garde la durée', r);
   ok(r?.refused, '… une fin avant le début est refusée', r);
-  ok(r?.more[0] === '+3 autres' && r.more[1] === 6 && r.opened === 'Rendez-vous 4', '… « +3 autres » montre les événements du jour', r);
+  // (Les données de démonstration ont parfois un événement de plus ce jour-là : trois se voient, le reste est « +n autres ».)
+  ok(r?.more[2] === 6 && r.more[0] === `+${r.more[1] - 3} autres` && r.opened === 'Rendez-vous 4', '… « +n autres » montre les événements du jour', r);
 
   // =====================================================================================================
   // Listes, noms, reports
@@ -154,7 +155,7 @@ try {
   // Notifications : le vrai travailleur de service
   // =====================================================================================================
   // Le travailleur de service et les messages poussés : seul Chrome les laisse piloter.
-  if (chromeOnly('notifications : le vrai travailleur de service', 6)) {
+  if (chromeOnly('notifications : le vrai travailleur de service', 7)) {
     await step('travailleur', `await navigator.serviceWorker.register('/sw', { scope: '/' }); await navigator.serviceWorker.ready; await wait(300);`);
     await browser.send('ServiceWorker.enable');
     const shown = () => browser.run(`const r = await navigator.serviceWorker.getRegistration('/'); return (await r.getNotifications()).map((n) => ({ title: n.title, body: n.body, email: n.data?.email }));`);
@@ -184,6 +185,22 @@ try {
     await browser.open(A + '/?message=' + encodeURIComponent(aim), 3500);
     r = await step('ouvert', `await until(() => /à lire/.test($('.rd-head h2')?.textContent || '')); const out = { a: $('.rd-head h2')?.textContent, url: location.search }; (await until(() => row('Objet sender'))).click(); await wait(900); navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { compte: '', message: ${J(aim)} } })); await until(() => /à lire/.test($('.rd-head h2')?.textContent || '')); out.b = $('.rd-head h2')?.textContent; return out;`);
     ok(r?.a === 'Message à lire' && r.url === '' && r.b === 'Message à lire', 'un clic sur une notification ouvre le message, que Harfang soit fermé ou ouvert', r);
+    // Le vrai clic, dans le travailleur de service, quand le focus est dans le corps d'un message : Chromium compte ce cadre parmi
+    // les fenêtres (la dernière qui a eu le focus en tête) ; c'est à la page qu'il faut parler, pas à lui.
+    const inWorker = async (expr) => {
+      const t = (await (await fetch('http://127.0.0.1:9343/json/list')).json()).find((x) => x.type === 'service_worker');
+      if (!t) return 'pas de travailleur';
+      const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((res) => { ws.onopen = res; });
+      let n = 0; const waiting = new Map(); ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); } };
+      const call = (method, params) => new Promise((res) => { waiting.set(++n, res); ws.send(J({ id: n, method, params })); });
+      const out = await call('Runtime.evaluate', { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true });
+      ws.close(); return out.result?.result?.value;
+    };
+    await step('cadre', `(await until(() => row('Objet sender'))).click(); await until(() => /sender/.test($('.rd-head h2')?.textContent || '') && $('iframe.mailframe')); await wait(800); $('iframe.mailframe').focus(); await wait(300);`);
+    const order = await inWorker(`return (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).map((c) => c.frameType);`);
+    await inWorker(`const ev = new ExtendableEvent('notificationclick'); Object.defineProperty(ev, 'notification', { value: { close() {}, data: { account: '', email: ${J(aim)} } } }); Object.defineProperty(ev, 'action', { value: '' }); let p = null; Object.defineProperty(ev, 'waitUntil', { value: (x) => { p = x; } }); self.dispatchEvent(ev); await p?.catch(() => {}); return 1;`);
+    r = await step('clic', `await until(() => /à lire/.test($('.rd-head h2')?.textContent || ''), 8000); return $('.rd-head h2')?.textContent;`);
+    ok(r === 'Message à lire', 'le clic sur une notification ouvre le message même quand le focus est dans le corps d’un autre', { r, order });
     // Harfang sous les yeux : pas de notification, mais un mot, si la liste ne montre pas déjà l'arrivée.
     await browser.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await step('agenda', `clearToasts(); go('Agenda'); await until(() => $('.cal-grid'));`);

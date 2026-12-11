@@ -118,7 +118,7 @@ function tick() {
     if (todoTold(e) || !dueNow(due, now) || reminded(key)) continue;
     const name = e.subject || t('(sans objet)');
     if (!document.hidden) toast(t('À faire : {0}', name), { timeout: 15 * 60e3, action: { label: t('Voir'), fn: () => openById(e.id) } });
-    else if (prefs.notify && globalThis.Notification?.permission === 'granted') showHere(notice({ from: e.from?.[0], subject: e.subject, todo: true, account: L.on && L.accounts.length > 1 ? L.active?.title : '', detail: prefs.notifDetail, lang: lang() }), e.id, () => openById(e.id), { account: L.on ? L.active?.id || '' : '' });
+    else if (prefs.notify && globalThis.Notification?.permission === 'granted') showHere(notice({ from: e.from?.[0], subject: e.subject, todo: true, account: L.on && L.accounts.length > 1 ? L.active?.title : '', detail: prefs.notifDetail, lang: lang() }), e.id, () => openById(e.id), { account: L.on ? L.active?.id || '' : '', kind: 'afaire' });
   }
 }
 export function watchTodos() {

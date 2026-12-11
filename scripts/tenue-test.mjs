@@ -1751,9 +1751,12 @@ try {
   ok(imap.count('LOGIN') - logins <= 1 && imap.idlers.size === 1, 'six pages ouvertes : une seule écoute du serveur', [imap.count('LOGIN') - logins, imap.idlers.size]);
   imap.add('INBOX', { subject: 'Arrivee', text: 'x' });
   ok(await until(() => heard.every((x) => x.n === 1)), '… et toutes apprennent ce qui arrive', heard.map((x) => x.n));
+  // (Une écriture dans la boîte de réception s'annonce aussi, deux secondes plus tard : on la laisse passer avant de couper.)
+  await sleep(2500);
+  const base = heard.map((x) => x.n);
   for (const x of imap.idlers) x.sock.destroy();
   await sleep(200); imap.add('INBOX', { subject: 'Pendant la coupure', text: 'x' });
-  ok(await until(() => heard.every((x) => x.n >= 2 && !x.over), 9000) && imap.idlers.size === 1, 'écoute rompue : elle reprend d’elle-même, sans couper les pages', heard.map((x) => [x.n, x.over]));
+  ok(await until(() => heard.every((x, i) => x.n > base[i] && !x.over) && imap.idlers.size === 1, 9000), 'écoute rompue : elle reprend d’elle-même, sans couper les pages', [heard.map((x) => [x.n, x.over]), imap.idlers.size]);
   heard.forEach((x) => x.close());
 
   // ----- recherche refusée pour ses accents -----

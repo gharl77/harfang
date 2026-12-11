@@ -4,7 +4,7 @@ import { allCards, api, early, jmap, bind, setEmails, ref, blobUrl, dropStale, h
 import { netDown, onNet, onWake, retryNow } from './net.js';
 import { follow } from './live.js';
 import { dropRescue, findRescue } from './rescue.js';
-import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, takePendingOpen, repaintBars, accountDialog, COLORS, copyAlert } from './local.js';
+import { L, accountBar, navHead, refreshUnread, localSections, mountUnified, takePendingOpen, repaintBars, accountDialog, COLORS, copyAlert, unreadIn } from './local.js';
 import { tellNewer } from './nouvelle.js';
 import { tellNews, newsHooks } from './nouveautes.js';
 import { alignRules, followFolders, hasRules, initRules, isSafe, ownRules } from './rules.js';
@@ -266,11 +266,14 @@ export async function loadBoxes(ready = null) {
   }
 }
 export const refreshBoxes = debounce(() => { if (S.started) loadBoxes().catch(() => {}); }, 400);
+// Le titre de la fenêtre : le nombre de non lus de la boîte de réception, puis ce qu'on regarde (le dossier, ou l'agenda…).
 function setTitle() {
   const n = role('inbox')?.unreadEmails || 0;
   if (L.on) refreshUnreadSoon(n);
   badgeNow();
-  if (!ALONE) document.title = `${n ? `(${n}) ` : ''}${boxName(S.boxes.get(S.boxId)) || 'Harfang'} — Harfang`;
+  if (ALONE) return;
+  const here = S.view === 'mail' ? boxName(S.boxes.get(S.boxId)) : { calendar: t('Agenda'), tasks: t('Tâches'), contacts: t('Contacts'), all: t('Toutes les boîtes') }[S.view];
+  document.title = `${n ? `(${n}) ` : ''}${here || 'Harfang'} — Harfang`;
 }
 
 export function renderNav() {
@@ -1454,7 +1457,14 @@ const accountName = () => (L.on && L.accounts.length > 1 ? L.active?.title || ''
 export const tidyNotices = debounce(async () => {
   if (!S.started) return;
   badgeNow();
-  const acc = L.on ? L.active?.id : '', gen = S.gen, list = (await shownNotices()).filter((n) => n.data?.email && (n.data.account || acc) === acc);
+  const acc = L.on ? L.active?.id : '', gen = S.gen, shown = (await shownNotices()).filter((n) => n.data?.email && !n.data.kind); // un rappel reste
+  const list = shown.filter((n) => (n.data.account || acc) === acc);
+  // Celles des autres comptes : lues ailleurs (ou ici, dans « Toutes les boîtes »), elles ne restent pas non plus.
+  if (L.on) {
+    const by = new Map();
+    for (const n of shown) if (n.data.account && n.data.account !== acc) by.set(n.data.account, [...(by.get(n.data.account) || []), n]);
+    for (const [id, ns] of by) unreadIn(id, ns.map((n) => n.data.email)).then((left) => { if (left) for (const n of ns) if (!left.has(n.data.email)) n.close(); });
+  }
   if (!list.length) return;
   try {
     const r = await jmap([['Email/get', { accountId: S.acc, ids: list.map((n) => n.data.email), properties: ['keywords'] }, 'e']]);
@@ -1465,13 +1475,17 @@ export const tidyNotices = debounce(async () => {
 }, 700);
 // Les non-lus des comptes qui préviennent cet appareil ; de tous, si aucun ne le fait.
 function badgeNow() {
+  // Avant que les autres comptes aient été relus, une somme partielle effacerait le bon nombre posé par une notification.
+  if (L.on && !L.unreadKnown) return;
   const told = L.on && L.accounts.some((a) => a.watch) ? L.accounts.filter((a) => a.watch) : L.accounts;
   setBadge(L.on ? told.reduce((n, a) => n + (L.unread.get(a.id) || 0), 0) : role('inbox')?.unreadEmails || 0);
 }
 // Une notification cliquée : le message lui-même, dans le compte qui l'a reçu.
 let clicked = null; // … avant que la page soit prête
+let lastAsked = null; // le dernier message demandé ainsi, et quand : une mise à jour qui recharge la page le rouvre
 async function openNotified({ compte = '', message = '', agenda = false, taches = false, ecrire = null, partage = '', brouillon = '', reglages = '', journee = false }) {
   if (!S.started) { clicked = { compte, message, agenda, taches, ecrire, partage, brouillon, reglages, journee }; return; }
+  if (message) lastAsked = { compte, message, at: Date.now() };
   if (reglages === 'appareils') return showDevices();
   // Le résumé du matin : « Ma journée ».
   if (journee) { document.querySelectorAll('dialog[open]').forEach((d) => { if (!d.classList.contains('relogin')) d.close(); }); return toggleDay(true); }
@@ -1528,9 +1542,18 @@ async function checkUpdate() {
     if (!about.build || about.build === (BUILD || S.session.build)) return;
     if (offline()) await keepApp().catch(() => {}); // sur un réseau lent, c'est celle-là qui s'ouvrira
     const busy = composer?.isActive() || composer?.isWaiting() || document.querySelector('dialog[open], .menu');
-    if (!busy) return location.reload();
+    if (!busy) return reloadKeeping();
     if (!updateSeen) { updateSeen = true; toast(t('Une nouvelle version de Harfang est prête.'), { timeout: 600000, action: { label: t('Recharger'), fn: () => location.reload() } }); }
   } catch {}
+}
+// Recharger sans perdre le message qu'on vient de demander (une notification cliquée réveille la page, et c'est souvent
+// là qu'elle voit la nouvelle version) ni celui qui est ouvert : son adresse le rouvre, dans son compte.
+function reloadKeeping() {
+  const asked = lastAsked && Date.now() - lastAsked.at < 60e3 ? lastAsked : null;
+  const message = asked?.message || (S.view === 'mail' && S.openId) || '';
+  const compte = L.on ? asked?.compte || L.active?.id || '' : '';
+  if (!message || ALONE) return location.reload();
+  location.replace('/?' + new URLSearchParams({ ...(compte ? { compte } : {}), message }).toString());
 }
 let live = null, liveWired = false, liveTimer = 0;
 function connectEvents() {
@@ -1538,7 +1561,14 @@ function connectEvents() {
   // Repris après une coupure (« back »), le flux ne dit pas ce qui s'est passé entre-temps : on va voir.
   live = S.session.push && S.started ? follow(`${mailPath('/events')}?p=${prefs.owner || ''}`, (what) => { trace.debug('flux en direct :', what); if (what === 'boxes') boxesSoon(); else syncSoon(); }) : null;
   clearInterval(liveTimer);
-  liveTimer = setInterval(() => { if (!document.hidden) { sync(); checkUpdate(); refreshPrefs(); } }, S.session.push ? 5 * 60e3 : 60e3);
+  // Cachée, la page relit au moins les nombres de ses dossiers : un message lu ailleurs ne se dit pas toujours par le flux,
+  // et le titre de l'onglet (« (3) Boîte de réception ») resterait faux tant qu'on ne revient pas sur elle.
+  // Toutes les minutes sans flux, toutes les cinq avec ; cachée, toutes les deux minutes.
+  let tick = 0;
+  liveTimer = setInterval(() => {
+    tick++;
+    if (document.hidden) { if (tick % 2 === 0) boxesSoon(); } else if (!S.session.push || tick % 5 === 0) { sync(); checkUpdate(); refreshPrefs(); }
+  }, 60e3);
   // Les écouteurs de la page ne sont posés qu'une fois, même si on change de compte de courriel.
   if (liveWired) return;
   liveWired = true;
@@ -1768,7 +1798,8 @@ export async function setView(view, whole = false, more = {}) {
   else if (view === 'contacts') mountContacts(els.alt, ctx);
   else if (view === 'calendar') mountCalendar(els.alt, ctx);
   else if (view === 'tasks') mountTasks(els.alt, ctx);
-  else { els.alt.replaceChildren(); setTitle(); }
+  // De retour au courriel : ses nombres ont pu changer pendant qu'on regardait ailleurs.
+  else { els.alt.replaceChildren(); setTitle(); refreshBoxes(); }
 }
 async function advancedSearch({ ask: said = false } = {}) {
   const q = parseSearch(els.search.value || S.search);
@@ -2107,6 +2138,9 @@ export async function start(gen = S.gen) {
     unreadTimer = setInterval(() => { if (!document.hidden && L.accounts.length > 1 && !locked()) { unreadAt = Date.now(); refreshUnread().catch(() => {}); } }, 45000);
     L.showAll = (on = true) => setView(on ? 'all' : 'mail');
     L.switch = switchAccount;
+    // Les non-lus des comptes viennent d'être relus : l'icône le dit. Un message du compte ouvert a changé ailleurs
+    // (« Toutes les boîtes ») : ses dossiers, son titre aussi.
+    L.onUnread = badgeNow; L.boxesChanged = refreshBoxes;
     // Un message déposé sur la pastille d'un autre compte.
     L.drop = (a) => { const rows = S.dragging; S.dragging = null; if (rows && !S.session.viewing) passTo(rows, a); };
     L.carrying = () => !!S.dragging;
