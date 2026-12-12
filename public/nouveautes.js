@@ -8,6 +8,9 @@
 import { h, t, toast, dialog, prefs, savePrefs } from './ui.js';
 
 export const NEWS = [
+  { version: '2026.12.14', items: [
+    { title: 'Le bon nombre de non-lus, tout de suite', text: 'Le nombre de non-lus dans le titre de la fenêtre se corrige dès que vous revenez sur Harfang, même si votre serveur de courriel tarde à répondre.' },
+  ] },
   { version: '2026.12.13', items: [
     { title: 'Des notifications plus fiables', text: 'Toucher une notification ouvre le message, même quand Harfang est déjà ouvert. Le nombre de non-lus dans le titre de la fenêtre suit ce que vous lisez ailleurs, et les rappels restent affichés jusqu’à ce que vous les traitiez.' },
   ] },

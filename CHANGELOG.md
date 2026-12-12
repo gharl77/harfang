@@ -2,7 +2,9 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.14 — 12 décembre 2026
+
+Nombre de non-lus dans le titre. · Unread count in the title.
 
 - **Corrections** :
   - Le nombre de non-lus du titre se corrige dès que l'on revient sur la page, sans attendre les règles ni le ménage. Si le
