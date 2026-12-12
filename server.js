@@ -32,6 +32,7 @@ import { clientIp, fromNearby, ipKey, langOf, putInInbox, room, seenIp, signInWo
 import { createVersions } from './lib/versions.js';
 import { createFileLinks } from './lib/liens.js';
 import { createSpeed, measuredKind } from './lib/vitesse.js';
+import { FLUX_TEST, listen } from './lib/flux.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -946,30 +947,18 @@ async function handleMail(req, res, url, p, ctx) {
     const ac = new AbortController();
     live.add(res);
     res.on('close', () => { clearInterval(beat); live.delete(res); ac.abort(); });
-    const target = s.eventSourceUrl.replace('{types}', '*').replace('{closeafter}', 'no').replace('{ping}', '30');
-    let quiet = null;
     try {
       if (imap) await imap.events(...creds, res, ac.signal);
       else {
-        const r = await upstream(target, { headers: { Authorization: auth.a, Accept: 'text/event-stream' } }, { ms: 100e3, gone: res }); // certains ne répondent qu'à leur premier battement
-        if (!r.ok || !r.body) throw new Error('flux refusé (' + r.status + ')');
-        // Le serveur de courriel bat aussi, toutes les trente secondes. S'il se tait longtemps après avoir battu, ce flux est mort.
-        const reader = r.body.getReader();
-        let pings = false;
-        const heard = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (pings) reader.cancel().catch(() => {}); else heard(); }, 100e3); };
-        heard();
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          pings ||= /^event: ?ping/m.test(Buffer.from(value).toString('latin1'));
-          heard();
-          res.write(value);
-        }
+        await listen(s.eventSourceUrl, {
+          get: (url, { signal }) => follow(url, { headers: { Authorization: auth.a, Accept: 'text/event-stream' }, signal }),
+          say: (block) => { if (!res.writableEnded) res.write(block + '\n\n'); },
+          signal: ac.signal, times: FLUX_TEST, note: (serveur) => log('info', 'direct.retenu', { serveur }),
+        });
       }
     } catch (e) {
       if (!ac.signal.aborted) log('warn', 'direct.interrompu', { utilisateur: req.user, raison: e.cause?.code || e.message });
     }
-    clearTimeout(quiet);
     clearInterval(beat);
     // Le navigateur se reconnectera de lui-même ; on lui demande d'attendre un peu.
     if (!res.writableEnded) res.end('retry: 15000\n\n');

@@ -633,6 +633,11 @@ Harfang parle **HTTP** sur son port ; c'est le proxy qui apporte HTTPS.
 - **Ne mettez pas `/api/events` en tampon** : c'est le flux qui fait apparaître les nouveaux courriels en
   direct. Harfang envoie l'en-tête `X-Accel-Buffering: no` et un signal toutes les 20 secondes, ce qui suffit
   à nginx.
+- **Un proxy devant votre serveur de courriel JMAP** (Stalwart, par exemple) : lui non plus ne doit pas mettre le flux en
+  tampon, ce que nginx fait d'origine. Ajoutez `proxy_buffering off;` et `proxy_cache off;` à la configuration de cet hôte (dans
+  Nginx Proxy Manager, sa configuration nginx personnalisée). Sans cela, Harfang s'en aperçoit au bout d'une minute environ
+  et demande le flux autrement : les nouveaux courriels s'affichent et s'annoncent quand même. Le journal dit alors
+  `direct.retenu`, une fois par démarrage.
 - **Pièces jointes** : laissez passer des demandes d'au moins 25 Mo (`client_max_body_size` chez nginx, 1 Mo par
   défaut). Harfang laisse une demi-heure à un envoi sur une connexion lente.
 - **Fichiers envoyés en lien** : ils montent par morceaux de 8 Mio, sous la limite de 25 Mo ci-dessus. Le chemin `/f/` est la
@@ -792,6 +797,7 @@ Les principaux événements :
 | `base.ecriture` | Comptes locaux : la base n'a pas pu être écrite (disque plein, par exemple) ; la connexion a eu lieu quand même |
 | `session.fermeture` | La liste des sessions fermées n'a pas pu être écrite dans `/data` : elle ne tiendra que jusqu'au redémarrage |
 | `direct.interrompu` | Le flux en direct vers le serveur de courriel a été coupé |
+| `direct.retenu` | Un proxy, devant le serveur de courriel, retient le flux en direct ; Harfang le demande autrement (voir [Derrière un proxy inverse](#derrière-un-proxy-inverse)) |
 | `amont`, `jmap.refus` | Le serveur de courriel était injoignable ou a refusé une demande |
 | `relais.refus` | Niveau `debug` : le relais a refusé une image (pas une image, trop grosse, trop lente, adresse du réseau local…) ; elle ne s'affiche simplement pas |
 | `imap.erreur` | Mode IMAP : le serveur de courriel a refusé une opération (la ligne la nomme) |
@@ -957,7 +963,7 @@ Pour signaler une faille, voir [SECURITY.md](../../SECURITY.md).
 | « Envoi refusé par le serveur » | `SMTP_PORT` ou `SMTP_SECURITY` erronés, ou le serveur refuse l'adresse d'envoi. | Le port 587 va avec `starttls`, le port 465 avec `tls`. Vérifiez l'adresse dans **Paramètres → Compte** ; la ligne `envoi.echec` du journal donne la réponse du serveur. |
 | Les messages partent sans nom | Mode IMAP : le serveur ne le connaît pas. | Chaque personne l'indique dans **Paramètres → Compte**. |
 | « Trop de tentatives » | Limite de connexions atteinte. | Attendez 10 minutes. |
-| Les nouveaux courriels tardent | Le proxy coupe ou met en tampon le flux en direct. | Voir [Derrière un proxy inverse](#derrière-un-proxy-inverse) ; le journal montre `direct.interrompu`. |
+| Les nouveaux courriels tardent | Le proxy coupe ou met en tampon le flux en direct. | Voir [Derrière un proxy inverse](#derrière-un-proxy-inverse) ; le journal montre `direct.interrompu` ou `direct.retenu`. |
 | Pas de notification | Voir ci-dessous. | |
 | L'ancienne interface s'affiche encore | Page ouverte avant la mise à jour. | Rechargez la page une fois. |
 

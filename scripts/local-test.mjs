@@ -16,6 +16,7 @@ const start = (file, env) => { const k = spawn(process.execPath, [path.join(ROOT
 const stop = () => kids.forEach((k) => k.kill());
 process.on('exit', stop);
 start('scripts/mock-jmap.mjs', { MOCK_PORT: String(MOCK) });
+start('scripts/mock-jmap.mjs', { MOCK_PORT: '18786', MOCK_FLUX: 'retenu' }); // derrière un proxy qui retient son flux
 // Faux service de notifications : il reçoit ce que Harfang envoie aux appareils.
 const PUSH = 18799, received = [];
 const http = await import('node:http');
@@ -57,7 +58,7 @@ http.createServer((q, s) => { const chunks = []; q.on('data', (c) => chunks.push
   s.writeHead(200, { 'Content-Type': 'text/event-stream' });
   s.end(`data: ${JSON.stringify({ choices: [{ delta: { content: '- ' + (/^Subject: (.*)$/m.exec(said)?.[1] || '?') } }] })}\n\ndata: [DONE]\n\n`);
 }); }).listen(IAP, '127.0.0.1');
-start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error', SETUP_CODE: 'code-essai', PUSH_TEST_ENDPOINT: `http://127.0.0.1:${PUSH}/`, MORNING_TICK_TEST: '1000',
+start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error', SETUP_CODE: 'code-essai', PUSH_TEST_ENDPOINT: `http://127.0.0.1:${PUSH}/`, MORNING_TICK_TEST: '1000', FLUX_TEST_MS: '700',
   ASSISTANT_URL: `http://127.0.0.1:${IAP}/v1`, ASSISTANT_MODEL: 'essai-local',
   PUBLIC_URL: BASE, OAUTH_TEST_AUTH: `http://127.0.0.1:${OAUTH}/authorize`, OAUTH_TEST_TOKEN: `http://127.0.0.1:${OAUTH}/token`, OAUTH_TEST_IMAP_PORT: String(IMAP), OAUTH_TEST_SMTP_PORT: '11025', OAUTH_TEST_DAV: DAVURL });
 for (let i = 0; i < 60 && !(await reachable(PORT) && await reachable(MOCK)); i++) await new Promise((r) => setTimeout(r, 100));
@@ -499,6 +500,24 @@ try {
     await admin('DELETE', '/api/feeds/f0123456789abcdef');
     await admin('PATCH', '/api/prefs', { ops: [['set', 'remind', 'off']] });
     await admin('PATCH', `/api/accounts/${jm.id}`, { watch: false });
+    await admin('POST', '/api/push/unsubscribe', { endpoint: device.endpoint });
+    // Un proxy retient le flux du serveur de courriel (nginx, d'origine) : ce qui arrive est annoncé quand même, aussitôt.
+    for (let i = 0; i < 60 && !(await reachable(18786)); i++) await new Promise((res) => setTimeout(res, 100));
+    await admin('POST', '/api/push/subscribe', { ...device, rules: {} });
+    const behind = (await admin('POST', '/api/accounts', { kind: 'jmap', title: 'Retenu', username: 'demo@exemple.test', password: 'demo', url: 'http://127.0.0.1:18786' }))[1].account;
+    await admin('PATCH', `/api/accounts/${behind.id}`, { watch: true });
+    await new Promise((res) => setTimeout(res, 3500)); // le temps de reconnaître le proxy
+    const waits = [];
+    for (const subject of ['Retenu un', 'Retenu deux']) {
+      received.length = 0;
+      const t0 = Date.now();
+      await admin('POST', `/api/a/${behind.id}/jmap`, { using: [], methodCalls: [['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { 'm-inbox': true }, from: [{ email: 'x@exemple.test' }], subject, receivedAt: new Date(Date.now() + 1000).toISOString(), bodyValues: { t: { value: 'x' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's']] });
+      const seen = () => received.some((x) => { try { return new RegExp(subject).test(read(x).body); } catch { return false; } });
+      while (!seen() && Date.now() - t0 < 12000) await new Promise((res) => setTimeout(res, 100));
+      waits.push(seen() ? Date.now() - t0 : null);
+    }
+    ok(waits.every((x) => x && x < 6000), 'flux retenu par un proxy : les arrivées sont annoncées quand même, l’une après l’autre', waits);
+    await admin('DELETE', `/api/accounts/${behind.id}`);
     await admin('POST', '/api/push/unsubscribe', { endpoint: device.endpoint });
   }
   // Un envoi retenu qui échoue, la page fermée : on l'apprend dès l'ouverture, quel que soit le compte où l'on est.

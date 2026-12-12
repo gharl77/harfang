@@ -617,6 +617,10 @@ Harfang speaks **HTTP** on its port; the proxy provides HTTPS.
   through unchanged, which they all normally do.
 - **Do not buffer `/api/events`**: this is the stream that makes new mail appear live. Harfang sends the
   `X-Accel-Buffering: no` header and a signal every 20 seconds, which is enough for nginx.
+- **A proxy in front of your JMAP mail server** (Stalwart, for example): it must not buffer the stream either, which nginx
+  does by default. Add `proxy_buffering off;` and `proxy_cache off;` to that host's configuration (in Nginx Proxy Manager,
+  its custom nginx configuration). Without them, Harfang notices after about a minute and asks for the stream another way:
+  new mail still shows up and is still announced. The log then says `direct.retenu`, once per start.
 - **Attachments**: let request bodies of at least 25 MB through (`client_max_body_size` with nginx, 1 MB by
   default). Harfang gives an upload half an hour on a slow connection.
 - **Files sent as links**: they are uploaded in 8 MiB pieces, under the 25 MB limit above. The `/f/` path is a link's public
@@ -776,6 +780,7 @@ Event names are in French. The main ones:
 | `base.ecriture` | Local accounts: the database could not be written (full disk, for instance); the sign-in went through anyway |
 | `session.fermeture` | The list of closed sessions could not be written to `/data`: it will last only until the restart |
 | `direct.interrompu` | The live update stream to the mail server was cut |
+| `direct.retenu` | A proxy in front of the mail server holds back the live stream; Harfang asks for it another way (see [Behind a reverse proxy](#behind-a-reverse-proxy)) |
 | `amont`, `jmap.refus` | The mail server was unreachable or refused a request |
 | `relais.refus` | `debug` level: the relay refused an image (not an image, too big, too slow, an address on the local network…); it simply does not show |
 | `imap.erreur` | IMAP mode: the mail server refused an operation (the line names it) |
@@ -933,7 +938,7 @@ To report a vulnerability, see [SECURITY.md](../../SECURITY.md).
 | “Sending refused by the server” | Wrong `SMTP_PORT` or `SMTP_SECURITY`, or the server refuses the sending address. | Port 587 goes with `starttls`, port 465 with `tls`. Check the address in **Settings → Account**; the log line `envoi.echec` gives the server's answer. |
 | Messages are sent without a name | IMAP mode: the server does not know it. | Each person sets it in **Settings → Account**. |
 | “Too many attempts” | Sign-in limit reached. | Wait 10 minutes. |
-| New mail is slow to appear | The proxy cuts or buffers the live stream. | See [Behind a reverse proxy](#behind-a-reverse-proxy); the log shows `direct.interrompu`. |
+| New mail is slow to appear | The proxy cuts or buffers the live stream. | See [Behind a reverse proxy](#behind-a-reverse-proxy); the log shows `direct.interrompu` or `direct.retenu`. |
 | No notification | See below. | |
 | The old interface still shows | Page opened before the update. | Reload the page once. |
 

@@ -27,7 +27,7 @@ const listeners = new Set();
 function bump() {
   state += 1;
   const data = JSON.stringify({ '@type': 'StateChange', changed: Object.fromEntries([ACC, SH].filter(Boolean).map((a) => [a, { Email: String(state), Mailbox: String(state), Thread: String(state) }])) });
-  for (const res of listeners) res.write(`event: state\ndata: ${data}\n\n`);
+  for (const res of [...listeners]) res.tell(`event: state\ndata: ${data}\n\n`);
 }
 
 let mailboxes = [
@@ -761,10 +761,15 @@ const server = http.createServer(async (req, res) => {
     return j({ accountId: acc, blobId, type, size: data.length }, 201);
   }
   if (url.pathname.startsWith('/jmap/eventsource/')) {
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
-    res.write(': bienvenue\n\n');
+    // MOCK_FLUX=retenu : comme derrière un proxy qui garde la réponse jusqu'à ce qu'elle soit finie. « closeafter=state » : elle
+    // finit après un avis.
+    const held = process.env.MOCK_FLUX === 'retenu', once = url.searchParams.get('closeafter') === 'state', kept = [];
+    const put = (x) => { if (held) kept.push(x); else res.write(x); };
+    if (!held) res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+    put(': bienvenue\n\n');
+    res.tell = (x) => { put(x); if (!once) return; listeners.delete(res); if (held) res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.end(kept.join('')); };
     listeners.add(res);
-    const ping = setInterval(() => res.write('event: ping\ndata: {"interval":30}\n\n'), 30e3);
+    const ping = setInterval(() => put('event: ping\ndata: {"interval":30}\n\n'), 30e3);
     return req.on('close', () => { clearInterval(ping); listeners.delete(res); });
   }
   j({ type: 'notFound' }, 404);

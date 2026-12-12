@@ -2,6 +2,19 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+- **Corrections** :
+  - Serveur JMAP derrière un proxy qui retient le flux en direct (nginx et Nginx Proxy Manager, d'origine) : les nouveaux
+    courriels s'affichent et s'annoncent sans tarder. Avant, les notifications pouvaient arriver cinq minutes en retard, et la
+    page reprenait son flux toutes les deux minutes. Harfang le reconnaît, demande le flux autrement et l'écrit au journal
+    (`direct.retenu`) ; la documentation dit quoi régler dans le proxy.
+- **Fixes**:
+  - JMAP server behind a proxy that holds back the live stream (nginx and Nginx Proxy Manager, by default): new mail shows up
+    and is announced without delay. Before, notifications could be five minutes late, and the page reopened its stream every
+    two minutes. Harfang notices, asks for the stream another way and logs it (`direct.retenu`); the documentation says what
+    to set in the proxy.
+
 ## 2026.12.14 — 12 décembre 2026
 
 Nombre de non-lus dans le titre. · Unread count in the title.

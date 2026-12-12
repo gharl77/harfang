@@ -39,6 +39,7 @@ import { ORDER, aclName, fromAcl, levelOf, rightsOf, shareDiff, shareMap, toAcl 
 import { scaleCss, zoomOf } from '../public/acces.js';
 import { createSpeed, measuredKind, statsOf } from '../lib/vitesse.js';
 import { createMemory } from '../lib/memoire.js';
+import { UNSURE, isState, listen as listenFlux } from '../lib/flux.js';
 import { createBackup, decrypt } from '../lib/backup.js';
 import { createSweeps } from '../lib/menage.js';
 import { createSpellcheck } from '../lib/correcteur.js';
@@ -58,6 +59,7 @@ import { isAnswer, nudgeAt, nudgeWords, reviewNudges } from '../public/relance.j
 import { decide, ruleHolds } from '../public/ruleset.js';
 import { createPusher } from '../lib/webpush.js';
 import crypto from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { aloneOf, isAside, shapeOf, tidyMail } from '../public/parts.js';
 import { offersFile } from '../public/offers.js';
@@ -1848,6 +1850,88 @@ try {
     ok(await until(() => states().some((k) => k.includes('Email')), 6000), 'un message qui arrive : l’avis dit « Email », la page relit sa liste', states());
     es.body.cancel().catch(() => {});
     fx.kid.kill(); fast.close();
+  }
+
+  // ===================================================================================================
+  // Le flux en direct d'un serveur JMAP, derrière un proxy qui le retient (nginx, d'origine)
+  // ===================================================================================================
+  {
+    // « mode » : passe ; retenu (rien avant la fin) ; coupe (504 après une longue attente) ; bavard (un avis dès l'ouverture).
+    const open = new Set(), asked = [];
+    let mode = 'passe', beats = true, slow = 0;
+    const srv = http.createServer((q, s2) => {
+      const once = /closeafter=state/.test(q.url), kept = [], me = { once, held: mode === 'retenu' || mode === 'coupe' };
+      asked.push(once ? 'state' : 'no');
+      const put = (x) => { if (me.held) kept.push(x); else s2.write(x); };
+      if (mode === 'refus') { s2.writeHead(401); return s2.end(); }
+      if (!me.held) { s2.writeHead(200, { 'Content-Type': 'text/event-stream' }); s2.flushHeaders(); }
+      me.say = (x) => { put(x); if (once) { if (me.held) s2.writeHead(200, { 'Content-Type': 'text/event-stream' }); s2.end(kept.join('')); open.delete(me); } };
+      const ping = setInterval(() => beats && put('event: ping\ndata: {}\n\n'), 40), cut = mode === 'coupe' && setTimeout(() => { s2.writeHead(504); s2.end(); }, 250);
+      open.add(me); me.drop = () => s2.destroy();
+      s2.on('close', () => { clearInterval(ping); clearTimeout(cut); open.delete(me); });
+      if (mode === 'bavard') setTimeout(() => me.say('event: state\ndata: {"n":0}\n\n'), slow);
+      if (mode === 'vide') s2.end();
+    });
+    await new Promise((go) => srv.listen(18928, '127.0.0.1', go));
+    const news = (n) => [...open].forEach((x) => x.say(`event: state\ndata: {"n":${n}}\n\n`));
+    const follow = (times = {}) => {
+      const ac = new AbortController(), me = { got: [], notes: 0, end: null, signal: ac.signal, stop: () => ac.abort() };
+      me.done = listenFlux('http://127.0.0.1:18928/es?types={types}&closeafter={closeafter}&ping={ping}', { signal: ac.signal, get: (u, o) => fetch(u, o), say: (b) => me.got.push(b), note: () => me.notes++, times: { quiet: 300, dead: 300, renew: 600, live: 200, sure: 60, pause: 100, brief: 50, ...times } })
+        .then(() => { me.end = 'fini'; }, (e) => { me.end = e.message; });
+      me.states = () => me.got.filter((b) => isState(b) && b !== UNSURE).map((b) => /"n":(\d+)/.exec(b)[1]).join();
+      return me;
+    };
+    let f = follow();
+    await sleep(700); news(1); await sleep(60); news(2); await sleep(60);
+    ok(f.states() === '1,2' && asked.join() === 'no' && !f.notes && !f.end, 'flux JMAP ordinaire : une seule demande, chaque avis arrive', [f.states(), asked, f.end]);
+    beats = false; await sleep(500);
+    ok(f.end === 'fini', '… le serveur se tait après avoir battu : le flux est tenu pour mort', f.end);
+    asked.length = 0; f = follow(); await sleep(250); news(3); await sleep(700);
+    ok(!f.end && f.states() === '3', '… un serveur qui ne bat jamais n’est pas coupé pour autant', [f.end, f.states(), asked]);
+    f.stop(); await f.done; beats = true;
+
+    mode = 'retenu'; asked.length = 0; f = follow();
+    await sleep(450);
+    ok(f.notes === 1 && asked.join() === 'no,state' && f.got.join() === UNSURE, 'flux retenu par un proxy : il est reconnu, et demandé autrement ; ce qu’on a pu manquer est relu', [f.notes, asked, f.got]);
+    const t0 = Date.now(); news(4);
+    ok(await until(() => f.states() === '4', 1000) && Date.now() - t0 < 200, '… un avis arrive alors aussitôt', [f.states(), Date.now() - t0]);
+    await until(() => open.size); news(5); await until(() => f.states() === '4,5', 1000);
+    ok(f.states() === '4,5', '… le suivant aussi', f.states());
+    ok(f.got.at(-1) === UNSURE, '… et ce qui change entre deux demandes est relu', f.got.slice(-2));
+    const before = asked.length; await sleep(1500);
+    ok(!f.end && asked.length - before >= 2 && asked.length - before <= 4 && f.got.filter((b) => b === UNSURE).length >= 3, '… sans rien à dire, l’attente est refaite de temps en temps', [f.end, asked.length - before]);
+    const g = follow(); await sleep(150);
+    ok(asked.at(-1) === 'state' && !g.notes, '… une autre écoute du même serveur le sait déjà', asked.slice(-2)); g.stop(); await g.done;
+    mode = 'passe'; [...open].forEach((x) => { x.held = false; }); news(6);
+    await until(() => open.size); await sleep(300); news(7); await sleep(120);
+    ok(asked.at(-1) === 'no' && f.states() === '4,5,6,7' && !f.end, 'le proxy réglé, le flux redevient ordinaire, sans rien perdre', [asked.slice(-3), f.states(), f.end]);
+    f.stop(); await f.done;
+    ok(f.end === 'fini' && await until(() => open.size === 0, 1000), '… arrêté, il ne laisse rien d’ouvert', [f.end, open.size]);
+
+    mode = 'coupe'; asked.length = 0; f = follow({ quiet: 800 }); await sleep(900);
+    ok(!f.end && asked[0] === 'no' && asked.slice(1).every((x) => x === 'state') && asked.length >= 3, 'un proxy qui renonce de lui-même (504) : reconnu aussi', [asked, f.end]);
+    mode = 'bavard'; await sleep(400); asked.length = 0; await sleep(1500);
+    ok(asked.length > 1 && asked.length < 12 && !f.end, 'un serveur qui donne un avis dès l’ouverture : on ne tourne pas à vide', asked.length);
+    slow = 80; await sleep(800); asked.length = 0; await sleep(1500);
+    ok(asked.length < 10 && !f.end, '… même s’il met du temps à le donner', asked.length);
+    mode = 'vide'; await sleep(1200); asked.length = 0; await sleep(2500);
+    ok(asked.length >= 1 && getEventListeners(f.signal, 'abort').length <= 2, 'des réponses vides, l’une après l’autre : rien ne s’accumule', [asked.length, getEventListeners(f.signal, 'abort').length]);
+    f.stop(); await f.done; f = follow(); await sleep(50);
+    mode = 'refus'; await until(() => f.end, 4000);
+    ok(/401/.test(f.end || ''), 'refusé : l’erreur est dite à qui écoutait', f.end);
+    f.stop(); srv.close(); srv.closeAllConnections();
+
+    // Et jusqu'à la page, par Harfang.
+    kids.push(spawn(process.execPath, [path.join(ROOT, 'scripts/mock-jmap.mjs')], { env: { ...process.env, MOCK_PORT: '18928', MOCK_FLUX: 'retenu' }, stdio: 'ignore' }));
+    await until(() => fetch('http://127.0.0.1:18928/').then(() => true, () => false));
+    const b = launch(18929, { JMAP_URL: 'http://127.0.0.1:18928', FLUX_TEST_MS: '500' });
+    await login(b);
+    const es = await b.call('/api/events', { method: 'GET' }); let said = '';
+    (async () => { for await (const x of es.body) said += Buffer.from(x).toString(); })().catch(() => {});
+    await until(() => said.includes('{"changed":{}}'), 3000); await sleep(200); said = '';
+    await b.jmap(['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { 'm-inbox': true }, subject: 'Derrière un proxy', bodyValues: { t: { value: 'x' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's']);
+    ok(await until(() => /event: state\ndata: .*"Email"/.test(said), 1500), 'derrière un tel proxy, la page apprend quand même aussitôt ce qui arrive', said);
+    es.body.cancel().catch(() => {}); b.kid.kill();
   }
 
   // ===================================================================================================
