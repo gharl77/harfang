@@ -1448,7 +1448,7 @@ const boxesNow = debounce(() => readBoxes(), 30);
 async function glance() {
   if (!S.started || netDown()) return;
   const of = () => { const b = role('inbox'); return `${b?.totalEmails} ${b?.unreadEmails}`; }, gen = S.gen, was = of();
-  try { await loadBoxes(); if (gen === S.gen && of() !== was) syncSoon(); } catch { if (gen === S.gen) boxesSoon(); }
+  try { await loadBoxes(); if (gen === S.gen && of() !== was) syncSoon(); } catch (e) { if (gen === S.gen && !e?.auth) syncSoon(); } // la liste avec les nombres
 }
 // Les règles que Harfang applique lui-même : à ce qui vient d'arriver, avant de le montrer.
 let ruling = null;
