@@ -2,6 +2,16 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+- **Corrections** :
+  - Le nombre de non-lus du titre se corrige dès que l'on revient sur la page, sans attendre les règles ni le ménage. Si le
+    serveur de courriel tarde ou échoue, il est redemandé quelques secondes plus tard ; avant, le titre pouvait garder un
+    nombre périmé pendant cinq minutes ou plus. Page sous les yeux, les nombres sont relus chaque minute.
+- **Fixes**:
+  - The unread count in the title is corrected as soon as you come back to the page, retried within seconds when the mail
+    server is slow or fails, and read again every minute while the page is visible.
+
 ## 2026.12.13 — 11 décembre 2026
 
 Notifications et nombre de non-lus. · Notifications and unread count.

@@ -246,10 +246,12 @@ export function flatBoxes() {
   for (const o of owners()) walk(null, 0, o);
   return out;
 }
+let boxesAsked = 0, boxesShown = 0; // une réponse en retard ne remplace pas celle d'une demande plus récente
 export async function loadBoxes(ready = null) {
-  const gen = S.gen;
+  const gen = S.gen, n = ready ? 0 : ++boxesAsked;
   const r = ready || await jmap([['Mailbox/get', { accountId: S.acc }, 'm']], [], { spare: true });
-  if (gen !== S.gen) return;
+  if (gen !== S.gen || (n && n < boxesShown)) return;
+  if (n) boxesShown = n;
   const known = S.boxes.get(S.boxId);
   S.boxes = new Map(r.m.list.map((b) => [b.id, b]));
   S.noKeywords = !!r.m.noKeywords; // ni épingles, ni catégories, ni reports (voir lib/imap.js)
@@ -265,7 +267,16 @@ export async function loadBoxes(ready = null) {
     if (S.view === 'mail') selectBox(S.boxId); else loadList();
   }
 }
-export const refreshBoxes = debounce(() => { if (S.started) loadBoxes().catch(() => {}); }, 400);
+// Relit les dossiers et leurs nombres. Un serveur qui tarde ou échoue (Gmail, une connexion à refaire) est redemandé un peu plus
+// tard : sans cela, le titre gardait un nombre périmé jusqu'à l'actualisation suivante, plusieurs minutes après.
+let boxesLater = 0;
+function readBoxes(tries = 0) {
+  clearTimeout(boxesLater);
+  if (!S.started || netDown()) return;
+  const gen = S.gen;
+  loadBoxes().catch((e) => { if (!e?.auth && gen === S.gen && tries < 3) { clearTimeout(boxesLater); boxesLater = setTimeout(() => readBoxes(tries + 1), [3e3, 10e3, 30e3][tries]); } });
+}
+export const refreshBoxes = debounce(() => readBoxes(), 400);
 // Le titre de la fenêtre : le nombre de non lus de la boîte de réception, puis ce qu'on regarde (le dossier, ou l'agenda…).
 function setTitle() {
   const n = role('inbox')?.unreadEmails || 0;
@@ -1407,7 +1418,7 @@ export async function sync() {
   await applyTidy();
   const before = role('inbox')?.unreadEmails || 0, had = new Set(S.rows.map((r) => r.id)), gen = S.gen, listed = !S.loading && S.view === 'mail' && !S.search, box = S.boxId;
   try {
-    await Promise.all([loadBoxes(), loadList({ silent: true })]);
+    await Promise.all([loadBoxes().catch((e) => { if (gen === S.gen && !e?.auth) boxesSoon(); throw e; }), loadList({ silent: true })]);
     if (gen === S.gen && !ALONE) { wakeSnoozed(); checkNudges(); checkTodos(); tidyNotices(); stockSoon(); sweepIgnored(); sweepScreen(); }
     if (gen === S.gen && !ALONE && listed && box === S.boxId && !S.search && S.view === 'mail' && !document.hidden) {
       const fresh = S.rows.filter((x) => !had.has(x.id) && !x.back && rowUnread(x));
@@ -1430,7 +1441,15 @@ export async function sync() {
 }
 export const syncSoon = debounce(sync, 600);
 // Seuls des dossiers ont changé, leurs nombres le plus souvent (voir live.js) : la liste reste telle quelle.
-const boxesSoon = debounce(() => { if (S.started && !netDown()) loadBoxes().catch(() => {}); }, 600);
+const boxesSoon = debounce(() => readBoxes(), 600);
+// On revient sur la page : les nombres d'abord, tout de suite. « sync » attend les règles et le ménage, parfois plusieurs secondes.
+const boxesNow = debounce(() => readBoxes(), 30);
+// Page sous les yeux, entre deux actualisations complètes : si le nombre a bougé sans que le flux l'ait dit, la liste est relue aussi.
+async function glance() {
+  if (!S.started || netDown()) return;
+  const of = () => { const b = role('inbox'); return `${b?.totalEmails} ${b?.unreadEmails}`; }, gen = S.gen, was = of();
+  try { await loadBoxes(); if (gen === S.gen && of() !== was) syncSoon(); } catch { if (gen === S.gen) boxesSoon(); }
+}
 // Les règles que Harfang applique lui-même : à ce qui vient d'arriver, avant de le montrer.
 let ruling = null;
 async function applyOwnRules() {
@@ -1563,19 +1582,19 @@ function connectEvents() {
   clearInterval(liveTimer);
   // Cachée, la page relit au moins les nombres de ses dossiers : un message lu ailleurs ne se dit pas toujours par le flux,
   // et le titre de l'onglet (« (3) Boîte de réception ») resterait faux tant qu'on ne revient pas sur elle.
-  // Toutes les minutes sans flux, toutes les cinq avec ; cachée, toutes les deux minutes.
+  // Toutes les minutes sans flux ; avec, toutes les cinq, et les seuls nombres chaque minute. Cachée, toutes les deux minutes.
   let tick = 0;
   liveTimer = setInterval(() => {
     tick++;
-    if (document.hidden) { if (tick % 2 === 0) boxesSoon(); } else if (!S.session.push || tick % 5 === 0) { sync(); checkUpdate(); refreshPrefs(); }
+    if (document.hidden) { if (tick % 2 === 0) boxesSoon(); } else if (!S.session.push || tick % 5 === 0) { sync(); checkUpdate(); refreshPrefs(); } else glance();
   }, 60e3);
   // Les écouteurs de la page ne sont posés qu'une fois, même si on change de compte de courriel.
   if (liveWired) return;
   liveWired = true;
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSoon(); checkUpdate(); refreshPrefs(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { boxesNow(); syncSoon(); checkUpdate(); refreshPrefs(); } });
   addEventListener('focus', checkUpdate);
   // Le réseau a changé, l'appareil sort de veille : les demandes d'avant sont sans doute perdues, et le flux avec elles.
-  onWake((why) => { dropStale(); live?.check(why !== 'retour'); if (S.started) { syncSoon(); refreshPrefs(); } });
+  onWake((why) => { dropStale(); live?.check(why !== 'retour'); if (S.started) { boxesNow(); syncSoon(); refreshPrefs(); } });
 }
 // Le lien avec Harfang est coupé : un bandeau le dit. Une coupure d'un instant (page rechargée, réseau qui change) ne se voit pas.
 let netTimer = 0;

@@ -257,9 +257,10 @@ try {
 
   // Les catégories de Gmail : des onglets au-dessus des filtres de la boîte de réception, que l'on peut masquer.
   const gm = await fauxImap({ gmail: true, boxes: [['INBOX'], ['[Gmail]/Messages envoyés', '\\Sent'], ['[Gmail]/Brouillons', '\\Drafts'], ['[Gmail]/Corbeille', '\\Trash'], ['[Gmail]/Tous les messages', '\\All']] });
-  gm.add('INBOX', { subject: 'Lettre d’une amie', text: 'x', date: new Date(Date.now() - 1e6) });
-  gm.add('INBOX', { subject: 'Soldes d’hiver', text: 'x', date: new Date(Date.now() - 2e6), category: 'promotions' });
-  gm.add('INBOX', { subject: 'Nouvel abonné', text: 'x', date: new Date(Date.now() - 3e6), category: 'social' });
+  const mails = [];
+  mails.push(gm.add('INBOX', { subject: 'Lettre d’une amie', text: 'x', date: new Date(Date.now() - 1e6) }));
+  mails.push(gm.add('INBOX', { subject: 'Soldes d’hiver', text: 'x', date: new Date(Date.now() - 2e6), category: 'promotions' }));
+  mails.push(gm.add('INBOX', { subject: 'Nouvel abonné', text: 'x', date: new Date(Date.now() - 3e6), category: 'social' }));
   start('server.js', { PORT: '18893', JMAP_URL: '', IMAP_HOST: '127.0.0.1', IMAP_PORT: String(gm.port), IMAP_SECURITY: 'none', SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', SMTP_SECURITY: 'none', SMTP_AUTH: 'none', SIEVE_HOST: 'off', DATA_DIR: tmp('harfang-gestes-gmail-'), LOG_LEVEL: 'off' });
   await up(18893);
   await browser.open('http://127.0.0.1:18893/', 900);
@@ -280,6 +281,16 @@ try {
   const TABS = 'Toutes*,Principale,Promotions,Réseaux sociaux,Notifications,Forums';
   ok(r?.avant === TABS && r.toutes.split(',').length === 3 && r.promo === 'Soldes d’hiver' && /Promotions\*/.test(r.choisi) && r.principale === 'Lettre d’une amie'
     && !r.masquees?.onglets && r.masquees?.lignes === 3 && r.revenues === TABS, 'Gmail : les onglets de catégories trient la boîte de réception, et se masquent depuis « Trier et filtrer »', r);
+  // Lus sur le téléphone : Gmail ne le dit pas à la page. On y revient au moment où le serveur de courriel ne répond plus : le titre
+  // se corrige dès qu'il répond, sans attendre l'actualisation suivante, plusieurs minutes après.
+  await step('titre avant', `await until(() => document.title.startsWith('(3) ')); return 1;`);
+  for (const m of mails) m.flags.add('\\Seen');
+  r = await step('titre au retour', `const avant = document.title, vrai = window.fetch, t0 = Date.now(); let rates = 0;
+    window.fetch = (u, o) => (Date.now() - t0 < 1800 && /Mailbox\\/get/.test(String(o?.body || '')) ? (rates++, Promise.resolve(new Response('{"error":"Le serveur de courriel ne répond pas"}', { status: 502, headers: { 'Content-Type': 'application/json' } }))) : vrai(u, o));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await until(() => !document.title.startsWith('('), 12000); const ms = Date.now() - t0; window.fetch = vrai;
+    return { avant, apres: document.title, rates, ms };`);
+  ok(/^\(3\) /.test(r?.avant || '') && /^Boîte de réception/.test(r.apres) && r.rates > 0 && r.ms < 10000, 'des messages lus ailleurs : de retour sur la page, le nombre du titre se corrige, même si le serveur tarde', r);
   gm.close();
 } catch (e) { crash(e); }
 
