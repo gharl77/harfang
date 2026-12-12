@@ -213,6 +213,8 @@ Object.assign(EN, {
   'Connecté à Harfang en tant que {0}': 'Signed in to Harfang as {0}', 'administrateur': 'administrator', 'Nom enregistré': 'Name saved',
   'Mot de passe Harfang': 'Harfang password', 'Il protège aussi les mots de passe de vos comptes de courriel. Ne l’oubliez pas : s’il doit être réinitialisé, ceux-ci devront être saisis de nouveau.': 'It also protects the passwords of your mail accounts. Do not forget it: if it has to be reset, they will have to be entered again.',
   'Saisissez votre mot de passe actuel.': 'Enter your current password.',
+  'Les nouveaux courriels sans retard': 'New mail without delay',
+  'Si un proxy placé devant votre serveur de courriel retenait les nouvelles, Harfang s’en aperçoit maintenant : les courriels s’affichent et s’annoncent sans tarder.': 'If a proxy in front of your mail server was holding back the news, Harfang now notices: mail shows up and is announced without delay.',
   'Le bon nombre de non-lus, tout de suite': 'The right unread count, right away',
   'Le nombre de non-lus dans le titre de la fenêtre se corrige dès que vous revenez sur Harfang, même si votre serveur de courriel tarde à répondre.': 'The unread count in the window title is corrected as soon as you come back to Harfang, even if your mail server is slow to answer.',
   'Des notifications plus fiables': 'More reliable notifications',

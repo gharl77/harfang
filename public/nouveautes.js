@@ -8,6 +8,9 @@
 import { h, t, toast, dialog, prefs, savePrefs } from './ui.js';
 
 export const NEWS = [
+  { version: '2026.12.15', items: [
+    { title: 'Les nouveaux courriels sans retard', text: 'Si un proxy placé devant votre serveur de courriel retenait les nouvelles, Harfang s’en aperçoit maintenant : les courriels s’affichent et s’annoncent sans tarder.' },
+  ] },
   { version: '2026.12.14', items: [
     { title: 'Le bon nombre de non-lus, tout de suite', text: 'Le nombre de non-lus dans le titre de la fenêtre se corrige dès que vous revenez sur Harfang, même si votre serveur de courriel tarde à répondre.' },
   ] },

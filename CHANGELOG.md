@@ -2,7 +2,9 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.15 — 12 décembre 2026
+
+Nouveaux courriels sans retard derrière un proxy. · New mail without delay behind a proxy.
 
 - **Corrections** :
   - Serveur JMAP derrière un proxy qui retient le flux en direct (nginx et Nginx Proxy Manager, d'origine) : les nouveaux
