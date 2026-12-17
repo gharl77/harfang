@@ -224,6 +224,18 @@ try {
     const back = createImapBackend({ env: { IMAP_HOST: 'imap.exemple.test', IMAP_PORT: '993', SMTP_HOST: 'smtp.exemple.test' }, log: () => {}, mask: (v) => v, HttpError: Refus, dataDir: dir, version: 'essai', track: () => {}, key });
     back.dropIdentity('Lea@exemple.test', false);
     ok(!fs.existsSync(file) && fs.existsSync(young), 'mémoire : le compte retiré, elle s’en va avec lui (et rien d’autre)');
+    // Un compte relié par OAuth : l'écoute (sans la clé de sa mémoire) a lu la boîte de réception avant que la personne revienne.
+    // La mémoire relue ensuite en comble le détail, et le dossier sera revérifié depuis le repère, plus ancien, de la mémoire.
+    const who = 'sam@exemple.test', early = back.testAccount(who, { oauth: 'google', token: 'jeton' });
+    const ix = early.blank('INBOX', '7');
+    Object.assign(ix, { partial: false, modseq: 900n, maxUid: 3, next: 4 }); early.index.set('INBOX', ix);
+    for (const u of [1, 2, 3]) early.stub(ix, u);
+    await mem.write(mem.fileOf(SRV, who), mem.keyOf(SRV, who, 'oauth:google:clef'), { user: who, kws: [['\\Seen']], boxes: [{ path: 'INBOX', uv: '7', maxUid: 2, modseq: '500', next: 3, count: 2, complete: true, msgs: [[1, 1700000000, 1234, 0, 0], [2, 1700000100, 99, 0, 0], [9, 1690000000, 5, 0, 0]], rich: [[1, { messageId: ['<a@exemple.test>'], inReplyTo: [], refs: [], subject: 'Rendez-vous' }, 0, 'Bonjour']] }] });
+    const back2 = back.testAccount(who, { oauth: 'google', token: 'jeton', memo: 'clef' });
+    await back2.queue;
+    const m1 = ix.msgs.get(1);
+    ok(back2 === early && early.index.get('INBOX') === ix && m1.loaded && m1.env?.subject === 'Rendez-vous' && m1.preview === 'Bonjour' && ix.msgs.get(2).loaded && !ix.msgs.get(3).loaded && !ix.msgs.has(9) && ix.modseq === 500n,
+      'mémoire relue après l’écoute : elle comble le détail des messages déjà connus, sans rien ajouter, et le dossier sera revérifié', [back2 === early, early.index.get('INBOX') === ix, m1.loaded, m1.env?.subject, m1.preview, ix.msgs.get(2).loaded, ix.msgs.get(3).loaded, ix.msgs.has(9), String(ix.modseq)]);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 

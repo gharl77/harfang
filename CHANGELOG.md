@@ -2,6 +2,23 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+- **Améliorations** :
+  - Comptes à l'écoute : si leur serveur de courriel ne répond plus depuis quinze minutes, vos appareils en sont prévenus,
+    puis de son retour (journal : `ecoute.injoignable`, `ecoute.retablie`). Pendant la panne, Harfang réessaie moins souvent.
+  - Sans appareil abonné aux notifications, Harfang ne garde plus de connexion ouverte au serveur de courriel : il passe
+    toutes les cinq minutes, et l'écoute en direct reprend dès qu'un appareil s'abonne.
+  - Gmail relié par OAuth, après un redémarrage : la mémoire des dossiers sert aussi à la boîte de réception que l'écoute
+    avait déjà lue. La première ouverture n'a plus à tout relire chez Google.
+- **Improvements**:
+  - Listening accounts: if their mail server has not answered for fifteen minutes, your devices are told, then told when
+    it is back (log: `ecoute.injoignable`, `ecoute.retablie`). During the outage, Harfang retries less often.
+  - With no device subscribed to notifications, Harfang no longer keeps a connection open to the mail server: it checks
+    every five minutes, and live listening resumes as soon as a device subscribes.
+  - Gmail linked through OAuth, after a restart: the folder memory now also serves the inbox the listener had already read.
+    The first opening no longer has to read everything again from Google.
+
 ## 2026.12.15 — 12 décembre 2026
 
 Nouveaux courriels sans retard derrière un proxy. · New mail without delay behind a proxy.

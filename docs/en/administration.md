@@ -532,6 +532,11 @@ and switches between them from a bar of colored badges.
   accounts; the notification names the sender and, in parentheses, the account, and a click opens the message. Each device
   chooses what it shows, from “no details” to the text of the message.
 
+  If the mail server of a listening account has not answered for fifteen minutes, the devices are told (except during
+  their quiet hours), then told when it is back; the log says `ecoute.injoignable`, then `ecoute.retablie`. While the
+  person has no subscribed device, Harfang keeps no connection open for them: it checks their accounts every five
+  minutes (rules, tidying, snoozed mail, Home Assistant), and live listening resumes as soon as a device subscribes.
+
   This has a cost, which is why it is a choice: to listen while the person is away, Harfang keeps a second
   copy of that account's password, encrypted with a key of the server rather than with the person's own key.
   Someone who copied the whole `/data` volume could read it. Accounts where the option is off keep the full
@@ -796,6 +801,8 @@ Event names are in French. The main ones:
 | `ecoute.rappel-agenda` | Local accounts: a calendar reminder was sent to the devices |
 | `ecoute.relance` | Local accounts: a sent message got no reply, and the devices were told |
 | `ecoute.afaire` | Local accounts: the reminder of a “To do” message was sent to the devices |
+| `ecoute.injoignable` | Local accounts: the mail server of a listening account has not answered for fifteen minutes; the devices are told |
+| `ecoute.retablie` | Local accounts: it answers again, after so many minutes; the devices are told |
 | `agendas.abonne`, `agendas.refus`, `agendas.echec`, `agendas.lecture`, `agendas.illisibles`, `agendas.ecriture`, `agendas.deplace`, `agendas.deplacement` | Subscribed calendars: a subscription added (server name only), a subscription refused and why, a source that did not answer, unreadable content, a file of `agendas/` damaged or impossible to write; the address of a published calendar found in an account's settings (CalDAV or CardDAV field) and turned into a subscription, or that could not be |
 | `passage` | Local accounts: messages went from one account to another (how many, and how many failed) |
 | `export`, `export.interrompu` | A folder exported as `.mbox` (how many messages), or whose export was interrupted |

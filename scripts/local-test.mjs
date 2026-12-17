@@ -17,6 +17,7 @@ const stop = () => kids.forEach((k) => k.kill());
 process.on('exit', stop);
 start('scripts/mock-jmap.mjs', { MOCK_PORT: String(MOCK) });
 start('scripts/mock-jmap.mjs', { MOCK_PORT: '18786', MOCK_FLUX: 'retenu' }); // derrière un proxy qui retient son flux
+const mockAt = (port) => start('scripts/mock-jmap.mjs', { MOCK_PORT: String(port) }); // un serveur à arrêter et relancer
 // Faux service de notifications : il reçoit ce que Harfang envoie aux appareils.
 const PUSH = 18799, received = [];
 const http = await import('node:http');
@@ -58,7 +59,7 @@ http.createServer((q, s) => { const chunks = []; q.on('data', (c) => chunks.push
   s.writeHead(200, { 'Content-Type': 'text/event-stream' });
   s.end(`data: ${JSON.stringify({ choices: [{ delta: { content: '- ' + (/^Subject: (.*)$/m.exec(said)?.[1] || '?') } }] })}\n\ndata: [DONE]\n\n`);
 }); }).listen(IAP, '127.0.0.1');
-start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error', SETUP_CODE: 'code-essai', PUSH_TEST_ENDPOINT: `http://127.0.0.1:${PUSH}/`, MORNING_TICK_TEST: '1000', FLUX_TEST_MS: '700',
+start('server.js', { PORT: String(PORT), DATA_DIR: data, JMAP_URL: '', IMAP_HOST: '', LOG_LEVEL: 'error', SETUP_CODE: 'code-essai', PUSH_TEST_ENDPOINT: `http://127.0.0.1:${PUSH}/`, MORNING_TICK_TEST: '1000', FLUX_TEST_MS: '700', WATCH_DOWN_TEST_MS: '1500',
   ASSISTANT_URL: `http://127.0.0.1:${IAP}/v1`, ASSISTANT_MODEL: 'essai-local',
   PUBLIC_URL: BASE, OAUTH_TEST_AUTH: `http://127.0.0.1:${OAUTH}/authorize`, OAUTH_TEST_TOKEN: `http://127.0.0.1:${OAUTH}/token`, OAUTH_TEST_IMAP_PORT: String(IMAP), OAUTH_TEST_SMTP_PORT: '11025', OAUTH_TEST_DAV: DAVURL });
 for (let i = 0; i < 60 && !(await reachable(PORT) && await reachable(MOCK)); i++) await new Promise((r) => setTimeout(r, 100));
@@ -518,6 +519,31 @@ try {
     }
     ok(waits.every((x) => x && x < 6000), 'flux retenu par un proxy : les arrivées sont annoncées quand même, l’une après l’autre', waits);
     await admin('DELETE', `/api/accounts/${behind.id}`);
+    await admin('POST', '/api/push/unsubscribe', { endpoint: device.endpoint });
+    // Un serveur de courriel qui ne répond plus : c'est dit à l'appareil (ici après 1,5 s, quinze minutes d'ordinaire), puis son retour.
+    let far = mockAt(18785);
+    for (let i = 0; i < 60 && !(await reachable(18785)); i++) await new Promise((res) => setTimeout(res, 100));
+    await admin('POST', '/api/push/subscribe', { ...device, rules: {} });
+    const gone = (await admin('POST', '/api/accounts', { kind: 'jmap', title: 'Lointain', username: 'demo@exemple.test', password: 'demo', url: 'http://127.0.0.1:18785' }))[1].account;
+    await admin('PATCH', `/api/accounts/${gone.id}`, { watch: true });
+    await new Promise((res) => setTimeout(res, 2500));
+    const said = () => received.map((x) => { try { return read(x); } catch { return null; } }).filter((x) => /Lointain/.test(x?.title || '') || /Lointain/.test(x?.account || '') || x?.account === gone.id).map((x) => x.body);
+    const all = () => received.map((x) => { try { const y = read(x); return [y.title, y.body]; } catch (e) { return 'illisible ' + e.message; } });
+    const until = async (f, ms) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < ms) await new Promise((res) => setTimeout(res, 100)); return f(); };
+    received.length = 0; far.kill();
+    ok(await until(() => said().some((b) => /ne répond plus depuis/.test(b)), 12000) && said().length === 1, 'serveur de courriel injoignable : l’appareil en est prévenu, une fois', all());
+    far = mockAt(18785);
+    ok(await until(() => said().some((b) => /répond de nouveau/.test(b)), 25000) && said().length === 2, '… puis de son retour', said());
+    // Sans appareil abonné, l'écoute est en veille ; un appareil qui s'abonne la réveille aussitôt.
+    await admin('POST', '/api/push/unsubscribe', { endpoint: device.endpoint });
+    await admin('PATCH', `/api/accounts/${gone.id}`, { watch: false }); await admin('PATCH', `/api/accounts/${gone.id}`, { watch: true });
+    await new Promise((res) => setTimeout(res, 2500));
+    await admin('POST', '/api/push/subscribe', { ...device, rules: {} });
+    await new Promise((res) => setTimeout(res, 1500));
+    received.length = 0;
+    await admin('POST', `/api/a/${gone.id}/jmap`, { using: [], methodCalls: [['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { 'm-inbox': true }, from: [{ email: 'x@exemple.test' }], subject: 'Après la veille', receivedAt: new Date(Date.now() + 1000).toISOString(), bodyValues: { t: { value: 'x' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's']] });
+    ok(await until(() => said().some((b) => /Après la veille/.test(b)), 6000), 'sans appareil abonné, l’écoute attend ; l’abonnement la réveille aussitôt', said());
+    await admin('DELETE', `/api/accounts/${gone.id}`);
     await admin('POST', '/api/push/unsubscribe', { endpoint: device.endpoint });
   }
   // Un envoi retenu qui échoue, la page fermée : on l'apprend dès l'ouverture, quel que soit le compte où l'on est.

@@ -544,6 +544,12 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
   est prévenu pour tous les comptes à l'écoute ; la notification nomme l'expéditeur et, entre parenthèses, le compte,
   et un clic ouvre le message. Chaque appareil choisit ce qu'elle montre, de « aucun détail » au texte du message.
 
+  Si le serveur de courriel d'un compte à l'écoute ne répond plus depuis quinze minutes, les appareils en sont prévenus
+  (sauf pendant leurs heures calmes), puis de son retour ; le journal dit `ecoute.injoignable`, puis `ecoute.retablie`.
+  Tant que la personne n'a aucun appareil abonné, Harfang ne garde pas de connexion ouverte pour elle : il passe voir ses
+  comptes toutes les cinq minutes (règles, ménage, messages reportés, Home Assistant), et l'écoute en direct reprend dès
+  qu'un appareil s'abonne.
+
   Cela a un prix, et c'est pourquoi c'est un choix : pour écouter en l'absence de la personne, Harfang garde
   une seconde copie du mot de passe de ce compte, chiffrée avec une clé du serveur plutôt qu'avec la clé de
   la personne. Quelqu'un qui copierait tout le volume `/data` pourrait la lire. Les comptes où l'option est
@@ -813,6 +819,8 @@ Les principaux événements :
 | `ecoute.rappel-agenda` | Comptes locaux : un rappel d'agenda a été envoyé aux appareils |
 | `ecoute.relance` | Comptes locaux : un message envoyé est resté sans réponse, et l'appareil en est prévenu |
 | `ecoute.afaire` | Comptes locaux : le rappel d'un message « À faire » a été envoyé aux appareils |
+| `ecoute.injoignable` | Comptes locaux : le serveur de courriel d'un compte à l'écoute ne répond plus depuis quinze minutes ; les appareils en sont prévenus |
+| `ecoute.retablie` | Comptes locaux : il répond de nouveau, après tant de minutes ; les appareils en sont prévenus |
 | `agendas.abonne`, `agendas.refus`, `agendas.echec`, `agendas.lecture`, `agendas.illisibles`, `agendas.ecriture`, `agendas.deplace`, `agendas.deplacement` | Agendas abonnés : un abonnement ajouté (le nom du serveur seulement), un abonnement refusé et pourquoi, une source qui n'a pas répondu, un contenu illisible, un fichier de `agendas/` abîmé ou impossible à écrire ; l'adresse d'un agenda publié trouvée dans les réglages d'un compte (champ CalDAV ou CardDAV) et changée en abonnement, ou qui n'a pas pu l'être |
 | `passage` | Comptes locaux : des messages sont passés d'un compte à l'autre (combien, et combien ont échoué) |
 | `export`, `export.interrompu` | Un dossier exporté en `.mbox` (combien de messages), ou dont l'exportation s'est interrompue |
