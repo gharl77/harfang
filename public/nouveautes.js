@@ -8,6 +8,9 @@
 import { h, t, toast, dialog, prefs, savePrefs } from './ui.js';
 
 export const NEWS = [
+  { version: '2026.12.16', items: [
+    { title: 'Prévenu quand un serveur ne répond plus', text: 'Si le serveur de courriel d’un compte qui vous prévient quand Harfang est fermé ne répond plus depuis quinze minutes, vos appareils le savent, puis apprennent son retour. Et Gmail s’ouvre plus vite après un redémarrage de Harfang.' },
+  ] },
   { version: '2026.12.15', items: [
     { title: 'Les nouveaux courriels sans retard', text: 'Si un proxy placé devant votre serveur de courriel retenait les nouvelles, Harfang s’en aperçoit maintenant : les courriels s’affichent et s’annoncent sans tarder.' },
   ] },

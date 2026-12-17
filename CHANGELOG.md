@@ -2,7 +2,9 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.16 — 16 décembre 2026
+
+Pannes signalées, écoute plus sobre, Gmail plus rapide après un redémarrage. · Outages reported, lighter listening, faster Gmail after a restart.
 
 - **Améliorations** :
   - Comptes à l'écoute : si leur serveur de courriel ne répond plus depuis quinze minutes, vos appareils en sont prévenus,
