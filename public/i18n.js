@@ -873,6 +873,8 @@ Object.assign(EN, {
   'Écrit {0}': 'Written {0}',
   'Le serveur d’envoi l’a reçu, puis la connexion a été coupée : il est peut-être déjà parti.': 'The sending server received it, then the connection was lost: it may already have been sent.',
   'Ce qui est gardé ici sera perdu : ce texte n’est nulle part ailleurs.': 'What is kept here will be lost: this text is nowhere else.',
+  'Un agenda plus juste': 'A more accurate calendar',
+  'Renommer une série renomme aussi ses dates déplacées, et ce que vous changez sur un autre appareil n’est plus perdu si la fiche était ouverte. Les répétitions rares tombent aux bonnes dates. Et une règle ou un expéditeur bloqué est réessayé si votre serveur de courriel était occupé.': 'Renaming a series also renames its moved dates, and what you change on another device is no longer lost if the form was open. Rare repeats fall on the right dates. And a rule or a blocked sender is tried again if your mail server was busy.',
   'Des corrections un peu partout': 'Fixes in many places',
   'Un message en attente, rouvert ou supprimé, ne part plus par erreur. Un déplacement refusé par le serveur est signalé. Les réunions répétées d’Outlook se modifient dans l’agenda, et déplacer une série n’en perd plus de dates.': 'A waiting message you reopened or deleted no longer leaves by mistake. A move the server refuses is reported. Repeating Outlook meetings can be changed in the calendar, and moving a series no longer loses dates.',
   'Le serveur de courriel n’a pas fait ce qui était demandé': 'The mail server did not do what was asked',

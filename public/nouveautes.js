@@ -8,6 +8,9 @@
 import { h, t, toast, dialog, prefs, savePrefs } from './ui.js';
 
 export const NEWS = [
+  { version: '2026.12.19', items: [
+    { title: 'Un agenda plus juste', text: 'Renommer une série renomme aussi ses dates déplacées, et ce que vous changez sur un autre appareil n’est plus perdu si la fiche était ouverte. Les répétitions rares tombent aux bonnes dates. Et une règle ou un expéditeur bloqué est réessayé si votre serveur de courriel était occupé.' },
+  ] },
   { version: '2026.12.18', items: [
     { title: 'Des corrections un peu partout', text: 'Un message en attente, rouvert ou supprimé, ne part plus par erreur. Un déplacement refusé par le serveur est signalé. Les réunions répétées d’Outlook se modifient dans l’agenda, et déplacer une série n’en perd plus de dates.' },
   ] },

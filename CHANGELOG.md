@@ -2,7 +2,7 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.19 — 30 décembre 2026
 
 Douze corrections mineures, suite de la même relecture du code. · Twelve minor fixes, from the same code review.
 
