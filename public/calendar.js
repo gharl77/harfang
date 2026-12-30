@@ -43,7 +43,7 @@ export function parseIcs(text) {
   let ms = b ? b.at - a.at : durationMs(ev.DURATION?.value);
   if (!(ms > 0)) ms = a.allDay ? 86400e3 : 3600e3;
   const days = Math.max(1, Math.round(ms / 86400e3)), org = ev.ORGANIZER;
-  const rule = ev.RRULE ? ruleOf(ev.RRULE.value, a.tz) : null;
+  const rule = ev.RRULE ? ruleOf(ev.RRULE.value, a.tz, icsStamp(ev.DTSTART.value)?.local) : null;
   const excluded = skip.flatMap((p) => p.value.split(',').map((v) => point({ ...p, value: v }))).filter(Boolean).map((x) => (a.tz ? utcToWall(x.at.getTime(), a.tz) : x.local));
   return {
     method, uid: icsText(ev.UID?.value), title: tidyLine(icsText(ev.SUMMARY?.value)), location: tidyLine(icsText(ev.LOCATION?.value)), description: icsText(ev.DESCRIPTION?.value),

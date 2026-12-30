@@ -52,6 +52,15 @@ async function baseOf(cal, e) {
   if (!b) throw new Error(t('Cet événement n’est plus dans l’agenda.'));
   return b;
 }
+// La série telle qu'elle est à l'instant d'enregistrer : un autre appareil a pu en ôter une date pendant que la fiche était ouverte. Si
+// ses heures ou sa règle ont changé, ce qu'on s'apprêtait à écrire n'a plus cours.
+async function freshOf(cal, base, next = null) {
+  const now = await baseOf(cal, base);
+  const as = (e) => ['start', 'timeZone', 'showWithoutTime'].every((k) => same(now[k] || null, e[k] || null)) && same(rulesOf(now), rulesOf(e));
+  // « next » : ce qu'on écrit. La série le dit déjà ? Le premier essai avait abouti, sa réponse s'est perdue.
+  if (!as(base)) { if (next && as(next)) return { ...now, done: true }; throw new Error(t('Cet élément a été modifié ailleurs entre-temps : rechargez et recommencez')); }
+  return now;
+}
 // La date d'une série que désigne cette occurrence, à l'heure murale de la série : « 20261209T150000Z » (CalDAV) ou déjà écrite ainsi.
 function keyOf(e, base) {
   const rid = String(e.recurrenceId || e.start), raw = !rid.includes('-') && icsStamp(rid);
@@ -139,7 +148,7 @@ async function remove(cal, x, base, done = null) {
   try {
     if (what === 'series') await cal.ctx.run([['CalendarEvent/set', { accountId, destroy: [whole.id] }, 's']], [CAP.calendars]);
     else {
-      const over = { ...base.recurrenceOverrides };
+      const over = { ...(await freshOf(cal, base)).recurrenceOverrides };
       let patch;
       if (what === 'date') { over[key] = { excluded: true }; patch = { recurrenceOverrides: over }; } else {
         for (const k of Object.keys(over)) if (k >= key) delete over[k];
@@ -304,7 +313,9 @@ function placeText(e, at) {
 }
 // Une date d'une série : ce qui la distingue des autres.
 // « tell » : prévenir les invités ; si l'on n'en a pas décidé, on le demande.
-async function saveDate(cal, { e, base, props, tell: asked = null, quiet = false }) {
+async function saveDate(cal, { e, base: opened, props, tell: asked = null, quiet = false }) {
+  const base = await freshOf(cal, opened);
+  if (base.recurrenceOverrides?.[keyOf(e, base)]?.excluded) throw new Error(t('Cette date a été supprimée ailleurs entre-temps.'));
   const key = keyOf(e, base), { useDefaultAlerts, ...patch } = props, old = base.recurrenceOverrides?.[key] || {};
   const next = { ...old, ...patch };
   if (next.start === key) delete next.start;
@@ -347,8 +358,10 @@ async function saveWhole(cal, { mode, e, props, guests, me, changedPeople, tell,
     const [rule, ...more] = rulesOf(e), next = more.length || rule?.unreadable ? null : laterEnd(rule, wall(props.start) - wall(e.start), 0);
     if (next && next.until !== rule.until) props.recurrenceRules = [next];
   }
+  const now = e && mode === 'series' && ['start', 'timeZone', 'showWithoutTime', 'recurrenceRules'].some((k) => k in props) ? await freshOf(cal, e, { ...e, ...props }) : null;
+  if (now) e.recurrenceOverrides = now.recurrenceOverrides;
   // Toute la série se déplace : ses exceptions suivent ; celles d'une règle qui a changé n'ont plus cours.
-  if (e && mode === 'series' && e.recurrenceOverrides) {
+  if (e && mode === 'series' && e.recurrenceOverrides && !now?.done) {
     const over = shifted(e, props);
     if (!same(over, e.recurrenceOverrides)) props.recurrenceOverrides = over;
   }
@@ -357,13 +370,13 @@ async function saveWhole(cal, { mode, e, props, guests, me, changedPeople, tell,
   if (!quiet) told(lost);
   cal.reload(); readAlarms(true);
   if (!speak || lost.includes('people')) return null;
-  const now = clean({ ...(e ? patched(e, props) : props), id, uid: e?.uid || props.uid }), list = guestsOf(now);
+  const written = clean({ ...(e ? patched(e, props) : props), id, uid: e?.uid || props.uid }), list = guestsOf(written);
   const old = e ? guests.filter((g) => !fresh.includes(g)) : [];
   return async () => {
     try {
-      await tellGuests(cal.ctx, now, { kind: 'new', me, guests: fresh, all: list });
-      if (e && other) await tellGuests(cal.ctx, now, { kind: 'change', me, guests: old, all: list });
-      if (gone.length) await tellGuests(cal.ctx, now, { kind: 'cancel', me, guests: gone, all: gone });
+      await tellGuests(cal.ctx, written, { kind: 'new', me, guests: fresh, all: list });
+      if (e && other) await tellGuests(cal.ctx, written, { kind: 'change', me, guests: old, all: list });
+      if (gone.length) await tellGuests(cal.ctx, written, { kind: 'cancel', me, guests: gone, all: gone });
       if (fresh.length || (other && old.length) || gone.length) toast(fresh.length ? t('Invitations envoyées') : t('Invités prévenus'));
     } catch (err) { unheard(err); }
   };
@@ -390,9 +403,9 @@ export async function moveEvent(cal, x, to) {
   const { e } = x, full = x.allDay;
   let base = null;
   try { if (partOfSeries(e)) base = await baseOf(cal, e); } catch (err) { cal.ctx.fail(err); return false; }
-  const whole = base || e, zone = full ? null : whole.timeZone || null, guests = guestsOf(whole), me = guests.length ? inviter(cal, whole) : null;
+  const whole = base || e, home = full ? null : whole.timeZone || null, guests = guestsOf(whole), me = guests.length ? inviter(cal, whole) : null;
   // L'heure murale, dans le fuseau de l'événement ; sans fuseau, celle d'ici.
-  const there = (d) => (full ? `${ymd(d)}T00:00:00` : zone && zone !== LOCAL_TZ ? utcToWall(d.getTime(), zone) : `${ymd(d)}T${hm(d)}:00`);
+  const there = (d, zone = home) => (full ? `${ymd(d)}T00:00:00` : zone && zone !== LOCAL_TZ ? utcToWall(d.getTime(), zone) : `${ymd(d)}T${hm(d)}:00`);
   const from = there(x.start), dest = there(to.start), span = to.end - to.start, was = x.end - x.start, when = { start: to.start, end: to.end, allDay: full };
   const size = full ? `P${Math.max(1, Math.round((dayOf(to.end) - dayOf(to.start)) / 86400e3))}D` : durationIso(span), longer = full ? size !== `P${Math.max(1, Math.round((dayOf(x.end) - dayOf(x.start)) / 86400e3))}D` : span !== was;
   const days = Math.round((wall(dest.slice(0, 10)) - wall(from.slice(0, 10))) / 86400e3), gap = wall(dest) - wall(from), series = base && shiftSeries(base, gap, days);
@@ -403,13 +416,19 @@ export async function moveEvent(cal, x, to) {
     if (base) what = pick.querySelector('input:checked')?.value || 'date';
     tell = !!me && box.checked;
   }
-  const size2 = longer ? { duration: size } : {}, props = what === 'series' ? { ...series, ...size2 } : { start: dest, ...size2 };
+  const size2 = longer ? { duration: size } : {}, own = base?.recurrenceOverrides?.[keyOf(e, base)],
+    // Une date qui a son propre fuseau le garde : son heure s'y dit.
+    props = what === 'series' ? { ...series, ...size2 } : { start: own && 'timeZone' in own ? there(to.start, own.timeZone) : dest, ...size2 };
   try {
     let after = null, undo = null;
     if (what === 'date') {
-      const had = base.recurrenceOverrides || null;
+      const key = keyOf(e, base), had = base.recurrenceOverrides?.[key];
       after = await saveDate(cal, { e, base, props, tell, quiet: true });
-      undo = () => put(cal, base.id, { recurrenceOverrides: had });
+      undo = async () => {
+        const { [key]: moved, ...over } = (await baseOf(cal, base)).recurrenceOverrides || {};
+        if (had) over[key] = had;
+        await put(cal, base.id, { recurrenceOverrides: Object.keys(over).length ? over : null });
+      };
     } else {
       after = await saveWhole(cal, { mode: what, e: whole, props, guests: guests.map((g) => ({ ...g })), me, changedPeople: false, tell, moved: true, quiet: true });
       const old = Object.fromEntries(Object.keys(props).map((k) => [k, whole[k] ?? null]));
@@ -473,9 +492,11 @@ export function repeatField(rule, d1) {
     },
     // Le jour du mois, ou de la semaine, suit le début : un changement de date change alors la règle.
     changed: () => state() !== opened || (!!rule && turns() !== openedTurns),
-    value: () => (choice.value === 'keep' ? rule : ruleFrom(choice.value, local(), { days: [...picked], end: end.value === 'until' ? { until: until.value } : end.value === 'count' ? { count: Number(count.value) } : {} })),
+    // Le premier jour de la semaine compte pour « toutes les deux semaines » : sans lui, les dates se décalent.
+    value: () => (choice.value === 'keep' ? rule : withWeek(ruleFrom(choice.value, local(), { days: [...picked], end: end.value === 'until' ? { until: until.value } : end.value === 'count' ? { count: Number(count.value) } : {} }), rule)),
   };
 }
+const withWeek = (next, rule) => (next?.frequency === 'weekly' && rule?.firstDayOfWeek ? { ...next, firstDayOfWeek: rule.firstDayOfWeek } : next);
 const shape = (r) => [(r?.byDay || []).map((x) => (x.nthOfPeriod || '') + x.day).sort(), r?.byMonthDay || []];
 // Le choix que fait une règle ; « keep » si elle dit autre chose que le jour de son début (« le 15 », alors qu'elle commence le 12).
 function known(rule, day) {

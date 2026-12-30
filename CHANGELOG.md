@@ -2,6 +2,35 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+Douze corrections mineures, suite de la même relecture du code. · Twelve minor fixes, from the same code review.
+
+- **Corrections** :
+  - Règles et expéditeurs bloqués : un classement que le serveur ne peut pas faire sur le moment est repris aux passages suivants,
+    pendant un jour. En IMAP, un dossier qui refuse un message ne retient plus ceux qui vont ailleurs.
+  - Déplacer un message vers un autre compte qui l'a déjà, mais à la corbeille : il en est sorti avant que l'original parte.
+  - Écoute coupée pendant une panne : la rallumer n'annonce plus un faux retour du serveur.
+  - IMAP : le nombre de non-lus n'est plus trop bas un moment après l'effacement de messages par un autre logiciel.
+  - Agenda, séries : renommer une série renomme aussi ses dates déplacées ; ce qu'un autre appareil a changé pendant que la fiche
+    était ouverte n'est plus perdu ; une date qui a son propre fuseau se déplace à la bonne heure ; une série aux deux semaines
+    ne se décale plus quand on change sa fin ; une date déclinée le reste.
+  - Agenda, répétitions : une règle qui répète l'heure du début (`BYHOUR`) garde ses jours et sa fin ; les règles annuelles
+    rares (« la semaine 20 », « le 100e jour », « tous les vendredis 13 ») donnent les bonnes dates.
+  - Agendas importés : un accent coupé en deux par le repli des lignes est recollé.
+- **Fixes**:
+  - Rules and blocked senders: filing the server cannot do at that moment is tried again on later passes, for one day. With IMAP, a
+    folder that refuses a message no longer holds back those going elsewhere.
+  - Moving a message to another account that already has it, but in the trash: it is taken out before the original leaves.
+  - Listening turned off during an outage: turning it back on no longer announces a false recovery.
+  - IMAP: the unread count is no longer too low for a moment after another program expunges messages.
+  - Calendar, series: renaming a series also renames its moved dates; what another device changed while the form was open is no
+    longer lost; a date with its own time zone moves to the right time; a biweekly series no longer shifts when its end changes;
+    a declined date stays declined.
+  - Calendar, repeats: a rule that repeats the start time (`BYHOUR`) keeps its days and its end; rare yearly rules (“week 20”,
+    “the 100th day”, “every Friday the 13th”) give the right dates.
+  - Imported calendars: an accented letter split in two by line folding is put back together.
+
 ## 2026.12.18 — 30 décembre 2026
 
 Dix-sept corrections, à la suite d'une relecture du code. · Seventeen fixes, following a code review.

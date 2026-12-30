@@ -28,8 +28,31 @@ function daysIn(y, m, rule, baseDay) {
   if (!out) out = new Set(baseDay <= last ? [baseDay] : []);
   return [...out].sort((a, b) => a - b).map(at);
 }
-// Les jours (à minuit) d'une période, dans l'ordre.
-function* daysOf(rule, base) {
+// La semaine de l'année où tombe un jour, et combien l'année en compte : la première est celle qui a au moins quatre jours dans l'année.
+function weekOf(ms, first) {
+  const mid = ms - ((dow(ms) - first + 7) % 7) * DAY + 3 * DAY, y = new Date(mid).getUTCFullYear(), jan = Date.UTC(y, 0, 1), len = (Date.UTC(y + 1, 0, 1) - jan) / DAY;
+  return { n: Math.floor((mid - jan) / DAY / 7) + 1, of: Math.floor((len - 1 - ((first + 3 - dow(jan) + 14) % 7)) / 7) + 1 };
+}
+// Une année entière, passée au crible : « le 100e jour », « la semaine 20 », « le 20e lundi », « tous les vendredis 13 ».
+function daysInYear(y, rule, months, base) {
+  const jan = Date.UTC(y, 0, 1), len = (Date.UTC(y + 1, 0, 1) - jan) / DAY, first = Math.max(0, DAYS.indexOf(rule.firstDayOfWeek || 'mo')), { byYearDay: yd, byWeekNo: wn, byMonthDay: md } = rule;
+  // Une semaine sans son jour : celui du début.
+  const by = rule.byDay?.length ? rule.byDay : wn?.length && !md?.length && !yd?.length ? [{ day: DAYS[dow(base)] }] : [], out = [];
+  for (let i = 0; i < len; i++) {
+    const ms = jan + i * DAY, d = new Date(ms), m = d.getUTCMonth(), day = d.getUTCDate(), last = lastDay(y, m);
+    if (months.length && !months.includes(m)) continue;
+    if (yd?.length && !yd.includes(i + 1) && !yd.includes(i - len)) continue;
+    if (md?.length && !md.includes(day) && !md.includes(day - last - 1)) continue;
+    if (wn?.length) { const w = weekOf(ms, first); if (!wn.includes(w.n) && !wn.includes(w.n - w.of - 1)) continue; }
+    // « Le 2e mardi » : du mois si la règle en nomme, sinon de l'année.
+    const [at, size] = months.length ? [day - 1, last] : [i, len];
+    if (by.length && !by.some(({ day: k, nthOfPeriod: n }) => k === DAYS[dow(ms)] && (!n || (n > 0 ? Math.floor(at / 7) + 1 === n : Math.floor((size - 1 - at) / 7) + 1 === -n)))) continue;
+    out.push(ms);
+  }
+  return out;
+}
+// Les jours (à minuit) d'une période, dans l'ordre. « high » : au-delà, une année ne compte plus.
+function* daysOf(rule, base, high) {
   const step = Math.max(1, rule.interval || 1), start = midnight(base), d0 = new Date(start), y0 = d0.getUTCFullYear(), m0 = d0.getUTCMonth(), dd = d0.getUTCDate();
   const months = (rule.byMonth || []).map((x) => parseInt(x, 10) - 1).filter((x) => x >= 0 && x < 12), inMonth = (ms) => !months.length || months.includes(new Date(ms).getUTCMonth());
   const pos = (list) => (rule.bySetPosition?.length ? list.filter((_, i) => rule.bySetPosition.includes(i + 1) || rule.bySetPosition.includes(i - list.length)) : list);
@@ -44,7 +67,8 @@ function* daysOf(rule, base) {
       yield !months.length || months.includes(m) ? pos(daysIn(y, m, rule, dd)) : [];
     } else if (rule.frequency === 'yearly') {
       const y = y0 + i * step;
-      if (rule.byYearDay?.length) { const len = (Date.UTC(y + 1, 0, 1) - Date.UTC(y, 0, 1)) / DAY; yield pos(rule.byYearDay.map((n) => (n > 0 ? n : len + n + 1)).filter((n) => n >= 1 && n <= len).sort((a, b) => a - b).map((n) => Date.UTC(y, 0, n))); } else yield pos((months.length ? [...months].sort((a, b) => a - b) : [m0]).flatMap((m) => daysIn(y, m, rule, dd)));
+      if (Date.UTC(y, 0, 1) > high) return;
+      yield pos(rule.byYearDay?.length || rule.byWeekNo?.length || (rule.byDay?.length && !months.length && !rule.byMonthDay?.length) ? daysInYear(y, rule, months, start) : (months.length ? [...new Set(months)].sort((a, b) => a - b) : [m0]).flatMap((m) => daysIn(y, m, rule, dd)));
     } else return;
   }
 }
@@ -71,7 +95,7 @@ export function occurrences(e, from, to, zone = 'Etc/UTC') {
   for (const rule of rules) {
     const until = rule.until ? wall(rule.until.length > 10 ? rule.until : rule.until + 'T23:59:59') : Infinity;
     let n = 0, done = false, quiet = 0;
-    for (const days of daysOf(rule, base)) {
+    for (const days of daysOf(rule, base, high)) {
       for (const d of days) {
         const at = d + time;
         if (at < base) continue;

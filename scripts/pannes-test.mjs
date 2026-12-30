@@ -19,8 +19,8 @@ names({});
 await import('./dev/faux-noms.mjs');
 const { fauxImap } = await import('./dev/faux-imap.mjs'), { createImapBackend } = await import('../lib/imap.js'), { createWatch } = await import('../lib/watch.js');
 const { createSweeps } = await import('../lib/menage.js'), { createRules } = await import('../lib/regles.js'), { createHolds } = await import('../lib/holds.js');
-const { createDav, icsToJs, jsToIcs } = await import('../lib/dav.js'), { createPusher } = await import('../lib/webpush.js');
-const { occurrences, rulesOf } = await import('../public/recur.js'), I = await import('../public/ical.js');
+const { createDav, feedToJs, icsToJs, jsToIcs, jsToTodo, textOf, todoToJs } = await import('../lib/dav.js'), { transfer } = await import('../lib/passage.js'), { createPusher } = await import('../lib/webpush.js');
+const { occurrences, patched, ruleFrom, rulesOf } = await import('../public/recur.js'), I = await import('../public/ical.js');
 
 let passed = 0, failed = 0;
 const ok = (yes, what, detail) => { if (yes) passed++; else { failed++; console.log('ÉCHEC', what, detail === undefined ? '' : JSON.stringify(detail)); } };
@@ -83,6 +83,13 @@ async function refusals() {
   imap.refuse.delete('>Trash');
   const again = (await J(['Email/set', { update: { [a]: { mailboxIds: { [id('trash')]: true } } } }, 's']))[0][1];
   ok(a in (again.updated || {}) && imap.box('Trash').rows.length === 1, '… et l’essai suivant réussit', again);
+  // Deux destinations d'un même geste (des règles) : celle qui refuse ne retient pas l'autre
+  imap.add('INBOX', { subject: 'B' }); imap.add('INBOX', { subject: 'C' });
+  const [b1, b2] = (await J(['Email/query', { filter: { inMailbox: id('inbox') } }, 'q']))[0][1].ids;
+  imap.refuse.add('>Trash');
+  const two = (await J(['Email/set', { update: { [b1]: { mailboxIds: { [id('trash')]: true } }, [b2]: { mailboxIds: { [id('sent')]: true } } } }, 's']))[0][1];
+  imap.refuse.delete('>Trash');
+  ok(two.notUpdated?.[b1] && b2 in (two.updated || {}) && !(b1 in two.updated) && imap.box('Sent').rows.length === 1 && imap.box('INBOX').rows.length === 1, 'un dossier refuse : les messages destinés à un autre y vont quand même', two);
   const draft = async () => (await J(['Email/set', { create: { d: { mailboxIds: { [id('drafts')]: true }, keywords: { $draft: true }, from: [{ email: 'demo@x.test' }], to: [{ email: 'z@x.test' }], subject: 'S', bodyValues: { t: { value: 'x' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's']))[0][1].created.d.id;
   const d = await draft(), rows = imap.box('Drafts').rows;
   stuck(rows.at(-1));
@@ -194,6 +201,79 @@ async function rules() {
   body = [{ id: 'y', textBody: [{ partId: '1', type: 'text/plain' }], bodyValues: { 1: { value: 'Bonjour' } } }];
   await ru.run('u', { call, accountId: 'A' });
   ok('y' in set && !('z' in set), '… au passage suivant, celui qu’on lit est classé ; l’autre reste', set);
+}
+
+// Un classement que le serveur ne peut pas faire tout de suite ; un autre, qu'il refuse pour de bon.
+async function rulesAgain() {
+  const boxes = [{ id: 'in', role: 'inbox', name: 'I' }, { id: 'jk', role: 'junk', name: 'J' }], logs = [];
+  const at = (min) => new Date(Date.now() + min * 60e3).toISOString();
+  const mail = (id, from, min) => ({ id, messageId: [id + '@z'], from: [{ email: from }], subject: 's', receivedAt: at(min), keywords: {}, mailboxIds: { in: true } });
+  const dataDir = folder(), ru = createRules({ dataDir, log: (l, e) => { if (e === 'regles.refus') logs.push(e); }, mask: (v) => v, HttpError, env: {} });
+  ru.save('u', { blocked: ['b@b.c'], safe: [], rules: [], vacation: null }, 0);
+  await sleep(20);
+  let list = [mail('un', 'b@b.c', 1)], mode = 'busy', sets = [];
+  const call = async (cs) => cs.map(([n, a, t]) => {
+    if (n === 'Mailbox/get') return [n, { list: boxes }, t];
+    if (n === 'Email/query') { const after = a.filter.conditions.find((c) => c.after).after; return [n, { ids: (cs.shown = list.filter((x) => x.mailboxIds.in && x.receivedAt >= after)).map((x) => x.id) }, t]; }
+    if (n === 'Email/get') return [n, { list: a.ids ? list.filter((x) => a.ids.includes(x.id)) : cs.shown }, t];
+    sets.push(Object.keys(a.update).join());
+    if (mode === 'busy') return ['error', { type: 'serverUnavailable' }, t];
+    if (mode === 'one') return [n, { notUpdated: { un: { type: 'serverFail' } } }, t];
+    if (mode === 'never') return [n, { notUpdated: Object.fromEntries(Object.keys(a.update).map((id) => [id, { type: 'forbidden' }])) }, t];
+    for (const id of Object.keys(a.update)) list.find((x) => x.id === id).mailboxIds = { jk: true };
+    return [n, { updated: a.update }, t];
+  });
+  const run = async () => { sets = []; await ru.run('u', { call, accountId: 'A' }); return sets.join('|'); };
+  ok(await run() === 'un' && logs.join() === 'regles.refus', 'expéditeur bloqué, serveur occupé : essayé une fois par passage, et noté', [sets, logs]);
+  mode = 'one'; list.push(mail('deux', 'b@b.c', 60));
+  ok(await run() === 'deux|un' && logs.length === 1, '… essayé de nouveau, sans le noter chaque fois', [sets, logs]);
+  // « un » est maintenant bien plus vieux que la période relue
+  mode = 'up';
+  ok(await run() === 'un' && list[0].mailboxIds.jk, '… même une heure plus tard : il finit aux indésirables', [sets, list]);
+  ok(await run() === '', '… et n’est plus repris');
+  mode = 'never'; list.push(mail('trois', 'b@b.c', 61));
+  ok(await run() === 'trois' && await run() === '', 'un refus définitif n’est pas répété', sets);
+  mode = 'busy'; list.push(mail('quatre', 'b@b.c', 62)); await run();
+  list.at(-1).mailboxIds = { jk: true }; mode = 'up';
+  ok(await run() === '', 'un message rangé entre-temps par la personne n’est plus touché', sets);
+}
+// Le compte d'arrivée a déjà ce message, mais à la corbeille.
+async function backFromTrash() {
+  for (const [what, refuse, twin] of [['remise dans le dossier choisi, l’original peut partir', false, { trB: true }], ['si le serveur refuse, l’original reste où il est', true, { trB: true }], ['déjà au bon endroit : rien à changer', false, { boxB: true }]]) {
+    const src = { id: 'm1', blobId: 'b', size: 100, receivedAt: '2026-01-01T00:00:00Z', keywords: {}, mailboxIds: { in: true }, messageId: ['x@y'] }, sets = [];
+    const from = { accountId: 'A', download: async () => Buffer.from('x'), call: async (c) => c.map(([n, a, t]) => { if (n === 'Email/get') return [n, { list: [src] }, t]; if (n === 'Mailbox/get') return [n, { list: [{ id: 'trA', role: 'trash' }] }, t]; src.mailboxIds = a.update.m1.mailboxIds; return [n, { updated: a.update }, t]; }) };
+    const to = { accountId: 'B', most: 1e9, upload: async () => ({ blobId: 'u' }), call: async (c) => c.map(([n, a, t]) => {
+      if (n === 'Email/import') return [n, { notCreated: { m: { type: 'alreadyExists', existingId: 'old' } } }, t];
+      if (n === 'Email/get') return [n, { list: [{ id: 'old', mailboxIds: twin }] }, t];
+      if (n === 'Mailbox/get') return [n, { list: [{ id: 'trB', role: 'trash' }, { id: 'boxB', role: 'inbox' }] }, t];
+      sets.push(a.update.old);
+      return [n, refuse ? { notUpdated: { old: { type: 'forbidden' } } } : { updated: a.update }, t];
+    }) };
+    const r = await transfer({ from, to, ids: ['m1'], mailbox: 'boxB', move: true }), good = refuse ? r.failed.m1 && src.mailboxIds.in : r.done.m1 === 'old' && src.mailboxIds.trA;
+    ok(good && JSON.stringify(sets) === (twin.boxB ? '[]' : '[{"mailboxIds/boxB":true,"mailboxIds/trB":null}]'), 'message déjà dans l’autre compte, à la corbeille : ' + what, [r, sets, src.mailboxIds]);
+  }
+}
+// L'écoute coupée pendant une panne, puis rallumée quand tout va bien.
+async function staleOutage() {
+  const j = await jmapHeld(), g = rig({ kind: 'jmap', open: j.open });
+  g.on(); await sleep(2500);
+  j.down('refuse');
+  await until(() => g.pushes.length, 15e3);
+  g.off(); j.mode = 'up'; await sleep(500);
+  const n = g.pushes.length; g.on(); await sleep(3000);
+  ok(n === 1 && g.pushes.length === n, 'écoute coupée pendant une panne : la rallumer n’annonce pas un retour', g.pushes);
+  g.off();
+}
+// Les messages marqués « supprimé » sont ôtés du compte des non lus, une fois seulement.
+function ghosts() {
+  const a = backend(9).testAccount('u@x.test', 'p'), ix = a.blank('INBOX', '1');
+  a.index.set('INBOX', ix);
+  for (const uid of [5, 6, 7]) Object.assign(a.stub(ix, uid), { loaded: true, deleted: uid === 5 });
+  Object.assign(ix, { partial: false, maxUid: 7, next: 8, count: 3 });
+  const n = (total, unread, next) => a.unghost('INBOX', { total, unread, next }).unread;
+  ok(n(3, 3, 8) === 2, 'un message marqué « supprimé » ne compte pas');
+  ok(n(2, 2, 8) === 2, '… ni deux fois, s’il vient d’être effacé', n(2, 2, 8));
+  ok(n(4, 4, 9) === 3 && n(3, 3, 9) === 3, '… même si un autre arrive', [n(4, 4, 9), n(3, 3, 9)]);
 }
 
 // ---------- la page (sans navigateur) ----------
@@ -382,8 +462,107 @@ function calendars() {
   ok(shifted(paris, { start: '2026-12-01T09:00:00', timeZone: TO })['2026-12-08T09:00:00']?.start === '2026-12-08T10:00:00', 'série qui change de fuseau : la date déplacée garde son instant', shifted(paris, { start: '2026-12-01T09:00:00', timeZone: TO }));
 }
 
+// Une série modifiée ici : ses dates déplacées, un autre appareil, une règle rare.
+async function seriesEdits() {
+  const occ = (e, a, b) => occurrences(e, Date.parse(a), Date.parse(b), TO).map((o) => o.start.slice(0, 10)).join();
+  // Renommer la série renomme ses dates déplacées ; celles qui ont leur propre nom le gardent
+  const moved = (day, h, ...l) => ev(`RECURRENCE-ID;TZID=${TO}:202612${day}T090000`, `DTSTART;TZID=${TO}:202612${day}T${h}0000`, `DTEND;TZID=${TO}:202612${day}T${h + 1}0000`, ...l);
+  const text = cal(...ev(`DTSTART;TZID=${TO}:20261201T090000`, `DTEND;TZID=${TO}:20261201T100000`, 'RRULE:FREQ=WEEKLY;COUNT=4', 'SUMMARY:Cours', 'LOCATION:Salle 1'), ...moved('08', 14, 'SUMMARY:Cours', 'LOCATION:Salle 1', 'X-A:1'), ...moved('15', 15, 'SUMMARY:Examen', 'LOCATION:Salle 1'));
+  const next = js(jsToIcs({ ...js(text), title: 'Atelier', locations: { l1: { name: 'Salle 2' } } }, text).text), seen = occurrences(next, Date.parse('2026-12-01'), Date.parse('2026-12-31'), TO).map((o) => `${o.start.slice(8, 13)} ${o.title} ${o.locations.l1.name}`).join();
+  ok(seen === '01T09 Atelier Salle 2,08T14 Atelier Salle 2,15T15 Examen Salle 2,22T09 Atelier Salle 2', 'série renommée : ses dates déplacées aussi', seen);
+  const kept = jsToIcs({ ...js(text), recurrenceOverrides: { ...js(text).recurrenceOverrides, '2026-12-22T09:00:00': { excluded: true } } }, text).text;
+  ok(/X-A:1/.test(kept) && (kept.match(/^SEQUENCE/gm) || []).length === 1, '… sans changement qui les touche, leurs lignes restent telles quelles', kept);
+
+  const PST = zone('Pacific Standard Time', ['-0800', '-0700'], [['BYDAY=1SU;BYMONTH=11', 2], ['BYDAY=2SU;BYMONTH=3']]), far = cal(...EST, ...PST, ...ev('DTSTART;TZID=Eastern Standard Time:20261201T090000', 'DTEND;TZID=Eastern Standard Time:20261201T100000', 'RRULE:FREQ=WEEKLY;COUNT=3', 'SUMMARY:P'), ...ev('RECURRENCE-ID;TZID=Eastern Standard Time:20261208T090000', 'DTSTART;TZID=Pacific Standard Time:20261208T090000', 'DTEND;TZID=Pacific Standard Time:20261208T100000', 'SUMMARY:P'));
+  const west = jsToIcs({ ...js(far), title: 'Q' }, far).text, k8 = '2026-12-08T09:00:00', east = jsToIcs({ ...js(far), recurrenceOverrides: { [k8]: { ...js(far).recurrenceOverrides[k8], start: '2026-12-08T11:00:00' } } }, far).text;
+  ok(![west, east].some((x) => /TZID="?America/.test(x)) && times(js(west)).includes('12-08T17:00') && times(js(east)).includes('12-08T19:00'), 'date dans un autre fuseau d’Outlook : elle garde le nom que le fichier décrit', [west, east]);
+  const no = cal(...ev(`DTSTART;TZID=${TO}:20261201T090000`, `DTEND;TZID=${TO}:20261201T100000`, 'RRULE:FREQ=WEEKLY;COUNT=3', 'SUMMARY:R', 'ATTENDEE;PARTSTAT=ACCEPTED:mailto:m@x.test'), ...ev(`RECURRENCE-ID;TZID=${TO}:20261208T090000`, `DTSTART;TZID=${TO}:20261208T090000`, `DTEND;TZID=${TO}:20261208T100000`, 'SUMMARY:R', 'ATTENDEE;PARTSTAT=DECLINED:mailto:m@x.test'));
+  const said = jsToIcs({ ...js(no), title: 'S' }, no).text;
+  ok(/PARTSTAT=DECLINED/.test(said) && (said.match(/^SUMMARY:S/gm) || []).length === 2 && !/RDATE/.test(said), 'date déclinée, sans autre différence : gardée quand la série change', said);
+
+  // Une date d'une autre partie du monde, près de minuit
+  const tokyo = { id: 'x', start: '2026-12-02T09:00:00', timeZone: TO, duration: 'PT1H', recurrenceRules: [{ frequency: 'weekly' }], recurrenceOverrides: { '2026-12-09T09:00:00': { start: '2026-12-09T09:00:00', timeZone: 'Asia/Tokyo' } } };
+  ok(occ(tokyo, '2026-12-08T05:00Z', '2026-12-09T05:00Z') === '2026-12-09' && !occ(tokyo, '2026-12-09T05:00Z', '2026-12-10T05:00Z'), 'une date à 9 h de Tokyo se voit la veille au soir, ici');
+
+  // Une règle qui répète l'heure du début
+  const hour = (r) => js(cal(...ev(`DTSTART;TZID=${TO}:20261201T093000`, `DTEND;TZID=${TO}:20261201T103000`, 'RRULE:FREQ=WEEKLY;COUNT=4;BYDAY=TU,TH;' + r, 'SUMMARY:H')));
+  ok(occ(hour('BYHOUR=9;BYMINUTE=30;BYSECOND=0'), '2026-11-30', '2027-01-30') === '2026-12-01,2026-12-03,2026-12-08,2026-12-10', 'BYHOUR qui répète l’heure du début : jours et fin gardés', hour('BYHOUR=9;BYMINUTE=30').recurrenceRules);
+  ok(hour('BYHOUR=9,14').recurrenceRules[0].unreadable && hour('BYHOUR=10').recurrenceRules[0].unreadable, '… un autre BYHOUR reste une règle qu’on ne touche pas');
+  const todo = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VTODO', 'UID:t1', `DUE;TZID=${TO}:20261201T090000`, 'RRULE:FREQ=DAILY;BYHOUR=9', 'SUMMARY:T', 'END:VTODO', 'END:VCALENDAR', ''].join('\r\n'), task = todoToJs(todo, 'i', 'l');
+  const later = jsToTodo({ ...task, due: '2026-12-01T10:00:00' }, todo).text;
+  ok(!task.recurrenceRules[0].unreadable && !/BYHOUR/.test(later) && /^RRULE:FREQ=DAILY/m.test(later) && /BYHOUR=9/.test(jsToTodo({ ...task, title: 'U' }, todo).text), '… une tâche qui change d’heure n’en garde pas l’ancienne', later);
+
+  // Des règles annuelles rares, d'après la norme
+  for (const [r, start, want] of [
+    ['BYDAY=20MO', '1997-05-19', '1997-05-19,1998-05-18,1999-05-17'],
+    ['BYWEEKNO=20;BYDAY=MO', '1997-05-12', '1997-05-12,1998-05-11,1999-05-17'],
+    ['INTERVAL=3;COUNT=4;BYYEARDAY=1,100,200', '1997-01-01', '1997-01-01,1997-04-10,1997-07-19,2000-01-01'],
+    ['BYMONTHDAY=13;BYDAY=FR', '1998-02-13', '1998-02-13,1998-03-13,1998-11-13,1999-08-13'],
+    ['BYYEARDAY=1,100;BYMONTH=4', '1998-04-10', '1998-04-10,1999-04-10'],
+    ['BYWEEKNO=1', '1997-12-30', '1997-12-30,1999-01-05'],
+    ['BYDAY=TU;BYSETPOS=-1', '1997-12-30', '1997-12-30,1998-12-29,1999-12-28'],
+    ['', '1997-05-12', '1997-05-12,1998-05-12,1999-05-12']]) {
+    const e = { id: 'x', start: start + 'T09:00:00', timeZone: 'Etc/UTC', duration: 'PT1H', recurrenceRules: [I.ruleOf('FREQ=YEARLY;' + r)] }, got = occ(e, '1997-01-01', r.startsWith('INTERVAL') ? '2010-01-01' : '2000-01-01');
+    ok(got === want, 'chaque année, ' + (r || 'le même jour'), got);
+  }
+  const t0 = Date.now(); occ({ id: 'x', start: '1950-02-01T09:00:00', timeZone: 'Etc/UTC', duration: 'PT1H', recurrenceRules: [I.ruleOf('FREQ=YEARLY;BYYEARDAY=60;BYMONTH=1')] }, '2026-01-01', '2027-01-01');
+  ok(Date.now() - t0 < 500, 'une règle qui ne tombe jamais ne fait pas attendre', Date.now() - t0);
+
+  // Un accent coupé en deux par le repli des lignes, à l'octet près
+  const whole = Buffer.from(cal(...ev('DTSTART:20261201T090000Z', 'SUMMARY:Réunion à Noël'))), k = whole.indexOf(0xc3) + 1, cutAt = (sep) => Buffer.concat([whole.subarray(0, k), Buffer.from(sep), whole.subarray(k)]);
+  ok(['\r\n ', '\n\t', '&#13;\n '].every((s) => js(textOf(cutAt(s))).title === 'Réunion à Noël') && textOf(whole) === whole.toString() && feedToJs(textOf(cutAt('\r\n ')), 'f')[0].title === 'Réunion à Noël', 'accent coupé par le repli d’une ligne : recollé', js(textOf(cutAt('\r\n '))).title);
+
+  // Le vrai texte de « event.js », devant un serveur factice
+  const src = fs.readFileSync(path.join(ROOT, 'public/event.js'), 'utf8'), cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); if (i < 0 || j < 0) throw new Error('introuvable : ' + a); return src.slice(i, j); };
+  let held, sent = null, undo = null, during = () => {};
+  const DOW = ['su', 'mo', 'tu', 'we', 'th', 'fr', 'sa'], el = () => ({ checked: true, value: want, querySelector: () => ({ value: want }) });
+  let want = 'date';
+  const env = { same: (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null), rulesOf, occurrences, patched, ...I, LOCAL_TZ: TO, DOW, CAP: {}, ref() {}, isSeries: () => true, partOfSeries: () => true, guestsOf: () => [], foreign: () => false, inviter: () => null, told() {}, readAlarms() {}, t: (s) => s, h: el, titleOf: () => '', whenText: () => '', upFirst: (s) => s, undoLabel: () => '',
+    dialog: async () => { during(); return true; }, toast: (m, o) => { undo = o?.action?.fn; }, put: async (c, id, o) => { sent = o; held = patched(held, structuredClone(o)); return { id, lost: [] }; },
+    durationIso: (ms) => `PT${ms / 6e4}M`, ymd: (d) => I.utcToWall(d.getTime(), TO).slice(0, 10), hm: (d) => I.utcToWall(d.getTime(), TO).slice(11, 16), dayOf: (d) => d };
+  const { moveEvent, saveWhole } = compileFunction(cut('async function baseOf(', '// Enregistre, sous l') + cut('async function saveDate(', 'const unheard') + cut('async function saveWhole(', '// ---------- déplacer, allonger') + cut('const laterEnd =', '// Répéter : les choix courants').replace('export async', 'async') + 'return { moveEvent, saveWhole };', Object.keys(env))(...Object.values(env));
+  const errors = [], page = { reload() {}, ctx: { accountId: () => 'A', fail: (e) => errors.push(e.message), run: async () => ({ e: { list: [structuredClone(held)] } }) } };
+  const series = () => ({ id: 'b', uid: 'u', start: '2026-12-01T09:00:00', timeZone: TO, duration: 'PT1H', recurrenceRules: [{ frequency: 'weekly' }], recurrenceOverrides: { '2026-12-08T09:00:00': { start: '2026-12-08T17:00:00', timeZone: 'Europe/Paris' } } });
+  const at = (s) => new Date(I.wallToUtc(s, { name: TO })), drag = (rid, a, b) => moveEvent(page, { e: { baseEventId: 'b', recurrenceId: rid }, start: at(a), end: new Date(+at(a) + 36e5), allDay: false }, { start: at(b), end: new Date(+at(b) + 36e5) });
+  held = series();
+  await drag('2026-12-08T09:00:00', '2026-12-08T11:00:00', '2026-12-08T13:00:00');
+  ok(times(held).includes('12-08T18:00') && held.recurrenceOverrides['2026-12-08T09:00:00'].timeZone === 'Europe/Paris', 'date au fuseau de Paris, glissée à 13 h d’ici : à la bonne heure', held.recurrenceOverrides);
+  await undo();
+  ok(times(held).includes('12-08T16:00'), '… et remise où elle était', held.recurrenceOverrides);
+  // Un autre appareil ôte une date pendant que la question est posée
+  const other = () => { held.recurrenceOverrides['2026-12-22T09:00:00'] = { excluded: true }; };
+  held = series(); during = other;
+  await drag('2026-12-15T09:00:00', '2026-12-15T09:00:00', '2026-12-15T10:00:00');
+  ok(times(held).join() === '12-01T14:00,12-08T16:00,12-15T15:00,12-29T14:00', 'une date ôtée ailleurs pendant ce temps le reste', times(held));
+  await undo();
+  ok(times(held).join() === '12-01T14:00,12-08T16:00,12-15T14:00,12-29T14:00', '… même si l’on annule', times(held));
+  held = series(); want = 'series';
+  await drag('2026-12-15T09:00:00', '2026-12-15T09:00:00', '2026-12-15T10:00:00');
+  ok(!times(held).some((x) => x.startsWith('12-22')) && times(held).includes('12-15T15:00'), '… ni si toute la série se déplace', times(held));
+  held = series(); held.recurrenceOverrides['2026-12-08T09:00:00'] = { start: '2026-12-08T10:00:00', timeZone: null }; held.timeZone = 'Europe/Paris'; during = () => {}; want = 'date';
+  await drag('2026-12-08T09:00:00', '2026-12-08T10:00:00', '2026-12-08T12:00:00');
+  ok(held.recurrenceOverrides['2026-12-08T09:00:00'].start === '2026-12-08T12:00:00', 'date sans fuseau, dans une série de Paris : à l’heure d’ici', held.recurrenceOverrides);
+  // Le premier essai avait abouti sans que la réponse arrive : recommencer ne décale rien de plus
+  held = series(); want = 'series';
+  const opened = structuredClone(held), props = () => ({ start: '2026-12-02T09:00:00' });
+  await saveWhole(page, { mode: 'series', e: structuredClone(opened), props: props(), guests: [], quiet: true });
+  const once = JSON.stringify(held.recurrenceOverrides);
+  await saveWhole(page, { mode: 'series', e: structuredClone(opened), props: props(), guests: [], quiet: true });
+  ok(JSON.stringify(held.recurrenceOverrides) === once && /12-09/.test(once), 'série déplacée, réponse perdue : recommencer aboutit, sans la décaler deux fois', [once, held.recurrenceOverrides]);
+  held = series(); want = 'date'; during = () => { held.recurrenceOverrides['2026-12-15T09:00:00'] = { excluded: true }; };
+  ok(await drag('2026-12-15T09:00:00', '2026-12-15T09:00:00', '2026-12-15T10:00:00') === false && /supprimée ailleurs/.test(errors.pop() || ''), 'cette date vient d’être supprimée ailleurs : c’est dit', held.recurrenceOverrides);
+  held = series(); sent = null; want = 'date'; during = () => { held.start = '2026-12-01T08:00:00'; };
+  const done = await drag('2026-12-15T09:00:00', '2026-12-15T09:00:00', '2026-12-15T10:00:00');
+  ok(done === false && !sent && /modifié ailleurs/.test(errors[0] || ''), 'l’heure de la série a changé ailleurs : c’est dit, et rien n’est écrit', [errors, sent]);
+
+  // « Toutes les deux semaines » : le premier jour de la semaine est gardé
+  const withWeek = compileFunction(cut('const withWeek =', 'const shape =') + 'return withWeek;')(), rule = I.ruleOf('FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=SU,WE'), e = { id: 'x', start: '2026-12-02T09:00:00', timeZone: TO, duration: 'PT1H' };
+  const ended = withWeek(ruleFrom('biweekly', e.start, { days: ['su', 'we'], end: { until: '2027-06-30' } }), rule), span = ['2026-12-01', '2027-01-10'];
+  ok(occ({ ...e, recurrenceRules: [ended] }, ...span) === occ({ ...e, recurrenceRules: [rule] }, ...span) && /withWeek\(ruleFrom\(/.test(src), 'série aux deux semaines commençant le dimanche : changer sa fin ne décale rien', occ({ ...e, recurrenceRules: [ended] }, ...span));
+}
+
 // Chacun a ses serveurs : tous à la fois. (« queue » remplace des modules : après les autres pages.)
-const jobs = { refusals, stopped, imapDown, held504, lateAlert, sweeps, rules, redirected, page: async () => { await lostAnswer(); await queue(); }, calendars: async () => calendars() };
+const jobs = { rulesAgain, backFromTrash, staleOutage, seriesEdits, ghosts: async () => ghosts(), refusals, stopped, imapDown, held504, lateAlert, sweeps, rules, redirected, page: async () => { await lostAnswer(); await queue(); }, calendars: async () => calendars() };
 const run = ([name, fn]) => Promise.race([fn(), sleep(50e3).then(() => { throw new Error('trop long'); })]).catch((e) => { failed++; console.error('ERREUR', name, e); });
 await Promise.all(Object.entries(jobs).map(run));
 await run(['announced', announced]);

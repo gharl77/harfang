@@ -292,6 +292,7 @@ Object.assign(EN, {
   'C’est l’adresse d’un agenda publié (.ics) : elle s’ajoute dans l’agenda, « Agendas abonnés », et non dans les réglages du compte.': 'This is the address of a published calendar (.ics): add it in the calendar, under “Subscribed calendars”, not in the account settings.',
   'C’est l’adresse d’un agenda publié : Harfang s’y est abonné (Agenda → Agendas abonnés).': 'This is the address of a published calendar: Harfang subscribed to it (Calendar → Subscribed calendars).', 'Élément introuvable': 'Item not found',
   'Aucun carnet d’adresses sur le serveur': 'No address book on the server', 'Aucun calendrier sur le serveur': 'No calendar on the server',
+  'Cette date a été supprimée ailleurs entre-temps.': 'This date was deleted elsewhere in the meantime.',
   'Cet élément a été modifié ailleurs entre-temps : rechargez et recommencez': 'This item was changed elsewhere in the meantime: reload and try again',
   'Une occurrence d’un événement récurrent se modifie dans votre application d’agenda': 'An occurrence of a recurring event is edited in your calendar application',
   'Une occurrence d’un événement récurrent se supprime dans votre application d’agenda': 'An occurrence of a recurring event is deleted in your calendar application',

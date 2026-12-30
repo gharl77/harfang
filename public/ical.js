@@ -125,9 +125,10 @@ export function utcToWall(ms, name) {
 // ---------- répétitions ----------
 const DAYS = { MO: 'mo', TU: 'tu', WE: 'we', TH: 'th', FR: 'fr', SA: 'sa', SU: 'su' };
 // « RRULE » → règle JSCalendar. null si elle sort de l'ordinaire (toutes les heures…).
-export function ruleOf(value, zoneName = null) {
+// « start » : l'heure murale du début ; une règle qui la répète (« BYHOUR=9 » pour un cours de 9 h) ne dit rien de plus.
+export function ruleOf(value, zoneName = null, start = '') {
   const p = Object.fromEntries(String(value).trim().split(';').map((x) => x.split('=')).filter((x) => x.length === 2).map(([k, v]) => [k.toUpperCase(), v.toUpperCase()]));
-  if (!/^(YEARLY|MONTHLY|WEEKLY|DAILY)$/.test(p.FREQ || '') || p.BYHOUR || p.BYMINUTE || p.BYSECOND) return null;
+  if (!/^(YEARLY|MONTHLY|WEEKLY|DAILY)$/.test(p.FREQ || '') || [['BYHOUR', 11], ['BYMINUTE', 14], ['BYSECOND', 17]].some(([k, i]) => p[k] && !(start && p[k].split(',').every((x) => /^\d+$/.test(x) && Number(x) === Number(start.slice(i, i + 2)))))) return null;
   const nums = (v) => v.split(',').map(Number).filter((n) => Number.isInteger(n) && n), rule = { '@type': 'RecurrenceRule', frequency: p.FREQ.toLowerCase() };
   if (Number(p.INTERVAL) > 1) rule.interval = Number(p.INTERVAL);
   if (Number(p.COUNT) > 0) rule.count = Number(p.COUNT);
@@ -141,6 +142,8 @@ export function ruleOf(value, zoneName = null) {
   if (p.BYSETPOS) rule.bySetPosition = nums(p.BYSETPOS);
   if (p.BYYEARDAY) rule.byYearDay = nums(p.BYYEARDAY);
   if (p.BYWEEKNO) rule.byWeekNo = nums(p.BYWEEKNO);
+  // « Le 15, chaque année », sans mois : en iCalendar, le 15 de chaque mois ; en JSCalendar, du seul mois du début.
+  if (p.FREQ === 'YEARLY' && p.BYMONTHDAY && !p.BYMONTH && !p.BYWEEKNO && !p.BYYEARDAY) rule.byMonth = Array.from({ length: 12 }, (_, i) => String(i + 1));
   if (DAYS[p.WKST]) rule.firstDayOfWeek = DAYS[p.WKST];
   return rule;
 }

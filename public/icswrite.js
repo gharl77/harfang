@@ -92,30 +92,37 @@ function eventLines(js, { uid, was = null, block = null, series = false, extra =
     ...own.filter((l) => { const k = keyOf(l); return k && !MINE.includes(k); }), ...(!alarms ? [] : same(was?.alerts, js.alerts) ? inner : [...otherAlarms(inner), ...alarmLines(js.alerts, js.title)]));
   return [...lines, 'END:VEVENT'];
 }
+// Ce qu'une exception tient de sa série, quand elle ne dit rien d'autre.
+const SHARED = ['title', 'description', 'locations', 'duration', 'timeZone', 'showWithoutTime', 'alerts'];
 const gone = (o) => Object.entries(o || {}).filter(([, v]) => v?.excluded).map(([k]) => k).sort(), added = (o) => Object.entries(o || {}).filter(([, v]) => v && !v.excluded && !Object.keys(v).length).map(([k]) => k).sort();
 // Un événement, ses exceptions, et le fuseau dont ils ont besoin. « exceptions » : les lignes d'avant de chacune, par date.
 export function calendarLines(js, { uid, was = null, main = null, exceptions = new Map(), ...how }) {
   const rules = (js.recurrenceRules || []).filter((r) => r?.frequency), over = js.recurrenceOverrides || {}, before = was?.recurrenceOverrides || {}, series = rules.length > 0 || Object.keys(over).length > 0;
   let dtstart = null;
+  // Une exception qui ne diffère que par ce que Harfang ne lit pas (« décliné ») n'est pas une date ajoutée : elle reste.
+  const extras = (o) => added(o).filter((k) => !exceptions.has(k));
   const utc = (l) => wallToUtc(l, zoneOf(js.timeZone)) ?? wall(l);
   const events = eventLines(js, { uid, was, block: main, series, ...how, extra: (start, of, sameTime) => {
     dtstart = start;
     if (!series) return [];
     const out = [];
     if (rules.length) out.push(...(was && sameTime && alike(rules, was.recurrenceRules) && of('RRULE').length ? of('RRULE') : ['RRULE:' + ruleText(rules[0], js.timeZone && !js.showWithoutTime ? utc : null, !!js.showWithoutTime)]));
-    for (const [key, list, had] of [['EXDATE', gone(over), gone(before)], ['RDATE', added(over), added(before)]]) {
+    for (const [key, list, had] of [['EXDATE', gone(over), gone(before)], ['RDATE', extras(over), extras(before)]]) {
       if (was && sameTime && alike(list, had)) out.push(...of(key)); else if (list.length) out.push(dateLike(key, list, start));
     }
     return out;
   } });
   const { recurrenceRules, recurrenceRule, recurrenceOverrides, ...plain } = js;
   if (series) for (const [key, patch] of Object.entries(over)) {
-    if (!patch || patch.excluded || !Object.keys(patch).length) continue;
     const had = exceptions.get(key);
-    if (had && alike(patch, before[key])) { events.push('BEGIN:VEVENT', ...had.own, ...had.inner, 'END:VEVENT'); continue; }
+    if (!patch || patch.excluded || (!had && !Object.keys(patch).length)) continue;
+    // La série a changé de nom ou de lieu : une date déplacée, qui les tenait d'elle, change aussi.
+    if (had && alike(patch, before[key]) && SHARED.every((k) => k in patch || alike(js[k], was[k]))) { events.push('BEGIN:VEVENT', ...had.own, ...had.inner, 'END:VEVENT'); continue; }
     // Une exception neuve part des lignes de la série ; une ancienne, des siennes.
     const said = was && { ...patched(was, had ? before[key] : {}), start: (had && before[key]?.start) || key };
-    events.push(...eventLines({ ...patched(plain, patch), start: patch.start || key }, { uid, was: said, series: true, keepTimes: false, ...how, as: { zone: js.timeZone || null, tzid: icsParam(dtstart.params, 'TZID') },
+    // Ses heures inchangées gardent leurs lignes ; changées, le nom de fuseau que le fichier décrit.
+    const one = { ...patched(plain, patch), start: patch.start || key }, own = had?.own.map(icsLine).find((l) => l?.key === 'DTSTART'), tz = own && (one.timeZone || null) === (said?.timeZone || null) && icsParam(own.params, 'TZID');
+    events.push(...eventLines(one, { uid, was: said, series: true, keepTimes: !!had, ...how, as: tz ? { zone: one.timeZone || null, tzid: tz } : { zone: js.timeZone || null, tzid: icsParam(dtstart.params, 'TZID') },
       block: had || { own: (main?.own || []).filter((l) => !['RRULE', 'EXDATE', 'RDATE'].includes(keyOf(l))), inner: main?.inner || [] }, extra: () => [dateLike('RECURRENCE-ID', [key], dtstart)] }));
   }
   const tzid = series && dtstart && icsParam(dtstart.params, 'TZID');
