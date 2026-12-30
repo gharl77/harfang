@@ -2,7 +2,9 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
-## À venir · Unreleased
+## 2026.12.17 — 30 décembre 2026
+
+Retour à l'écoute en direct sans appareil abonné. · Back to live listening with no subscribed device.
 
 - **Corrections** :
   - Sans appareil abonné aux notifications, l'écoute reste en direct, comme avant 2026.12.16. La vérification toutes les
