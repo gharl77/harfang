@@ -342,6 +342,11 @@ async function saveWhole(cal, { mode, e, props, guests, me, changedPeople, tell,
   const speak = !!me && tell && (guests.length > 0 || gone.length > 0) && (other || changedPeople), again = speak && (moved || 'recurrenceRules' in props);
   if (me && (changedPeople || (again && guests.length))) Object.assign(props, guests.length ? peopleFor({ name: me.name || '', email: me.email }, guests, e, again) : { participants: null, replyTo: null });
   if (speak && e) props.sequence = (Number(e.sequence) || 0) + 1;
+  // Son heure change, sa règle non : la fin de celle-ci suit.
+  if (e && mode === 'series' && props.start && !props.recurrenceRules && !('recurrenceRules' in props) && !e.showWithoutTime && !props.showWithoutTime && (!('timeZone' in props) || same(props.timeZone, e.timeZone))) {
+    const [rule, ...more] = rulesOf(e), next = more.length || rule?.unreadable ? null : laterEnd(rule, wall(props.start) - wall(e.start), 0);
+    if (next && next.until !== rule.until) props.recurrenceRules = [next];
+  }
   // Toute la série se déplace : ses exceptions suivent ; celles d'une règle qui a changé n'ont plus cours.
   if (e && mode === 'series' && e.recurrenceOverrides) {
     const over = shifted(e, props);
@@ -367,11 +372,14 @@ async function saveWhole(cal, { mode, e, props, guests, me, changedPeople, tell,
 // D'un geste, dans la grille. Ce qui est à un autre, ou dans un agenda qu'on ne fait que lire, ne bouge pas.
 export const movable = (cal, e) => !!cal.ctx && e.status !== 'cancelled' && writable(calOf(cal, e)) && !foreign(cal, e);
 // Ce que devient la série quand une de ses dates se déplace ; rien, si sa règle ne s'y prête pas (« le deuxième mardi »).
+// Une fin à une heure dite (Outlook donne celle de la dernière fois) suit l'heure de la série, sans quoi elle perdrait cette dernière
+// fois ; une fin de journée ne suit que les jours.
+const laterEnd = (rule, gap, days) => (rule?.until ? { ...rule, until: new Date(rule.until.length > 10 && !/T23:59:59/.test(rule.until) ? wall(rule.until) + gap : wall(rule.until.slice(0, 10) + 'T23:59:59') + days * 86400e3).toISOString().slice(0, 19) } : rule);
 function shiftSeries(base, gap, days) {
   const [rule, ...more] = rulesOf(base), start = new Date(wall(base.start) + gap).toISOString().slice(0, 19);
   if (more.length || rule?.unreadable) return null;
-  if (!rule || !days) return { start };
-  const next = { ...rule, ...(rule.until ? { until: new Date(wall(rule.until.length > 10 ? rule.until : rule.until + 'T23:59:59') + days * 86400e3).toISOString().slice(0, 19) } : {}) }, extra = ['byMonth', 'byYearDay', 'byWeekNo', 'bySetPosition'].some((k) => rule[k]?.length);
+  if (!rule || !days) { const timed = laterEnd(rule, gap, 0); return { start, ...(rule?.until && timed.until !== rule.until ? { recurrenceRules: [timed] } : {}) }; }
+  const next = laterEnd(rule, gap, days), extra = ['byMonth', 'byYearDay', 'byWeekNo', 'bySetPosition'].some((k) => rule[k]?.length);
   if (extra) return null;
   if (rule.frequency === 'weekly' && !(rule.byDay || []).some((d) => d.nthOfPeriod)) { if (rule.byDay?.length) next.byDay = rule.byDay.map((d) => ({ ...d, day: DOW[(((DOW.indexOf(d.day) + days) % 7) + 7) % 7] })); } else if (rule.byDay?.length) return null;
   else if (rule.byMonthDay?.length) { if (rule.byMonthDay.length > 1 || rule.byMonthDay[0] < 0) return null; next.byMonthDay = [new Date(wall(start)).getUTCDate()]; }
@@ -414,13 +422,19 @@ export async function moveEvent(cal, x, to) {
 }
 function shifted(e, props) {
   const gap = props.start ? wall(props.start) - wall(e.start) : 0, next = { ...e, ...props, recurrenceOverrides: undefined }, out = {};
-  const zone = zoneOf(next.timeZone || LOCAL_TZ), rules = 'recurrenceRules' in props;
+  const zone = zoneOf(next.timeZone || LOCAL_TZ), kept = rulesOf(e)[0];
+  // Une règle dont seule la fin a suivi l'heure n'a pas changé.
+  const rules = 'recurrenceRules' in props && !(kept && props.recurrenceRules?.length === 1 && same(props.recurrenceRules[0], laterEnd(kept, gap, 0)));
+  // La série change de fuseau : l'heure d'une date déplacée se dit dans le nouveau, au même instant.
+  const from = zoneOf(e.timeZone || LOCAL_TZ), other = !e.showWithoutTime && !next.showWithoutTime && from?.name && zone?.name && from.name !== zone.name;
+  const said = (at) => { const ms = other ? wallToUtc(at, from) : null; return ms == null ? at : utcToWall(ms, zone.name); };
+  // En jours du calendrier : de 9 h à 21 h le même jour, aucun.
+  const days = props.start ? wall(props.start.slice(0, 10)) - wall(said(e.start).slice(0, 10)) : 0;
   for (const [k, v] of Object.entries(e.recurrenceOverrides)) {
     const key = new Date(wall(k) + gap).toISOString().slice(0, 19), ms = wallToUtc(key, zone) ?? wall(key);
     if (rules && !(v && !v.excluded && !Object.keys(v).length) && !occurrences(next, ms, ms + 1000, LOCAL_TZ).some((o) => o.recurrenceId === key)) continue;
     // Une date qu'on avait déplacée suit la série d'un jour à l'autre, mais garde son heure.
-    const days = Math.round(gap / 86400e3) * 86400e3;
-    out[key] = days && v?.start && !v.excluded ? { ...v, start: new Date(wall(v.start) + days).toISOString().slice(0, 19) } : v;
+    out[key] = (days || other) && v?.start && !v.excluded ? { ...v, start: new Date(wall('timeZone' in v ? v.start : said(v.start)) + days).toISOString().slice(0, 19) } : v;
   }
   return Object.keys(out).length ? out : null;
 }

@@ -94,7 +94,7 @@ Harfang now answers on `http://<server>:8780`.
 | Tag | Content |
 |---|---|
 | `latest` | The latest published version |
-| `2026.12.17` | A specific version (`year.month.number` format) |
+| `2026.12.18` | A specific version (`year.month.number` format) |
 | `test` | The development branch, to try things before a release |
 
 ### Building the image yourself
@@ -495,8 +495,11 @@ and switches between them from a bar of colored badges.
   administrator can restrict the others to a list of server names. Remember that Harfang connects to the
   servers people enter. An address on your home network or on this server itself (router, Home Assistant,
   Docker…) is refused anyway to people other than the administrator, unless its name is in that list (an IP
-  address can go there too), or with `MAIL_PRIVATE=on`. The addresses a JMAP server announces, and its
-  redirects, do not lead to your home network either, unless that server is on it itself.
+  address can go there too), or with `MAIL_PRIVATE=on`. The check is made again at each connection: if a
+  server's name starts leading to your home network, Harfang refuses and writes it to the log
+  (`comptes.adresse-privee`); add that name to the list to allow it. A home server already in use before version
+  2026.12.18 keeps working. The addresses a JMAP, calendar or contacts server announces, and its redirects, do
+  not lead to your home network either, unless that server is on it itself.
 - **Invitations**: instead of choosing someone's password yourself, create an invitation link in
   **Settings → Administration**. The person picks their own user name and password; the link works once and
   expires after seven days.
@@ -765,7 +768,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.17 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.18 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
@@ -1011,6 +1014,13 @@ npm run test:tenue
 
 tests resilience: a sending server that is slow or cuts off, Harfang stopping in the middle of sending, a server that limits
 requests, a broken live stream, messages made to freeze everything, a stranger's password attempts;
+
+```bash
+npm run test:pannes
+```
+
+tries the rare cases: an IMAP server that refuses without saying so, an outage while listening, a waiting message reopened while
+it is leaving, a server name that starts leading to the home network, Outlook time zones in the calendar;
 
 ```bash
 npm run test:local

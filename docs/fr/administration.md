@@ -96,7 +96,7 @@ Harfang répond alors sur `http://<serveur>:8780`.
 | Étiquette | Contenu |
 |---|---|
 | `latest` | La dernière version publiée |
-| `2026.12.17` | Une version précise (format `année.mois.numéro`) |
+| `2026.12.18` | Une version précise (format `année.mois.numéro`) |
 | `test` | La branche de développement, pour essayer avant une version |
 
 ### Construire l'image soi-même
@@ -505,8 +505,11 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
   que Harfang se connecte aux serveurs que les gens saisissent. Une adresse du réseau de la maison ou de ce
   serveur lui-même (routeur, Home Assistant, Docker…) est de toute façon refusée aux personnes autres que
   l'administrateur, sauf si son nom figure dans cette liste (une adresse IP s'y écrit aussi), ou avec
-  `MAIL_PRIVATE=on`. Les adresses qu'un serveur JMAP annonce, et ses redirections, ne mènent pas non plus
-  au réseau de la maison, à moins que ce serveur y soit lui-même.
+  `MAIL_PRIVATE=on`. La vérification se refait à chaque connexion : si le nom d'un serveur se met à mener au
+  réseau de la maison, Harfang s'y refuse et l'écrit au journal (`comptes.adresse-privee`) ; ajoutez ce nom à
+  la liste pour le permettre. Un serveur de la maison déjà en usage avant la version 2026.12.18 continue de
+  servir. Les adresses qu'un serveur JMAP, d'agenda ou de contacts annonce, et ses redirections, ne mènent pas
+  non plus au réseau de la maison, à moins que ce serveur y soit lui-même.
 - **Invitations** : plutôt que de choisir vous-même le mot de passe de quelqu'un, créez un lien d'invitation
   dans **Paramètres → Administration**. La personne choisit son nom d'utilisateur et son mot de passe ; le lien
   sert une fois et expire après sept jours.
@@ -782,7 +785,7 @@ docker logs -f harfang
 ```
 
 ```text
-2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.17 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
+2026-11-29T02:11:49.061Z INFO  demarrage version=2026.12.18 port=8080 mode=jmap serveur=https://mail.example.com donnees=/data journal=info
 2026-11-29T02:12:03.214Z INFO  connexion.ok utilisateur=ca…@example.com ip=203.0.113.7 duree=30j
 2026-11-29T02:12:40.870Z WARN  connexion.echec utilisateur=ca…@example.com ip=203.0.113.7 raison="Identifiants refusés"
 2026-11-29T02:13:02.553Z INFO  client.push-etat utilisateur=ca…@example.com detail="voulu=true etat=ok permission=granted …"
@@ -1038,6 +1041,13 @@ npm run test:tenue
 
 éprouve la tenue : serveur d'envoi lent ou qui coupe, arrêt de Harfang en plein envoi, serveur qui limite les demandes,
 écoute rompue, courriels fabriqués pour tout figer, essais de mot de passe d'un inconnu ;
+
+```bash
+npm run test:pannes
+```
+
+essaie les cas rares : un serveur IMAP qui refuse sans le dire, une panne pendant l'écoute, un message en attente rouvert pendant
+qu'il part, un nom de serveur qui se met à mener au réseau de la maison, les fuseaux d'Outlook dans l'agenda ;
 
 ```bash
 npm run test:local

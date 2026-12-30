@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { applyOps } from './public/merge.js';
 import { tidyName } from './public/parts.js';
 import { unpackTnef } from './public/tnef.js';
-import { createFeeds, privateHost } from './lib/agendas.js';
+import { createFeeds } from './lib/agendas.js';
+import { follows } from './lib/voisins.js';
 import { createRelay } from './lib/relais.js';
 import { createBimi } from './lib/bimi.js';
 import { createTranslator } from './lib/traduction.js';
@@ -230,14 +231,13 @@ const rebaser = (apiUrl, origin) => { const o = originOf(apiUrl); return (u) => 
 // présentée qu'à la même origine. Seules les lectures (GET, HEAD) se suivent : un envoi ne se rejoue pas.
 async function follow(url, init) {
   const start = new URL(url);
-  let at = start, home = null, r = await fetch(at, { ...init, redirect: 'manual' });
+  let at = start, r = await fetch(at, { ...init, redirect: 'manual' });
   for (let hop = 0; r.status >= 301 && r.status <= 308 && r.status !== 304 && r.headers.get('location') && hop < 5; hop++) {
     const method = String(init.method || 'GET').toUpperCase();
     if (method !== 'GET' && method !== 'HEAD') break;
     const next = new URL(r.headers.get('location'), at);
     if (!/^https?:$/.test(next.protocol) || next.username || next.password) break;
-    home ??= await privateHost(start.hostname);
-    if (!home && await privateHost(next.hostname)) { r.body?.cancel().catch(() => {}); throw new HttpError(502, 'Le serveur de courriel renvoie vers une adresse interne'); }
+    if (!(await follows(start.hostname, next.hostname))) { r.body?.cancel().catch(() => {}); throw new HttpError(502, 'Le serveur de courriel renvoie vers une adresse interne'); }
     const headers = { ...(init.headers || {}) };
     if (next.origin !== start.origin) for (const k of Object.keys(headers)) if (/^(authorization|cookie)$/i.test(k)) delete headers[k];
     r.body?.cancel().catch(() => {});
@@ -273,7 +273,7 @@ async function jmapSession(authz, fresh = false, base = JMAP_URL) {
   if (elsewhere.length) {
     const hosts = elsewhere.map((u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.hostname : null; } catch { return null; } });
     if (hosts.includes(null)) throw new HttpError(502, 'Réponse JMAP inattendue (adresse invalide)');
-    if (!(await privateHost(new URL(base).hostname)) && (await Promise.all(hosts.map(privateHost))).some(Boolean)) throw new HttpError(502, 'Réponse JMAP inattendue (adresse interne)');
+    if ((await Promise.all(hosts.map((x) => follows(new URL(base).hostname, x)))).includes(false)) throw new HttpError(502, 'Réponse JMAP inattendue (adresse interne)');
   }
   const s = {
     accountId,
@@ -981,7 +981,7 @@ function cannotStart(e) {
 const localModule = LOCAL ? await import('./lib/local.js') : null;
 const makeLocal = (deps) => { try { return localModule.createLocal(deps); } catch (e) { return cannotStart(e); } };
 const local = LOCAL ? makeLocal({ HttpError, log, mask, json, readJson, readBody, cookies, seal, unseal, closeToken, cookieHeader, clientIp, ipKey, takeTry, device, samePerson, renewable, devices, deviceApi, versions,
-  handleMail, handleFeeds, book, tasks, feeds, relay, bimi, translator, spell, assistant, fileLinks, rules, sweeps, once, toolsOf, signInAlert, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes, speed }) : null;
+  handleMail, handleFeeds, book, tasks, feeds, relay, bimi, translator, spell, assistant, fileLinks, rules, sweeps, once, toolsOf, follow, signInAlert, unseen: holds.unseen, jmapSession, imapFor, DATA_DIR, VERSION, BUILD, KEY, COOKIE, DAY, FORGET, recentIssues, recentPushes, speed }) : null;
 const store = local?.store ?? null;
 
 if (!LOCAL) (await import('./lib/backup.js')).createBackup({ dataDir: DATA_DIR, store: null, log });

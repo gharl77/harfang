@@ -1,6 +1,6 @@
 {
   "name": "harfang",
-  "version": "2026.12.17",
+  "version": "2026.12.18",
   "private": true,
   "type": "module",
   "description": "Harfang — self-hosted webmail for JMAP and IMAP mail servers, three-pane reading experience.",
@@ -12,6 +12,7 @@
     "test:imap": "node scripts/imap-test.mjs",
     "test:search": "node scripts/search-test.mjs",
     "test:tenue": "node scripts/tenue-test.mjs",
+    "test:pannes": "node scripts/pannes-test.mjs",
     "test:local": "node scripts/local-test.mjs",
     "test:ui": "node scripts/ui-test.mjs && node scripts/ui-gardefous.mjs && node scripts/ui-contenu.mjs && node scripts/ui-gestes.mjs && node scripts/ui-reseau.mjs && node scripts/ui-lecture.mjs && node scripts/ui-agenda.mjs && node scripts/ui-outils.mjs && node scripts/ui-comptes.mjs && node scripts/ui-horsligne.mjs && node scripts/ui-images.mjs && node scripts/ui-cles.mjs && node scripts/ui-entretien.mjs && node scripts/ui-courrier.mjs && node scripts/ui-acces.mjs && node scripts/ui-reglages.mjs",
     "test:safari": "node scripts/dev/series.mjs --safari",

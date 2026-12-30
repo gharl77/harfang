@@ -54,6 +54,8 @@ jobs:
       # Serveurs lents, limités ou coupés, arrêt pendant un envoi, courriels piégés, essais de mot de passe d'un inconnu.
       - name: Tests de la tenue
         run: npm run test:tenue
+      - name: Pannes, refus et fuseaux
+        run: npm run test:pannes
 
   interface:
     name: Interface (Chrome, part ${{ matrix.part }} sur 4)

@@ -8,6 +8,9 @@
 import { h, t, toast, dialog, prefs, savePrefs } from './ui.js';
 
 export const NEWS = [
+  { version: '2026.12.18', items: [
+    { title: 'Des corrections un peu partout', text: 'Un message en attente, rouvert ou supprimé, ne part plus par erreur. Un déplacement refusé par le serveur est signalé. Les réunions répétées d’Outlook se modifient dans l’agenda, et déplacer une série n’en perd plus de dates.' },
+  ] },
   { version: '2026.12.16', items: [
     { title: 'Prévenu quand un serveur ne répond plus', text: 'Si le serveur de courriel d’un compte qui vous prévient quand Harfang est fermé ne répond plus depuis quinze minutes, vos appareils le savent, puis apprennent son retour. Et Gmail s’ouvre plus vite après un redémarrage de Harfang.' },
   ] },

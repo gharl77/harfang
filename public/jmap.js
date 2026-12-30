@@ -178,8 +178,8 @@ async function holdCall(base, request, seconds) {
   const id = number(), at = `${base}/hold/${id}`;
   const ask = (what) => api(at + what, { method: 'POST', body: '{}' });
   try { await api(at, { method: 'POST', body: JSON.stringify({ seconds, ...request }) }); } catch (e) {
-    // La réponse s'est perdue : l'envoi est peut-être retenu. On le retire ; s'il ne l'était pas, rien n'est parti.
-    if (e.unsure && !e.auth) { const r = await ask('/cancel').catch(() => null); if (!r) throw Object.assign(e, { held: true }); }
+    // La réponse s'est perdue : l'envoi est peut-être retenu. On le retire ; s'il est trop tard pour cela, il part ou il est parti.
+    if (e.unsure && !e.auth) { const r = await ask('/cancel').catch(() => null); if (!r?.cancelled) throw Object.assign(e, { held: true }); }
     throw e;
   }
   // Une réponse arrivée est une réponse lue : Harfang n'aura pas à la redire.

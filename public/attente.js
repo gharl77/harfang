@@ -12,6 +12,12 @@ const PATIENCE = 90e3;  // un essai sans réponse est peut-être encore en route
 const AGAIN = 60e3;
 const LONG_AGO = 60 * 86400e3;
 const flat = (s) => String(s || '').replace(/\s+/g, '').slice(0, 1500);
+// Rouvert par « Modifier » : l'envoi n'y touche plus (un temps seulement, au cas où la page se fermerait entre-temps). Et l'inverse :
+// un envoi demandé, sans réponse encore, ne se modifie ni ne se supprime.
+const OPENED = 10 * 60e3;
+const reopened = (x) => Date.now() - (x.openAt || 0) < OPENED;
+const leaving = (x) => !x.why && Date.now() - (x.askedAt || 0) < PATIENCE;
+const tooLate = () => toast(t('Ce message est en train de partir : réessayez dans un instant.'), { timeout: 6000 });
 const late = (why) => Object.assign(new Error(why), { later: true });
 
 // ---------- ce qu'on en montre ----------
@@ -42,7 +48,7 @@ export async function waitingDialog() {
       x.why && h('small.form-error', x.maybe ? t('Le serveur d’envoi l’a reçu, puis la connexion a été coupée : il est peut-être déjà parti.') : t(x.why))),
     h('span.acct-row-acts', h('button.btn', { type: 'button', onclick: () => { dlg().close(); edit(x.id).catch(fail); } }, t('Modifier')),
     x.why && x.kind === 'send' && h('button.btn', { type: 'button', onclick: async () => { if (x.maybe && !(await confirmDialog(t('Ce message est peut-être déjà parti'), t('Au premier essai, le serveur d’envoi l’a reçu en entier, puis la connexion a été coupée avant sa réponse. L’envoyer encore une fois ?'), t('Envoyer encore'), false))) return; await anew(x.id); await paint(); } }, t('Réessayer')),
-    h('button.btn', { type: 'button', onclick: async () => { if (await confirmDialog(t('Supprimer « {0} » ?', x.subject || t('(sans objet)')), t('Ce qui est gardé ici sera perdu : ce texte n’est nulle part ailleurs.'), t('Supprimer'))) { await db.delOut(x.id); told('out'); await paint(); } } }, t('Supprimer'))))) : [h('p.muted', t('Rien n’attend.'))]));
+    h('button.btn', { type: 'button', onclick: async () => { if (await confirmDialog(t('Supprimer « {0} » ?', x.subject || t('(sans objet)')), t('Ce qui est gardé ici sera perdu : ce texte n’est nulle part ailleurs.'), t('Supprimer'))) { if (!(await db.changeOut(x.id, (cur) => (leaving(cur) ? null : false))) && await db.getOut(x.id)) tooLate(); told('out'); await paint(); } } }, t('Supprimer'))))) : [h('p.muted', t('Rien n’attend.'))]));
     go.hidden = netDown() || !items.some((x) => !x.why);
   };
   const go = h('button.btn.primary', { type: 'button', hidden: true, onclick: async () => { go.disabled = true; await resume(); go.disabled = false; await paint(); } }, t('Envoyer maintenant'));
@@ -66,8 +72,8 @@ export async function setAside(item) {
 const fileOf = (f) => new File([f.data], f.name, { type: f.type });
 // Le message se rouvre tel qu'il était. Il n'attend plus : s'il n'est pas renvoyé, il redevient un brouillon.
 async function edit(id) {
-  const item = await db.getOut(id);
-  if (!item) return;
+  const item = await db.changeOut(id, (cur) => (leaving(cur) ? null : { ...cur, openAt: Date.now() }));
+  if (!item) { if (await db.getOut(id)) tooLate(); return; }
   const acc = accountOf(item), files = new Map(item.files.map((f) => [f.id, f]));
   const open = async () => {
     if (S.view !== 'mail') await setView('mail');
@@ -77,7 +83,10 @@ async function edit(id) {
     const draftId = item.made || rest.draftId, old = item.drop.filter((x) => x !== draftId);
     if (await composer.open({ mode: 'new', rescue: { ...rest, draftId, old, atts: back } })) { await db.delOut(id); told('out'); }
   };
-  if (acc && acc.id !== L.active?.id) await switchAccount(acc.id, open); else await open();
+  try { if (acc && acc.id !== L.active?.id) await switchAccount(acc.id, open); else await open(); } finally {
+    // Pas rouvert, finalement : il attend de nouveau son tour.
+    if (await db.changeOut(id, ({ openAt, ...cur }) => cur) && !netDown()) resume().catch(() => {});
+  }
 }
 // Un envoi refusé : on réessaie.
 async function anew(id) {
@@ -91,15 +100,20 @@ async function anew(id) {
 let again = 0;
 async function sendOut() {
   let n = 0, left = false;
-  for (const item of (await db.outbox()).filter((x) => x.owner === prefs.owner && !x.why).sort((a, b) => a.at - b.at)) {
+  for (const { id } of (await db.outbox()).filter((x) => x.owner === prefs.owner && !x.why).sort((a, b) => a.at - b.at)) {
     if (netDown()) break;
+    // Relu juste avant : pendant l'envoi des précédents, on a pu le supprimer ou le rouvrir.
+    const item = await db.getOut(id);
+    if (!item || item.why) continue;
+    if (reopened(item)) { left = true; continue; } // la page a pu se fermer avant de l'ouvrir : on y reviendra
     if (Date.now() - item.at > LONG_AGO) { await db.putOut({ ...item, why: 'Il attend depuis trop longtemps : relisez-le avant de l’envoyer.' }); continue; }
     try { await sendOne(item); n++; } catch (e) {
       if (e.net || e.auth) throw e;
+      if (e.gone) { left ||= !!(await db.getOut(id)); continue; } // supprimé ou rouvert pendant l'envoi
       left = true;
       // Le serveur de courriel ne répond pas, ou un essai est peut-être en route : on y reviendra.
       if (e.later || e.unsure) continue;
-      await db.putOut({ ...(await db.getOut(item.id) || item), why: e.message, maybe: !!e.maybe });
+      if (!(await db.changeOut(item.id, (cur) => ({ ...cur, why: e.message, maybe: !!e.maybe })))) continue;
       toast(t('« {0} » n’est pas parti : {1}', item.email.subject || t('(sans objet)'), t(e.message)), { error: true, timeout: 15 * 60e3, action: { label: t('Voir'), fn: waitingDialog } });
     }
   }
@@ -112,7 +126,11 @@ onResume(() => alone('harfang-envois', sendOut));
 
 async function sendOne(item) {
   const A = { accountId: item.acc }, run = (calls, extra = [], opts = {}) => jmap(calls, extra, { base: item.base, caps: new Set(item.caps), ...opts });
-  const save = (more) => { Object.assign(item, more); return db.putOut(item); };
+  // Ce qu'on en sait de plus, s'il attend toujours : supprimé ou rouvert entre-temps, il ne part pas.
+  const save = async (more) => {
+    Object.assign(item, more);
+    if (!(await db.changeOut(item.id, (cur) => (reopened(cur) ? null : { ...item })))) throw Object.assign(new Error('ce message n’attend plus'), { gone: true });
+  };
   const still = (e) => !!e && !!e.mailboxIds?.[item.box] && (item.sentId && item.sentId !== item.box ? true : !!e.keywords?.$draft);
   // Un envoi demandé, dont la réponse s'est perdue : s'il n'est plus dans les brouillons, il est parti.
   if (item.askedAt) {
@@ -145,7 +163,9 @@ async function sendOne(item) {
       await save({ triedAt: Date.now() });
       r = await make();
     }
-    await save({ made: r.s.created.d.id });
+    const made = r.s.created.d.id;
+    // Le brouillon qu'on vient de déposer pour lui n'a plus de raison d'être.
+    await save({ made }).catch(async (e) => { if (e.gone) await run([['Email/set', { ...A, destroy: [made] }, 'x']], [], { soft: ['x'] }).catch(() => {}); throw e; });
   }
   if (item.kind === 'draft') return finish(item, run, {});
   const identityId = item.identityId || (await run([['Identity/get', A, 'i']])).i.list[0]?.id;

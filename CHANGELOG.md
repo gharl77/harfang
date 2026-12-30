@@ -2,6 +2,46 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## 2026.12.18 — 30 décembre 2026
+
+Dix-sept corrections, à la suite d'une relecture du code. · Seventeen fixes, following a code review.
+
+- **Corrections** :
+  - Courriels en attente (sans réseau) : un message rouvert par « Modifier » ou supprimé pendant que les autres partent ne part
+    plus, et ne revient pas. Un message en train de partir ne se modifie ni ne se supprime.
+  - Réponse perdue pendant le délai d'annulation : Harfang ne dit plus qu'un message n'est pas parti quand il n'en sait rien.
+  - IMAP : un déplacement, une suppression ou une marque que le serveur refuse est signalé, au lieu de sembler réussi.
+  - Écoute : une écoute retirée pendant sa première vérification s'arrête pour de bon (elle pouvait annoncer en double) ; une panne
+    qui survient pendant l'écoute est annoncée, aussi en IMAP et derrière un proxy ; un avis de panne retardé ne part plus après
+    le retour du serveur.
+  - Règles : un message dont le texte ne peut pas être lu n'est plus classé par « ne contient pas » ; il est revu plus tard.
+  - Ménage : plus de 500 messages d'un même expéditeur, ou plus de huit ménages, sont traités par étapes. Un refus du serveur
+    s'écrit au journal (`menage.refus`).
+  - Agenda : les séries d'Outlook (fuseaux « Eastern Standard Time ») se modifient ; un événement sans fuseau le reste ; un fuseau
+    décrit par l'invitation est respecté ; déplacer une série n'en perd plus la dernière date et ne change plus de jour ses
+    dates déplacées ; une date d'une journée entière dans une série à heure fixe (ou l'inverse) s'affiche bien.
+- **Sécurité** (comptes locaux) :
+  - Le serveur d'un compte ajouté par une autre personne que l'administrateur est vérifié à chaque connexion, et non seulement à
+    l'ajout : si son nom se met à mener au réseau de la maison, la connexion est refusée (journal : `comptes.adresse-privee`).
+    Un serveur d'agenda ou de contacts ne peut plus y renvoyer non plus. Les serveurs de la maison déjà en usage continuent.
+- **Fixes**:
+  - Waiting mail (offline): a message reopened with “Edit” or deleted while the others are leaving no longer leaves, and does not
+    come back. A message being sent can be neither edited nor deleted.
+  - Answer lost during the undo delay: Harfang no longer says a message was not sent when it cannot know.
+  - IMAP: a move, deletion or flag the server refuses is reported, instead of looking successful.
+  - Listening: a listener removed during its first check really stops (it could announce twice); an outage that begins while
+    listening is announced, with IMAP and behind a proxy too; a delayed outage alert no longer goes out once the server is back.
+  - Rules: a message whose text cannot be read is no longer filed by “does not contain”; it is looked at again later.
+  - Clean-up: more than 500 messages from one sender, or more than eight clean-ups, are handled in steps. A refusal by the server
+    is written to the log (`menage.refus`).
+  - Calendar: Outlook series (“Eastern Standard Time” zones) can be changed; an event with no time zone keeps none; a zone
+    described by the invitation is honoured; moving a series no longer loses its last date nor changes the day of its moved
+    dates; an all-day date in a timed series (or the reverse) is shown properly.
+- **Security** (local accounts):
+  - The server of an account added by anyone other than the administrator is checked at each connection, not only when added: if
+    its name starts leading to the home network, the connection is refused (log: `comptes.adresse-privee`). A calendar or contacts
+    server can no longer redirect there either. Home servers already in use keep working.
+
 ## 2026.12.17 — 30 décembre 2026
 
 Retour à l'écoute en direct sans appareil abonné. · Back to live listening with no subscribed device.

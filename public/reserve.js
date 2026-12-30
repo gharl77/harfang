@@ -78,6 +78,13 @@ export const outbox = () => tx('outbox', 'readonly', (s) => done(s.getAll()));
 export const outboxCount = () => tx('outbox', 'readonly', (s) => done(s.count()));
 export const putOut = (item) => tx('outbox', 'readwrite', (s) => done(s.put(item)));
 export const getOut = (id) => tx('outbox', 'readonly', (s) => done(s.get(id)));
+// Lire et changer d'un seul trait : rien d'autre ne s'y glisse. « fn(message) » rend le message à garder, false pour l'ôter, ou rien
+// pour n'y pas toucher (on rend alors null).
+export const changeOut = (id, fn) => tx('outbox', 'readwrite', async (s) => {
+  const cur = await done(s.get(id)), next = cur && fn(cur);
+  if (next) await done(s.put(next)); else if (next === false) await done(s.delete(id));
+  return next || next === false ? cur : null;
+});
 export const delOut = (id) => tx('outbox', 'readwrite', (s) => done(s.delete(id)));
 
 // ----- effacer -----

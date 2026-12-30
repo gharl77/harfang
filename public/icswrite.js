@@ -49,8 +49,8 @@ export const otherAlarms = (list) => {
   return out;
 };
 // Un VEVENT. « was » : ce qu'il disait ; « block » : ses lignes d'avant (« own », et « inner » : ses alarmes) ; « extra » : répétition
-// et exceptions, déjà écrites ; « people » : comment écrire les invités.
-function eventLines(js, { uid, was = null, block = null, series = false, extra = null, keepTimes = true, people = peopleLines, alarms = true, now = Date.now() }) {
+// et exceptions, déjà écrites ; « people » : comment écrire les invités ; « as » : pour une exception, le fuseau de sa série et son nom.
+function eventLines(js, { uid, was = null, block = null, series = false, extra = null, keepTimes = true, people = peopleLines, alarms = true, now = Date.now(), as = null }) {
   const { own, inner } = block || { own: [], inner: [] }, of = (...keys) => own.filter((l) => keys.includes(keyOf(l)));
   const allDay = !!js.showWithoutTime, span = durationMs(js.duration) || (allDay ? 86400e3 : /^P(?:T?0+[A-Z])+$/.test(js.duration || '') ? 0 : 3600e3);
   // Les rappels changés sont réécrits ; ce qui n'en est pas (un envoi par courriel, par exemple) reste.
@@ -66,13 +66,22 @@ function eventLines(js, { uid, was = null, block = null, series = false, extra =
   else if (allDay) {
     const a = wall(js.start);
     lines.push('DTSTART;VALUE=DATE:' + stampIcs(a).slice(0, 8), 'DTEND;VALUE=DATE:' + stampIcs(a + span).slice(0, 8));
+  } else if (as?.tzid && (js.timeZone || null) === as.zone) {
+    // Sous le nom que la série emploie : le fichier ne décrit peut-être que celui-là.
+    const end = js.timeZone ? utcToWall((wallToUtc(js.start, zoneOf(js.timeZone)) ?? wall(js.start)) + span, js.timeZone) : new Date(wall(js.start) + span).toISOString().slice(0, 19);
+    const start = { params: ';TZID="' + as.tzid + '"', value: js.start.replace(/[-:]/g, '') };
+    lines.push(dateLike('DTSTART', [js.start], start), dateLike('DTEND', [end], start));
   } else if (series && js.timeZone && !/^(?:etc\/)?utc$/i.test(js.timeZone)) {
     // Une série reste à la même heure, été comme hiver : elle a besoin de son fuseau.
     const at = (local) => `;TZID=${js.timeZone}:${local.replace(/[-:]/g, '')}`, end = utcToWall((wallToUtc(js.start, zoneOf(js.timeZone)) ?? wall(js.start)) + span, js.timeZone);
     lines.push('DTSTART' + at(js.start), 'DTEND' + at(end));
+  } else if (!js.timeZone) {
+    // Sans fuseau : la même heure partout, écrite telle quelle.
+    const at = (ms) => stampIcs(ms).replace('Z', ''), a = wall(js.start);
+    lines.push('DTSTART:' + at(a), 'DTEND:' + at(a + span));
   } else {
     // L'heure est écrite en temps universel : aucun fuseau à décrire, tous les logiciels la lisent pareil.
-    const a = (js.timeZone && wallToUtc(js.start, zoneOf(js.timeZone))) ?? wall(js.start);
+    const a = wallToUtc(js.start, zoneOf(js.timeZone)) ?? wall(js.start);
     lines.push('DTSTART:' + stampIcs(a), 'DTEND:' + stampIcs(a + span));
   }
   const start = icsLine(lines.find((l) => /^DTSTART/i.test(l)));
@@ -106,9 +115,11 @@ export function calendarLines(js, { uid, was = null, main = null, exceptions = n
     if (had && alike(patch, before[key])) { events.push('BEGIN:VEVENT', ...had.own, ...had.inner, 'END:VEVENT'); continue; }
     // Une exception neuve part des lignes de la série ; une ancienne, des siennes.
     const said = was && { ...patched(was, had ? before[key] : {}), start: (had && before[key]?.start) || key };
-    events.push(...eventLines({ ...patched(plain, patch), start: patch.start || key }, { uid, was: said, series: true, keepTimes: false, ...how,
+    events.push(...eventLines({ ...patched(plain, patch), start: patch.start || key }, { uid, was: said, series: true, keepTimes: false, ...how, as: { zone: js.timeZone || null, tzid: icsParam(dtstart.params, 'TZID') },
       block: had || { own: (main?.own || []).filter((l) => !['RRULE', 'EXDATE', 'RDATE'].includes(keyOf(l))), inner: main?.inner || [] }, extra: () => [dateLike('RECURRENCE-ID', [key], dtstart)] }));
   }
   const tzid = series && dtstart && icsParam(dtstart.params, 'TZID');
-  return { tzid: tzid || '', zone: tzid ? zoneLines(tzid, wall(js.start)) : [], events };
+  // Son nom peut n'être connu que d'Outlook (« Eastern Standard Time ») : décrit d'après le vrai, sous le nom que l'événement emploie.
+  const real = tzid && (zoneOf(tzid)?.name || (js.timeZone && zoneOf(js.timeZone)?.name));
+  return { tzid: tzid || '', zone: real ? zoneLines(real, wall(js.start)).map((l) => (/^TZID:/.test(l) ? 'TZID:' + tzid : l)) : [], events };
 }

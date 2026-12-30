@@ -8,10 +8,11 @@ const emailOf = (a) => String(a?.email || '').trim().toLowerCase();
 // Une adresse est-elle dans cette liste d'adresses et de domaines ?
 export const inList = (list, email) => { const a = String(email || '').trim().toLowerCase(); return !!a && (list || []).some((x) => x === a || (x.startsWith('@') && a.endsWith(x))); };
 
-// « m » : { from, to, cc, subject, body } ; « body » : le texte, ou de quoi dire s'il contient un texte.
+// « m » : { from, to, cc, subject, body } ; « body » : le texte, ou de quoi dire s'il contient un texte ; null : il n'a pas pu être
+// lu, et rien ne s'en déduit, pas même qu'un texte n'y est pas.
 export function condHolds(c, m) {
   const v = bare(c.value);
-  if (!v) return false;
+  if (!v || (c.field === 'body' && m.body === null)) return false;
   let yes = false;
   if (c.field === 'from' || c.field === 'to') {
     const who = c.field === 'from' ? m.from || [] : [...(m.to || []), ...(m.cc || [])];

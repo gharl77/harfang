@@ -89,7 +89,9 @@ export function occurrences(e, from, to, zone = 'Etc/UTC') {
     const patch = over[rid];
     if (patch?.excluded) continue;
     const { recurrenceRules, recurrenceRule, recurrenceOverrides, utcStart, utcEnd, ...plain } = patched(e, patch || {});
-    const one = { ...plain, start: patch?.start || rid, recurrenceId: rid, baseEventId: e.id, id: `${e.id}~${rid}` }, s = real(one.start), len = (durationMs(one.duration) || (one.showWithoutTime ? DAY : 0));
+    const one = { ...plain, start: patch?.start || rid, recurrenceId: rid, baseEventId: e.id, id: `${e.id}~${rid}` },
+      // Une exception peut avoir son propre fuseau, ou devenir une journée entière.
+      s = wallToUtc(one.start, zoneOf((!one.showWithoutTime && one.timeZone) || zone) || tz) ?? real(one.start), len = (durationMs(one.duration) || (one.showWithoutTime ? DAY : 0));
     if (s < to && s + Math.max(len, 1) > from) out.push(one);
   }
   return out.sort((a, b) => (a.start < b.start ? -1 : 1));

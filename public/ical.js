@@ -65,9 +65,30 @@ export function zoneOf(tzid, zones = new Map()) {
   const name = iana(WINDOWS.get(id.toLowerCase())) || (/\/|^(utc|gmt)$/i.test(id) && iana(id)) || iana(said?.location) || iana(tail(2)) || iana(tail(1));
   if (name) return { name };
   // Un nom court (« EST ») veut dire ce que le fichier en dit ; à défaut, ce qu'il veut dire d'ordinaire.
-  if (said?.parts.length) return { parts: said.parts };
+  if (said?.parts.length) { const same = twinOf(said.parts); return same ? { name: same } : { parts: said.parts }; }
   const short = iana(id) || (/(^|[^a-z])utc$/i.test(id) ? 'Etc/UTC' : null);
   return short ? { name: short } : null;
+}
+// Le fuseau connu qui change d'heure comme celui que le fichier décrit (« Customized Time Zone ») : une série peut alors s'y répéter,
+// et s'y écrire. Rend null si aucun ne lui ressemble, ces deux années-ci.
+const twins = new Map();
+function twinOf(parts) {
+  const k = JSON.stringify(parts);
+  if (!twins.has(k)) {
+    const first = Date.UTC(new Date().getUTCFullYear(), 0, 1, 12), stamp = (d) => new Date(first + d * 86400e3).toISOString().slice(0, 19);
+    // Deux jours éloignés d'abord, qui écartent presque tout ; puis chaque jour.
+    const days = [15, 196, ...Array.from({ length: 730 }, (_, i) => i)], want = new Map(), said = (d) => { if (!want.has(d)) want.set(d, wallToUtc(stamp(d), { parts })); return want.get(d); };
+    // Un changement décrit pour un temps seulement : ces années-là comptent aussi.
+    const past = new Set();
+    for (const p of parts) {
+      const from = new Date(p.start).getUTCFullYear(), to = /UNTIL=(\d{4})/.exec(p.rule)?.[1] || (p.rule ? 0 : from);
+      for (let y = Math.max(1990, from); y <= Math.min(+to, new Date(first).getUTCFullYear()); y++) past.add(y);
+    }
+    for (const y of past) for (let d = 0; d < 366; d++) days.push(Math.round((Date.UTC(y, 0, 1, 12) - first) / 86400e3) + d);
+    if (twins.size > 200) twins.clear();
+    twins.set(k, [...new Set(WINDOWS.values())].find((name) => iana(name) && days.every((d) => wallToUtc(stamp(d), { name }) === said(d))) || null);
+  }
+  return twins.get(k);
 }
 // Quand commence, une année donnée, l'heure d'été ou d'hiver décrite par une règle (« le 2e dimanche de mars »).
 function onset(part, year) {
