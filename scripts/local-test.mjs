@@ -534,15 +534,15 @@ try {
     ok(await until(() => said().some((b) => /ne répond plus depuis/.test(b)), 12000) && said().length === 1, 'serveur de courriel injoignable : l’appareil en est prévenu, une fois', all());
     far = mockAt(18785);
     ok(await until(() => said().some((b) => /répond de nouveau/.test(b)), 25000) && said().length === 2, '… puis de son retour', said());
-    // Sans appareil abonné, l'écoute est en veille ; un appareil qui s'abonne la réveille aussitôt.
+    // Sans appareil abonné, l'écoute reste en direct (une connexion qui attend coûte moins que des reconnexions), mais rien n'est
+    // lu ni envoyé ; un appareil qui s'abonne est prévenu de ce qui arrive ensuite.
     await admin('POST', '/api/push/unsubscribe', { endpoint: device.endpoint });
-    await admin('PATCH', `/api/accounts/${gone.id}`, { watch: false }); await admin('PATCH', `/api/accounts/${gone.id}`, { watch: true });
-    await new Promise((res) => setTimeout(res, 2500));
-    await admin('POST', '/api/push/subscribe', { ...device, rules: {} });
-    await new Promise((res) => setTimeout(res, 1500));
     received.length = 0;
-    await admin('POST', `/api/a/${gone.id}/jmap`, { using: [], methodCalls: [['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { 'm-inbox': true }, from: [{ email: 'x@exemple.test' }], subject: 'Après la veille', receivedAt: new Date(Date.now() + 1000).toISOString(), bodyValues: { t: { value: 'x' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's']] });
-    ok(await until(() => said().some((b) => /Après la veille/.test(b)), 6000), 'sans appareil abonné, l’écoute attend ; l’abonnement la réveille aussitôt', said());
+    await admin('POST', `/api/a/${gone.id}/jmap`, { using: [], methodCalls: [['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { 'm-inbox': true }, from: [{ email: 'x@exemple.test' }], subject: 'Sans appareil', receivedAt: new Date(Date.now() + 1000).toISOString(), bodyValues: { t: { value: 'x' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's']] });
+    await new Promise((res) => setTimeout(res, 3000));
+    await admin('POST', '/api/push/subscribe', { ...device, rules: {} });
+    await admin('POST', `/api/a/${gone.id}/jmap`, { using: [], methodCalls: [['Email/set', { accountId: 'a1', create: { n: { mailboxIds: { 'm-inbox': true }, from: [{ email: 'x@exemple.test' }], subject: 'Avec appareil', receivedAt: new Date(Date.now() + 2000).toISOString(), bodyValues: { t: { value: 'x' } }, textBody: [{ partId: 't', type: 'text/plain' }] } } }, 's']] });
+    ok(await until(() => said().some((b) => /Avec appareil/.test(b)), 6000) && !said().some((b) => /Sans appareil/.test(b)), 'sans appareil abonné, rien n’est envoyé ; un appareil qui s’abonne est prévenu de la suite, aussitôt', said());
     await admin('DELETE', `/api/accounts/${gone.id}`);
     await admin('POST', '/api/push/unsubscribe', { endpoint: device.endpoint });
   }

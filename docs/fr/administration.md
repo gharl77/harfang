@@ -546,9 +546,8 @@ exemple — et passe de l'un à l'autre par une barre de pastilles de couleur.
 
   Si le serveur de courriel d'un compte à l'écoute ne répond plus depuis quinze minutes, les appareils en sont prévenus
   (sauf pendant leurs heures calmes), puis de son retour ; le journal dit `ecoute.injoignable`, puis `ecoute.retablie`.
-  Tant que la personne n'a aucun appareil abonné, Harfang ne garde pas de connexion ouverte pour elle : il passe voir ses
-  comptes toutes les cinq minutes (règles, ménage, messages reportés, Home Assistant), et l'écoute en direct reprend dès
-  qu'un appareil s'abonne.
+  Tant que la personne n'a aucun appareil abonné, l'écoute continue (règles, ménage, messages reportés, Home Assistant),
+  mais Harfang ne lit pas le texte des messages et n'envoie rien. Pour ne garder aucune connexion, désactivez l'option.
 
   Cela a un prix, et c'est pourquoi c'est un choix : pour écouter en l'absence de la personne, Harfang garde
   une seconde copie du mot de passe de ce compte, chiffrée avec une clé du serveur plutôt qu'avec la clé de

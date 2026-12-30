@@ -534,8 +534,8 @@ and switches between them from a bar of colored badges.
 
   If the mail server of a listening account has not answered for fifteen minutes, the devices are told (except during
   their quiet hours), then told when it is back; the log says `ecoute.injoignable`, then `ecoute.retablie`. While the
-  person has no subscribed device, Harfang keeps no connection open for them: it checks their accounts every five
-  minutes (rules, tidying, snoozed mail, Home Assistant), and live listening resumes as soon as a device subscribes.
+  person has no subscribed device, listening goes on (rules, tidying, snoozed mail, Home Assistant), but Harfang reads no
+  message text and sends nothing. To keep no connection at all, turn the option off.
 
   This has a cost, which is why it is a choice: to listen while the person is away, Harfang keeps a second
   copy of that account's password, encrypted with a key of the server rather than with the person's own key.

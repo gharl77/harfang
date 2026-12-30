@@ -2,6 +2,17 @@
 
 Les versions suivent le format `année.mois.numéro`. · Versions follow `year.month.number`.
 
+## À venir · Unreleased
+
+- **Corrections** :
+  - Sans appareil abonné aux notifications, l'écoute reste en direct, comme avant 2026.12.16. La vérification toutes les
+    cinq minutes se reconnectait chaque fois au serveur de courriel : environ 480 connexions par jour à Gmail, contre une
+    quarantaine pour une connexion qui attend. Sans appareil, Harfang ne lit toujours ni n'envoie rien.
+- **Fixes**:
+  - With no device subscribed to notifications, listening stays live, as before 2026.12.16. The check every five minutes
+    reconnected to the mail server each time: about 480 connections a day to Gmail, against about forty for one waiting
+    connection. With no device, Harfang still reads and sends nothing.
+
 ## 2026.12.16 — 16 décembre 2026
 
 Pannes signalées, écoute plus sobre, Gmail plus rapide après un redémarrage. · Outages reported, lighter listening, faster Gmail after a restart.
